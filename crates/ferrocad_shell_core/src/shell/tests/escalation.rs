@@ -500,7 +500,10 @@ fn a_typed_edit_opens_the_session(cx: &mut TestAppContext) {
         "opening the pill opens a clean session"
     );
 
-    // The first field is focused and its seed is selected: `5` replaces it.
+    // The form is a **readout** at rest: the canvas keeps the keyboard, so a digit is a
+    // loadout key, not a number. `Tab` puts the caret in the first field with its seed
+    // selected, and from there `5` replaces it.
+    cx.simulate_keystrokes("tab");
     cx.simulate_keystrokes("5");
     draw(&mut cx);
     let delta = shell.read_with(&cx, |shell, _| shell.session.as_ref().map(|s| s.delta()));
@@ -702,10 +705,10 @@ fn a_frame_switch_translates_absolute_coordinates(cx: &mut TestAppContext) {
     assert!(!shell.read_with(&cx, |shell, cx| shell.move_is_pending(cx)));
 }
 
-/// The Esc cascade reaches its last rung: a **clean** form does not swallow the key, so
-/// Esc drops the selection and the form, triad and tape go with it.
+/// The Esc cascade at rest: the first press closes the **form**, the next drops the
+/// selection, and the triad and tape go with it.
 #[gpui::test]
-fn escape_at_rest_clears_the_selection(cx: &mut TestAppContext) {
+fn escape_at_rest_closes_the_form_then_clears_the_selection(cx: &mut TestAppContext) {
     let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (mut cx, shell, _model) = armed_window(cx);
     draw(&mut cx);
@@ -723,9 +726,17 @@ fn escape_at_rest_clears_the_selection(cx: &mut TestAppContext) {
             shell.move_hud.is_some(),
         )
     });
-    assert_eq!(selection, 0, "a clean Esc drops the selection");
-    assert!(!open, "and the form goes with it");
+    assert_eq!(selection, 1, "closing the form keeps the selection");
+    assert!(!open, "the clean form closes on its own press");
     assert!(cx.debug_bounds("move-hud").is_none());
+
+    press_root(&mut cx, &shell, "escape");
+    draw(&mut cx);
+    assert_eq!(
+        shell.read_with(&cx, |shell, _| shell.model.lock().unwrap().selection.len()),
+        0,
+        "the next press drops the selection"
+    );
 }
 
 /// An absolute coordinate is shown to two decimals. Parsing the rounded text back

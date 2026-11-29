@@ -63,9 +63,10 @@ slots, then one pill per category.
 - **The pill is a loadout slot, not a menu.** It names the tool its category was left on,
   and its left half is the *slot*: the same gesture as its key. The key leads, muted, in
   front of the `⊕` (`5 Sketch: Rectangle`), exactly as the Modify bar leads with
-  `1 Move`, because the two hands are **one digit space**: `0`–`3` equip the Modify hand's
-  slots and `5`–`9` are the Add hand's pills, in strip order. `4` is deliberately
-  unbound — it is the one digit between the two runs, left to whatever owns the canvas.
+  `1 Move`, because the two hands are **one digit space**: `1`–`4` equip the Modify hand's
+  slots (`1 Move/Rotate`, `2 Push/Pull`, `3 Fillet/Chamfer`, `4 Inspect`) and `5`–`9` are
+  the Add hand's pills, in strip order. The run is contiguous — the row reads `1 2 3 4 5
+  6 7 8 9` with no gap — and a repeated digit steps within its own slot.
 - **A press selects; the next press steps.** `5` selects the Sketch pill with the tool it
   currently holds and arms it — the pill lights with the accent, the way the Modify bar
   lights its hand. `5` again **steps the pill to the next tool of that category** and arms
@@ -80,8 +81,9 @@ slots, then one pill per category.
   category is that pill's caret (or the wheel's `Create ▸`), so the panel offers one short
   list and no second control for the same decision. The caret reads `^` while that pill's
   flyout is open, so the row says which list is showing.
-- **Hold `Shift` to peek.** While `Shift` is free, holding it shows the equipped pill's
-  flyout and releasing it gives the flyout back — the keyboard's hover over the slot, the
+- **Hold `Shift` to peek.** While `Shift` is free, holding it shows the loadout you are
+  holding: a creation pill's flyout, or a hand slot's own numbered list (`1 Move`,
+  `2 Rotate`), and releasing it gives the list back — the keyboard's hover over the slot, the
   list without the click. A tool that is **drawing** does not stand down: a two-click
   tool publishes no fields, so `Shift` is spare and hopping to another pill mid-session is
   the point of a loadout. It does stand down wherever `Shift` already means something: an
@@ -397,9 +399,10 @@ The tool strip's dimension fields (`W`, `L`, `H`, `R`) follow the keyboard contr
 - **Open unfocused.** Arming a tool leaves keyboard focus on the viewport.
 - **`Tab` / `Shift+Tab`** focuses the first dimension field (`W` or `R`) with its text
   selected, and cycles.
-- **A digit, `-` or `.`** typed while the canvas has focus focuses the primary field and
-  starts replacing its value. (Digits `0`–`3` keep equipping loadout slots only while no
-  field is focused, exactly as the Move form does.)
+- **`-` or `.`** typed while the canvas has focus focuses the primary field and starts
+  replacing its value. A digit does **not**: while the row is resting its digits switch
+  loadout slots, exactly as they do with no row on screen, so a value begins with `Tab`,
+  a click in the box, `-` or `.`.
 - **`Enter` / `✓`** commits. With an anchor on the canvas, it commits at that anchor; with
   no anchor, it commits at the active workplane origin (`[0, 0, 0]`) with the typed
   dimensions, preserving the zero-mouse fast path of the old `Create Box` button.

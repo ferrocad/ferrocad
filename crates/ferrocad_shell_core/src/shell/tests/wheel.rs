@@ -1238,7 +1238,7 @@ for _id, _command in (
     };
     let release = |cx: &mut VisualTestContext| {
         cx.update(|_window, cx| {
-            shell.update(cx, |shell, cx| shell.end_creation_peek(cx));
+            shell.update(cx, |shell, cx| shell.end_slot_peek(cx));
         });
         draw(cx);
     };

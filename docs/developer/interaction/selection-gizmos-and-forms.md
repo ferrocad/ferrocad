@@ -92,7 +92,7 @@ command/dialog protocol).
   click beside a line selects it. Hover and snapping still see the raw sub-element. The
   header's `Select ▾` overrides the slot's
   preset; the bottom-left `[1 Move] [2 Push/Pull] [3 Fillet] [0 Inspect]` bar and
-  `0`–`3` equip the slot. In Inspect, a Body/Face/Edge switcher docks above the bar and
+  `1`–`4` equip the slot. In Inspect, a Body/Face/Edge switcher docks above the bar and
   writes the same filter.
 
 ### 2.2 Context target (the wheel)
@@ -294,7 +294,7 @@ ordinary `✓`/`Enter` and `✗`/`Esc` paths still clear and re-arm.
 | `presentation` | Layout | Pointer | Keyboard |
 | --- | --- | --- | --- |
 | `modal` (default) | centred 380 px glass panel over a dimmed backdrop that occludes the canvas | only the panel | panel owns keys; `Enter` accepts, `Esc` cancels |
-| `float` | one-row dielectric HUD beside the gizmo, **no backdrop**; only the panel occludes | the canvas stays live (orbit, select, drag) | **unfocused by default** (the viewport keeps the keys); `Tab`/`Shift+Tab` cycle fields, a digit or `-`/`.` opens one, a click in a field focuses it; `Enter` accepts; `Esc` cancels |
+| `float` | one-row dielectric HUD beside the gizmo, **no backdrop**; only the panel occludes | the canvas stays live (orbit, select, drag) | **unfocused by default** (the viewport keeps the keys); `Tab`/`Shift+Tab` cycle fields, `-`/`.` opens one, a click in a field focuses it; `Enter` accepts; `Esc` cancels |
 
 **The translation HUD is a view, not an owner (built 2026-10-30).** The pending value for a
 move lives in the shell's `TransformSession`, not in the form: the Δ fields mirror
@@ -342,9 +342,10 @@ is parsed back as `value - origin_0`. Both modes preview, tape and commit the sa
 A per-field `=`/`@` prefix (`=15`) asks for an absolute value without leaving offset mode.
 
 **Unfocused is the default.** Opening the row or releasing a drag leaves every field
-unfocused, so `0`–`3` still equip loadout slots and the viewport keeps its own keys.
+unfocused, so `1`–`4` still equip loadout slots and the viewport keeps its own keys.
 `Tab` opens the field of the last gesture (drag-axis memory) and selects its value, then
-cycles; a digit other than `0`–`3`, or `-`/`.`, focuses that field and starts the number;
+cycles; `-` or `.` focuses that field and starts the number, and a **digit** switches
+loadout slots while the row is resting;
 a click in a field or on a ruler tag does the same. `Enter`/`✓` commits and `Esc`/`✗` rolls
 back; both reset the fields and hand the keyboard back to the canvas, and the row stays.
 Only the **focused** field paints a selection highlight: a blurred `TextInput` clears its
@@ -384,12 +385,12 @@ At rest ──drag / typed value (Δ ≠ 0)──► Pending (ruler + the in-con
 Pending ──Enter / ✓──► one transaction, fields reset ──► At rest (canvas focused)
 Pending ──Esc / ✗──► rollback: session dropped, preview restored ──► At rest
 At rest ──gizmo drag──► fields mirror the session Δ + preview; no focus taken
-At rest ──Tab / digit / tag click──► one field focused (drag-axis memory)
-At rest ──Tab / non-slot digit on a stem or scrubber──► the manipulator's field opens
+At rest ──Tab / `-` `.` / tag click──► one field focused (drag-axis memory)
+At rest ──Tab / `-` `.` on a stem or scrubber──► the manipulator's field opens
 Any ──badge / `=`──► Δ fields ⇄ world coordinates (same pending Δ)
 Any ──selection replaced──► refused while pending; a clean form re-targets
 Pending ──selection / hand / scope / tool──► refused (status: "move/rotation pending") ──► Pending
-At rest ──Esc──► selection cleared ──► Closed
+At rest ──Esc──► form closed, selection kept ──► next Esc clears the selection
 At rest ──selection cleared / another hand / a tool / `0` (pointer)──► Closed
 Pending ──competing document edit (selection pruned)──► rollback ──► the new context
 At rest ──release a stem / scrubber──► its commit is held: ghost + ✗/✓ beside the readout
@@ -461,12 +462,12 @@ Held ──✗ / Esc──► handle re-armed at rest, nothing written ──►
 - **Fast escalation (built 2026-10-31, §10).** Pressing `Tab` or a numeric key (`0–9`, `-`, `.`)
   while a `TransformGizmo` is armed (idle or mid-drag) is the primary entry into the
   numeric surface: the HUD seeds its fields from the current delta (or zero when idle)
-  and focuses the field the gesture names. **`0`–`3` are loadout slots** (U4) and are
+  and focuses the field the gesture names. **`1`–`4` are loadout slots** (U4) and are
   reserved: they equip Inspect / Move / Push-Pull / Fillet even while the HUD is on
   screen, so a value that starts with one of them begins with `Tab` or a click into a
   field. Pressing `1` while Move is already equipped toggles Move ⇄ Rotate; from
   another pill, `1` equips Move on the arrows. Inspect
-  is its own pill (`0 Inspect`), keeps the selection, drops the handles and form, and
+  is its own pill (`4 Inspect`), keeps the selection, drops the handles and form, and
   docks a Body/Face/Edge switcher above the bar. Once
   a field is focused its digits belong to it. A drag on the resting HUD updates the
   fields and the tape but never takes the keyboard.
@@ -517,9 +518,9 @@ rendered form dialog (backdrop occludes everything)
 3. Wheel `Esc`, then wheel `Backspace` (climb out of a category, or close at the root).
 4. Command dialog `Esc` (needed when focus moved to the viewport).
 5. The Move HUD while **no field is focused**: `Enter` accepts, `Tab` opens a field on
-   the remembered drag axis, and a numeric key other than `0`–`3` focuses the field and
-   starts the number. A focused field consumes its own digits, `Enter` and `Tab` first.
-6. Loadout `0`–`3` — they are reserved even while the resting HUD is on screen, so
+   the remembered drag axis, and `-`/`.` focuses the field and starts the number. A
+   focused field consumes its own digits, `Enter` and `Tab` first.
+6. Loadout `1`–`4` — they are reserved even while the resting HUD is on screen, so
    they equip a hand instead of typing (U4).
 7. `Space` — only with no dialog, palette, settings card or active tool.
 8. Popover `Esc`, then the `Esc` cascade (cancel dialog flag → tool → settings).
@@ -532,7 +533,7 @@ rendered form dialog (backdrop occludes everything)
 | selection | `replace_selection` / `toggle_select` / `clear_selection` (the loadout filter is applied here) | commands, inspector, viewport arming, hover-to-arm |
 | context target | `open_radial` / `space_radial` | `commit_wheel`, `radial_slots` |
 | wheel phases | `WheelMenu` | shell (events) |
-| loadout slot/filter | `Shell::set_loadout_slot` / `set_select_filter` (the bar, `0`–`3`, `Select ▾`) | `Shell::arm`, `replace_selection`, the bar/header |
+| loadout slot/filter | `Shell::set_loadout_slot` / `set_select_filter` (the bar, `1`–`4`, `Select ▾`) | `Shell::arm`, `replace_selection`, the bar/header |
 | Slot 3's dress-up | `Loadout::set_dress_up` (a second press on `3`, the docked row, a probe that re-opened a feature) | `manipulator_for` (the factory), the bar's label/glyph |
 | pointer highlight | `Shell::sync_inspect_highlight` (from the hover report and the selection) | the stage's per-part highlight |
 | hover preview | `Shell::sync_hover_arm` (from the viewport's hover report) | `Shell::arm`, the viewport's idle scale |

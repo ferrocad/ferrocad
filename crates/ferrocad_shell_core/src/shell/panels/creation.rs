@@ -260,17 +260,6 @@ impl Shell {
         self.open_creation_flyout(&category, cx);
     }
 
-    /// Give the peek back (`Shift` released): close the flyout the peek opened, if it is
-    /// still the one on screen.
-    pub(crate) fn end_creation_peek(&mut self, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.creation_peek) {
-            return;
-        }
-        if self.popover_open("create") {
-            self.close_popover(cx);
-        }
-    }
-
     /// Every tool of one creation category, in the order the flyout lists them.
     ///
     /// The key path steps through this list (`5` → the next Sketch tool), so it is the

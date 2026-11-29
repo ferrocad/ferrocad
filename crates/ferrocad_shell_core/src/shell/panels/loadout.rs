@@ -40,6 +40,19 @@ impl SelectFilter {
         }
     }
 
+    /// The Inspect slot's name for this scope: `Inspect Body`.
+    ///
+    /// `Auto` is not one of the slot's tools (it stays a header-only choice), so it keeps
+    /// the slot's plain name.
+    pub(crate) fn inspect_label(self) -> &'static str {
+        match self {
+            Self::Body => "Inspect Body",
+            Self::Face => "Inspect Face",
+            Self::Edge => "Inspect Edge",
+            Self::Auto => "Inspect",
+        }
+    }
+
     /// Parse a filter name (`body`, `face`, `edge`, `auto`).
     pub(crate) fn parse(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
@@ -81,6 +94,10 @@ impl SelectFilter {
         }
     }
 }
+
+/// The Inspect slot's tools, in list order: the three scopes a pick can report.
+pub(crate) const INSPECT_SCOPES: [SelectFilter; 3] =
+    [SelectFilter::Body, SelectFilter::Face, SelectFilter::Edge];
 
 /// The loadout slot: the instrument in the user's hand.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -177,6 +194,19 @@ impl Slot {
     /// Whether this slot hosts the selection's compiled or declared manipulator.
     pub(crate) fn wants_manipulator(self) -> bool {
         matches!(self, Self::PushPull | Self::Fillet)
+    }
+
+    /// How many tools the slot hosts.
+    ///
+    /// Slot 1 and Slot 3 hold a pair, Inspect holds its three scopes, and Push/Pull is
+    /// one verb. The bar shows a caret (and `Shift` a list) only where there is more than
+    /// one to choose.
+    pub(crate) fn tool_count(self) -> usize {
+        match self {
+            Self::Move | Self::Fillet => 2,
+            Self::Inspect => 3,
+            Self::PushPull => 1,
+        }
     }
 
     /// The slots in bar order. Inspect comes last, after the three hands.
@@ -345,74 +375,237 @@ impl Shell {
         cx.notify();
     }
 
-    /// The user's activation of a loadout slot (`0`–`3` or the bottom-left bar).
+    /// The tools a Modify-hand slot hosts, in cycle order, as the bar names them.
     ///
-    /// Slot 1 hosts **both** hands, so pressing its key while it is equipped toggles
-    /// **Move ⇄ Rotate**. Slot 3 hosts **both** dress-ups for the same reason: pressing
-    /// `3` while it is equipped toggles **Fillet ⇄ Chamfer**, and the bar's label, icon
-    /// and the scrubber the factory builds all follow. Inspect is its own slot (`4`): it
-    /// keeps the selection, but drops the handles and the numeric surface. A switch to
-    /// another slot, and the first press from one, go through
-    /// [`set_loadout_slot`](Self::set_loadout_slot).
+    /// Slot 1 hosts the translate arrows **and** the rotate rings, Slot 3 the fillet and
+    /// the chamfer, and Slot 4 the three inspect scopes; Slot 2 has one tool. This list
+    /// is the one table three gestures read: a repeated digit steps through it,
+    /// `Shift`+digit picks from it, and the bar's label (and the slot's dropdown) names
+    /// the tool the slot is holding.
+    pub(crate) fn slot_tool_labels(&self, slot: Slot) -> Vec<&'static str> {
+        match slot {
+            Slot::Move => vec![
+                Slot::Move.label_for(GizmoMode::Translate, self.loadout.dress_up()),
+                Slot::Move.label_for(GizmoMode::Rotate, self.loadout.dress_up()),
+            ],
+            Slot::Fillet => vec![
+                Slot::Fillet.label_for(self.gizmo_mode, DressUpKind::Fillet),
+                Slot::Fillet.label_for(self.gizmo_mode, DressUpKind::Chamfer),
+            ],
+            Slot::PushPull => vec![Slot::PushPull.label_for(self.gizmo_mode, self.loadout.dress_up())],
+            Slot::Inspect => INSPECT_SCOPES
+                .iter()
+                .map(|scope| scope.inspect_label())
+                .collect(),
+        }
+    }
+
+    /// Which of [`slot_tool_labels`](Self::slot_tool_labels) the slot currently holds.
+    pub(crate) fn slot_tool_index(&self, slot: Slot) -> Option<usize> {
+        match slot {
+            Slot::Move => Some(usize::from(self.gizmo_mode == GizmoMode::Rotate)),
+            Slot::Fillet => Some(usize::from(self.loadout.dress_up() == DressUpKind::Chamfer)),
+            Slot::PushPull => Some(0),
+            Slot::Inspect => Some(
+                INSPECT_SCOPES
+                    .iter()
+                    .position(|scope| *scope == self.loadout.filter())
+                    .unwrap_or(0),
+            ),
+        }
+    }
+
+    /// Arm tool `index` of `slot`, equipping the slot when another one owns the canvas.
     ///
-    /// A pending move or rotation blocks all of it: the context gate refuses the
-    /// change until the user finishes with `✓`/`✗`.
-    pub(crate) fn activate_loadout_slot(&mut self, slot: Slot, cx: &mut Context<Self>) {
+    /// This is the **one** way to pick a tool inside a slot: the bar's segments,
+    /// `Shift`+digit and the held-key list all come through here, so the three can never
+    /// disagree about what `Move` or `Chamfer` means. The tool is chosen *before* the
+    /// slot is equipped, so the slot's own status line names the tool it will hold.
+    ///
+    /// A pending move or rotation and a creation tool that has placed something refuse
+    /// the change (the gate and the hand transition report why); the stored value is
+    /// untouched.
+    pub(crate) fn activate_slot_tool(
+        &mut self,
+        slot: Slot,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if index >= self.slot_tool_labels(slot).len() {
+            return false;
+        }
         if self.gate(Action::SwitchHand, cx) {
-            return;
+            return true;
         }
-        // The Add hand owns the canvas while a creation tool runs, so a press on this bar
-        // is also the request to take the canvas back. One transition decides it, before
-        // the same-slot toggles below (they re-arm, which a running tool would ignore).
         if !self.yield_to_modify_hand(cx) {
-            return;
+            return true;
         }
-        if slot == Slot::Inspect && self.loadout.slot() == slot {
-            // Equipping Inspect again is a no-op, but it re-affirms the status.
-            self.set_tool_status("inspect");
-            cx.notify();
-            return;
-        }
-        if slot == Slot::Move && self.loadout.slot() == slot {
-            if self.gizmo_mode == GizmoMode::Translate {
-                self.set_gizmo_mode("rotate", cx);
-                self.set_tool_status("Rotate");
-            } else {
-                self.set_gizmo_mode("translate", cx);
-                self.set_tool_status("Move");
+        let switching = self.loadout.slot() != slot;
+        // Move and Fillet keep their tool in the shell's own state, so it is chosen
+        // *before* the slot is equipped — the slot's status then names the tool it will
+        // hold. Inspect's tool **is** the pick scope, and equipping the slot presets that
+        // scope to Body, so it is applied after the equipping instead.
+        match slot {
+            Slot::Move => self.set_gizmo_mode(if index == 0 { "translate" } else { "rotate" }, cx),
+            Slot::Fillet => {
+                let dress_up = if index == 0 {
+                    DressUpKind::Fillet
+                } else {
+                    DressUpKind::Chamfer
+                };
+                self.loadout.set_dress_up(dress_up);
             }
-            cx.notify();
-            return;
+            Slot::PushPull | Slot::Inspect => {}
         }
-        if slot == Slot::Fillet && self.loadout.slot() == slot {
-            // The slot stays put; the dress-up it arms changes. Re-arming rebuilds the
-            // scrubber through the factory, so the handle on screen is the one the
-            // label names — a fillet's one radius or a chamfer's two distances.
-            let dress_up = self.loadout.dress_up().toggled();
-            self.loadout.set_dress_up(dress_up);
+        if switching {
+            // The one transition that also moves the filter, the handles and the status.
+            self.set_loadout_slot(slot, cx);
+        }
+        if slot == Slot::Inspect {
+            // The scope writer names itself (`select: face`) and re-arms the highlight,
+            // which is exactly this tool's effect; an unchanged scope is a no-op.
+            self.set_select_filter(INSPECT_SCOPES[index], cx);
+        } else if !switching {
+            // Same slot: the tool changed under the hand, so re-arm the handle and name it.
             self.rearm_selection(cx);
-            let status = format!(
-                "tool: {}",
-                Slot::Fillet.status_label(self.gizmo_mode, dress_up)
-            );
+            let label = self.slot_tool_labels(slot)[index];
+            let status = format!("tool: {label}");
             self.model.lock().unwrap().note_status(status.clone());
             self.console_line(status, cx);
             cx.notify();
-            return;
         }
-        // Entering Slot 1 from another hand always starts at the arrows: Rotate is a
-        // sub-mode of Move, not a property of the pill. The same-slot branch above is
-        // the only path that arms the rings. Slot 3 likewise always enters as the
-        // dress-up it was left on: switching away and back is not a toggle.
-        if slot == Slot::Move {
-            self.set_gizmo_mode("translate", cx);
-        }
-        self.set_loadout_slot(slot, cx);
+        true
     }
 
-    /// Name the equipped hand in the status line.
-    fn set_tool_status(&mut self, label: &str) {
-        self.model.lock().unwrap().note_status(format!("tool: {label}"));
+    /// The user's activation of a loadout slot (`1`–`4` or the bottom-left bar).
+    ///
+    /// A press on a slot that is **not** the live one equips it with its first tool; a
+    /// press on the slot that already holds the canvas **steps to its next tool**,
+    /// wrapping — `1` walks Move ⇄ Rotate and `3` walks Fillet ⇄ Chamfer, exactly the
+    /// shape the create dock's `5`–`9` already had. A one-tool slot re-affirms its
+    /// status. The transition itself is [`activate_slot_tool`](Self::activate_slot_tool),
+    /// so the bar, the keys and the held-key list share one meaning.
+    pub(crate) fn activate_loadout_slot(&mut self, slot: Slot, cx: &mut Context<Self>) {
+        let index = if self.loadout.slot() == slot {
+            let count = self.slot_tool_labels(slot).len();
+            let current = self.slot_tool_index(slot).unwrap_or(0);
+            (current + 1) % count
+        } else {
+            0
+        };
+        self.activate_slot_tool(slot, index, cx);
+    }
+
+    /// `Shift` held: show the tools of whichever hand owns the canvas.
+    ///
+    /// The Add hand's list is its pill's flyout (the existing peek); the Modify hand's
+    /// is a short numbered list of the live slot's tools, anchored like every other
+    /// popover. Both are the same promise: holding the key shows what `Shift`+digit
+    /// would pick.
+    pub(crate) fn peek_slot_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_hand().is_add() {
+            self.peek_creation_flyout(window, cx);
+        } else {
+            self.peek_hand_tools(window, cx);
+        }
+    }
+
+    /// Show the live slot's tools while `Shift` is held.
+    ///
+    /// Only a slot with more than one tool opens a list — a one-tool slot has nothing to
+    /// show, and the bar already names it. The armed triad is deliberately **not** a
+    /// reason to stand down here: `Shift`+drag is the plane drag, but the list is a
+    /// read-only overlay that does not take the press, and seeing `1 Move / 2 Rotate` is
+    /// the point of holding the key. A pending value or a focused field still stands
+    /// down, because there `Shift` has work to do (`Shift`+`Tab`, a capital).
+    pub(crate) fn peek_hand_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modify_peek || self.popover_open("slot-tools") || self.popover_open("create") {
+            return;
+        }
+        if self.modal_open()
+            || self.settings_card.is_some()
+            || self.wheel.read(cx).is_open()
+            || self.typing_focused(window, cx)
+        {
+            return;
+        }
+        if self.move_is_pending(cx)
+            || self.pending_interaction.is_some()
+            || self.has_tool_fields()
+        {
+            return;
+        }
+        let slot = self.loadout.slot();
+        if self.slot_tool_labels(slot).len() < 2 {
+            return;
+        }
+        let anchor = self.last_pointer.unwrap_or_else(|| {
+            let bounds = window.bounds();
+            point(bounds.center().x, bounds.bottom() - px(72.))
+        });
+        self.set_popover_anchor(anchor);
+        self.modify_peek = true;
+        self.open_popover("slot-tools", cx);
+    }
+
+    /// Give the peek back (`Shift` released): close only what the peek opened.
+    pub(crate) fn end_slot_peek(&mut self, cx: &mut Context<Self>) {
+        let modify = std::mem::take(&mut self.modify_peek);
+        let creation = std::mem::take(&mut self.creation_peek);
+        if modify && self.popover_open("slot-tools") {
+            self.close_popover(cx);
+        }
+        if creation && self.popover_open("create") {
+            self.close_popover(cx);
+        }
+    }
+
+    /// The bar's caret: open the live slot's tool list (`slot-tools`).
+    ///
+    /// The list is the one `Shift` shows and `Shift`+digit picks from; the caret is the
+    /// pointer's way to the same choice. A caret-opened list belongs to the user, so
+    /// releasing `Shift` never closes it (only the peek does that).
+    pub(crate) fn open_slot_tools(&mut self, cx: &mut Context<Self>) {
+        let slot = self.loadout.slot();
+        if slot.tool_count() < 2 {
+            return;
+        }
+        self.modify_peek = false;
+        self.open_popover("slot-tools", cx);
+    }
+
+    /// `1`–`n` while the held-key list is open: arm that tool of the live slot.
+    pub(crate) fn select_slot_tool_row(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
+        if !self.popover_open("slot-tools") {
+            return false;
+        }
+        let slot = self.loadout.slot();
+        if index >= self.slot_tool_labels(slot).len() {
+            return false;
+        }
+        // The pick spends the peek: a row is the same gesture as `Shift`+digit, and the
+        // list must not reopen until the key is released and held again.
+        self.modify_peek = false;
+        self.close_popover(cx);
+        self.activate_slot_tool(slot, index, cx);
+        true
+    }
+
+    /// Pick tool `index` of the slot that owns the canvas (`Shift`+digit).
+    ///
+    /// The Add hand's tools are its pill's flyout, and the `Shift` peek owns their digits
+    /// while it is open, so only the Modify hand reaches here. A digit past the slot's
+    /// list is not ours, which lets it fall through to the plain slot keys.
+    pub(crate) fn select_current_slot_tool(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
+        if self.active_hand().is_add() {
+            return false;
+        }
+        let slot = self.loadout.slot();
+        if index >= self.slot_tool_labels(slot).len() {
+            return false;
+        }
+        self.activate_slot_tool(slot, index, cx);
+        true
     }
 
     /// Push the active topology filter to the viewport's picker.

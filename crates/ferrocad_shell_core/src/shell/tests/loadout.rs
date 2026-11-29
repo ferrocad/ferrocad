@@ -379,6 +379,180 @@ fn the_loadout_bar_renders_and_equips_a_slot(cx: &mut TestAppContext) {
     );
 }
 
+/// A repeated digit walks the slot's tools and `Shift`+digit picks one by position; the
+/// bar names only the tool the slot holds, like every other slot.
+#[gpui::test]
+fn a_repeated_digit_walks_the_slot_and_shift_picks_one(cx: &mut TestAppContext) {
+    let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut cx, shell, _model) = armed_window(cx);
+    draw(&mut cx);
+    let mode = |cx: &VisualTestContext| shell.read_with(cx, |shell, _| shell.gizmo_mode);
+
+    // The bar names one tool (there is nothing to see through `debug_bounds`, so the
+    // text is covered by `slot_labels_name_the_hand_they_equip`); the pill's caret
+    // opens the pair.
+    assert!(
+        cx.debug_bounds("loadout-1-caret").is_some(),
+        "the live slot carries its dropdown"
+    );
+
+    // `1` steps forward through the list and wraps.
+    assert_eq!(mode(&cx), GizmoMode::Translate);
+    press_root(&mut cx, &shell, "1");
+    assert_eq!(mode(&cx), GizmoMode::Rotate);
+    press_root(&mut cx, &shell, "1");
+    assert_eq!(mode(&cx), GizmoMode::Translate, "the slot's list wraps");
+
+    // `Shift`+digit picks the tool of the **live slot** instead of stepping it.
+    press_root(&mut cx, &shell, "shift-2");
+    assert_eq!(mode(&cx), GizmoMode::Rotate, "Shift+2 is the second tool");
+    press_root(&mut cx, &shell, "shift-1");
+    assert_eq!(mode(&cx), GizmoMode::Translate, "Shift+1 is the first");
+    // The Linux backend sends `Shift`+`1` as `!` and clears the modifier, so the symbol
+    // is the same press as the base digit. This is the shape the real window sees.
+    press_root(&mut cx, &shell, "!");
+    assert_eq!(mode(&cx), GizmoMode::Translate, "`!` is shifted 1");
+    press_root(&mut cx, &shell, "@");
+    assert_eq!(mode(&cx), GizmoMode::Rotate, "`@` is shifted 2");
+    assert_eq!(
+        shell.read_with(&cx, |shell, _| shell.loadout.slot()),
+        Slot::Move,
+        "picking inside the slot never changes the slot"
+    );
+
+    // A one-tool slot has no second entry, so the shifted digit falls through to the
+    // plain key and re-affirms the slot rather than doing nothing.
+    press_root(&mut cx, &shell, "2");
+    assert_eq!(
+        shell.read_with(&cx, |shell, _| shell.loadout.slot()),
+        Slot::PushPull
+    );
+    press_root(&mut cx, &shell, "shift-2");
+    assert_eq!(
+        shell.read_with(&cx, |shell, _| shell.loadout.slot()),
+        Slot::PushPull,
+        "Shift+2 on a one-tool slot is still slot 2"
+    );
+}
+
+/// Holding `Shift` shows the live slot's tools, and a digit picks one from the list;
+/// `Shift`+digit is the same pick without opening it first.
+#[gpui::test]
+fn shift_shows_the_slots_tools_and_a_digit_picks_one(cx: &mut TestAppContext) {
+    let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut cx, shell, _model) = armed_window(cx);
+    draw(&mut cx);
+
+    cx.simulate_modifiers_change(gpui::Modifiers {
+        shift: true,
+        ..Default::default()
+    });
+    draw(&mut cx);
+    assert!(
+        cx.debug_bounds("slot-tools-popover").is_some(),
+        "the held key shows the slot's list"
+    );
+    assert!(
+        cx.debug_bounds("slot-tools-row-slot-tool-0").is_some(),
+        "the translated tool is listed"
+    );
+    assert!(
+        cx.debug_bounds("slot-tools-row-slot-tool-1").is_some(),
+        "and its rotate sibling"
+    );
+
+    // A digit picks the second tool and gives the list back.
+    press_root(&mut cx, &shell, "2");
+    assert_eq!(
+        shell.read_with(&cx, |shell, _| shell.gizmo_mode),
+        GizmoMode::Rotate,
+        "the row's key arms the tool"
+    );
+    assert!(
+        cx.debug_bounds("slot-tools-popover").is_none(),
+        "the list closes on the pick"
+    );
+
+    // The pick spent the peek: letting go and holding it again shows the list once
+    // more, and letting go closes it.
+    cx.simulate_modifiers_change(gpui::Modifiers::default());
+    draw(&mut cx);
+    assert!(cx.debug_bounds("slot-tools-popover").is_none());
+    cx.simulate_modifiers_change(gpui::Modifiers {
+        shift: true,
+        ..Default::default()
+    });
+    draw(&mut cx);
+    assert!(cx.debug_bounds("slot-tools-popover").is_some());
+    cx.simulate_modifiers_change(gpui::Modifiers::default());
+    draw(&mut cx);
+    assert!(
+        cx.debug_bounds("slot-tools-popover").is_none(),
+        "letting go closes what the peek opened"
+    );
+}
+
+/// Inspect is a **three-tool slot**: `4` steps `Inspect Body → Face → Edge`, and
+/// `Shift`+`1`/`2`/`3` picks one directly. The form names the current target.
+#[gpui::test]
+fn inspect_steps_its_three_scopes_and_shows_the_target(cx: &mut TestAppContext) {
+    let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut cx, shell, _model) = armed_window(cx);
+    draw(&mut cx);
+    let filter = |cx: &VisualTestContext| shell.read_with(cx, |shell, _| shell.loadout.filter());
+
+    press_root(&mut cx, &shell, "4");
+    draw(&mut cx);
+    assert_eq!(filter(&cx), SelectFilter::Body, "entering Inspect starts on Body");
+    assert!(
+        cx.debug_bounds("inspect-target").is_some(),
+        "the form names the selected object"
+    );
+
+    // A repeated digit walks the three tools and wraps.
+    press_root(&mut cx, &shell, "4");
+    draw(&mut cx);
+    assert_eq!(filter(&cx), SelectFilter::Face);
+    press_root(&mut cx, &shell, "4");
+    draw(&mut cx);
+    assert_eq!(filter(&cx), SelectFilter::Edge);
+    press_root(&mut cx, &shell, "4");
+    draw(&mut cx);
+    assert_eq!(filter(&cx), SelectFilter::Body, "the scopes wrap");
+
+    // `Shift`+digit picks one without stepping.
+    press_root(&mut cx, &shell, "shift-3");
+    draw(&mut cx);
+    assert_eq!(filter(&cx), SelectFilter::Edge, "Shift+3 is the third scope");
+    press_root(&mut cx, &shell, "shift-1");
+    draw(&mut cx);
+    assert_eq!(filter(&cx), SelectFilter::Body, "Shift+1 is the first");
+    // The platform's shifted symbols address the same three.
+    press_root(&mut cx, &shell, "@");
+    draw(&mut cx);
+    assert_eq!(filter(&cx), SelectFilter::Face, "`@` is shifted 2");
+
+    // The slot's dropdown lists the three and marks the live one.
+    press_root(&mut cx, &shell, "1");
+    draw(&mut cx);
+    press_root(&mut cx, &shell, "4");
+    draw(&mut cx);
+    assert!(
+        cx.debug_bounds("loadout-4-caret").is_some(),
+        "the live Inspect pill carries its dropdown"
+    );
+    click_at(&mut cx, "loadout-4-caret");
+    draw(&mut cx);
+    assert!(
+        cx.debug_bounds("slot-tools-row-slot-tool-2").is_some(),
+        "the list offers all three scopes"
+    );
+    click_at(&mut cx, "slot-tools-row-slot-tool-2");
+    draw(&mut cx);
+    assert_eq!(filter(&cx), SelectFilter::Edge, "the row arms its scope");
+    assert!(cx.debug_bounds("slot-tools-popover").is_none());
+}
+
 /// Inspect docks a Body/Face/Edge scope switcher above the loadout bar. It is a second
 /// view of the same `Select ▾` store, and it leaves with the hand.
 #[gpui::test]

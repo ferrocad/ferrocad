@@ -44,8 +44,10 @@ bottom-left above the loadout. It reads the translation in the current frame:
   active workplane. The same switch orients the triad's arrows.
 - `ΔX`, `ΔY` and `ΔZ` are offsets by default. The `Δ` switch (or `=`) shows absolute
   coordinates instead, so typing `0` in `X` can snap the pivot onto the YZ plane.
-- The fields follow the triad and the measuring tape live. `Tab` focuses the field for
-  the axis you last dragged; a digit starts typing in the remembered field.
+- The fields follow the triad and the measuring tape live. `Tab` (or `Shift`+`Tab`)
+  cycles them, starting at the axis you last dragged. While the row is **resting** its
+  digits belong to the loadout, so typing a value begins with `Tab`, a click in the
+  field, or `-`/`.`; once a field has the caret its digits are its own.
 
 A typed value is still one ordinary move: `Enter` (or the form's `✓`) commits it as one
 undo step; `Esc` (or `✗`) rolls it back without spending an undo entry. A release after

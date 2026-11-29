@@ -1166,8 +1166,9 @@ numbers and typing is never rewritten under the caret.
 - It docks in the same column as the Move form (`manipulator_fields_bar`), above the
   loadout, and appears as soon as the handle is armed — a distance can be entered with no
   drag at all.
-- `Tab` opens a field, `Enter` applies, `Esc` rolls back, and a **non-slot** digit seeds
-  the first field; `0`–`3` still switch hands, exactly as beside the Move form.
+- `Tab`/`Shift`+`Tab` cycle the fields, `Enter` applies, `Esc` rolls back, and `-`/`.`
+  seeds the first field; a digit switches hands while the row is resting, exactly as
+  beside the Move form.
 - A typed value goes `set_values` → `pending_commit` → `hold_interaction`, so the status
   line, the `✗`/`✓` pair and the ghost all describe the typed number.
 

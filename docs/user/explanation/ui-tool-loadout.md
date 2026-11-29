@@ -59,12 +59,16 @@ feature's kind, so re-opening it edits it rather than stacking a second dress-up
 | `1` | **Move** / **Rotate** | moves or rotates the selected body with the transform triad | Body |
 | `2` | **Push/Pull** | extrudes or pockets the face under the pointer | Face |
 | `3` | **Fillet** / **Chamfer** | rounds or bevels the edge under the pointer; `3` again toggles which | Edge |
-| `4` | **Inspect** | selects and inspects; no handles appear, and the highlighted scope follows the pointer | Body |
+| `4` | **Inspect Body / Face / Edge** | selects and inspects; no handles appear, and the highlighted scope follows the pointer. The slot holds its three scopes as three tools: `4` steps them, `Shift`+`1`–`3` picks one | Body |
 
-The bar always lists all four slots. Push/Pull and Fillet do something where the edition
-supplies the matching manipulator (the Part workbench does); Move and Inspect are always
-available. Inspect is its own selection hand, not a paused Move: it shows no handles and
-adds no numeric surface.
+The bar always lists all four slots, each naming the **one tool it is holding** (`1 Move`
+or `1 Rotate`, `3 Fillet` or `3 Chamfer`, `4 Inspect Body`). A slot with more than one tool
+carries a `▾` on its live pill that opens the slot's tools, and the digit that owns the
+slot steps through them; `Shift`+digit picks one by position. Push/Pull and Fillet do
+something where the edition supplies the matching manipulator (the Part workbench does);
+Move and Inspect are always available. Inspect is its own selection hand, not a paused
+Move: it shows no handles and adds no numeric surface, and its form above the bar names
+the object the current selection holds (`nothing selected` when there is none).
 
 ## The Add hand
 
@@ -118,11 +122,15 @@ skipped rather than selected.
   pill without moving the pointer. A row that needs a selection says so instead (for
   example `select at least 2 profiles` for Loft). The caret reads `^` while a pill's list
   is open.
-- **Hold `Shift`** to peek that list: the equipped pill's menu appears while the key is
-  held and disappears when you let go, so you can look before you leap without a click —
-  including while a drawing tool is armed, which is how you hop to another pill. It stays
-  out of the way when `Shift` is busy elsewhere (dragging a handle, editing a number,
-  typing in a field), and it never closes a list you opened yourself.
+- **Hold `Shift`** to see the tools of the loadout you are holding: a creation pill's
+  menu appears while the key is held (that is how you look before you hop to another
+  tool), and a hand slot lists its own tools — `1 Move`, `2 Rotate` — with the live one
+  marked. Letting go gives the list back, and it stays out of the way when `Shift` is
+  busy elsewhere (editing a number, typing in a field). A list you opened yourself with a
+  caret is never closed by the key.
+- **`Shift` + a digit** picks that tool of the held loadout without opening the list, and
+  a plain digit on the slot you already hold steps to the slot's next tool: `1` walks
+  Move ⇄ Rotate, `3` walks Fillet ⇄ Chamfer, and `5`–`9` walk their category.
 
 Each hand has its own page: [Move](ui-move.md), [Rotate](ui-rotate.md), [Extrude](ui-extrude.md)
 and [Fillet](ui-fillet.md).

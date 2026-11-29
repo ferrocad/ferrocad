@@ -222,6 +222,41 @@ fn palette_filtered<'a>(commands: &'a [CommandInfo], query: &str) -> Vec<&'a Com
 /// `Tab` opens the HUD with no typed character; a numeric key (`0-9`, `-`, `.`)
 /// opens it and the character is inserted into the focused field. Chorded keys and
 /// shifted symbols are not escalation: they belong to the shortcut/typing path.
+/// The number a **shifted** digit press addresses, if any.
+///
+/// The platform reports `Shift`+`1` as the character the layout prints on that key
+/// (`!`) *and clears the `shift` flag for symbols* — the Linux backend's convention, so
+/// a binding can say `ctrl-!` — which means `modifiers.shift` and the base digit are both
+/// gone by the time the shell sees the key. The shifted digit is therefore read from the
+/// character itself; a backend (or the test harness) that keeps the base digit and the
+/// modifier is handled by the fallback.
+fn shifted_digit(event: &KeyDownEvent) -> Option<usize> {
+    let key = event.keystroke.key.as_str();
+    let mut chars = key.chars();
+    if let (Some(symbol), None) = (chars.next(), chars.next()) {
+        let digit = match symbol {
+            '!' => 1,
+            '@' => 2,
+            '#' => 3,
+            '$' => 4,
+            '%' => 5,
+            '^' => 6,
+            '&' => 7,
+            '*' => 8,
+            '(' => 9,
+            ')' => 0,
+            _ => 10,
+        };
+        if digit <= 9 {
+            return Some(digit);
+        }
+    }
+    if !event.keystroke.modifiers.shift {
+        return None;
+    }
+    key.parse::<usize>().ok().filter(|digit| (1..=9).contains(digit))
+}
+
 fn escalation_key(event: &KeyDownEvent) -> Option<Option<char>> {
     let modifiers = &event.keystroke.modifiers;
     if modifiers.control || modifiers.alt || modifiers.platform {
@@ -529,6 +564,9 @@ pub struct Shell {
     /// because the user opened it (the caret or a press). The peek owns only what it
     /// opened: releasing the key closes the flyout it borrowed, and never one the user
     /// asked for. See `Shell::peek_creation_flyout`.
+    /// The held-`Shift` peek that is open: a creation pill's flyout (`create`) or the
+    /// live hand slot's tool list (`slot-tools`).
+    modify_peek: bool,
     creation_peek: bool,
     /// The grid's provider and spacing, read once when its popover opens (T4).
     /// `None` until the first open, or after a settings edit invalidates it.
@@ -1271,6 +1309,7 @@ impl Shell {
             root_focus: cx.focus_handle(),
             open_popover: None,
             popover_anchor: None,
+            modify_peek: false,
             creation_peek: false,
             grid_summary: None,
             axis_summary: None,
@@ -1563,10 +1602,15 @@ impl Shell {
                     return true;
                 }
                 _ => {
+                    // The row's caret is the shell's own edit state (`tool_field`), not a
+                    // focus handle: while it is in a box, every digit is that box's. A
+                    // **resting** row hands the digits to the loadout, and only `-`/`.`
+                    // (which name no slot) open the first field.
                     if !event.keystroke.modifiers.control
                         && !event.keystroke.modifiers.alt
                         && !event.keystroke.modifiers.platform
                         && let Some(Some(typed)) = escalation_key(event)
+                        && (self.tool_field.is_some() || matches!(typed, '-' | '.'))
                         && self.type_into_tool_field(typed, cx)
                     {
                         return true;
@@ -1587,10 +1631,10 @@ impl Shell {
         }
         // The Move HUD owns two keys while a field is **not** focused: `Enter` accepts
         // it and `Tab` opens a field on the remembered drag axis. Everything else — in
-        // particular `0`–`3` — belongs to the viewport and the loadout: the fields
-        // are visible but resting, so a digit equips a slot rather than starting a
-        // number. Once a field has focus its own handlers take the digits and `Enter`,
-        // and `Tab` bubbles to the HUD panel to cycle the next field.
+        // particular `1`–`4` and `Shift`+digit — belongs to the viewport and the loadout:
+        // the fields are visible but resting, so a digit switches tools rather than
+        // starting a number. Once a field has focus its own handlers take the digits and
+        // `Enter`, and `Tab` bubbles to the HUD panel to cycle the next field.
         if !editing && self.move_pill_open() {
             match event.keystroke.key.as_str() {
                 "enter" => {
@@ -1602,12 +1646,12 @@ impl Shell {
                     return true;
                 }
                 _ => {
-                    // `1`–`4` are the loadout hotkeys (handled just below), so
-                    // only the other numeric keys start a number here. `-` and `.`
-                    // are never slot keys and always open the remembered field.
-                    let slot_digit = Slot::from_key(&event.keystroke.key).is_some();
-                    if !slot_digit
-                        && let Some(Some(typed)) = escalation_key(event)
+                    // The form is **open but out of focus**: the digits switch tools,
+                    // exactly as they do with no form on screen. Only `-` and `.` — which
+                    // name no slot — start a number in the remembered field; a value is
+                    // otherwise typed after `Tab` or a click puts the caret in a field.
+                    if let Some(Some(typed)) = escalation_key(event)
+                        && matches!(typed, '-' | '.')
                         && self.type_into_move_field(typed, window, cx)
                     {
                         return true;
@@ -1615,26 +1659,54 @@ impl Shell {
                 }
             }
         }
-        // The manipulator's numeric row owns the same keys as the Move form: `Tab` opens
-        // a field and a **non-slot** digit starts a number. The slot digits stay with the
-        // loadout (`2` equips Push/Pull even with the row visible), exactly as they do
-        // beside the Move form.
+        // The manipulator's numeric row owns the same keys as the Move form: `Tab` cycles
+        // its fields, and while it is resting the digits stay with the loadout (`2`
+        // equips Push/Pull even with the row visible), exactly as beside the Move form.
         if !editing && self.manipulator_form_open() {
             match event.keystroke.key.as_str() {
                 "tab" => {
-                    self.focus_manipulator_field(0, window, cx);
+                    self.cycle_manipulator_focus(event.keystroke.modifiers.shift, window, cx);
                     return true;
                 }
                 _ => {
-                    let slot_digit = Slot::from_key(&event.keystroke.key).is_some();
-                    if !slot_digit
-                        && let Some(Some(typed)) = escalation_key(event)
+                    // Same resting rule as Move and the completion row: digits switch
+                    // tools, and only `-`/`.` open the remembered field.
+                    if let Some(Some(typed)) = escalation_key(event)
+                        && matches!(typed, '-' | '.')
                         && self.type_into_manipulator_field(typed, window, cx)
                     {
                         return true;
                     }
                 }
             }
+        }
+        // The held-key list owns the digits while it is open, exactly as a pill's flyout
+        // does: `1`–`n` arm that tool of the live slot.
+        if !editing
+            && !event.keystroke.modifiers.control
+            && !event.keystroke.modifiers.alt
+            && !event.keystroke.modifiers.platform
+            && let Some(row) = event.keystroke.key.parse::<usize>().ok()
+            && (1..=crate::chrome::CREATION_ROW_KEYS).contains(&row)
+            && self.select_slot_tool_row(row - 1, cx)
+        {
+            return true;
+        }
+        // `Shift`+digit picks the tool **inside** the slot that owns the canvas — the
+        // list the held key shows — instead of switching slots. It runs before the plain
+        // slot keys, so `Shift`+`2` on Slot 1 is Rotate rather than Push/Pull. A digit
+        // past the slot's own list is not ours and falls through.
+        if !editing
+            && !self.modal_open()
+            && !self.wheel.read(cx).is_open()
+            && !event.keystroke.modifiers.control
+            && !event.keystroke.modifiers.alt
+            && !event.keystroke.modifiers.platform
+            && let Some(row) = shifted_digit(event)
+            && (1..=crate::chrome::CREATION_ROW_KEYS).contains(&row)
+            && self.select_current_slot_tool(row - 1, cx)
+        {
+            return true;
         }
         // The loadout slots: `1`–`4` equip Move / Push-Pull / Fillet / Inspect. They sit
         // above the gizmo escalation below, so `2` on an armed triad equips the face
@@ -1728,6 +1800,13 @@ impl Shell {
             // A session pivot is a pending re-pivot: Esc drops it and rebuilds the
             // triad at the object origin.
             if self.clear_user_origin(cx) {
+                return true;
+            }
+            // A **clean** form is still a surface: the next `Esc` closes it instead of
+            // waiting for the selection to change. A dirty form was rolled back above, so
+            // this never spends a value.
+            if self.move_hud.is_some() && !cancel_dialog {
+                self.close_move_hud(cx);
                 return true;
             }
             // At rest, Esc clears the selection: the form, the triad and the ruler go
@@ -2422,7 +2501,11 @@ impl Render for Shell {
                     .child(move_fields_bar(self, cx))
                     .child(manipulator_fields_bar(self, cx))
                     .when(inspect_visible, |el| {
-                        el.child(crate::chrome::inspect_bar(self.loadout, cx))
+                        el.child(crate::chrome::inspect_bar(
+                            self.loadout,
+                            &model.selection,
+                            cx,
+                        ))
                     })
                     .when(begun.is_some(), |el| {
                         el.child(match begun {
@@ -2456,6 +2539,7 @@ impl Render for Shell {
                             // A pending move parks the bar: the hand cannot change until
                             // the user finishes it with `✗`/`✓`.
                             self.move_is_pending(cx),
+                            self.popover_open("slot-tools"),
                             cx,
                         ));
                         if let Some(strip) = crate::chrome::create_dock(
@@ -2500,7 +2584,15 @@ impl Render for Shell {
             )
             // The creation flyout is a canvas overlay like the wheel: the pills it hangs
             // from live in the bottom-left row now, and the panel is placed by the press.
-            .child(if self.popover_open("create") {
+            .child(if self.popover_open("slot-tools") {
+                let slot = self.loadout.slot();
+                crate::chrome::slot_tools_overlay(
+                    self.slot_tool_labels(slot),
+                    self.slot_tool_index(slot).unwrap_or(0),
+                    self.popover_anchor,
+                    cx,
+                )
+            } else if self.popover_open("create") {
                 crate::chrome::creation_flyout_overlay(
                     &model,
                     &self.creation,
@@ -2560,9 +2652,9 @@ impl Render for Shell {
             .on_modifiers_changed(cx.listener(
                 |this, event: &ModifiersChangedEvent, window, cx| {
                     if event.modifiers.shift {
-                        this.peek_creation_flyout(window, cx);
+                        this.peek_slot_tools(window, cx);
                     } else {
-                        this.end_creation_peek(cx);
+                        this.end_slot_peek(cx);
                     }
                 },
             ))

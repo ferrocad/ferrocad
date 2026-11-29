@@ -68,7 +68,7 @@ toggle, and the globals hold only `Undo`/`Redo`/`Save`/`Fit`/Search, so it never
 gains a list of tools. Each pill reads
 `<key> ⊕ <Category>: <Tool> ▾` and remembers its category's tool; its left half is the
 **slot**, the same gesture as its key. The keys are the **one digit space both hands
-share**: `0`–`3` equip the Modify hand's slots and `5`–`9` are the Add hand's pills at
+share**: `1`–`4` equip the Modify hand's slots and `5`–`9` are the Add hand's pills at
 those positions (`5` Sketch, `6` Solid, `7` Surface, `8` Text, `9` Mesh). `4` stays
 unbound: it is the gap between the two runs.
 
@@ -374,7 +374,7 @@ tool ran were:
 pub(crate) enum Hand { Modify, Add }   // Add ⟺ a creation tool is running
 ```
 
-- **One transition.** Every path that equips a Modify slot — the bar's click, the `0`–`3`
+- **One transition.** Every path that equips a Modify slot — the bar's click, the `1`–`4`
   keys, the wheel's `Move`/`Rotate`, the palette, a workbench command — goes through
   `Shell::yield_to_modify_hand`, which is the *only* place the Add hand is stood down.
   It **ends a tool that has placed nothing** (`chrome::tool_has_begun` false: the switch is

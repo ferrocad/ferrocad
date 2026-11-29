@@ -1028,6 +1028,7 @@ pub(crate) fn loadout_bar(
     mode: GizmoMode,
     hand: Hand,
     blocked: bool,
+    tools_open: bool,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let mut panel = div()
@@ -1055,9 +1056,14 @@ pub(crate) fn loadout_bar(
         // and the label stay, so the parked hand is still legible.
         let active = hand.is_modify() && loadout.slot() == slot;
         let key = slot.key();
-        let mut button = div()
-            .id(SharedString::from(format!("loadout-{key}")))
-            .debug_selector(move || format!("loadout-{key}"))
+        // The pill's **body** is the slot's own press: it equips the slot, or steps to
+        // the slot's next tool when the canvas already holds it.
+        let mut body = div()
+            .id(SharedString::from(format!("loadout-{key}-body")))
+            .debug_selector({
+                let key = key;
+                move || format!("loadout-{key}-body")
+            })
             .flex()
             .flex_row()
             .items_center()
@@ -1066,7 +1072,6 @@ pub(crate) fn loadout_bar(
             .py_1()
             .rounded_sm()
             .text_color(rgb(if active { CHROME_ACTIVE } else { FG }))
-            .when(active, |el| el.bg(rgba(CHROME_ACTIVE_BG)))
             .child(div().text_color(rgb(MUTED)).child(key))
             .child(
                 div()
@@ -1081,15 +1086,60 @@ pub(crate) fn loadout_bar(
                         )
                         .unwrap_or_else(|| div().into_any_element()),
                     ),
-            )
-            .child(slot.label_for(mode, dress_up));
+            );
+        // One label per slot: the tool the slot is holding (`Move` or `Rotate`, `Fillet`
+        // or `Chamfer`, `Inspect Body`). The rest of the slot's tools live in its
+        // dropdown — the caret on the live pill, or `Shift` — exactly as a creation
+        // pill's category does.
+        body = body.child(slot.label_for(mode, dress_up));
         if !blocked {
-            button = button
+            body = body
                 .cursor_pointer()
                 .hover(|style| style.bg(rgba(ROW_HOVER)))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     this.activate_loadout_slot(slot, cx);
                 }));
+        }
+        let mut button = div()
+            .id(SharedString::from(format!("loadout-{key}")))
+            .debug_selector(move || format!("loadout-{key}"))
+            .flex()
+            .flex_row()
+            .items_center()
+            .rounded_sm()
+            .when(active, |el| el.bg(rgba(CHROME_ACTIVE_BG)))
+            .child(body);
+        // The **live** slot's caret opens its tool list. Only the live slot has a list
+        // to show (the bar holds one hand), so only it carries the caret — the pointer's
+        // twin of holding `Shift`.
+        if active && slot.tool_count() > 1 && !blocked {
+            button = button.child(
+                div()
+                    .id(SharedString::from(format!("loadout-{key}-caret")))
+                    .debug_selector({
+                        let key = key;
+                        move || format!("loadout-{key}-caret")
+                    })
+                    .px_1()
+                    .py_1()
+                    .rounded_sm()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgba(ROW_HOVER)))
+                    // `^` while the list is open: the caret names the state of the list
+                    // it owns, not the direction of a drop-down.
+                    .child(if tools_open { "^" } else { "▾" })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _window, _cx| {
+                            this.set_popover_anchor(event.position);
+                        }),
+                    )
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        this.open_slot_tools(cx);
+                    })),
+            );
         }
         panel = panel.child(button);
     }
@@ -1097,14 +1147,20 @@ pub(crate) fn loadout_bar(
     panel
 }
 
-/// The Inspect hand's scope switcher: `Body | Face | Edge`, docked directly above the
-/// loadout bar.
+/// The Inspect hand's form: the current target and `Body | Face | Edge`, docked
+/// directly above the loadout bar.
 ///
-/// It is a second view of the same [`Loadout`] filter the header's `Select ▾` writes,
-/// not a private mode: clicking a segment changes what the next pick reports and what
-/// the stage highlight previews. `Auto` stays a header-only choice, so no segment is
-/// lit while it is active.
-pub(crate) fn inspect_bar(loadout: Loadout, cx: &mut Context<Shell>) -> AnyElement {
+/// The three segments are the slot's **tools** (`4` steps them, `Shift`+`1`–`3` pick
+/// one), and they are a second view of the same [`Loadout`] filter the header's
+/// `Select ▾` writes — not a private mode: clicking a segment changes what the next pick
+/// reports and what the stage highlight previews. `Auto` stays a header-only choice, so
+/// no segment is lit while it is active. The leading readout names what is selected
+/// right now, so Inspect answers "what would a click act on?" without moving the pointer.
+pub(crate) fn inspect_bar(
+    loadout: Loadout,
+    selection: &[crate::selection::SelectionItem],
+    cx: &mut Context<Shell>,
+) -> AnyElement {
     let current = loadout.filter();
     let mut panel = div()
         .id("inspect-bar")
@@ -1120,7 +1176,15 @@ pub(crate) fn inspect_bar(loadout: Loadout, cx: &mut Context<Shell>) -> AnyEleme
         .bg(rgba(DOCK_BG))
         .border_1()
         .border_color(rgba(DOCK_BORDER))
-        .text_xs();
+        .text_xs()
+        .child(
+            div()
+                .debug_selector(|| "inspect-target".to_string())
+                .px_1()
+                .text_color(rgb(MUTED))
+                .child(selection_target(selection)),
+        )
+        .child(div().w(px(1.)).h(px(14.)).bg(rgba(CHROME_LINE)));
 
     // The three scopes that change what a pick reports. `Auto` is the pre-loadout
     // "whatever the pick reports" mode and remains in the header menu.
@@ -1149,6 +1213,26 @@ pub(crate) fn inspect_bar(loadout: Loadout, cx: &mut Context<Shell>) -> AnyEleme
     }
 
     panel.into_any_element()
+}
+
+/// The Inspect form's lead readout: the selection a pick would act on.
+///
+/// One object reads `Box_01` (or `Box_01 · Face3` when a sub-element is selected); a
+/// multi-selection adds `+N`; an empty one says so rather than leaving a blank panel.
+fn selection_target(selection: &[crate::selection::SelectionItem]) -> String {
+    let Some(first) = selection.first() else {
+        return "nothing selected".to_string();
+    };
+    let element = first
+        .elements
+        .first()
+        .map(|element| format!(" · {element}"))
+        .unwrap_or_default();
+    let more = match selection.len() {
+        0 | 1 => String::new(),
+        count => format!(" +{}", count - 1),
+    };
+    format!("{}{element}{more}", first.object)
 }
 
 fn split_button(
@@ -1794,6 +1878,69 @@ pub(crate) fn creation_flyout_overlay(
 ) -> Option<AnyElement> {
     let groups = model.surfaces();
     creation_flyout(&groups.creation, creation, model, anchor, cx)
+}
+
+/// The held-`Shift` list for a hand slot: its tools, numbered, the live one marked.
+///
+/// It is the Modify hand's twin of a pill's flyout, and it is what `Shift`+digit picks
+/// from. A row arms its tool through the same call the bar's pill makes, so the list,
+/// the bar and the keys cannot disagree.
+pub(crate) fn slot_tools_overlay(
+    labels: Vec<&'static str>,
+    active: usize,
+    anchor: Option<Point<Pixels>>,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    if labels.is_empty() {
+        return div().into_any_element();
+    }
+    let rows = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| MenuRow {
+            id: SharedString::from(format!("slot-tool-{index}")),
+            label: (*label).into(),
+            icon: None,
+            enabled: true,
+            // The active tool carries the dot, so the list says which half of the slot
+            // the canvas is holding as well as naming both.
+            checked: index == active,
+            toggle: true,
+            accel: None,
+            key: Some(SharedString::from((index + 1).to_string())),
+            divider_before: false,
+        })
+        .collect::<Vec<_>>();
+    let shell = cx.entity().downgrade();
+    let on_row = move |id: &str, _event: &ClickEvent, _window: &mut Window, cx: &mut App| {
+        let Some(index) = id
+            .strip_prefix("slot-tool-")
+            .and_then(|index| index.parse::<usize>().ok())
+        else {
+            return;
+        };
+        let _ = shell.update(cx, |shell, cx| {
+            shell.select_slot_tool_row(index, cx);
+        });
+    };
+    let shell = cx.entity().downgrade();
+    let on_dismiss = move |_window: &mut Window, cx: &mut App| {
+        let _ = shell.update(cx, |shell, cx| shell.close_popover(cx));
+    };
+    // Above the dock, like the creation flyout: the strip is at the bottom, so the panel
+    // grows upward from the press.
+    let position = anchor
+        .map(|pointer| point(pointer.x, pointer.y - px(34.)))
+        .unwrap_or_else(|| point(px(0.), px(0.)));
+    deferred(
+        anchored()
+            .anchor(Anchor::BottomLeft)
+            .position(position)
+            .snap_to_window_with_margin(px(8.))
+            .child(menu("slot-tools", Vec::new(), rows, on_row, on_dismiss)),
+    )
+    .with_priority(1)
+    .into_any_element()
 }
 
 /// How many tools a category's flyout numbers. A category is a short list, and the top
@@ -2483,6 +2630,27 @@ impl Render for CommandTooltip {
 
 #[cfg(test)]
 mod tests {
+    use crate::selection::SelectionItem;
+
+    /// The Inspect form names what a pick would act on: one object, its sub-element, a
+    /// multi-selection's count, or an honest "nothing selected".
+    #[test]
+    fn the_inspect_target_names_the_selection() {
+        assert_eq!(selection_target(&[]), "nothing selected");
+        assert_eq!(selection_target(&[SelectionItem::new("Box_01")]), "Box_01");
+        assert_eq!(
+            selection_target(&[SelectionItem::with_elements(
+                "Box_01",
+                vec!["Face3".to_string()]
+            )]),
+            "Box_01 · Face3"
+        );
+        assert_eq!(
+            selection_target(&[SelectionItem::new("A"), SelectionItem::new("B")]),
+            "A +1"
+        );
+    }
+
     use super::*;
     use gpui::{Modifiers, TestAppContext, VisualTestContext};
 

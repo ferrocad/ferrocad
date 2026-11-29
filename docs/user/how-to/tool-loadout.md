@@ -97,12 +97,14 @@ filter as `Select ▾`, so the header and the in-context pill can never disagree
 
 | Key | Effect |
 | --- | --- |
-| `1` / `2` / `3` / `4` | equip Move / Push/Pull / Fillet / Inspect; while Slot 1 is active, `1` toggles Move ⇄ Rotate |
-| `Tab` | focus the Move form's field for the axis you last dragged (then cycle); on the rotate form, focus `Δθ` |
-| a digit other than `1`–`4`, `-` or `.` | focus the remembered field and start the number |
+| `1` / `2` / `3` / `4` | equip Move / Push/Pull / Fillet / Inspect; pressing the live slot's digit again steps to its next tool (`1` Move ⇄ Rotate, `3` Fillet ⇄ Chamfer, `4` Inspect Body → Face → Edge) |
+| `Shift` + `1`…`9` | pick that tool inside the slot that owns the canvas — the list `Shift` shows |
+| `Shift` (held) | list the live slot's tools: a hand's `1 Move / 2 Rotate`, or a creation pill's flyout |
+| `Tab` / `Shift`+`Tab` | cycle the fields of the form that is on screen |
+| `-` or `.` | put the keyboard in the remembered field and start the number |
 | `=` | switch the translation form between offsets (`ΔX`) and coordinates (`X`); cycle the rotate rings (`WLD` → `LOC` → `WP`) when no rotation is pending |
 | `Enter` | commit the pending move, or accept an open dialog |
-| `Esc` | roll back the pending move; at rest, clear the selection; or close the open surface |
+| `Esc` | roll back the pending move, drop the pivot, close the form, then clear the selection |
 | `Space` | open the object-verb wheel |
 
 With **Move** equipped and something selected, the coordinates are always on screen: a
@@ -113,11 +115,12 @@ the triad (it stays away from the arrows and the measuring tape); `✓` is accen
 number) and hides while you are dragging: at rest there is nothing to finish, and the
 3-D ruler is not drawn either.
 The fields start **unfocused**: their numbers follow the triad and the 3-D measuring
-tape live, but `1`–`4` still equip tools. `Tab` — or a digit other than `1`–`4`,
-`-`, `.`, a click in a field, or a click on a ruler tag — puts the keyboard in
-a field. Once a field is focused its digits belong to it. `✓`/`Enter` commits and
-resets the fields; `✗`/`Esc` rolls back. Neither closes the coordinates. Starting a
-`Move` command (`Space` wheel or the bar) leaves the pointer for the Move hand.
+tape live, and while they are resting the digits switch tools exactly as they do with no
+form on screen. `Tab`/`Shift`+`Tab`, `-`, `.`, a click in a field or a click on a ruler
+tag puts the keyboard in a field; once a field has the caret its digits belong to it.
+`✓`/`Enter` commits and resets the fields; `✗`/`Esc` rolls back, and `Esc` on the resting
+form closes it. Starting a `Move` command (`Space` wheel or the bar) leaves the pointer
+for the Move hand.
 
 Click the `Δ` switch (or press `=`) to show **coordinates** instead of offsets: click the
 `X` field and type `0` to snap the pivot onto the YZ plane, and a typed coordinate is

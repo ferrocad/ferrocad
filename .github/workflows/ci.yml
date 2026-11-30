@@ -1,7 +1,11 @@
 name: CI
 
 on:
+  # Branch pushes and PRs only: a `v*` tag is validated by `release.yml`'s `verify`
+  # job and by `crates.yml`'s `Tests` step, so matching tags here would run the
+  # whole CI matrix a second time for the same commit.
   push:
+    branches: ["**"]
   pull_request:
 
 jobs:

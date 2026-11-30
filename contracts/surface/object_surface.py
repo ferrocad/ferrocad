@@ -33,7 +33,17 @@ sobj.addProperty("App::PropertyFloatList", "Points", "Base", "Points")
 sobj.Points = [4.0, 5.0, 6.0]
 sobj.Float = 7.5
 fresh_shared = shared.getObject("Shared")
-print(fresh_shared.Mode, len(fresh_shared.Points), fresh_shared.Points[1], fresh_shared.Float)# The object's row surface: the label is a document field (not a property), and the
+print(fresh_shared.Mode, len(fresh_shared.Points), fresh_shared.Points[1], fresh_shared.Float)# A linked object is a tagged value: the wrapper comes back bound to the document the
+# property was read from, not to whatever is active.
+friend = shared.addObject("App::FeatureTest", "Friend")
+sobj.addProperty("App::PropertyLink", "Ally", "Base", "Link")
+sobj.Ally = friend
+print(sobj.Ally.Name, sobj.Ally.Document.Name)
+
+# A property the object does not have is an AttributeError, so `hasattr` behaves.
+print(hasattr(sobj, "Nope"), hasattr(sobj, "Points"))
+
+# The object's row surface: the label is a document field (not a property), and the
 # state/status rules come from the one implementation both engines call.
 sobj.Label = "Renamed"
 shared.recompute()

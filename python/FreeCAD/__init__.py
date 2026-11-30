@@ -974,7 +974,16 @@ class _SurfaceObject:
         return self
 
     def __getattr__(self, name):
-        result = self._request("get", property=name)
+        try:
+            result = self._request("get", property=name)
+        except ValueError:
+            # A property the object does not have is Python's `AttributeError` —
+            # `hasattr` and `getattr(obj, name, default)` depend on that. The check is
+            # on the row, not the error text; a property that exists but whose read
+            # failed is a real failure and is re-raised.
+            if name not in [row["name"] for row in self._row()["properties"]]:
+                raise AttributeError(name) from None
+            raise
         return _surface_json_to_py(result["value"], self.Document)
 
     def __setattr__(self, name, value):

@@ -282,7 +282,9 @@ The pieces:
 ### What is left
 
 The two doorways exist; the classes do not use them yet. In the order that unblocks the
-next step (states as of 2026-11-30):
+next step (states as of 2026-11-30). The cross-runtime half of this — routing `part` as a
+namespace, the JS value path, schema-generated facades — is
+[`script-api.md`](script-api.md):
 
 | # | Item | State | Where |
 | --- | --- | --- | --- |

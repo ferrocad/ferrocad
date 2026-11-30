@@ -10,7 +10,7 @@ stays `FreeCAD`; the project/distribution is `ferrocad`.
 
 | Track | What it is | State |
 | --- | --- | --- |
-| **Engine** | the Rust document model behind the `FreeCAD` API | units/quantities, properties, documents, links, expressions, observers, undo, and both serializers. The App/Base surface is the measured MVP. |
+| **Engine** | the Rust document model behind the `FreeCAD` API | units/quantities, properties, documents, links, expressions, observers, undo, and both serializers. The App/Base API is the measured MVP. |
 | **Part / OCCT** | the real geometry workbench | **531 upstream Part tests passed, 0 failed, 0 errored, 12 skipped** (2026-11-13); primitives, booleans, dress-ups, curves/surfaces, NURBS, `ShapeFix`, `ChFi2d`, feature objects and topological lineage. **254/408 (62.3%)** upstream API names. |
 | **Workbench platform** | running upstream workbenches without Qt | `Part::FeaturePython`/`Part2DObjectPython` execute and persist Python proxies; Draft M2 is green (**27/27**), the Draft `--draft` group is **93/0/0/1**, and `test_modification` is **33/0/0/0**. |
 | **Sketcher** | the constrained 2-D profile | `Sketcher::SketchObject` stores typed constraints against stable geometry ids; a pure-Rust Levenberg-Marquardt solver reports DOF, redundancy and conflicts; `Sketch_Polyline`/`Sketch_Dimension` drive the pad, and each sketch vertex is a declared plane grip. `part_sketcher` **18/18**, `test_sketch_constraints.py` **40/40**. |
@@ -129,7 +129,7 @@ FerroCAD is a Cargo workspace (edition 2024). Crate status:
 | `crates/ferrocad_inventor` | the Coin/Inventor scene core: node AST, state accumulator, mesh compiler, events | primary |
 | `crates/ferrocad_inventor_py` | the pivy-compatible `coin` facade (surfaced as `pivy.coin`) | primary |
 | `crates/ferrocad_stage` | the modern declarative CAD presentation: `ShapeItem`s, tools, `TransformGizmo` | primary |
-| `crates/ferrocad_stage_py` | the modern-stack Python surface (surfaced as `ferrocad.stage`) | primary |
+| `crates/ferrocad_stage_py` | the modern-stack Python API (surfaced as `ferrocad.stage`) | primary |
 | `crates/ferrocad_ui` | the Qt Designer `.ui` reader and typed form model (no Qt, no rendering) | primary |
 | `crates/ferrocad_ui_py` | the PyO3 proxy layer over `ferrocad_ui` | primary |
 | `crates/ferrocad_wgpu` | the wgpu backend: pipelines, uniforms, MSAA, offscreen target, readback, snapshots | primary |
@@ -263,7 +263,7 @@ The crate page of `ferrocad_core` (`crates/ferrocad_core/src/lib.rs`) reads as a
 explanation with `How-to`/`Reference` sections; it is rendered on docs.rs when published. The
 per-module pages are the reference.
 
-The **product surface is Python** (`import FreeCAD`) and deliberately mirrors upstream FreeCAD, so
+The **product API is Python** (`import FreeCAD`) and deliberately mirrors upstream FreeCAD, so
 the *behaviour* reference is FreeCAD's own. What FerroCAD adds is generated and verified:
 [`docs/user/`](docs/user/README.md) renders one page per implemented workflow by **running** it
 against the facade, and [`docs/python-api/`](docs/python-api/index.md) is a signature reference read
@@ -369,7 +369,7 @@ for the underlying analysis.
 
 Implemented and measured:
 
-* **The App/Base surface** through `ferrocad_core` / `ferrocad_py`: a full
+* **The App/Base API** through `ferrocad_core` / `ferrocad_py`: a full
   `Quantity`/`Unit` system, properties (including dynamic, enum, link, quantity and
   placement), documents and naming, a dependency graph and topological recompute,
   expressions, observers, undo/redo, groups/extensions and the native/`.FCStd`
@@ -474,8 +474,8 @@ python/Mesh.py            shim: the same extension's `Mesh`
 python/MeshPart.py        shim: the same extension's `MeshPart`
 python/ferrocad_gen.abi3.so generated skeleton bindings, M3c (gitignored)
 python/FreeCADGui/        the upstream-compatible GUI facade (commands, view, selection, Draft tools)
-python/PySide/            the import-time PySide/micro-shim surface (no Qt)
-python/TechDraw/          the minimal TechDraw surface Draft's import/export tests need
+python/PySide/            the import-time PySide/micro-shim API (no Qt)
+python/TechDraw/          the minimal TechDraw API Draft's import/export tests need
 python/BOPTools/          the SplitAPI shim the SimpleCAD suites import
 docs/user/images/         committed workflow snapshots + manifest.json (spec/PNG digests)
 python/ferrocad_spike/    Python declarative UI spike module (kept)
@@ -505,7 +505,7 @@ crates/ferrocad_parametric/ edition binary: base app + Part (cargo run -p ferroc
     src/main.rs           registers the Part module, then ferrocad::run_as
 crates/ferrocad_toy/      kernel-free edition (cargo run -p ferrocad_toy)
 crates/ferrocad_viewport/ the bite-gpui viewport: InventorViewport (image path), NaviCube, sample scene
-    src/lib.rs            the crate surface (InventorViewport, NaviCube)
+    src/lib.rs            the crate API (InventorViewport, NaviCube)
     src/inventor_view.rs  the gpui element + pointer→pick→listener interaction
     src/navicube.rs       the navigation-cube controller (placement, sync, hit-test, snap)
     src/scene.rs          the sample Inventor scene + hover listener
@@ -534,10 +534,10 @@ tools/screenshot.py       render one docs snapshot spec or a workflow's image op
 tools/conformance.py      M3d: run upstream Mod/Test files against our FreeCAD
 tools/test_conformance.py M3d tests (hermetic harness helpers)
 tests/test_parity.py      behavioural checks (M0/M1)
-tests/test_base_surface.py  end-to-end FreeCAD surface tests (M4)
-tests/test_gui_*.py       the Gui view facade, selection and document surface
-tests/test_draft_import_surface.py  the Draft import-time surface (Quantity, getHomePath, TechDraw)
+tests/test_base_surface.py  end-to-end FreeCAD API tests (M4)
+tests/test_gui_*.py       the Gui view facade, selection and document API
+tests/test_draft_import_surface.py  the Draft import-time API (Quantity, getHomePath, TechDraw)
 tests/test_packaged_modules.py      the combined-extension packaging gate
 tests/test_fc_core.py     ferrocad_core via Python (M3b)
-tests/test_codegen.py     generated skeleton surface (M3c)
+tests/test_codegen.py     generated skeleton API (M3c)
 ```

@@ -1,6 +1,6 @@
 # Sketch constraints — the model and the solver
 
-Status: stable contract for the sketch constraint surface (`Sketcher::SketchObject`,
+Status: stable contract for the sketch constraint API (`Sketcher::SketchObject`,
 `python/Sketcher` and `ferrocad_sketch_solver`). It records what FerroCAD stores, how the
 solve works, what it diagnoses, and where it stops.
 
@@ -43,7 +43,7 @@ geometrical element:
 | `GeometryIds` | `App::PropertyStringList` | the stable id, `g1`, `g2`, … |
 | `Construction` | `App::PropertyBoolList` | whether the entry is construction geometry |
 
-**The id is what a constraint stores.** Upstream's Python surface is positional (a 0-based
+**The id is what a constraint stores.** Upstream's Python API is positional (a 0-based
 GeoId), and FerroCAD still speaks it at the boundary, but the record itself holds `#g3`.
 That is what makes `delGeometry` safe: the surviving elements' positions shift down, every
 surviving constraint still names the curve it was built on, and only the constraints that
@@ -86,7 +86,7 @@ Coincident;first=-1;firstPos=1;second=#g1;secondPos=1
 
 A reference is `#<id>` for a geometry element, or a bare negative int for the root:
 `-1` is the X axis (its start point is the root point) and `-2` the Y axis, upstream's
-`GeoEnum`. External geometry (`-3` and below) is out of surface. A bare **non-negative**
+`GeoEnum`. External geometry (`-3` and below) is out of range. A bare **non-negative**
 int (`first=0`) is a record written before the ids existed: it is read as a position, so
 it cannot survive a deletion — which is why nothing writes it any more.
 
@@ -99,7 +99,7 @@ same record: positions are `none`, `Value` is `0`, `Driving`/`IsActive` are `tru
 `name` is emitted **last** so a label may contain `;` or `=`: the decoder splits at the
 first `;name=` and takes the rest of the string as the name.
 
-## The Python surface
+## The Python API
 
 `SketchObject` gains these attributes (they are installed as descriptors on
 `ferrocad.DocumentObject` by `install_sketch_methods`, which raises `AttributeError` for
@@ -412,8 +412,8 @@ quantity, which is what the `.FCStd` writer already infers from the unit signatu
   construction addressability/exclusion, the root axes, `findPlane` on a wire, a free
   drag that keeps the DOF count and the redundancy set, and a fully constrained drag that
   moves nothing and reports `0`.
-- `tests/test_sketch_constraints.py` (**40** cases): the record type, the document surface,
-  the identity and construction surface, the migration of a sketch without the identity
+- `tests/test_sketch_constraints.py` (**40** cases): the record type, the document API,
+  the identity and construction API, the migration of a sketch without the identity
   properties, the refusals, the `.FCStd` round trip, the end-to-end solve cases — a
   rectangle closing with four degrees of freedom and honouring `DistanceX`/`DistanceY`, a
   radius datum resizing a circle, a construction line driving the real profile, a redundant

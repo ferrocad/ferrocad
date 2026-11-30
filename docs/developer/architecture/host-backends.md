@@ -187,7 +187,7 @@ made the four presentation verbs (`App_ViewWorkplane`, the grid/axis/gizmo toggl
 the live `enabled`/`checked` behind every catalogue row work that way, and B4 gave the
 script's interaction providers the manipulator commits (the generic transform
 included). `ScriptHost::claims` is the opt-in a mod uses to take over a document-owned
-command id; the composition's surface is asserted in
+command id; the composition's API is asserted in
 `crates/ferrocad_parametric/tests/composition_surface.rs`.
 
 ## 3. The file verbs belong to the host
@@ -388,7 +388,7 @@ own undo step.
 **It answers the Gui app's presentation half.** The installed facade carries
 `FerroCAD.Grid`/`Axis`/`Gizmo`, `FerroCADGui.ViewState`, the two view requests, and the
 `FreeCADGui` command registry (`_COMMANDS`, `_command_list`, `_resources`, `_enabled`,
-`_checked`, `_run`, dialog tokens). The runtime's `Contract` answers the whole surface
+`_checked`, `_run`, dialog tokens). The runtime's `Contract` answers the whole API
 now (`view`, `view_state`, `commands`, `selection`, `providers`, `settings`, `tree`,
 `interaction`; B18a steps 1–7), so the shell's own Gui commands (`App_ToggleGrid`,
 `App_ToggleAxisCross`, `App_ToggleGizmo`, `App_ViewWorkplane`, `View_GridSettings`,
@@ -532,7 +532,7 @@ and `?pywasm=1` as the short forms). The wasm-Python configuration must use
 registry the document half answers from, and that pairing is what makes the console and
 the model tree one document, including after an open. The plain and JS
 configurations build their sample directly, as they always have. A runtime that fails
-to boot is logged and the host falls back to the document alone, so a surface that
+to boot is logged and the host falls back to the document alone, so a host that
 cannot start never costs the window.
 
 ### Which host ships which half
@@ -552,7 +552,7 @@ One table of names, two switches. `Runtime` lives in the seam
 `FERROCAD_SCRIPT_HOST`) accept the same spellings and refuse with the same sentence; the
 *composition* stays with each host, because only the host knows what it linked. The
 desktop's is `ferrocad_shell_python::compose`, and a name this build cannot serve is
-reported and replaced by `plain` — the browser's rule, so a scripting surface that cannot
+reported and replaced by `plain` — the browser's rule, so a scripting host that cannot
 start never costs the window. With no flag, the desktop installs **both** hosts
 (`cpython,js`, CPython primary) and the browser installs **both** its hosts
 (`pywasm,js`, RustPython primary); a `--addons` selection derives its own set, and

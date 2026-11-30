@@ -11,7 +11,7 @@ to a question the how-to guides skip: *why* does the code look the way it does?
 
 ## The facade is the contract, and it keeps no state
 
-`import FreeCAD` is the product surface. Everything else — the shell, a workbench
+`import FreeCAD` is the product API. Everything else — the shell, a workbench
 module, a test — is a client of it.
 
 The Python package is a thin facade over a Rust core, and the facade deliberately

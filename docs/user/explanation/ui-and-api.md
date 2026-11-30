@@ -1,7 +1,7 @@
 # UI users and API users: a gentle introduction
 
 FerroCAD has two kinds of user — **UI users** and **API users** — and they are easy to
-confuse. Both work on the same document; the difference is the surface they use.
+confuse. Both work on the same document; the difference is the API they use.
 
 - **UI users** work in the application window: the viewport, the menus, the property
   editor and the dialogs.
@@ -40,7 +40,7 @@ The first version used OpenCASCADE's own document framework, OCAF. After a year 
 the team hit a dead end: the documentation was poor and they could not extend OCAF with
 their own feature types. They kept the modelling kernel and wrote their own
 application/document framework. That decision is still visible: OpenCASCADE supplies
-geometry; FreeCAD owns the document, the feature types and the Python surface.
+geometry; FreeCAD owns the document, the feature types and the Python API.
 
 The 2003 announcement was explicit about the audience. FreeCAD was described as an
 open-source CAx RAD platform, with macro recording, workbenches and the ability to run
@@ -64,9 +64,9 @@ and TechDraw, VarSets, and a more polished interface. But it could not find
 product-market fit or enough commercial adoption, and it ran out of runway.
 
 The lesson for FerroCAD is not that the UI does not matter. It is that the **durable
-surface is the open platform and its API**. A commercial front end can come and go; the
+thing is the open platform and its API**. A commercial front end can come and go; the
 document model, the Python API and the workbenches are what people build on. The UI is
-a client of that surface, not the other way around.
+a client of that API, not the other way around.
 
 ## What that means in practice
 

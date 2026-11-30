@@ -360,7 +360,7 @@ and reinstalls the edition preset, and returns the merged view request
 (`python/FerroCADGui/__init__.py:1507-1552`; the commands are registered in
 `python/ferrocad_shell/__init__.py`). Because they are commands, `run_command`
 applies their view. A generic property write of `reset` goes through the same
-Python surface but is still dropped by the property pane.
+Python API but is still dropped by the property pane.
 
 ### Defaults are not overrides
 
@@ -528,7 +528,7 @@ print(result["view"]["gizmo"]["active_color"])  # the edition's preset
 It clears the legacy keys that would otherwise win over a cleared store (the
 grid's pre-S4 keys and the old `GridAxisCross` flag). The built-in commands
 `App_ResetGizmoAppearance`, `App_ResetAxisAppearance` and
-`App_ResetGridAppearance` wrap the same Python surface; the axis and grid ones
+`App_ResetGridAppearance` wrap the same Python API; the axis and grid ones
 sit in their header popovers, and every `Settings/<Feature>` card carries a
 read-only `reset` action row whose `command` field names the command:
 

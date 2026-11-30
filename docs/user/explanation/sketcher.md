@@ -119,7 +119,7 @@ manipulator. A dedicated sketch hand is a UI decision, not a missing solver feat
 
 ## What it does not do
 
-- There is no `Sketcher.Solver` object. `solve()` and `drag()` are the surface; the solver
+- There is no `Sketcher.Solver` object. `solve()` and `drag()` are the API; the solver
   is internal.
 - Ellipses and splines are stored and drawn but are carried through the solve untouched,
   and cannot be a constraint reference.

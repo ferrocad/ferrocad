@@ -1,8 +1,8 @@
 # `FreeCAD`
 
-Upstream-compatible surface: documents, objects, the base value types.
+Upstream-compatible API: documents, objects, the base value types.
 
-> **Generated page.** `tools/api_docs.py` reads this surface from the
+> **Generated page.** `tools/api_docs.py` reads this API from the
 > module itself. Do not edit it by hand.
 
 A drop-in, Rust-backed stand-in for FreeCAD's Python ``App`` module.

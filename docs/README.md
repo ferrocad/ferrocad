@@ -1,13 +1,13 @@
 # FerroCAD docs
 
-The repository's documentation. The product surface is the `FreeCAD` Python API;
+The repository's documentation. The product is the `FreeCAD` Python API;
 these notes explain how to use it, how to extend it, how it is built, and how the work
 is planned.
 
 ## The six folders
 
 The tree is split by **audience and stability**. The first four folders are the
-stable public surface (and what the mdBook publishes); `developer/` is stable
+stable public API (and what the mdBook publishes); `developer/` is stable
 engineering documentation; `project/` is the unstable record of the work.
 
 | Folder | Surface / audience | Stability | Start here |
@@ -24,7 +24,7 @@ its primary folder, with a one-line description. This page is the short tour.
 
 ## UI users and API users
 
-The public surface has two front doors, and the distinction is deliberate:
+The public API has two front doors, and the distinction is deliberate:
 
 - **UI users** work in the app window. The window is the guide; the generated pages
   are not click-throughs. The [repository README](../README.md) shows the window.

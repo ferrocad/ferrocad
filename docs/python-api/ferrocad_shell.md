@@ -2,7 +2,7 @@
 
 The host bridge the shell calls. Not upstream API: it is how FerroCAD's window (and `tools/userdocs.py`) drive the facade.
 
-> **Generated page.** `tools/api_docs.py` reads this surface from the
+> **Generated page.** `tools/api_docs.py` reads this API from the
 > module itself. Do not edit it by hand.
 
 App-shell helpers used by the FerroCAD shell library.

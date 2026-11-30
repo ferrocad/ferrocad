@@ -4,7 +4,7 @@ Status: guide (2026-10-22).
 
 This section is for people who write a FerroCAD mod, drive `FreeCAD` from a
 script, or drive the JSON bridge from an automated client. It describes the
-surface FerroCAD actually accepts today, with runnable snippets.
+API FerroCAD actually accepts today, with runnable snippets.
 
 If you are not sure whether you need the window or the API, start with
 [UI users and API users](../user/explanation/ui-and-api.md): the short version is

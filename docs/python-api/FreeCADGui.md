@@ -1,8 +1,8 @@
 # `FreeCADGui`
 
-Upstream-compatible GUI surface: commands, selection and dialogs.
+Upstream-compatible GUI API: commands, selection and dialogs.
 
-> **Generated page.** `tools/api_docs.py` reads this surface from the
+> **Generated page.** `tools/api_docs.py` reads this API from the
 > module itself. Do not edit it by hand.
 
 The ``Gui`` module: the command registry and the document views.

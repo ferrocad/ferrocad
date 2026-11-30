@@ -106,10 +106,10 @@ The generated signature reference, read from the live modules by `tools/api_docs
 Do not hand-edit these pages; the source is the module itself.
 
 - [python-api/index.md](python-api/index.md) — the reference landing page, module by module.
-- [python-api/FreeCAD.md](python-api/FreeCAD.md) — the `FreeCAD` module surface.
+- [python-api/FreeCAD.md](python-api/FreeCAD.md) — the `FreeCAD` module API.
 - [python-api/FreeCAD.Base.md](python-api/FreeCAD.Base.md) — `FreeCAD.Base`: values, vectors, placements and exceptions.
 - [python-api/FreeCAD.Units.md](python-api/FreeCAD.Units.md) — `FreeCAD.Units`: quantities, unit strings and conversion.
-- [python-api/FreeCAD.Console.md](python-api/FreeCAD.Console.md) — `FreeCAD.Console`: the print/log surface.
+- [python-api/FreeCAD.Console.md](python-api/FreeCAD.Console.md) — `FreeCAD.Console`: the print/log API.
 - [python-api/FreeCADGui.md](python-api/FreeCADGui.md) — `FreeCADGui`: commands, selection, providers and view state.
 - [python-api/FerroCAD.md](python-api/FerroCAD.md) — the FerroCAD-only `FerroCAD` module.
 - [python-api/FerroCADGui.md](python-api/FerroCADGui.md) — the FerroCAD-only `FerroCADGui` module.
@@ -179,13 +179,13 @@ here.
 - [developer/workbenches/actions-and-tools.md](developer/workbenches/actions-and-tools.md) — the workbench command model: registration, enablement, dialogs and the actions bar.
 - [developer/workbenches/conformance.md](developer/workbenches/conformance.md) — running the upstream FreeCAD suite against the facade.
 - [developer/workbenches/draft-tools.md](developer/workbenches/draft-tools.md) — the native Draft tool layer (Q4/Q5): Snapper, point sessions, line/wire and the snap bar.
-- [developer/workbenches/sketch-constraints.md](developer/workbenches/sketch-constraints.md) — the sketch constraint model: the `ConstraintData` encoding, the Python surface, the autoconstraint detection, and why `solve()` does not move geometry.
-- [developer/workbenches/grid-overlay-plan.md](developer/workbenches/grid-overlay-plan.md) — the grid-overlay decisions, the `FerroCAD.Grid` surface and G0–G6.
+- [developer/workbenches/sketch-constraints.md](developer/workbenches/sketch-constraints.md) — the sketch constraint model: the `ConstraintData` encoding, the Python API, the autoconstraint detection, and why `solve()` does not move geometry.
+- [developer/workbenches/grid-overlay-plan.md](developer/workbenches/grid-overlay-plan.md) — the grid-overlay decisions, the `FerroCAD.Grid` API and G0–G6.
 - [developer/workbenches/mod-providers.md](developer/workbenches/mod-providers.md) — how a mod declares its providers and how the active backend is chosen.
-- [developer/workbenches/part-api-audit.md](developer/workbenches/part-api-audit.md) — the repeatable Part/OCCT surface audit and its `--check` contract.
+- [developer/workbenches/part-api-audit.md](developer/workbenches/part-api-audit.md) — the repeatable Part/OCCT API audit and its `--check` contract.
 - [developer/workbenches/part-containers.md](developer/workbenches/part-containers.md) — the six boolean/compound objects: `Refine`, `MultiCommon.Behavior`, single-compound flattening, arity, lineage and the four commands.
 - [developer/workbenches/part-shape-edits.md](developer/workbenches/part-shape-edits.md) — the sub-shape edit seam: `generalFuse`'s per-input images, `replaceShape`/`removeShape`, `Edge.Orientation` and the container extensions.
-- [developer/workbenches/qt-strategy.md](developer/workbenches/qt-strategy.md) — running upstream workbench GUIs without Qt: the measured surface and Q0–Q5.
+- [developer/workbenches/qt-strategy.md](developer/workbenches/qt-strategy.md) — running upstream workbench GUIs without Qt: the measured API and Q0–Q5.
 - [developer/workbenches/screenshot-tool.md](developer/workbenches/screenshot-tool.md) — the three `tools/screenshot.py` scopes, the `tools/ui_shots.py` highlighted UI figures, the `tools/ui_gifs.py` interaction animations (Xephyr and headless Chrome), the snapshot spec and the GPU-free image manifest gate.
 - [developer/workbenches/sculpt.md](developer/workbenches/sculpt.md) — the Sculpt bundle: the cage/skin document pair, the Catmull-Clark boundary rules, the patch construction and its measured convergence, the body roles and persistence.
 - [developer/workbenches/simplecad.md](developer/workbenches/simplecad.md) — the external canvas-first app as a proving ground: the 88-module baseline, the scripted workflow gate and how to run both.

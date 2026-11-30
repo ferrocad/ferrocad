@@ -2,7 +2,7 @@
 
 Quantity parsing, units and number formatting.
 
-> **Generated page.** `tools/api_docs.py` reads this surface from the
+> **Generated page.** `tools/api_docs.py` reads this API from the
 > module itself. Do not edit it by hand.
 
 ``FreeCAD.Units`` — the units facade.

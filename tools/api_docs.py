@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the Python API reference from the live facade.
 
-The reference is built by importing each module and reading its surface, so it
+The reference is built by importing each module and reading its API, so it
 cannot list a function that no longer exists or miss one that was added. It is
 deliberately a *signature and summary* reference: the behaviour behind each name
 is documented by the user pages (``docs/user/``) and, for parity questions, by
@@ -36,7 +36,7 @@ PYTHON_DIR = REPO / "python"
 MODULES = [
     (
         "FreeCAD",
-        "Upstream-compatible surface: documents, objects, the base value types.",
+        "Upstream-compatible API: documents, objects, the base value types.",
         None,
     ),
     ("FreeCAD.Base", "The `Base` value types FreeCAD exposes as a submodule.", None),
@@ -44,17 +44,17 @@ MODULES = [
     ("FreeCAD.Console", "The console sink a workbench prints through.", None),
     (
         "FreeCADGui",
-        "Upstream-compatible GUI surface: commands, selection and dialogs.",
+        "Upstream-compatible GUI API: commands, selection and dialogs.",
         "`Selection` is a read-only snapshot pushed by the shell.",
     ),
     (
         "FerroCAD",
-        "FerroCAD-only surface: the semantic grid and the module hooks.",
+        "FerroCAD-only API: the semantic grid and the module hooks.",
         "A mod that imports this depends on FerroCAD; it is not upstream API.",
     ),
     (
         "FerroCADGui",
-        "FerroCAD-only GUI surface: providers, settings, overlays and view state.",
+        "FerroCAD-only GUI API: providers, settings, overlays and view state.",
         "`ViewState` is a read-only snapshot pushed by the shell.",
     ),
     (
@@ -66,7 +66,7 @@ MODULES = [
 ]
 
 SKIP_NAMES = {"annotations"}
-SKIP_TYPES = (type(sys),)  # imported modules are structure, not surface
+SKIP_TYPES = (type(sys),)  # imported modules are structure, not API
 
 # The generated reference describes the base facade. A developer's build may
 # leave workbench modules in `python/` next to it: `ferrocad_combined` publishes
@@ -75,23 +75,23 @@ SKIP_TYPES = (type(sys),)  # imported modules are structure, not surface
 # doc job builds only `ferrocad_py`, so a page generated with those artifacts
 # would not match there (and `--check` would fail on exactly the machines that
 # built the workbenches). The `base` extension set hides them; the workbench
-# surfaces are measured by `tools/part_api_audit.py`.
+# APIs are measured by `tools/part_api_audit.py`.
 
 INDEX_PREAMBLE = """# Python API reference
 
 Generated from the live modules by `tools/api_docs.py`. Each page is a signature
 and summary reference for what FerroCAD ships, not a tutorial: the workflows in
-[`../user/`](../user/) show the same surface being used.
+[`../user/`](../user/) show the same API being used.
 
 This is the reference for **API users** — the Python console, macros and scripts —
 and for addon authors. UI users do not need it to use the window; the two front
 doors and the history behind them are in
 [`../user/explanation/ui-and-api.md`](../user/explanation/ui-and-api.md).
 
-The product surface is the `FreeCAD`/`FreeCADGui` pair, which deliberately mirrors
+The product API is the `FreeCAD`/`FreeCADGui` pair, which deliberately mirrors
 upstream, so the authoritative description of *behaviour* remains FreeCAD's own
 documentation. `FerroCAD`/`FerroCADGui` hold the FerroCAD-only extensions and are
-documented here alone. What this section adds is the exact shape of the surface
+documented here alone. What this section adds is the exact shape of the API
 here.
 """
 
@@ -101,7 +101,7 @@ INDEX_FOOTER = """## Scope and honesty
   the generator runs. A missing name means missing here, not undocumented.
 - **Signatures where Python exposes them.** Names implemented by the PyO3
   extension may not report a signature; those show as ``(...)``.
-- **Not a parity claim.** Upstream has far more surface. The measured gap lives in
+- **Not a parity claim.** Upstream has a far larger API. The measured gap lives in
   [`../developer/workbenches/conformance.md`](../developer/workbenches/conformance.md).
 
 ## Regenerating
@@ -165,7 +165,7 @@ def _member_names(cls) -> list[str]:
     `dir()` walks the whole MRO, so a value type like an `IntEnum` would list
     `int.bit_count` and an exception would list `Exception.add_note`. Their
     signatures and docstrings are rendered differently by different CPython point
-    releases (and say nothing about FerroCAD's surface), so including them makes
+    releases (and say nothing about FerroCAD's API), so including them makes
     the generated page depend on the interpreter that ran the generator. Walk the
     MRO, skip the stdlib bases, and keep every project base's declarations.
     """
@@ -192,7 +192,7 @@ def _members(obj) -> list[dict]:
             continue
         try:
             value = getattr(cls, name)
-        except Exception:  # noqa: BLE001 - a descriptor that raises is not surface
+        except Exception:  # noqa: BLE001 - a descriptor that raises is not API
             continue
         if callable(value):
             sig = _signature(value)
@@ -210,7 +210,7 @@ def _members(obj) -> list[dict]:
 
 
 def describe(module) -> dict:
-    """Collect one module's surface into a JSON-able description."""
+    """Collect one module's API into a JSON-able description."""
     functions, classes, objects, values = [], [], [], []
 
     for name in _public_names(module):
@@ -301,7 +301,7 @@ def render_module(description: dict, role: str, note: str | None) -> str:
         "",
         role,
         "",
-        "> **Generated page.** `tools/api_docs.py` reads this surface from the",
+        "> **Generated page.** `tools/api_docs.py` reads this API from the",
         "> module itself. Do not edit it by hand.",
         "",
     ]

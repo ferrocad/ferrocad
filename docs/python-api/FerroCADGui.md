@@ -1,8 +1,8 @@
 # `FerroCADGui`
 
-FerroCAD-only GUI surface: providers, settings, overlays and view state.
+FerroCAD-only GUI API: providers, settings, overlays and view state.
 
-> **Generated page.** `tools/api_docs.py` reads this surface from the
+> **Generated page.** `tools/api_docs.py` reads this API from the
 > module itself. Do not edit it by hand.
 
 The FerroCAD-only ``Gui`` API (the extensions upstream FreeCADGui lacks).

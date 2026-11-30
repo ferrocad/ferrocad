@@ -8,7 +8,7 @@ mechanisms, and how that choice reaches the packager.
 
 ## 1. The job
 
-The product surface is `import FreeCAD`, and the engine is Rust. The two have to
+The product API is `import FreeCAD`, and the engine is Rust. The two have to
 talk in two directions:
 
 - **Extension module.** Python owns the process; it imports a native module and
@@ -155,9 +155,9 @@ The book's packaging chapter covers the wheel side; this note is the reason its
 
 ## 9. Open questions
 
-- How much of the `FreeCAD` surface the C-ABI fallback should cover before it is
+- How much of the `FreeCAD` API the C-ABI fallback should cover before it is
   the same product, versus a rescue path.
 - The `abi3` floor over time, and whether any per-version feature is worth giving
   it up.
 - Whether the generated backend (`ferrocad_gen`) graduates from experiment to the
-  way the surface is maintained.
+  way the API is maintained.

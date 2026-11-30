@@ -1,14 +1,14 @@
 # Part/OCCT API audit
 
 `tools/part_api_audit.py` is the repeatable answer to "what is still missing from
-Part/OCCT?". It counts the Python surface of `crates/ferrocad_part_py` and the
+Part/OCCT?". It counts the Python API of `crates/ferrocad_part_py` and the
 object types registered by both `crates/ferrocad_part` and
 `crates/ferrocad_part_py`, compares them with a sibling `freecad-upstream`
 checkout, then pins both in [`contracts/part-api.json`](../../../contracts/part-api.json).
-At the 2026-10-30 pin our surface is 39 functions / 60 classes / 40 object types against
+At the 2026-10-30 pin our API is 39 functions / 60 classes / 40 object types against
 upstream's 50 / 96 / 80; the headline is the method coverage, not those totals.
 The contract is the source of truth: `--check` re-derives it and fails on any
-surface change, so the roadmap does not have to rely on prose.
+API change, so the roadmap does not have to rely on prose.
 
 ```sh
 python3 tools/part_api_audit.py            # report the missing names
@@ -91,7 +91,7 @@ the same trees produce byte-identical JSON.
 - `ours` / `upstream` — the counted names and the counts derived from them.
   `ours.methods` and `upstream.methods` are per-class member lists; `count` sums
   them and `distinct` is the size of the name set.
-- `missing` — upstream names absent from our surface, per function, class,
+- `missing` — upstream names absent from our API, per function, class,
   document-object type and method. `missing.methods` is keyed by the classes we
   share (for example `Part::Shape`); `missing.method_classes` lists upstream
   classes we do not expose at all.
@@ -107,7 +107,7 @@ the same trees produce byte-identical JSON.
   `App::Link*`, `Sketcher::SketchObject`, `PartDesign::Body`, `Part.Precision`).
 - `ours.gap_markers` — every honest gap, with `file:line`, kind and source text.
   Line numbers are recorded but not compared: unrelated edits shift them.
-- `upstream.revision` — recorded but not compared; the surface is the check.
+- `upstream.revision` — recorded but not compared; the API is the check.
 
 ### Methods are compared; the heuristic count is not
 
@@ -118,7 +118,7 @@ moves with unrelated edits.
 
 ## Refreshing
 
-When the binding surface changes intentionally:
+When the binding API changes intentionally:
 
 ```sh
 python3 tools/part_api_audit.py --write

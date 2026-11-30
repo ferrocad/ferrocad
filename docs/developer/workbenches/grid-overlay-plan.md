@@ -142,7 +142,7 @@ exists.
 | `snapshot()` | `→ dict` | — | — | reads `FerroCADGui.ViewState` when `GuiUp`, else the store | tests, dialogs |
 | `reset()` | `None` | — | clears the group | — | tests, a "defaults" button |
 
-What is **not** in the surface:
+What is **not** in the API:
 
 - `workplane` — it is a transient *action*, not a preference. `App_ActivateWorkplane`,
   `App_ClearWorkplane` and `App_ViewWorkplane` already expose it

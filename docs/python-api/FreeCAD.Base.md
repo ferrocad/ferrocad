@@ -2,7 +2,7 @@
 
 The `Base` value types FreeCAD exposes as a submodule.
 
-> **Generated page.** `tools/api_docs.py` reads this surface from the
+> **Generated page.** `tools/api_docs.py` reads this API from the
 > module itself. Do not edit it by hand.
 
 ``FreeCAD.Base`` — the core data types.

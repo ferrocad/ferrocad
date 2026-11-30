@@ -1,8 +1,8 @@
 # `FerroCAD`
 
-FerroCAD-only surface: the semantic grid and the module hooks.
+FerroCAD-only API: the semantic grid and the module hooks.
 
-> **Generated page.** `tools/api_docs.py` reads this surface from the
+> **Generated page.** `tools/api_docs.py` reads this API from the
 > module itself. Do not edit it by hand.
 
 The FerroCAD-only Python API (the extensions upstream FreeCAD does not have).

@@ -212,6 +212,15 @@ mod tests {
     use super::*;
     use crate::node::{Node, NodeKind};
 
+    /// The registry these tests exercise is process-global, so they must not run
+    /// concurrently: one test's `clear()` would otherwise wipe another's entries
+    /// between its `put_named` and its `remove_named`.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+        TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn scene() -> Scene {
         Scene {
             root: Node {
@@ -223,6 +232,7 @@ mod tests {
 
     #[test]
     fn a_named_overlay_replaces_and_removes_by_name() {
+        let _guard = test_lock();
         clear();
         put_named("axis", scene());
         assert!(dirty(), "a registration marks the set dirty");
@@ -244,6 +254,7 @@ mod tests {
 
     #[test]
     fn a_role_survives_a_re_registration_without_one() {
+        let _guard = test_lock();
         clear();
         put_with_role(7, scene(), Some("grid".to_string()));
         let scenes = take_scenes_with_roles();
@@ -273,6 +284,7 @@ mod tests {
 
     #[test]
     fn keyed_and_named_overlays_share_one_pull() {
+        let _guard = test_lock();
         clear();
         put(7, scene());
         put_named("axis", scene());

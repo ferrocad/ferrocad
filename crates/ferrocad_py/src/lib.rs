@@ -7857,14 +7857,11 @@ mod tests {
     /// A real second interpreter must not see the first one's cached wrappers.
     ///
     /// Runs a child interpreter through `_interpreters`/`_xxsubinterpreters`
-    /// when this CPython ships one, and skips otherwise. The module is a
-    /// single-phase `#[pymodule]`, which CPython refuses to load in an isolated
-    /// subinterpreter (and which PyO3 0.25 also rejects: its `make_module`
-    /// guards against a second initialisation), so on current builds the child
-    /// cannot import `ferrocad`; the test then asserts that no
-    /// interpreter-scoped state was created for it. Once PyO3 grows multi-phase
-    /// module state the import succeeds, and the child must observe an empty
-    /// document cache.
+    /// when this CPython ships one, and skips otherwise. Two outcomes are valid:
+    /// some CPython builds refuse to load this single-phase `#[pymodule]` in a
+    /// subinterpreter (and PyO3 0.25 rejects a second `make_module`), in which case
+    /// the child must not have created interpreter-scoped state; when the import
+    /// succeeds, the child must observe an empty document cache.
     #[test]
     fn a_second_interpreter_does_not_see_the_first_interpreters_state() {
         init_python();
@@ -7967,11 +7964,13 @@ else:
                     "a child interpreter has its own CPython interpreter ID"
                 );
 
-                let import_line = lines.next().unwrap_or_default();
-                let documents_line = lines.next().unwrap_or_default();
-                let get_line = lines.next().unwrap_or_default();
+                // The child writes `ID …`, then either one `IMPORT-REFUSED …`
+                // line or the two lines `DOCUMENTS …` / `GET …`. Read the second
+                // line first: both shapes start with it, so the success and the
+                // refusal paths must not be read positionally as one layout.
+                let second = lines.next().unwrap_or_default();
 
-                if import_line.starts_with("IMPORT-REFUSED ") {
+                if second.starts_with("IMPORT-REFUSED ") {
                     // The child never reached the caches (CPython rejects a
                     // single-phase module in a subinterpreter, and PyO3 0.25
                     // rejects a second `make_module`), so it must not have
@@ -7982,8 +7981,10 @@ else:
                         .unwrap()
                         .contains_key(&sub_id);
                     assert!(!has_bucket, "a refused import created state for {sub_id}");
-                    eprintln!("interpreter {sub_id}: {import_line} (isolated: no state created)");
+                    eprintln!("interpreter {sub_id}: {second} (isolated: no state created)");
                 } else {
+                    let documents_line = second;
+                    let get_line = lines.next().unwrap_or_default();
                     eprintln!("interpreter {sub_id}: {documents_line} / {get_line}");
                     assert_eq!(
                         documents_line, "DOCUMENTS []",

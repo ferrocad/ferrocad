@@ -273,6 +273,7 @@ class RankedPickTest(unittest.TestCase):
         self.assertEqual(self.view.getObjectsInfo((400, 300)), [])
 
 
+@needs_stage
 @needs_simplecad
 class SimpleCadAdapterTest(unittest.TestCase):
     """SimpleCAD's ``gui.snapping`` helpers read the facade unchanged."""
@@ -441,6 +442,7 @@ class PivyEventCallbackTest(unittest.TestCase):
         self.assertFalse(self.view.removeEventCallback("mouse", calls.append))
 
 
+@needs_stage
 class ViewWorkplaneTest(unittest.TestCase):
     """S4.4: the active workplane and an exact face frame through the facade.
 

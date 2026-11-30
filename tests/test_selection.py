@@ -71,7 +71,7 @@ class SelectionTests(unittest.TestCase):
         FreeCADGui.Selection._set([("A", []), ("B", [])])
         result = FreeCADGui._run("App_Delete")
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["status"], "deleted 2 object(s)")
+        self.assertEqual(result["status"], "deleted 2 objects")
         self.assertEqual(self.doc.CountObjects, 0)
 
         self.assertTrue(self.doc.undo())
@@ -86,7 +86,7 @@ class SelectionTests(unittest.TestCase):
     def test_move_translates_every_selected_object(self):
         FreeCADGui.Selection._set([("A", []), ("B", [])])
         result = FreeCADGui.runCommand("App_Move", 10.0, 0.0, 0.0)
-        self.assertEqual(result["status"], "moved 2 object(s)")
+        self.assertEqual(result["status"], "moved 2 objects")
         self.assertEqual(
             result["gizmo"],
             "translate",

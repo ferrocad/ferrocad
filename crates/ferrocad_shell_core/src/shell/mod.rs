@@ -1347,7 +1347,9 @@ impl Shell {
             ]),
             dev_scroll: DevScroll::default(),
             #[cfg(target_family = "wasm")]
-            panels_open: true,
+            // Closed by default: the browser opens the inspector column through
+            // `Dev_ToggleTools` (Ctrl+Shift+D), like the desktop's Dev Tools window.
+            panels_open: false,
             _viewport_events: None,
             _viewport_camera: None,
             last_stage: None,

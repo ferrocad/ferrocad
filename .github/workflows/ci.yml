@@ -303,7 +303,14 @@ jobs:
         # **in these crates**, so a crate-level build compiles no engine; the editions
         # turn `js` on (`ferrocad_parametric`/`ferrocad_toy` default to it), which is
         # why the line below names it explicitly rather than relying on that default.
+        # `ferrocad_shell_python`'s own tests import the `ferrocad` extension, so
+        # build it here as the headless job does (a host interpreter has no built-in
+        # core).
         run: |
+          export PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1
+          export LD_LIBRARY_PATH="$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH"
+          cargo build -p ferrocad_py --features extension-module
+          cp target/debug/libferrocad_py.so python/ferrocad.abi3.so
           cargo test -p ferrocad_shell_js --features desktop
           cargo test -p ferrocad_shell_wasm
           cargo test -p ferrocad_shell_python --features js,pywasm,addons

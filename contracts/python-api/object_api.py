@@ -42,7 +42,7 @@ print(fresh_shared.Mode, len(fresh_shared.Points), fresh_shared.Points[1], fresh
 friend = shared.addObject("App::FeatureTest", "Friend")
 sobj.addProperty("App::PropertyLink", "Ally", "Base", "Link")
 sobj.Ally = friend
-print(sobj.Ally.Name, sobj.Ally.Document.Name)
+print(sobj.Ally.Name, sobj.Ally.Document.Name, type(sobj.Ally) is type(sobj))
 
 # The document lists names; each object's row is read on its own.
 print(len(shared.Objects), shared.getObject("Nope") is None, shared.Objects[0].Name)

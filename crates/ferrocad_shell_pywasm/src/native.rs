@@ -1561,7 +1561,11 @@ mod ferrocad {
     /// selected string, a quantity as a `Quantity`, a link as its object) are in
     /// `ferrocad_core::ops::property_to_value`; this only rebuilds the interpreter's
     /// values from the tags.
-    pub(crate) fn json_to_py(value: &serde_json::Value, vm: &VirtualMachine) -> PyObjectRef {
+    pub(crate) fn json_to_py(
+        value: &serde_json::Value,
+        vm: &VirtualMachine,
+        typed: bool,
+    ) -> PyObjectRef {
         use serde_json::Value as J;
         match value {
             J::Null => vm.ctx.none(),
@@ -1573,9 +1577,12 @@ mod ferrocad {
             J::String(text) => vm.new_pyobj(text.clone()),
             J::Array(items) => vm
                 .ctx
-                .new_list(items.iter().map(|item| json_to_py(item, vm)).collect())
+                .new_list(items.iter().map(|item| json_to_py(item, vm, typed)).collect())
                 .into(),
-            J::Object(map) => match map.get("$").and_then(J::as_str) {
+            // `dispatch` hands back the protocol's values, not their typed reading: the
+            // shared class turns `{"$": "object"}` into *its* object, so both engines
+            // hand a script the same class.
+            J::Object(map) if typed => match map.get("$").and_then(J::as_str) {
                 Some("vector") => {
                     let v = vector_components(map.get("v"));
                     vector_py(Vector3::new(v[0], v[1], v[2]), vm)
@@ -1604,7 +1611,9 @@ mod ferrocad {
                             let object = object_named(name, vm).unwrap_or_else(|| vm.ctx.none());
                             let subs = vm
                                 .ctx
-                                .new_list(subs.iter().map(|sub| json_to_py(sub, vm)).collect())
+                                .new_list(
+                                    subs.iter().map(|sub| json_to_py(sub, vm, typed)).collect(),
+                                )
                                 .into();
                             vm.ctx.new_tuple(vec![object, subs]).into()
                         }
@@ -1619,16 +1628,24 @@ mod ferrocad {
                     }
                 }
                 // A protocol envelope or a plain request: a dict, as JSON says.
-                _ => {
-                    let dict = vm.ctx.new_dict();
-                    for (key, item) in map {
-                        let item = json_to_py(item, vm);
-                        let _ = dict.set_item(key.as_str(), item, vm);
-                    }
-                    dict.into()
-                }
+                _ => json_object_to_dict(map, vm, typed),
             },
+            J::Object(map) => json_object_to_dict(map, vm, typed),
         }
+    }
+
+    /// A JSON object as a Python dict, recursing with the same mode.
+    fn json_object_to_dict(
+        map: &serde_json::Map<String, serde_json::Value>,
+        vm: &VirtualMachine,
+        typed: bool,
+    ) -> PyObjectRef {
+        let dict = vm.ctx.new_dict();
+        for (key, item) in map {
+            let item = json_to_py(item, vm, typed);
+            let _ = dict.set_item(key.as_str(), item, vm);
+        }
+        dict.into()
     }
 
     fn vector_components(value: Option<&serde_json::Value>) -> [f64; 3] {
@@ -1762,6 +1779,7 @@ mod ferrocad {
         Some(json_to_py(
             &ferrocad_core::ops::property_to_value(&value),
             vm,
+            true,
         ))
     }
 
@@ -1952,10 +1970,10 @@ mod ferrocad {
     pub fn dispatch(request: PyObjectRef, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
         let request = py_to_json(&request, vm);
         if let Some(refusal) = refused(&request) {
-            return Ok(json_to_py(&refusal, vm));
+            return Ok(json_to_py(&refusal, vm, false));
         }
         let response = ferrocad_doc_api::DocApi::new().handle(request);
-        Ok(json_to_py(&response, vm))
+        Ok(json_to_py(&response, vm, false))
     }
 
     /// The active document, read fresh on every call (`None` when nothing is open).

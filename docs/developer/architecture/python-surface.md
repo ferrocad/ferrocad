@@ -1,7 +1,7 @@
 # The Python surface: one contract, two bindings
 
-Status: **partly implemented**. The shared document operations (§5) are in the tree;
-the migration in §6 is a plan, not yet started.
+Status: **in progress**. The shared document operations (§5) and the typed property
+protocol (§5a) are in the tree; the shared-class migration in §6 is a plan.
 
 ## 1. The problem
 
@@ -116,6 +116,38 @@ which takes a `Property`, not editor text) all move Python objects or typed valu
 coercion is still `present`, the same function `ops::set_property_text` calls, so the
 *rule* is shared even where the entry point differs. They are the `Contract`
 typed-hooks problem, not a document-semantics problem.
+
+## 5a. The typed property protocol (option 3, stage 1)
+
+The property write used to be **text**: the RustPython binding rendered a Python value
+with `str()` and the doorway coerced it. That made `obj.DisplayMode = list(...)`,
+`obj.Color = [rgba]` and `obj.Placement = …` impossible, and it is why the browser's
+creation tools failed after `addProperty`.
+
+The fix is the first slice of option 3, and it is deliberately **not** a second
+`py_to_property`:
+
+- `ferrocad_core::ops::value_to_property(current, value)` is the **one** place a value is
+  interpreted against its property type. A JSON array on an `App::PropertyEnumeration`
+  sets its choices, the same array on an `App::PropertyFloatList` is the list, and the
+  same array on a colour is one RGBA value. `ops::set_property_text` is this function
+  with a JSON string, so the editor-text and typed routes cannot disagree.
+- The doorway (`set`, `declare`) and the `ferrocad_core` ops are the same code the
+  desktop and every addon use; `is_write`/`WRITE_VERBS` gained `declare`.
+- A binding's only job is `Python value ↔ generic JSON` (`native::py_to_json`), plus the
+  tagged values JSON cannot express (`{"$":"vector"}`, `{"$":"placement"}`,
+  `{"$":"object"}`). It does **not** know what an array means for a property.
+
+This is the guarantee, stated precisely: **the type-aware rules live in `ops`, once.**
+A new value kind is added there and both engines get it; an engine can only get the
+marshalling wrong, and the marshalling is small and covered by the end-to-end test
+`the_creation_command_builds_a_box_in_the_browser_document` (which builds a real box,
+writes the baked `Shape`, declares `DisplayMode`/`Color`, and asserts the enum, colour
+and placement stick).
+
+What is still per-engine, and therefore still able to diverge, is the **surface**:
+constructor arity (`Placement(base)` had to be added), method presence (`addProperty`),
+and `execute`/typed reads for Python-feature objects. That is what §6 removes.
 
 ## 6. The next step: one surface in shared Python (option 3)
 

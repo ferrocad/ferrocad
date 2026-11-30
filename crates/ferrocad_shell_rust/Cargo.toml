@@ -16,6 +16,8 @@ documentation = "https://docs.rs/ferrocad_shell_rust"
 # The document half: the graph, the property rows, the undo history, `.FCStd` I/O and
 # the whole `AppBackend` surface. Pure crates below the geometry seam.
 ferrocad_shell_doc.workspace = true
+# The startup document, carried inside its own crate so a published `.crate` builds.
+ferrocad_python_payload.workspace = true
 # The engine: Part's object types, the sample, and the two feature edits a
 # manipulator commit builds.
 ferrocad_core.workspace = true

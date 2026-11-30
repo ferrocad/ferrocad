@@ -178,11 +178,11 @@ pub(crate) fn no_tool(name: &str) -> String {
 ///
 /// This is the copy the **browser** installs. A native host imports the file from disk
 /// (B18b item 3), so the constant is the fallback for a release without `python/`.
-const SHELL: &str = include_str!("../../../python/ferrocad_shell/__init__.py");
+const SHELL: &str = ferrocad_python_payload::SHELL;
 
 /// The generated built-in catalogue the module reads beside itself at import
 /// (`_load_catalog(pathlib.Path(__file__).with_name("catalog.json"))`).
-const CATALOG: &str = include_str!("../../../python/ferrocad_shell/catalog.json");
+const CATALOG: &str = ferrocad_python_payload::CATALOG;
 
 /// The `FreeCAD` surface over the bridge, and the modules `wasm32-unknown-unknown`
 /// cannot import (see `bootstrap.py`).
@@ -192,25 +192,25 @@ const BOOTSTRAP: &str = include_str!("bootstrap.py");
 ///
 /// The desktop's App facade, installed rather than re-implemented; its `ferrocad`
 /// dependency is the native module in `native.rs` (B18b).
-const FREECAD_INIT: &str = include_str!("../../../python/FreeCAD/__init__.py");
-const FREECAD_BASE: &str = include_str!("../../../python/FreeCAD/Base.py");
-const FREECAD_UNITS: &str = include_str!("../../../python/FreeCAD/Units.py");
-const FREECAD_CONSOLE: &str = include_str!("../../../python/FreeCAD/Console.py");
-const FREECAD_VIEW_STYLE: &str = include_str!("../../../python/FreeCAD/_view_style.py");
+const FREECAD_INIT: &str = ferrocad_python_payload::FREECAD_INIT;
+const FREECAD_BASE: &str = ferrocad_python_payload::FREECAD_BASE;
+const FREECAD_UNITS: &str = ferrocad_python_payload::FREECAD_UNITS;
+const FREECAD_CONSOLE: &str = ferrocad_python_payload::FREECAD_CONSOLE;
+const FREECAD_VIEW_STYLE: &str = ferrocad_python_payload::FREECAD_VIEW_STYLE;
 
 /// The **shared** `FerroCADGui`: the same source the desktop's CPython half loads.
 ///
 /// Installed over the bootstrap stubs once the bricks it needs (`ParamGet`, the engine's
 /// `Quantity`, `os`) exist, so the provider registry, settings and view state cannot
 /// drift from the desktop's (B18b).
-const FERROCADGUI: &str = include_str!("../../../python/FerroCADGui/__init__.py");
+const FERROCADGUI: &str = ferrocad_python_payload::FERROCADGUI;
 
 /// The **shared** `FreeCADGui`: the command registry, selection mirror, dialogs and
 /// document observers the desktop's CPython half loads.
 ///
 /// It imports `os`, which is why bootstrap installs a synthetic one; with that it is the
 /// same source on both hosts (B18b).
-const FREECADGUI: &str = include_str!("../../../python/FreeCADGui/__init__.py");
+const FREECADGUI: &str = ferrocad_python_payload::FREECADGUI;
 
 /// The **shared** Draft control surface: the snap bar, `Snapper` and the snap commands.
 ///
@@ -218,18 +218,18 @@ const FREECADGUI: &str = include_str!("../../../python/FreeCADGui/__init__.py");
 /// reason the Draft tool works; installing it here is what makes
 /// `ferrocad_shell.tool_bridge('draft')` and `FreeCADGui.Snapper` real on this host too
 /// (the stage extension it needs is `native_stage`).
-const FREECADGUI_DRAFT: &str = include_str!("../../../python/FreeCADGui/draft.py");
+const FREECADGUI_DRAFT: &str = ferrocad_python_payload::FREECADGUI_DRAFT;
 
 /// The **shared** `FerroCAD` package: the semantic stores the desktop runs.
 ///
 /// A package, not one source: `FerroCAD/__init__.py` lazily imports `._grid`, `._axis`
 /// and `._gizmo`, and `._params` is the parameter-file control. All four are installed
 /// so the store policy (schema-validated setters, the view mirror, reset) is one copy.
-const FERROCAD_INIT: &str = include_str!("../../../python/FerroCAD/__init__.py");
-const FERROCAD_PARAMS: &str = include_str!("../../../python/FerroCAD/_params.py");
-const FERROCAD_GRID: &str = include_str!("../../../python/FerroCAD/_grid.py");
-const FERROCAD_AXIS: &str = include_str!("../../../python/FerroCAD/_axis.py");
-const FERROCAD_GIZMO: &str = include_str!("../../../python/FerroCAD/_gizmo.py");
+const FERROCAD_INIT: &str = ferrocad_python_payload::FERROCAD_INIT;
+const FERROCAD_PARAMS: &str = ferrocad_python_payload::FERROCAD_PARAMS;
+const FERROCAD_GRID: &str = ferrocad_python_payload::FERROCAD_GRID;
+const FERROCAD_AXIS: &str = ferrocad_python_payload::FERROCAD_AXIS;
+const FERROCAD_GIZMO: &str = ferrocad_python_payload::FERROCAD_GIZMO;
 
 /// Seed the console's namespace, the way `ferrocad_shell.bootstrap` does natively.
 ///

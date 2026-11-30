@@ -145,6 +145,12 @@ Dependencies are published before their dependents:
     behind its `part` feature; links libpython).
 24. `ferrocad` (the app binary; depends on `ferrocad_shell_python` and `ferrocad_py`).
 
+`ferrocad_python_payload` is a data-only leaf: it carries the Python pack
+`ferrocad_shell_rust` and `ferrocad_shell_pywasm` embed (`include_str!`/`include_bytes!`
+cannot reach outside a crate's package root, so the files live inside its `.crate`).
+`tools/python_payload.py --check` keeps the vendored copy in sync with `python/`, and
+the crate publishes before both shell halves.
+
 `ferrocad_shell_python` also composes the script halves it optionally depends on, so
 these publish before it too: `ferrocad_mesh` (for `ferrocad_shell_pywasm`),
 `ferrocad_doc_api`, then `ferrocad_shell_js`, `ferrocad_shell_wasm` and

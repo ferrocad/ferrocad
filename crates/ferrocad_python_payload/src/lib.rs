@@ -1,0 +1,40 @@
+//! The Python pack the wasm-Python shell embeds, copied from the workspace's
+//! `python/` tree.
+//!
+//! `include_str!` cannot reach outside a crate's package root, and a published
+//! subcrate's tarball carries only its own directory. The files therefore live
+//! under [`payload/`](payload) here, one copy shared by every crate that embeds
+//! them, and `tools/python_payload.py --check` fails when they drift from the
+//! canonical sources.
+
+/// The one startup document both hosts boot (`python/ferrocad_shell/Sample.FCStd`).
+pub const SAMPLE_FCSTD: &[u8] = include_bytes!("../payload/ferrocad_shell/Sample.FCStd");
+
+/// `python/ferrocad_shell`, the **same source** the native assembly runs.
+pub const SHELL: &str = include_str!("../payload/ferrocad_shell/__init__.py");
+
+/// The generated built-in catalogue the module reads beside itself at import.
+pub const CATALOG: &str = include_str!("../payload/ferrocad_shell/catalog.json");
+
+/// The **shared** `FreeCAD` package: documents, parameters, units and Base values.
+pub const FREECAD_INIT: &str = include_str!("../payload/FreeCAD/__init__.py");
+pub const FREECAD_BASE: &str = include_str!("../payload/FreeCAD/Base.py");
+pub const FREECAD_UNITS: &str = include_str!("../payload/FreeCAD/Units.py");
+pub const FREECAD_CONSOLE: &str = include_str!("../payload/FreeCAD/Console.py");
+pub const FREECAD_VIEW_STYLE: &str = include_str!("../payload/FreeCAD/_view_style.py");
+
+/// The **shared** `FerroCADGui`: the same source the desktop's CPython half loads.
+pub const FERROCADGUI: &str = include_str!("../payload/FerroCADGui/__init__.py");
+
+/// The **shared** `FreeCADGui`: commands, selection, dialogs and document observers.
+pub const FREECADGUI: &str = include_str!("../payload/FreeCADGui/__init__.py");
+
+/// The **shared** Draft control surface (`from . import draft`).
+pub const FREECADGUI_DRAFT: &str = include_str!("../payload/FreeCADGui/draft.py");
+
+/// The **shared** `FerroCAD` package: the semantic stores the desktop runs.
+pub const FERROCAD_INIT: &str = include_str!("../payload/FerroCAD/__init__.py");
+pub const FERROCAD_PARAMS: &str = include_str!("../payload/FerroCAD/_params.py");
+pub const FERROCAD_GRID: &str = include_str!("../payload/FerroCAD/_grid.py");
+pub const FERROCAD_AXIS: &str = include_str!("../payload/FerroCAD/_axis.py");
+pub const FERROCAD_GIZMO: &str = include_str!("../payload/FerroCAD/_gizmo.py");

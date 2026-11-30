@@ -46,7 +46,7 @@ pub use ferrocad_shell_doc::DocumentBackend;
 /// It is the same checked-in archive `python/ferrocad_shell.bootstrap` opens on the
 /// desktop, embedded so a host with no `python/` tree on disk (the browser) still
 /// boots the identical document name, object tree and shape.
-const SAMPLE_FCSTD: &[u8] = include_bytes!("../../../python/ferrocad_shell/Sample.FCStd");
+const SAMPLE_FCSTD: &[u8] = ferrocad_python_payload::SAMPLE_FCSTD;
 
 /// The tessellation tolerance, in millimetres (the probe's).
 ///

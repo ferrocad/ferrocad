@@ -21,6 +21,9 @@ ferrocad_shell_api.workspace = true
 # second copy of the 35 `ScriptHost` methods (B18).
 ferrocad_python_host.workspace = true
 ferrocad_core.workspace = true
+# The Python pack this half embeds. A data-only crate so `include_str!` stays inside
+# a published `.crate` tarball.
+ferrocad_python_payload.workspace = true
 # B18b item 2: the 3D kernel a Python script builds with. The same `ferrocad_part`,
 # `ferrocad_mesh` and OCCT the document half links, so a script's shape and a
 # document's `Part::Box` are one shape type (and the browser already carries this

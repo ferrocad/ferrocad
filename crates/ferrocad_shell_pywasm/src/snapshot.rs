@@ -25,7 +25,7 @@ pub use ferrocad_doc_api::payload::active_json as active;
 pub const DOCUMENT: &str = "Sample";
 
 /// The one startup document both hosts boot.
-const SAMPLE_FCSTD: &[u8] = include_bytes!("../../../python/ferrocad_shell/Sample.FCStd");
+const SAMPLE_FCSTD: &[u8] = ferrocad_python_payload::SAMPLE_FCSTD;
 
 /// Load the canonical sample with the linked kernel.
 ///

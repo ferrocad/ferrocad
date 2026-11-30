@@ -2780,6 +2780,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrocad_python_payload"
+version = "0.1.5"
+
+[[package]]
 name = "ferrocad_sculpt"
 version = "0.1.5"
 dependencies = [
@@ -2903,6 +2907,7 @@ dependencies = [
  "ferrocad_occt",
  "ferrocad_part",
  "ferrocad_python_host",
+ "ferrocad_python_payload",
  "ferrocad_shell_api",
  "ferrocad_stage",
  "ferrocad_ui",
@@ -2928,6 +2933,7 @@ dependencies = [
  "ferrocad_inventor",
  "ferrocad_occt",
  "ferrocad_part",
+ "ferrocad_python_payload",
  "ferrocad_shell_api",
  "ferrocad_shell_doc",
  "ferrocad_stage",

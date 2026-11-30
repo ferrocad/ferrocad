@@ -44,6 +44,7 @@ members = [
     "crates/ferrocad_doc_api",
     "crates/ferrocad_shell_core",
     "crates/ferrocad_shell_doc",
+    "crates/ferrocad_python_payload",
     "crates/ferrocad_shell_rust",
     "crates/ferrocad_shell_js",
     "crates/ferrocad_shell_wasm",
@@ -162,6 +163,9 @@ ferrocad_shell_api = { path = "crates/ferrocad_shell_api", version = "0.1.5" }
 # on purpose, so the wasm-Python half can depend on it without the kernel.
 ferrocad_doc_api = { path = "crates/ferrocad_doc_api", version = "0.1.5" }
 ferrocad_shell_doc = { path = "crates/ferrocad_shell_doc", version = "0.1.5" }
+# The Python pack the wasm half embeds. A data-only leaf: no deps, so it publishes
+# first and its `include_str!`s stay inside its own `.crate` tarball.
+ferrocad_python_payload = { path = "crates/ferrocad_python_payload", version = "0.1.5" }
 ferrocad_shell_rust = { path = "crates/ferrocad_shell_rust", version = "0.1.5" }
 ferrocad_shell_js = { path = "crates/ferrocad_shell_js", version = "0.1.5" }
 # The wasm-addon script half: a bundle's doorway over the document, hosted by

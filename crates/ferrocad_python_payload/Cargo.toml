@@ -1,0 +1,19 @@
+[package]
+name = "ferrocad_python_payload"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "The Python facade and startup document the wasm-Python shell embeds"
+keywords = ["cad", "freecad"]
+categories = ["graphics"]
+documentation = "https://docs.rs/ferrocad_python_payload"
+# `include_str!` cannot reach outside a crate's package root, so the pack lives
+# beside the crate. `tools/python_payload.py` keeps `payload/` in sync with the
+# workspace `python/` tree.
+include = ["/src/**", "/payload/**", "/Cargo.toml"]
+
+[dependencies]

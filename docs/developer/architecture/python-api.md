@@ -1,9 +1,11 @@
 # The Python API: one contract, two bindings
 
-Status: **in progress**. The shared document operations (§5), the typed property
-protocol (§5a–5b), Python `execute` (§5c), the document and geometry doorways, and a
-first shared class (`FreeCAD._shared`) are in the tree. What remains is the shared
-`Part` class itself and deleting the native classes it replaces (§6).
+Status: **in progress**. Landed: the shared document operations (§5), the typed
+property protocol and Python `execute` (§5a–5c), the document doorway with
+`call`/`dispatch` and a document selector, the geometry doorway with a shape-handle
+registry, and the first shared class (`FreeCAD._shared`). Not yet: the shared `Part`
+class, handing the shared classes out from the facade, and deleting the native classes
+they replace. §6 has the itemised list.
 
 ## 1. The problem
 
@@ -56,9 +58,15 @@ Before proposing new work, it is worth naming the pieces that already prevent dr
 - **`ferrocad_core::present`** — `coerce`/`format` are the one rule for "25" on a length
   and for an enumeration outside its set; the desktop setter, the property pane and the
   JSON doorway all use it.
-- **`ferrocad_doc_api`** — the JSON `DocumentApi` a non-Rust runtime shares
-  (`document`/`properties`/`create`/`set`/`delete`/`recompute`). The browser's
-  RustPython document writes already go through it, and so does every JS/wasm addon.
+- **`ferrocad_doc_api`** — the document doorway a non-Rust runtime shares:
+  `document`/`names`/`object`/`properties`/`get`/`create`/`set`/`declare`/`delete`/
+  `recompute`, each with an optional `"document"` selector, over `DocApi::handle` so a
+  Python binding can send values instead of text. The browser's RustPython document
+  writes already go through it, and so does every JS/wasm addon.
+- **`ferrocad_part::geometry`** — the geometry doorway (`Part.call`): shapes as handles
+  from `ferrocad_core::shapes`, so a script can build and measure a shape without a
+  shape crossing JSON. Both engines answer it, and `contracts/python-api/part_api.py`
+  runs on both.
 - **`ferrocad_python_host`** — the `PythonRuntime` trait and `Contract`: which groups of
   the seam a facade implements. The rest is answered once.
 - **The shared Python facade** — `python/ferrocad_shell` calls `doc.removeObject`,
@@ -151,7 +159,7 @@ What is still per-engine, and therefore still able to diverge, is the **API**:
 constructor arity (`Placement(base)` had to be added), method presence (`addProperty`),
 and typed reads for Python-feature objects. That is what §6 removes.
 
-### 5b. The read half
+## 5b. The read half
 
 `ops::property_to_value` is the inverse: it turns a `Property` into the same tagged JSON,
 and the doorway gained a `get` verb. On a host that owns the registry the RustPython
@@ -160,7 +168,7 @@ bool, a length a `Quantity` (with the number protocol's `float` slot), a link it
 a fixed-payload host keeps the rendered strings. The rules are in `ops`; the binding only
 rebuilds its own values from the tags (`native::json_to_py`).
 
-### 5c. Python `execute`
+## 5c. Python `execute`
 
 The one genuinely interpreter-bound piece is `proxy.execute(obj)` for a
 `Part::FeaturePython`. The **policy** is core's — `recompute` returns the pass, core
@@ -182,10 +190,9 @@ hand-written once per engine.
 
 `ferrocad.call(request) -> response` exists on both engines, with a value-level twin —
 `ferrocad.dispatch(request) -> response` over the shared `DocApi::handle` — so a
-Python caller does not turn its dict into text for Rust to parse again. Every verb now
-accepts an optional
-`"document": name` selector, so a handle can address a document that is not the active
-one — the reason a shared class is viable on the desktop at all. A named document that
+Python caller does not turn its dict into text for Rust to parse again. Every verb
+also accepts an optional `"document": name` selector, so a handle can address a document
+that is not the active one — the reason a shared class is viable on the desktop at all. A named document that
 is not open is refused with its name; asking `document` with no selector still answers
 `null` rather than raising, because a browser script legitimately runs before a
 document exists.
@@ -202,14 +209,15 @@ the whole document to answer a `Label` read.
 lives in `ferrocad_core::present::object_state` / `object_status`, and the two native
 getters, the payload and the shared class all call it. A `names` verb answers the
 object list without the property rows, because `Objects` and `getObject` used to fetch
-the whole payload to learn a few names. The
-native classes remain what the facade returns; the shared ones are adopted
+the whole payload to learn a few names.
+
+The native classes remain what the facade returns; the shared ones are adopted
 incrementally, so a bug in the shared layer cannot take the desktop's typed object
 identity or undo with it.
 
-The guard is the cross-engine contract: `contracts/python-api/object_api.py` runs under
-CPython (`ferrocad_py`) and RustPython (`ferrocad_shell_pywasm`) and both must print
-`contracts/python-api/object_api.expected` exactly. A shared class that one engine
+The guard (§7) is the cross-engine contract: `contracts/python-api/object_api.py` runs
+under CPython (`ferrocad_py`) and RustPython (`ferrocad_shell_pywasm`) and both must
+print `contracts/python-api/object_api.expected` exactly. A shared class that one engine
 cannot run is a red test, not a browser report.
 
 **The geometry doorway** is the other half a shared `Part` needs. A kernel shape cannot
@@ -226,23 +234,20 @@ and `ferrocad_shell_pywasm/tests/part_api_contract.rs`; it builds a box, measure
 checks both refusals. Geometry calls are kernel-bound (milliseconds), so the JSON
 overhead the doorway pays is irrelevant on this side of the API.
 
-The figure below is the target end-state.
-
-The desktop and browser binding layers still hand-write the *classes*. The structural
-end-state is to move those classes into shared Python and shrink the per-engine code to a
-primitive protocol plus the typed hooks:
+The target end-state is still to move the classes into shared Python and shrink the
+per-engine code to the two doorways plus the typed hooks:
 
 ```text
-python/Part/__init__.py          one class, both engines
-python/FreeCAD/__init__.py       one facade, both engines
+python/Part/__init__.py          one class, both engines   (phase 2)
+python/FreeCAD/__init__.py       one facade, both engines  (phase 3)
         │
-        │  _native.call(json) -> json        (document doorway, already exists)
-        │  _native.shape(json) -> id         (a geometry doorway, new)
+        │  ferrocad.call / ferrocad.dispatch   document doorway  (exists)
+        │  Part.call                           geometry doorway  (exists)
         ▼
-ferrocad_doc_api / ferrocad_part        one Rust implementation
+ferrocad_doc_api / ferrocad_part::geometry    one Rust implementation
         ▲
 ferrocad_py (CPython) ──┐                 per-engine: interpret Python,
-ferrocad_shell_pywasm ──┘                 expose call/shape, typed hooks
+ferrocad_shell_pywasm ──┘                 expose the two doorways, typed hooks
 ```
 
 The pieces:
@@ -256,26 +261,58 @@ The pieces:
    `translate`/`rotate`, element enumeration, and assignment of a handle to
    `obj.Shape` (`ops::value_to_property` resolving `{"$": "shape", "id": N}`).
 3. **The shared class.** `Part`, `Document`, `DocumentObject`, `Vector`, `Placement`, …
-   move into `python/`, over `_native.call` / `_native.shape`. Both engines install the
-   same source (the RustPython host already installs the facade this way).
+   move into `python/`, over the two doorways (`ferrocad.call`/`dispatch` and
+   `Part.call`). Both engines install the same source (the RustPython host already
+   installs the facade this way).
 4. **Per-engine code shrinks to the protocol.** The bridge still marshals, but only for
-   `call(json)`, `shape(json)`, and the typed hooks `stage_meshes`, `tool`,
+   the doorway values and the typed hooks `stage_meshes`, `tool`,
    `inventor_scene`, `event_listener` — the `Contract` groups that move Python objects
    and are measured (`display` is 35 ms typed vs 1.3 s as text on a 1.24 M-triangle
    document; see `runtime.rs`).
+
+### What is left
+
+The two doorways exist; the classes do not use them yet. In the order that unblocks the
+next step (states as of 2026-11-30):
+
+| # | Item | State | Where |
+| --- | --- | --- | --- |
+| 1 | Shape-handle registry (`id → ExtensionValue`) | done | `ferrocad_core::shapes` |
+| 2 | `makeBox`, `makeCylinder`, `volume`, `boundBox`, `tessellate`, `release` | done | `ferrocad_part::geometry` |
+| 3 | `makeSphere`, `makeCone`, `makeCompound`, `makePolygon`, `Wire`, `Face` | missing | `ferrocad_part::geometry` |
+| 4 | Shape reads: `Area`, `CenterOfMass`, `ShapeType`, `Faces`/`Edges`/`Vertexes`/`Solids`/`Shells`/`Wires`, `Surface`, `Curve`, `isValid`, `isNull` | missing | same |
+| 5 | Shape edits: `cut`, `fuse`, `common`, `translate`, `rotate`, `Placement` (read **and** write) | missing | same |
+| 6 | The tessellation payload (`positions`/`normals`/`triangles`), not just counts — for `Shape.tessellate`; the viewport keeps using the typed display hook | missing | same |
+| 7 | `obj.Shape = shape`: `{"$":"shape","id":N}` in `ops::value_to_property` for `Property::Extension`, and the reverse in `property_to_value` (which answers `Null` today) | missing | `ferrocad_core::ops` |
+| 8 | The shared `Part` class over `Part.call` | missing | `python/Part/` |
+| 9 | The facade hands out `_shared.Document`/`DocumentObject` | missing | `python/FreeCAD/__init__.py` |
+| 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo and transactions, `save`/`open`/`FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | missing | `python/FreeCAD/__init__.py` |
+| 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | missing | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
+| 12 | A member/signature manifest as a second gate | proposed | `contracts/python-api-manifest.json` |
+
+Two notes on order. **The browser can adopt before the desktop**: its native objects
+already rebuild the document payload on every access, so the shared class is faster
+there (§8), while the desktop's adoption must keep typed object identity for
+`ferrocad_part_py`'s converters. And **item 7 is the hinge for a shared `Part`**: until
+a handle can be assigned to `obj.Shape`, a shared shape can be measured but not put in
+a document, which is why items 3–7 come before the class itself (item 8).
 
 ### Phasing
 
 1. ~~**Shape registry + a minimal geometry doorway** (`makeBox`/`makeCylinder`/`Volume`/
    `BoundBox`/`tessellate`) and a conformance test that the same calls answer identically
    from both engines.~~ Done — `contracts/python-api/part_api.py`.
-2. **Move the `Part` subset the browser ships** into `python/Part/`. The desktop's fuller
-   `ferrocad_part_py` keeps its extra methods; the shared class is the single source for
-   the overlap, and the desktop module re-exports it for the rest.
+2. **Move the `Part` subset the browser ships** into `python/Part/`, once the doorway
+   covers it (items 3–7 of the table above — `native_shapes.rs` is the list to measure
+   against: six `make*`, six element lists, booleans and transforms). The desktop's
+   fuller `ferrocad_part_py` keeps its extra methods; the shared class is the single
+   source for the overlap, and the desktop module re-exports it for the rest.
 3. **Move `Document`/`DocumentObject`** onto the existing document doorway. *(Started:
-   `FreeCAD._shared` is that class; the facade has yet to hand it out.)* The typed
-   object identity and the slot observer model are re-expressed in Python over the
-   event sink, not re-implemented in Rust.
+   `FreeCAD._shared` is that class; the facade has yet to hand it out.)* The gaps in
+   item 10 come first on this path: a game script reads `Visibility` and saves, and a
+   parameter script checks `obj is doc.getObject(name)`. The typed object identity and
+   the slot observer model are re-expressed in Python over the event sink, not
+   re-implemented in Rust.
 4. **Delete the duplicated native classes** once the shared ones own the behaviour; the
    per-engine crates keep only the bridge and the typed hooks.
 
@@ -290,6 +327,11 @@ The pieces:
 - **The desktop API is a superset.** Option 3 must not force the desktop down to the
   browser's subset; the shared class owns the *common* subset and the desktop adds the
   rest.
+- **Handle lifetime.** A shape handle lives in `ferrocad_core::shapes` until `release`;
+  the shared wrapper should release on `__del__`, and the registry has no eviction, so a
+  script that builds thousands of shapes without dropping them grows it. The document
+  still holds its own copy once a shape is assigned, so releasing after assignment is
+  safe.
 - **Migration size.** This is a multi-release change, not a bug fix. Each phase must keep
   the desktop's typed behaviour and the browser's boot green.
 
@@ -299,26 +341,26 @@ The structural changes above make the API one source; the guard proves the two e
 still agree while that migration is in progress. It is in the tree:
 
 - `contracts/python-api/object_api.py` is the script, `.expected` the answer;
-- `crates/ferrocad_py/tests/python_api_contract.rs` runs it under CPython (through the
-  shared `FreeCAD` facade), and `crates/ferrocad_shell_pywasm/tests/python_api_contract.rs` runs the
-  same file under RustPython. A difference is a red test on both sides.
+  `crates/ferrocad_py/tests/python_api_contract.rs` runs it under CPython (through the
+  shared `FreeCAD` facade) and `crates/ferrocad_shell_pywasm/tests/python_api_contract.rs`
+  runs the same file under RustPython;
+- `contracts/python-api/part_api.py` is the geometry script, run by
+  `ferrocad_part_py/tests/part_api_contract.rs` (CPython) and
+  `ferrocad_shell_pywasm/tests/part_api_contract.rs` (RustPython);
+- `contracts/python-api/object_api.py` also asserts that `ferrocad.call` (text) and
+  `ferrocad.dispatch` (values) answer the same request identically, which is what lets a
+  binding choose the cheaper route without drifting.
+
+A difference is a red test on both sides.
 
 It has already paid for itself: it caught the browser's `Document.Objects` (and
 `drawableObjects`/`UndoCount`/`RedoCount`) reading the row snapshot instead of the live
-document. New scripts are added to `contracts/python-api/` as classes move. The
-`contracts/python-api-manifest.json` manifest (methods and signatures) is the natural next
-addition to the same gate.
+document, and later that a link read through `dispatch` was a native object in the
+browser and a shared one on the desktop. New scripts are added to
+`contracts/python-api/` as classes move; the member/signature manifest in §6 (item 12)
+would catch *presence* drift that a behavioural script cannot.
 
-## 8. Non-goals
-
-- **One interpreter.** Running RustPython on the desktop, or CPython-in-wasm in the
-  browser, would remove the double bridge entirely, but it drags the C-ABI/OCCT work in
-  `kernel-state-sharing.md` with it and is far riskier than the drift it removes. Not
-  proposed.
-- **A second document model.** `ferrocad_doc_api` stays the one document API; option 3
-  adds a geometry doorway beside it, not a competing document path.
-
-## 7. What it costs
+## 8. What it costs
 
 JSON is the host boundary's language (the JS half and the wasm export speak it), but a
 Python binding does not have to serialize: `ferrocad.dispatch(request) -> response`
@@ -379,3 +421,16 @@ What remains is the wrapper itself: 5–7 µs of attribute dispatch, request bui
 value conversion in Python. That is the price of one class on two interpreters, paid
 once instead of written twice, and it is the floor until the typed hooks in §6 replace
 the per-call marshalling for the paths that are measured.
+
+## 9. Non-goals
+
+- **One interpreter.** Running RustPython on the desktop, or CPython-in-wasm in the
+  browser, would remove the double bridge entirely, but it drags the C-ABI/OCCT work in
+  `kernel-state-sharing.md` with it and is far riskier than the drift it removes. Not
+  proposed.
+- **A second document model.** `ferrocad_doc_api` stays the one document API; the
+  geometry doorway (`ferrocad_part::geometry`) carries shapes beside it, not a competing
+  document path.
+- **Shapes as JSON.** A `TopoDS_Shape` is not a value; the doorway passes a handle and
+  the registry keeps the geometry. A future alternative (serialise BREP into the request)
+  would be slower and is not planned.

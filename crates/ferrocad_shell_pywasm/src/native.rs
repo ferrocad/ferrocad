@@ -1082,8 +1082,13 @@ mod ferrocad {
 
         #[pygetset]
         fn Objects(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            let mut objects = Vec::with_capacity(zelf.row.objects.len());
-            for row in zelf.row.objects.iter().cloned() {
+            // The row is a snapshot taken when this handle was read; an object added or
+            // removed since is in the live document, not in it.
+            let rows = active_row()
+                .map(|row| row.objects)
+                .unwrap_or_else(|| zelf.row.objects.clone());
+            let mut objects = Vec::with_capacity(rows.len());
+            for row in rows {
                 objects.push(object_py(row, vm)?);
             }
             Ok(vm.ctx.new_list(objects).into())
@@ -1091,24 +1096,29 @@ mod ferrocad {
 
         #[pygetset]
         fn UndoCount(zelf: &Py<Self>) -> i64 {
-            zelf.row.undo_count
+            active_row()
+                .map(|row| row.undo_count)
+                .unwrap_or(zelf.row.undo_count)
         }
 
         /// The objects the viewport draws, by name (`ferrocad_core::drawable`).
         #[pymethod]
         fn drawableObjects(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            let items: Vec<PyObjectRef> = zelf
-                .row
-                .drawable
-                .iter()
-                .map(|name| vm.new_pyobj(name.clone()))
+            let drawable = active_row()
+                .map(|row| row.drawable)
+                .unwrap_or_else(|| zelf.row.drawable.clone());
+            let items: Vec<PyObjectRef> = drawable
+                .into_iter()
+                .map(|name| vm.new_pyobj(name))
                 .collect();
             Ok(vm.ctx.new_list(items).into())
         }
 
         #[pygetset]
         fn RedoCount(zelf: &Py<Self>) -> i64 {
-            zelf.row.redo_count
+            active_row()
+                .map(|row| row.redo_count)
+                .unwrap_or(zelf.row.redo_count)
         }
 
         #[pymethod]

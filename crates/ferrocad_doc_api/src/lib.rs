@@ -28,6 +28,7 @@
 //! | `call` | arguments | `result` |
 //! | --- | --- | --- |
 //! | `document` | — | the payload in [`payload`], or `null` when nothing is open |
+//! | `object` | `object` | that object's row: label, type, rows, state and status |
 //! | `properties` | `object` | that object's property rows |
 //! | `get` | `object`, `property` | `{object, property, value}` (a typed value) |
 //! | `create` | `type`, optional `name`, optional `properties` | `{name, properties, recomputed}` |
@@ -35,6 +36,12 @@
 //! | `declare` | `object`, `type`, `name`, optional `group`, `doc`, `status` | `{object, property}` |
 //! | `delete` | `object` | `{deleted, [recompute]}` |
 //! | `recompute` | — | `{recomputed: [names]}` |
+//!
+//! Every verb that touches a document also takes an optional `"document": name`.
+//! Without it the request means the **active** document (what a script started from
+//! `ActiveDocument` expects); with it, the named one, so a handle can keep working
+//! after another document has been activated. A name that is not open is a refusal —
+//! except for `document` with no name at all, which answers `null` when nothing is open.
 //!
 //! A `create` property value is **either** editor text (set a property the type already
 //! has) **or** a declaration, so a workbench can define its own object the way
@@ -147,6 +154,7 @@ fn dispatch(request: &str) -> Result<(Value, Vec<DocumentEvent>), String> {
         .ok_or_else(|| "request has no `call` name".to_string())?;
     match call {
         "document" => Ok((document_value(&request)?, Vec::new())),
+        "object" => object_call(&request),
         "properties" => Ok((properties(&request)?, Vec::new())),
         "get" => get(&request),
         "create" => create(&request),
@@ -155,7 +163,7 @@ fn dispatch(request: &str) -> Result<(Value, Vec<DocumentEvent>), String> {
         "delete" => delete(&request),
         "recompute" => recompute(&request),
         other => Err(format!(
-            "unknown call {other:?}; expected document, properties, get, create, set, declare, delete or recompute"
+            "unknown call {other:?}; expected document, object, properties, get, create, set, declare, delete or recompute"
         )),
     }
 }
@@ -188,6 +196,23 @@ fn document_value(request: &Value) -> Result<Value, String> {
     };
     let document = payload::lock(&handle);
     Ok(payload::value(&name, &document))
+}
+
+/// One object's row: the entry `document` would list for it, state included.
+///
+/// The shared surface reads `Label`, `TypeId`, `State` and `getStatusString` from
+/// here, so an object handle does not pay for the whole document payload each time.
+fn object_call(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let name = text(request, "object")?;
+    let (_, handle) = document_for(request)?;
+    let document = payload::lock(&handle);
+    let id = document
+        .get_by_name(&name)
+        .ok_or_else(|| format!("no object {name:?}"))?;
+    let object = document
+        .object(id)
+        .ok_or_else(|| format!("no object {name:?}"))?;
+    Ok((payload::object_value(object), Vec::new()))
 }
 
 /// One object's property rows, in [`payload`]'s shape.

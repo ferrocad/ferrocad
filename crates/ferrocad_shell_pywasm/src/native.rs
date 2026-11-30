@@ -389,29 +389,23 @@ mod ferrocad {
         /// rebuild, so it has to come from the live document, not the row snapshot.
         #[pygetset]
         fn State(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            let (invalid, touched, _) =
+            let (invalid, must_execute, _) =
                 live_object_status(&zelf.row.name).unwrap_or((false, false, String::new()));
-            let mut states: Vec<PyObjectRef> = Vec::new();
-            if invalid {
-                states.push(vm.new_pyobj("Invalid"));
-                states.push(vm.new_pyobj("Touched"));
-            } else if touched {
-                states.push(vm.new_pyobj("Touched"));
-            } else {
-                states.push(vm.new_pyobj("Up-to-date"));
-            }
+            // One rule for both engines: `ferrocad_core::present::object_state`.
+            let states: Vec<PyObjectRef> =
+                ferrocad_core::present::object_state(invalid, must_execute)
+                    .into_iter()
+                    .map(|state| vm.new_pyobj(state))
+                    .collect();
             Ok(vm.ctx.new_list(states).into())
         }
 
         /// The object's last execute status, with the failure message when it has one.
         #[pymethod]
         fn getStatusString(zelf: &Py<Self>, _vm: &VirtualMachine) -> String {
-            match live_object_status(&zelf.row.name) {
-                Some((true, _, error)) if !error.is_empty() => format!("Invalid: {error}"),
-                Some((true, _, _)) => "Invalid".to_string(),
-                Some((_, true, _)) => "Touched".to_string(),
-                _ => "Valid".to_string(),
-            }
+            let (invalid, must_execute, error) =
+                live_object_status(&zelf.row.name).unwrap_or((false, false, String::new()));
+            ferrocad_core::present::object_status(invalid, must_execute, Some(&error))
         }
 
         /// The object's view state (`obj.ViewObject`).

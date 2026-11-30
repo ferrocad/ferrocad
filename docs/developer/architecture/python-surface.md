@@ -191,7 +191,14 @@ document exists.
 `python/FreeCAD/__init__.py` now defines `Document` and `DocumentObject` **once**, over
 `ferrocad.call`, and installs them as `FreeCAD._surface`. They cover the object subset
 the parameter surface needs: `addObject`, `getObject`, `Objects`, `removeObject`,
-`recompute`, `addProperty`, `PropertiesList`, typed property reads and writes. The
+`recompute`, `addProperty`, `PropertiesList`, `Label`, `TypeId`, `State`,
+`getStatusString`, typed property reads and writes. The `object` verb returns one
+object's row (label, type, property rows, state and status), so a handle does not fetch
+the whole document to answer a `Label` read.
+
+`State` and `getStatusString` used to be written out in both bindings. The rule now
+lives in `ferrocad_core::present::object_state` / `object_status`, and the two native
+getters, the payload and the shared class all call it. The
 native classes remain what the facade returns; the shared ones are adopted
 incrementally, so a bug in the shared layer cannot take the desktop's typed object
 identity or undo with it.

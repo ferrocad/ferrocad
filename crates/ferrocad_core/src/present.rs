@@ -393,6 +393,38 @@ pub fn parse_color(text: &str) -> Option<Color> {
     Some([channel(0).ok()?, channel(2).ok()?, channel(4).ok()?, alpha])
 }
 
+/// The object's FreeCAD state flags (`DocumentObject.State`).
+///
+/// `Invalid` also reports `Touched`: an object whose last execute failed is stale as
+/// well, and both bindings have always answered that way. The rules live here rather
+/// than in each binding so the desktop and the browser cannot answer differently.
+pub fn object_state(invalid: bool, must_execute: bool) -> Vec<&'static str> {
+    if invalid {
+        vec!["Invalid", "Touched"]
+    } else if must_execute {
+        vec!["Touched"]
+    } else {
+        vec!["Up-to-date"]
+    }
+}
+
+/// The short object status (`DocumentObject.getStatusString`).
+///
+/// FreeCAD appends the execute failure after the state, so a rejected pattern shows
+/// `Invalid: <message>` rather than a bare `Invalid`.
+pub fn object_status(invalid: bool, must_execute: bool, error: Option<&str>) -> String {
+    if invalid {
+        match error {
+            Some(message) if !message.is_empty() => format!("Invalid: {message}"),
+            _ => "Invalid".to_string(),
+        }
+    } else if must_execute {
+        "Touched".to_string()
+    } else {
+        "Valid".to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -548,8 +580,8 @@ mod tests {
             Vector3::new(0.0, 0.0, 0.0),
             Rotation::from_axis_angle(&Vector3::new(1.0, 0.0, 0.0), 0.5),
         );
-        let Property::Placement(moved) = coerce(&Property::Placement(turned), "(5, 6, 7)")
-            .expect("a placement")
+        let Property::Placement(moved) =
+            coerce(&Property::Placement(turned), "(5, 6, 7)").expect("a placement")
         else {
             panic!("a placement stays a placement");
         };
@@ -573,6 +605,21 @@ mod tests {
         // The message says which forms are accepted.
         let error = coerce(&current, "nope").unwrap_err();
         assert!(error.contains("(x, y, z)"), "{error}");
+    }
+
+    #[test]
+    fn object_state_and_status_follow_the_flag_rules() {
+        assert_eq!(object_state(false, false), vec!["Up-to-date"]);
+        assert_eq!(object_state(false, true), vec!["Touched"]);
+        assert_eq!(object_state(true, true), vec!["Invalid", "Touched"]);
+        assert_eq!(object_status(false, false, None), "Valid");
+        assert_eq!(object_status(false, true, None), "Touched");
+        assert_eq!(object_status(true, false, None), "Invalid");
+        assert_eq!(object_status(true, false, Some("")), "Invalid");
+        assert_eq!(
+            object_status(true, false, Some("no such edge")),
+            "Invalid: no such edge"
+        );
     }
 
     #[test]

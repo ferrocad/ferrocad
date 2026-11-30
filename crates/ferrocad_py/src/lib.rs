@@ -53,7 +53,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use ferrocad_core::{application, canonical_name, format as doc_format, parse_unit, prop_status, status_from_name, status_names, Document as CoreDocument, DocumentFormat, ExtensionData, ExtensionValue, Matrix4, ObjectId, Placement, Property, Quantity, Rotation, StringHasher, StringId, TypeId, Unit, Vector3};
+use ferrocad_core::{application, canonical_name, format as doc_format, parse_unit, present, prop_status, status_from_name, status_names, Document as CoreDocument, DocumentFormat, ExtensionData, ExtensionValue, Matrix4, ObjectId, Placement, Property, Quantity, Rotation, StringHasher, StringId, TypeId, Unit, Vector3};
 use ferrocad_core::object_registry::BodyMembership;
 use pyo3::exceptions::{
     PyAttributeError, PyIndexError, PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError,
@@ -3065,14 +3065,20 @@ impl PyDocumentObject {
     }
 
     /// The object's state flags (`Invalid`/`Touched` vs `Up-to-date`).
+    ///
+    /// The rule is `ferrocad_core::present::object_state`, the same one the browser
+    /// binding and the `object` doorway verb use.
     #[getter]
     fn State(&self) -> Vec<String> {
         let doc = self.inner.lock().unwrap();
-        match doc.object(self.id) {
-            Some(o) if o.invalid => vec!["Invalid".to_string(), "Touched".to_string()],
-            Some(o) if o.must_execute => vec!["Touched".to_string()],
-            _ => vec!["Up-to-date".to_string()],
-        }
+        let (invalid, must_execute) = doc
+            .object(self.id)
+            .map(|o| (o.invalid, o.must_execute))
+            .unwrap_or((false, false));
+        present::object_state(invalid, must_execute)
+            .into_iter()
+            .map(str::to_string)
+            .collect()
     }
 
     #[getter]
@@ -3382,12 +3388,8 @@ impl PyDocumentObject {
     fn getStatusString(&self) -> String {
         let doc = self.inner.lock().unwrap();
         match doc.object(self.id) {
-            Some(o) if o.invalid => match o.error.as_deref() {
-                Some(message) if !message.is_empty() => format!("Invalid: {message}"),
-                _ => "Invalid".to_string(),
-            },
-            Some(o) if o.must_execute => "Touched".to_string(),
-            _ => "Valid".to_string(),
+            Some(o) => present::object_status(o.invalid, o.must_execute, o.error.as_deref()),
+            None => present::object_status(false, false, None),
         }
     }
 

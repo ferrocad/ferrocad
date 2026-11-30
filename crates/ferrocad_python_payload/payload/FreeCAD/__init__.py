@@ -911,16 +911,34 @@ class _SurfaceObject:
         request.update(extra)
         return _surface_call(request)
 
-    @property
-    def PropertiesList(self):
-        rows = _surface_call(
+    def _row(self):
+        """The object's own row: label, type, property rows, state and status."""
+        return _surface_call(
             {
-                "call": "properties",
+                "call": "object",
                 "document": self.Document.Name,
                 "object": self.Name,
             }
         )
-        return [row["name"] for row in rows]
+
+    @property
+    def Label(self):
+        return self._row()["label"]
+
+    @property
+    def TypeId(self):
+        return self._row()["type_id"]
+
+    @property
+    def State(self):
+        return list(self._row()["state"])
+
+    def getStatusString(self):
+        return self._row()["status"]
+
+    @property
+    def PropertiesList(self):
+        return [row["name"] for row in self._row()["properties"]]
 
     def addProperty(
         self,

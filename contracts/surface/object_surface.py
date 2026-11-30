@@ -33,7 +33,11 @@ sobj.addProperty("App::PropertyFloatList", "Points", "Base", "Points")
 sobj.Points = [4.0, 5.0, 6.0]
 sobj.Float = 7.5
 fresh_shared = shared.getObject("Shared")
-print(fresh_shared.Mode, len(fresh_shared.Points), fresh_shared.Points[1], fresh_shared.Float)
+print(fresh_shared.Mode, len(fresh_shared.Points), fresh_shared.Points[1], fresh_shared.Float)# The object's row surface: the label is a document field (not a property), and the
+# state/status rules come from the one implementation both engines call.
+sobj.Label = "Renamed"
+shared.recompute()
+print(sobj.Label, sobj.TypeId, sobj.getStatusString(), sobj.State)
 
 # A named document that is not open is a refusal, with the name in the reason.
 missing = json.loads(_fc.call('{"call": "document", "document": "NoSuchDoc"}'))

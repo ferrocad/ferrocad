@@ -16,7 +16,8 @@
 //!                  "properties": [ { "name": "Length", "type_id": "App::PropertyLength",
 //!                                    "kind": "quantity", "value": "10 mm",
 //!                                    "status": [], "choices": [] } ],
-//!                  "driven": [] } ] }
+//!                  "driven": [],
+//!                  "state": ["Up-to-date"], "status": "Valid" } ] }
 //! ```
 //!
 //! `entity` is the pick identity the stage uses for the object (`id + 1`, the same
@@ -27,6 +28,10 @@
 //! `getTypeOfProperty` reports it. A facade has to answer that call, and without the
 //! names in the payload it would have to invent something (the wasm Python half used
 //! to answer with the type's last segment).
+//!
+//! `state`/`status` are `DocumentObject.State`/`getStatusString`, computed by
+//! `present`'s one rule (the bindings use the same functions), so a script can ask an
+//! object whether its last rebuild failed without a native call.
 //!
 //! `undo_count`/`redo_count` are FreeCAD's `UndoCount`/`RedoCount`
 //! (`getAvailableUndos`/`getAvailableRedos`), read from the document's transaction
@@ -133,6 +138,8 @@ pub fn object_value(object: &DocumentObject) -> Value {
         "additional_type_ids": object.type_id.split("::").map(str::to_string).collect::<Vec<_>>(),
         "properties": properties,
         "driven": object.expressions.keys().cloned().collect::<Vec<_>>(),
+        "state": present::object_state(object.invalid, object.must_execute),
+        "status": present::object_status(object.invalid, object.must_execute, object.error.as_deref()),
     })
 }
 

@@ -4,6 +4,11 @@ name: Release
 #
 #   git tag v0.1.0 && git push origin v0.1.0
 #
+# To rebuild only the browser shell from a branch (the rolling `web-latest`
+# asset), without rebuilding any desktop artifact:
+#
+#   gh workflow run release.yml -f web_only=true
+#
 # The `verify` job checks the tag against the workspace version and runs the
 # tests; `build` produces the base app's AppImage and Windows zip; `edition`
 # produces the Parametric and Sculpt editions' AppImage and Windows zip (with the
@@ -16,6 +21,12 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      web_only:
+        description: "Rebuild only the browser shell (web-latest)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -39,6 +50,8 @@ jobs:
         uses: ./.github/actions/linux-desktop-deps
 
       - name: Tag matches the workspace version
+        # A dispatch runs from a branch, where there is no release tag to compare.
+        if: github.event_name == 'push'
         run: |
           tag="${GITHUB_REF_NAME#v}"
           version=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')
@@ -46,14 +59,17 @@ jobs:
           test "$tag" = "$version"
 
       - name: Engine tests
+        if: ${{ !inputs.web_only }}
         run: cargo test
 
       - name: Build the FreeCAD extension module (for the shell tests)
+        if: ${{ !inputs.web_only }}
         run: |
           cargo build -p ferrocad_py --features extension-module
           cp target/debug/libferrocad_py.so python/ferrocad.abi3.so
 
       - name: Headless shell tests (embedded CPython)
+        if: ${{ !inputs.web_only }}
         run: cargo test -p ferrocad_shell_api -p ferrocad_shell_core -p ferrocad_shell_python
 
   # The browser shell: packaged once per tag and published to the rolling `web-latest`
@@ -106,11 +122,13 @@ jobs:
           overwrite_files: true
           files: ferrocad-web.tar.gz
           body: |
-            The FerroCAD browser shell, built from `${{ github.ref_name }}`.
-            Deployed by `ferrocad/app` to https://ferrocad.github.io/app/ .
+            The FerroCAD browser shell, built from `${{ github.ref_name }}` at
+            `${{ github.sha }}`. Deployed by `ferrocad/app` to
+            https://ferrocad.github.io/app/ .
 
   build:
     needs: verify
+    if: ${{ !inputs.web_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -203,6 +221,7 @@ jobs:
   # (`packaging/editions/sculpt.json`).
   edition:
     needs: verify
+    if: ${{ !inputs.web_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -324,6 +343,7 @@ jobs:
 
   release:
     needs: [build, edition]
+    if: ${{ !inputs.web_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

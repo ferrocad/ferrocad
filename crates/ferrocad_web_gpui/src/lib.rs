@@ -8,8 +8,9 @@
 //! `ferrocad_core::Document` whose geometry is built by the OCCT kernel compiled to
 //! wasm, so the tree, the property rows and the viewport all come from one document.
 //! The document half is the same `DocumentBackend` crate a desktop edition installs;
-//! this host adds the window, the page bridge, the file picker and the choice of
-//! scripting runtime (`?runtime=plain|pywasm|js`, see `ferrocad_shell_web`).
+//! this host adds the window, the page bridge, the file picker, the choice of
+//! scripting runtime (`?runtime=plain|pywasm|js`, see `ferrocad_shell_web`) and the
+//! edition app script (`?edition=parametric|simplecad|shell`, Parametric by default).
 //!
 //! The viewport is the shell's real `InventorViewport` element; its renderer is the
 //! zero-copy presenter, which negotiates with the window's own wgpu device on the
@@ -73,9 +74,13 @@ pub fn main() {
         // fetched, because they decide which packs the fetch asks for.
         let prefs_store = prefs::LocalStoragePrefs;
         let prefs = prefs_store.load();
-        let (backend, runtimes) = match ferrocad_shell_web::page_backend_with_settings(Some(
+        // The browser's default workbench: the Parametric edition's app script
+        // (`?edition=shell|simplecad` selects another). It re-exports `ferrocad_shell`
+        // and adds the Part creation commands, so the create dock has its pills.
+        let entry = edition_entry();
+        let (backend, runtimes) = match ferrocad_shell_web::page_backend_with_edition(Some(
             Box::new(WebSettings::default()),
-        )) {
+        ), entry) {
             Ok((backend, runtimes)) => (backend, runtimes),
             Err(error) => {
                 log::error!("ferrocad shell: {error}; the document runs alone");
@@ -98,7 +103,11 @@ pub fn main() {
             cx,
             ferrocad_shell_core::Composition {
                 // The page is not an edition, so it has no edition name to show.
-                app: "FerroCAD".to_string(),
+                app: match entry {
+                    "ferrocad_parametric" => "FerroCAD: Parametric".to_string(),
+                    "ferrocad_simplecad" => "FerroCAD: SimpleCAD".to_string(),
+                    _ => "FerroCAD".to_string(),
+                },
                 platform: "browser".to_string(),
                 runtimes: runtimes
                     .iter()
@@ -229,15 +238,52 @@ pub fn main() {
 
 /// The manipulation a browser session gets.
 ///
-/// The base contributions plus Part's two manipulators — the same composition
-/// `ferrocad_parametric`'s `main` installs, built here because the web host has no
-/// edition crate and no app script. Every factory is plain Rust over `ferrocad_stage`,
-/// so nothing here needs an interpreter; the commits they emit are applied by
-/// `ferrocad_shell_rust`'s document half.
+/// The base contributions, Part's two manipulators, and the tools the Parametric and
+/// SimpleCAD app scripts arm (`polyline`, the four `SimpleCAD_*` drawing tools) — the
+/// same composition those editions' `contributions` install. Every factory is plain
+/// Rust over `ferrocad_stage`, so nothing here needs an interpreter; the commits they
+/// emit are applied by `ferrocad_shell_rust`'s document half.
 fn contributions() -> ferrocad_shell_core::Contributions {
     ferrocad_shell_core::base_contributions()
         .with_manipulator(ferrocad_part_gui::fillet_manipulator)
         .with_manipulator(ferrocad_part_gui::push_pull_manipulator)
+        // The Parametric/SimpleCAD app scripts arm these from `Part_Polyline` and
+        // `Sketch_Polyline`; the factories are the edition's own (see
+        // `ferrocad_parametric`'s `contributions`).
+        .with_tool("polyline", || {
+            Box::new(ferrocad_stage::TaggedPolyline::new("polyline"))
+                as Box<dyn ferrocad_stage::Tool>
+        })
+        .with_tool("sketch_polyline", || {
+            Box::new(ferrocad_stage::TaggedPolyline::new("sketch_polyline"))
+                as Box<dyn ferrocad_stage::Tool>
+        })
+        // SimpleCAD's four drawing tools; their `SimpleCAD_*` commands return these ids.
+        .with_tool("rectangle", || {
+            Box::new(ferrocad_stage::RectangleTool::new()) as Box<dyn ferrocad_stage::Tool>
+        })
+        .with_tool("circle", || {
+            Box::new(ferrocad_stage::CircleTool::new()) as Box<dyn ferrocad_stage::Tool>
+        })
+        .with_tool("polygon", || {
+            Box::new(ferrocad_stage::PolygonTool::new()) as Box<dyn ferrocad_stage::Tool>
+        })
+        .with_tool("arc", || {
+            Box::new(ferrocad_stage::ArcTool::new()) as Box<dyn ferrocad_stage::Tool>
+        })
+}
+
+/// The app script `?edition=` names, defaulting to Parametric.
+///
+/// `shell` keeps the generic browser shell; `parametric` and `simplecad` boot the
+/// edition scripts, which register the creation commands and Part providers.
+fn edition_entry() -> &'static str {
+    let value = ferrocad_shell_web::parameter(&ferrocad_shell_web::page_query(), "edition");
+    match value.as_deref() {
+        Some("shell" | "base" | "none") => "ferrocad_shell",
+        Some("simplecad") => "ferrocad_simplecad",
+        _ => "ferrocad_parametric",
+    }
 }
 
 /// `?manipulator=<id>:<action>:<object>:<element>:<values>` — one workbench commit,

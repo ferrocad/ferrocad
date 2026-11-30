@@ -430,6 +430,19 @@ pub fn live() -> Result<PywasmScriptHost, String> {
     RustPythonRuntime::live().map(PythonHost::new)
 }
 
+/// [`live`] with an edition's app script (`ferrocad_parametric`, `ferrocad_simplecad`).
+///
+/// The browser defaults to the Parametric script; `?edition=` selects it or the base
+/// shell. The entry must be one of [`RustPythonRuntime::ENTRIES`].
+pub fn live_as(entry: &str) -> Result<PywasmScriptHost, String> {
+    RustPythonRuntime::live_as(entry).map(PythonHost::new)
+}
+
+/// [`new`] with an edition's app script (the fixed sample, for tests).
+pub fn new_as(entry: &str) -> Result<PywasmScriptHost, String> {
+    RustPythonRuntime::new_as(entry).map(PythonHost::new)
+}
+
 /// [`live`] with the facade's **file-backed** parameter store.
 ///
 /// For the desktop `--script-host=pywasm`, so the preview reads the same store the
@@ -489,13 +502,25 @@ pub fn over(payload: impl Into<String>) -> Result<PywasmScriptHost, String> {
 ///   absent and the document half answers.
 pub struct RustPythonRuntime {
     interpreter: Rc<Interpreter>,
+    /// The app script imported for every `call` (an edition's entry module).
+    entry: String,
 }
 
 impl RustPythonRuntime {
+    /// The app scripts this runtime can boot. The browser names one through
+    /// `?edition=`; anything else is refused rather than imported by name.
+    pub const ENTRIES: &'static [&'static str] =
+        &["ferrocad_shell", "ferrocad_parametric", "ferrocad_simplecad"];
+
     /// Boot over the canonical sample document.
     pub fn new() -> Result<Self, String> {
+        Self::new_as("ferrocad_shell")
+    }
+
+    /// [`new`](Self::new) with another app script (an edition's entry module).
+    pub fn new_as(entry: &str) -> Result<Self, String> {
         let sample = snapshot::sample()?;
-        Self::over(snapshot::render(&sample))
+        Self::over_as(snapshot::render(&sample), entry)
     }
 
     /// [`new`](Self::new) with the facade's file-backed parameter store.
@@ -504,12 +529,18 @@ impl RustPythonRuntime {
         Self::boot(
             DocumentSource::Fixed(Rc::from(snapshot::render(&sample))),
             ParameterStore::File,
+            "ferrocad_shell",
         )
     }
 
     /// Boot over the process-wide registry, read on every call.
     pub fn live() -> Result<Self, String> {
-        Self::boot(DocumentSource::Registry, ParameterStore::Memory)
+        Self::live_as("ferrocad_shell")
+    }
+
+    /// [`live`](Self::live) with another app script (the browser's edition).
+    pub fn live_as(entry: &str) -> Result<Self, String> {
+        Self::boot(DocumentSource::Registry, ParameterStore::Memory, entry)
     }
 
     /// [`live`](Self::live) with the facade's file-backed parameter store.
@@ -517,26 +548,46 @@ impl RustPythonRuntime {
     /// The browser has no filesystem (`host_env` is off), so the store stays in memory
     /// there; a native host resolves the app's parameter file.
     pub fn live_persistent() -> Result<Self, String> {
-        Self::boot(DocumentSource::Registry, ParameterStore::File)
+        Self::boot(
+            DocumentSource::Registry,
+            ParameterStore::File,
+            "ferrocad_shell",
+        )
     }
 
     /// Boot over a payload rendered from a document the caller built.
     pub fn over(payload: impl Into<String>) -> Result<Self, String> {
+        Self::over_as(payload, "ferrocad_shell")
+    }
+
+    /// [`over`](Self::over) with another app script.
+    pub fn over_as(payload: impl Into<String>, entry: &str) -> Result<Self, String> {
         let payload: Rc<str> = Rc::from(payload.into());
-        Self::boot(DocumentSource::Fixed(payload), ParameterStore::Memory)
+        Self::boot(DocumentSource::Fixed(payload), ParameterStore::Memory, entry)
     }
 
     /// [`over`](Self::over) with the facade's file-backed parameter store.
     pub fn over_persistent(payload: impl Into<String>) -> Result<Self, String> {
         let payload: Rc<str> = Rc::from(payload.into());
-        Self::boot(DocumentSource::Fixed(payload), ParameterStore::File)
+        Self::boot(
+            DocumentSource::Fixed(payload),
+            ParameterStore::File,
+            "ferrocad_shell",
+        )
     }
 
-    /// Start one interpreter over `source`.
+    /// Start one interpreter over `source` and boot `entry` as its app script.
     ///
     /// The interpreter and its stdlib are per-host, so two hosts never share Python
     /// state.
-    fn boot(source: DocumentSource, store: ParameterStore) -> Result<Self, String> {
+    fn boot(source: DocumentSource, store: ParameterStore, entry: &str) -> Result<Self, String> {
+        if !Self::ENTRIES.contains(&entry) {
+            return Err(format!(
+                "unknown app script {entry:?}; expected one of {}",
+                Self::ENTRIES.join(", ")
+            ));
+        }
+        let entry = entry.to_string();
         DOCUMENT.with(|cell| *cell.borrow_mut() = Some(source));
         // No POSIX module on wasm, so no file even if the caller asked for one.
         let store = if cfg!(target_family = "wasm") {
@@ -592,6 +643,22 @@ impl RustPythonRuntime {
                 // disk**, so an edit is picked up by the next boot without a rebuild
                 // (B18b item 3; this is what `host_env` buys). The browser has no
                 // filesystem, so it installs the embedded copy through the loader.
+                let entry_import = if entry == "ferrocad_shell" {
+                    String::new()
+                } else {
+                    format!("\nimport {entry}")
+                };
+                // The wasm host installs the edition's module sources as well as the
+                // shared ones; a native host has them on `sys.path`.
+                let entry_install = match entry.as_str() {
+                    "ferrocad_parametric" => {
+                        "\n_install('Sketcher', SKETCHER_SOURCE)\n_install('ferrocad_parametric', PARAMETRIC_SOURCE)"
+                    }
+                    "ferrocad_simplecad" => {
+                        "\n_install('Sketcher', SKETCHER_SOURCE)\n_install('ferrocad_parametric', PARAMETRIC_SOURCE)\n_install('ferrocad_simplecad', SIMPLECAD_SOURCE)"
+                    }
+                    _ => "",
+                };
                 let install = match &python_tree {
                     Some(tree) => format!(
                         "import sys\n\
@@ -601,7 +668,7 @@ impl RustPythonRuntime {
                          import FreeCADGui\n\
                          import FerroCAD\n\
                          import FerroCADGui\n\
-                         import ferrocad_shell",
+                         import ferrocad_shell{entry_import}",
                         parameter = parameter_file.as_deref().unwrap_or(""),
                     ),
                     // The loader defines `_open`/`_install`; they have to run in the
@@ -615,7 +682,7 @@ impl RustPythonRuntime {
                          _install('FreeCADGui.draft', FREECADGUI_DRAFT_SOURCE)\n\
                          _install_package('FerroCAD', eval(FERROCAD_FILES_SOURCE))\n\
                          _install('FerroCADGui', FERROCADGUI_SOURCE)\n\
-                         _install('ferrocad_shell', SHELL_SOURCE)"
+                         _install('ferrocad_shell', SHELL_SOURCE){entry_install}"
                     ),
                 };
                 // A Python dict of each package's sources. `{:?}` renders a Rust string
@@ -639,6 +706,9 @@ impl RustPythonRuntime {
                         ("FERROCADGUI_SOURCE", FERROCADGUI),
                         ("FERROCAD_FILES_SOURCE", ferro_files.as_str()),
                         ("FREECAD_FILES_SOURCE", freecad_files.as_str()),
+                        ("SKETCHER_SOURCE", ferrocad_python_payload::SKETCHER),
+                        ("PARAMETRIC_SOURCE", ferrocad_python_payload::PARAMETRIC),
+                        ("SIMPLECAD_SOURCE", ferrocad_python_payload::SIMPLECAD),
                         ("PARAMETER_STORE", store),
                         ("PARAMETER_FILE", parameter_file.as_deref().unwrap_or("")),
                     ],
@@ -651,7 +721,27 @@ impl RustPythonRuntime {
 
         Ok(Self {
             interpreter: Rc::new(interpreter),
+            entry,
         })
+    }
+}
+
+impl RustPythonRuntime {
+    /// The app script this runtime boots and calls.
+    pub fn entry(&self) -> &str {
+        &self.entry
+    }
+
+    /// The entry as the `'static` name `VirtualMachine::import` wants.
+    ///
+    /// The constructor refuses anything outside [`ENTRIES`](Self::ENTRIES), so this
+    /// match is total by construction.
+    fn entry_module(&self) -> &'static str {
+        match self.entry.as_str() {
+            "ferrocad_parametric" => "ferrocad_parametric",
+            "ferrocad_simplecad" => "ferrocad_simplecad",
+            _ => "ferrocad_shell",
+        }
     }
 }
 
@@ -659,7 +749,7 @@ impl PythonRuntime for RustPythonRuntime {
     fn call(&self, function: &str, args: &[&str]) -> Result<String, String> {
         self.interpreter.enter(|vm| {
             let answer = (|| -> PyResult<String> {
-                let module = vm.import("ferrocad_shell", 0)?;
+                let module = vm.import(self.entry_module(), 0)?;
                 let name = vm.ctx.intern_str(function);
                 let function = module.get_attr(name, vm)?;
                 let args: Vec<PyObjectRef> = args.iter().map(|arg| vm.new_pyobj(*arg)).collect();
@@ -685,12 +775,12 @@ impl PythonRuntime for RustPythonRuntime {
         Ok(())
     }
 
-    /// There is no app script here: `ferrocad_shell` is the only Python module this
-    /// runtime installs, so the edition's `add_datum_plane` is absent by construction.
+    /// The entry module owns the answer: the base shell has no `add_datum_plane`, while
+    /// the Parametric/SimpleCAD app scripts do, so the document half defers only there.
     fn has_function(&self, function: &str) -> bool {
         self.interpreter.enter(|vm| {
             let name = vm.ctx.intern_str(function);
-            vm.import("ferrocad_shell", 0)
+            vm.import(self.entry_module(), 0)
                 .and_then(|module| module.get_attr(name, vm))
                 .is_ok()
         })
@@ -741,7 +831,7 @@ impl PythonRuntime for RustPythonRuntime {
     fn tool(&self, name: &str) -> Result<Box<dyn Tool>, String> {
         self.interpreter.enter(|vm| {
             let bridge = (|| -> PyResult<PyObjectRef> {
-                let module = vm.import("ferrocad_shell", 0)?;
+                let module = vm.import(self.entry_module(), 0)?;
                 let function = module.get_attr(vm.ctx.intern_str("tool_bridge"), vm)?;
                 function.call((vm.new_pyobj(name),), vm)
             })();
@@ -756,7 +846,7 @@ impl PythonRuntime for RustPythonRuntime {
     fn tool_command(&self, name: &str, verb: &str) -> bool {
         self.interpreter.enter(|vm| {
             let answer = vm
-                .import("ferrocad_shell", 0)
+                .import(self.entry_module(), 0)
                 .and_then(|module| module.get_attr(vm.ctx.intern_str("tool_command"), vm))
                 .and_then(|function| function.call((vm.new_pyobj(name), vm.new_pyobj(verb)), vm));
             match answer {

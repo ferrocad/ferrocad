@@ -1,11 +1,15 @@
-//! The Python pack the wasm-Python shell embeds, copied from the workspace's
-//! `python/` tree.
+//! The Python pack the wasm shell embeds, copied from the workspace's `python/` tree.
 //!
 //! `include_str!` cannot reach outside a crate's package root, and a published
 //! subcrate's tarball carries only its own directory. The files therefore live
 //! under [`payload/`](payload) here, one copy shared by every crate that embeds
 //! them, and `tools/python_payload.py --check` fails when they drift from the
 //! canonical sources.
+//!
+//! Besides the shared facade, the pack carries the app scripts an embedded runtime
+//! can boot: `ferrocad_shell` (the base), `ferrocad_parametric` and
+//! `ferrocad_simplecad` (the browser's editions), and the `Sketcher` module the
+//! parametric script imports.
 
 /// The one startup document both hosts boot (`python/ferrocad_shell/Sample.FCStd`).
 pub const SAMPLE_FCSTD: &[u8] = include_bytes!("../payload/ferrocad_shell/Sample.FCStd");
@@ -38,3 +42,21 @@ pub const FERROCAD_PARAMS: &str = include_str!("../payload/FerroCAD/_params.py")
 pub const FERROCAD_GRID: &str = include_str!("../payload/FerroCAD/_grid.py");
 pub const FERROCAD_AXIS: &str = include_str!("../payload/FerroCAD/_axis.py");
 pub const FERROCAD_GIZMO: &str = include_str!("../payload/FerroCAD/_gizmo.py");
+
+/// The `Sketcher` module's constraint records (`python/Sketcher`).
+///
+/// `ferrocad_parametric` imports it at module scope; without it the edition cannot
+/// boot in an embedded runtime.
+pub const SKETCHER: &str = include_str!("../payload/Sketcher/__init__.py");
+
+/// The Parametric edition's app script (`python/ferrocad_parametric`).
+///
+/// It re-exports `ferrocad_shell`'s data functions, registers the Part display and
+/// interaction providers, and declares the creation commands the browser's create
+/// dock needs.
+pub const PARAMETRIC: &str = include_str!("../payload/ferrocad_parametric/__init__.py");
+
+/// The SimpleCAD edition's app script (`python/ferrocad_simplecad`).
+///
+/// It re-exports the Parametric script and adds the `SimpleCAD_*` commands.
+pub const SIMPLECAD: &str = include_str!("../payload/ferrocad_simplecad/__init__.py");

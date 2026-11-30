@@ -40,7 +40,8 @@ document. The plan and the verified baselines are in
    readback image path: it needs a blocking `poll`, which cannot complete here.
 5. **One window, panels in-window.** The web backend rejects `Floating`/`Dialog`, so
    the inspector column (`panels_sidebar`) sits beside the canvas instead of in Dev
-   Tools: Model, Properties and Console are stacked and all visible at once.
+   Tools: Model, Properties and Console are stacked there. The column starts **closed**
+   (full-bleed canvas); `Dev_ToggleTools` (`Ctrl+Shift+D`) opens it.
 6. **A real interpreter, when asked.** `ferrocad_shell_web` composes the same
    document backend with one of the browser's script halves from the query string —
    RustPython in the module (`?pywasm=1`), the page's ES module (`?js=1`), or both
@@ -48,6 +49,14 @@ document. The plan and the verified baselines are in
    the chain that booted (`ferrocad: scripting runtime pywasm,js` by default).
    With RustPython the Console evaluates real Python against the same
    `FreeCAD.ActiveDocument` the model tree shows. That is RustPython linked into the
+   module, not a stub.
+7. **An edition in the browser.** The Parametric app script is the default entry
+   (`?edition=parametric`). It re-exports `ferrocad_shell` and registers the Part
+   creation commands, so the create dock draws its `Solid` pill and `Part_Box` /
+   `Cylinder` / `Sphere` / `Cone` arm the base tools; `?edition=simplecad` boots that
+   edition's script (Parametric plus `SimpleCAD_*`), and `?edition=shell` keeps the
+   generic shell. The tool factories (polyline, rectangle/circle/polygon/arc) are Rust
+   contributions the host installs, exactly as the desktop editions do.
    module, so it costs size and build time; the plain runtime pays only the binary.
    Under `?addons=1` a JS bundle calls the document through the same document API the
    Python facade reads (`ferrocad_doc_api`) and draws its own object through the display
@@ -133,6 +142,7 @@ the active document, and dropping a `.FCStd` on the window opens it.
 | `?script=<python>` | run one console snippet before the first frame and log `ok` and its output: `?script=print(FreeCAD.ActiveDocument.Name)`. The value is percent-decoded, so `%0A`, `%27` and `%20` let a URL carry the code. This is how a capture exercises a document **write** (`App.ActiveDocument.addObject(…)`, a property assignment) with no keyboard |
 | `?providers=1` | log which provider each feature has, its popover switch list (`switch=N`) and the Dev Tools registry (`registry=grid=1,…`). The page ships no `mods/` and has no filesystem to scan, so one native provider per feature and an empty switch list is the correct answer here |
 | (no query) | boots the `pywasm,js` chain: RustPython plus the page's JS module |
+| `?edition=parametric\|simplecad\|shell` | the app script the RustPython half boots; Parametric by default (its creation commands fill the create dock), `shell` for the generic browser shell |
 | `?runtime=plain\|pywasm\|js` | which script half to install; `?js=1` and `?pywasm=1` are the short forms, `?runtime=` wins when both are present |
 | `?addons=1` | load `www/addons/toy.js` before the module boots: a JS bundle that registers `Toy_Slab`/`Toy_Taller`, creates a `Toy` object through the document API and draws it through the display hook |
 | `?addons=wasm` | the same workbench as a wasm bundle (`www/addons/toy.wasm`, built from `crates/ferrocad_addon_toy`): `loader.js` instantiates it and provides its one import |

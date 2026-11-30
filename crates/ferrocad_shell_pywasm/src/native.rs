@@ -118,6 +118,8 @@ struct DocumentRow {
     #[serde(default)]
     redo_count: i64,
     #[serde(default)]
+    drawable: Vec<String>,
+    #[serde(default)]
     objects: Vec<ObjectRow>,
 }
 
@@ -979,6 +981,18 @@ mod ferrocad {
         #[pygetset]
         fn UndoCount(zelf: &Py<Self>) -> i64 {
             zelf.row.undo_count
+        }
+
+        /// The objects the viewport draws, by name (`ferrocad_core::drawable`).
+        #[pymethod]
+        fn drawableObjects(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+            let items: Vec<PyObjectRef> = zelf
+                .row
+                .drawable
+                .iter()
+                .map(|name| vm.new_pyobj(name.clone()))
+                .collect();
+            Ok(vm.ctx.new_list(items).into())
         }
 
         #[pygetset]

@@ -82,12 +82,21 @@ pub fn value(name: &str, document: &Document) -> Value {
         .filter_map(|id| document.object(id))
         .map(object_value)
         .collect();
+    // `Document.drawableObjects()`: the objects the viewport draws, by name. The
+    // browser's RustPython binding projects the document through this payload, so the
+    // names travel here rather than through a second visibility copy.
+    let drawable: Vec<String> = ferrocad_core::drawable(document)
+        .into_iter()
+        .filter_map(|id| document.object(id))
+        .map(|object| object.name.clone())
+        .collect();
     json!({
         "name": name,
         // An active (uncommitted) transaction counts, which is what
         // `PyDocument::UndoCount` (`undo_names().len()`) already reports to CPython.
         "undo_count": document.available_undos(0),
         "redo_count": document.available_redos(0),
+        "drawable": drawable,
         "objects": objects,
     })
 }

@@ -2,9 +2,11 @@
 """Keep the vendored Python pack in sync with the workspace's ``python/`` tree.
 
 ``ferrocad_python_payload`` carries the files ``ferrocad_shell_pywasm`` and
-``ferrocad_shell_rust`` embed: ``include_str!`` cannot reach outside a crate's
-package root, and a published ``.crate`` contains only its own directory. This
-tool copies them (``--sync``) and fails when they drift (``--check``).
+``ferrocad_shell_rust`` embed, plus the app scripts an embedded runtime can boot
+(``ferrocad_shell``, ``ferrocad_parametric``, ``ferrocad_simplecad`` and the
+``Sketcher`` module): ``include_str!`` cannot reach outside a crate's package root,
+and a published ``.crate`` contains only its own directory. This tool copies them
+(``--sync``) and fails when they drift (``--check``).
 
 Usage::
 
@@ -41,6 +43,9 @@ FILES = (
     "FerroCAD/_grid.py",
     "FerroCAD/_axis.py",
     "FerroCAD/_gizmo.py",
+    "Sketcher/__init__.py",
+    "ferrocad_parametric/__init__.py",
+    "ferrocad_simplecad/__init__.py",
 )
 
 

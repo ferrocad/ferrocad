@@ -88,13 +88,26 @@ pub fn backend_with_settings(
     runtimes: &[Runtime],
     settings: Option<Box<dyn SettingsBackend>>,
 ) -> Result<Box<dyn AppBackend>, String> {
+    backend_with_edition(runtimes, settings, "ferrocad_shell")
+}
+
+/// [`backend_with_settings`] with an edition's app script behind the RustPython half.
+///
+/// `entry` is the module the interpreter imports for the shell's data functions and
+/// commands (`ferrocad_shell`, `ferrocad_parametric`, `ferrocad_simplecad`). The
+/// browser names it through `?edition=`.
+pub fn backend_with_edition(
+    runtimes: &[Runtime],
+    settings: Option<Box<dyn SettingsBackend>>,
+    entry: &str,
+) -> Result<Box<dyn AppBackend>, String> {
     Runtime::validate_list(runtimes)?;
 
     let mut hosts: Vec<Box<dyn ferrocad_shell_api::ScriptHost>> = Vec::new();
     let mut installed: Vec<&'static str> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
     for runtime in runtimes {
-        match browser_host(*runtime) {
+        match browser_host(*runtime, entry) {
             Ok(Some(host)) => {
                 hosts.push(host);
                 installed.push(runtime.id());
@@ -157,6 +170,7 @@ pub fn backend_with_settings(
 /// other halves, so a chain degrades rather than disappearing.
 fn browser_host(
     runtime: Runtime,
+    entry: &str,
 ) -> Result<Option<Box<dyn ferrocad_shell_api::ScriptHost>>, String> {
     Ok(match runtime {
         Runtime::Plain => None,
@@ -168,7 +182,7 @@ fn browser_host(
             );
         }
         Runtime::Pywasm => Some(Box::new(
-            ferrocad_shell_pywasm::live()
+            ferrocad_shell_pywasm::live_as(entry)
                 .map_err(|error| format!("the wasm-Python interpreter did not boot: {error}"))?,
         )),
         Runtime::Js => Some(js_host()?),
@@ -271,8 +285,17 @@ pub fn page_backend() -> Result<(Box<dyn AppBackend>, Vec<Runtime>), String> {
 pub fn page_backend_with_settings(
     settings: Option<Box<dyn SettingsBackend>>,
 ) -> Result<(Box<dyn AppBackend>, Vec<Runtime>), String> {
+    page_backend_with_edition(settings, "ferrocad_shell")
+}
+
+/// [`page_backend_with_settings`] with an edition's app script (`?edition=`).
+#[cfg(target_family = "wasm")]
+pub fn page_backend_with_edition(
+    settings: Option<Box<dyn SettingsBackend>>,
+    entry: &str,
+) -> Result<(Box<dyn AppBackend>, Vec<Runtime>), String> {
     let runtimes = from_query(&page_search())?;
-    let backend = backend_with_settings(&runtimes, settings)?;
+    let backend = backend_with_edition(&runtimes, settings, entry)?;
     Ok((backend, runtimes))
 }
 

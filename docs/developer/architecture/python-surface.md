@@ -147,7 +147,32 @@ and placement stick).
 
 What is still per-engine, and therefore still able to diverge, is the **surface**:
 constructor arity (`Placement(base)` had to be added), method presence (`addProperty`),
-and `execute`/typed reads for Python-feature objects. That is what §6 removes.
+and typed reads for Python-feature objects. That is what §6 removes.
+
+### 5b. The read half
+
+`ops::property_to_value` is the inverse: it turns a `Property` into the same tagged JSON,
+and the doorway gained a `get` verb. On a host that owns the registry the RustPython
+object seeds its dict with **typed** values — `obj.Points` is a list, `obj.Closed` a
+bool, a length a `Quantity` (with the number protocol's `float` slot), a link its object;
+a fixed-payload host keeps the rendered strings. The rules are in `ops`; the binding only
+rebuilds its own values from the tags (`native::json_to_py`).
+
+### 5c. Python `execute`
+
+The one genuinely interpreter-bound piece is `proxy.execute(obj)` for a
+`Part::FeaturePython`. The **policy** is core's — `recompute` returns the pass, core
+records a request with `take_python_pending`, the binding serves it and purges the
+object; only the call is per-engine. The browser registers the plain Python-feature
+object types (`ferrocad_part_py`'s live in a PyO3 crate the wasm build cannot link),
+keeps the proxy from `addObject`, and drains the requests between passes exactly as the
+desktop's CPython binding does. `State`/`getStatusString` read the live document, so a
+failed rebuild is visible instead of silently committed.
+
+With this the polyline — `addObject(type, name, proxy, …)` + declared
+`Points`/`Closed`/`Thickness` + `proxy.execute` — runs in the browser. What remains from
+§6 is the **surface**: constructors, method presence, and the class definitions still
+hand-written once per engine.
 
 ## 6. The next step: one surface in shared Python (option 3)
 

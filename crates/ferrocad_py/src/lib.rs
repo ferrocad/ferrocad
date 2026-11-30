@@ -2114,7 +2114,7 @@ impl PyDocument {
         let (id, tx) = {
             let mut doc = inner.lock().unwrap();
             let tx = doc.begin_transaction_if_pending();
-            let id = doc.add_object_with(&name, r#type, dup);
+            let id = ferrocad_core::ops::add_object(&mut doc, r#type, &name, dup);
             if r#type == "App::Origin" {
                 create_origin_children(&mut doc, id);
             }
@@ -2241,18 +2241,16 @@ impl PyDocument {
         let py = slf.py();
         let inner = Arc::clone(&slf.borrow().inner);
         let doc_py: Py<PyDocument> = slf.clone().unbind();
+        // The lookup, the removal and the absent-name rule are `ferrocad_core::ops`,
+        // the same code the browser's `Document.removeObject` runs (via
+        // `ferrocad_doc_api`, which re-exports it); only the transaction and the typed
+        // slots are this binding's.
         let (found, tx) = {
             let mut doc = inner.lock().unwrap();
             let tx = doc.begin_transaction_if_pending();
-            match doc.get_by_name(name) {
-                Some(id) => {
-                    doc.remove_object(id);
-                    (Some(id), tx)
-                }
-                None => (None, tx),
-            }
+            (ferrocad_core::ops::remove_object(&mut doc, name), tx)
         };
-        let id = found.ok_or_else(|| {
+        let id = found.map_err(|_| {
             PyValueError::new_err(format!(
                 "no object named '{name}' in document '{}'",
                 slf.borrow().name

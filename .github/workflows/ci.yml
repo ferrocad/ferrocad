@@ -93,6 +93,7 @@ jobs:
           python3 tools/generate_concept_diagrams.py --check
           python3 tools/generate_general_figures.py --check
           python3 tools/build_book.py --check
+          python3 tools/python_payload.py --check
           PYTHONPATH=python python3 tools/test_docs_tooling.py
           PYTHONPATH=python python3 tools/test_screenshot.py
 
@@ -228,6 +229,10 @@ jobs:
           curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C .occt
           export MAMBA_ROOT_PREFIX="$PWD/.occt/root"
           .occt/bin/micromamba create -y -p "$PWD/.occt/prefix" -c conda-forge occt=8.0.1=novtk_*
+      # The shell halves and the doorway tests link the kernel too, so put the
+      # toolkit on the loader path once for every later step.
+      - name: Put the OCCT libraries on the loader path
+        run: echo "LD_LIBRARY_PATH=$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
       - name: Build and test the OCCT-backed crates
         run: |
           export OpenCASCADE_DIR="$PWD/.occt/prefix/lib/cmake/opencascade"

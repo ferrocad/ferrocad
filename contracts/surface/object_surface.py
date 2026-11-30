@@ -14,3 +14,9 @@ obj.Float = 3.5
 fresh = doc.getObject("Widget")
 print(fresh.Mode, len(fresh.Points), fresh.Points[1], fresh.Float)
 print(len(doc.Objects))
+
+# The primitive the shared classes use: the document JSON protocol, on both engines.
+import json
+import ferrocad as _fc
+reply = json.loads(_fc.call('{"call": "get", "object": "Widget", "property": "Float"}'))
+print(reply["ok"], reply["result"]["value"])

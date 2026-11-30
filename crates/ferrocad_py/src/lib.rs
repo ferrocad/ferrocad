@@ -7516,6 +7516,15 @@ impl PyBoundBox {
 // Module
 // ---------------------------------------------------------------------------
 
+/// The document JSON protocol, as `ferrocad.call(request)`.
+///
+/// The shared Python surface (`python/`) reaches the document through this, so the
+/// desktop and the browser run one create/set/declare/delete implementation.
+#[pyfunction]
+fn call(request: &str) -> String {
+    ferrocad_doc_api::DocApi::new().call(request)
+}
+
 #[pyfunction]
 #[pyo3(signature = (name=None))]
 fn newDocument(py: Python<'_>, name: Option<String>) -> PyResult<Py<PyDocument>> {
@@ -7754,6 +7763,7 @@ pub fn ferrocad(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDocumentSettings>()?;
     m.add_class::<PyStringHasher>()?;
     m.add_class::<PyStringID>()?;
+    m.add_function(wrap_pyfunction!(call, m)?)?;
     m.add_function(wrap_pyfunction!(newDocument, m)?)?;
     m.add_function(wrap_pyfunction!(openDocument, m)?)?;
     m.add_function(wrap_pyfunction!(getDocument, m)?)?;

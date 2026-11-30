@@ -90,6 +90,14 @@ impl DocApi {
         Self { events: None }
     }
 
+    /// The JSON protocol entry point, callable without importing [`DocumentApi`].
+    ///
+    /// The shared Python surface reaches the document through this (`ferrocad.call`), so a
+    /// host that only has the extension does not need the trait in scope.
+    pub fn call(&self, request: &str) -> String {
+        <Self as DocumentApi>::call(self, request)
+    }
+
     /// A document API that announces every committed edit and successful recompute.
     ///
     /// The browser host gives it the page's sink, so an addon's own `create`/`set`

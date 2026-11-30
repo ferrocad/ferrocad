@@ -20,6 +20,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 ferrocad_core.workspace = true
+# `ferrocad.call`: the typed document protocol the shared Python surface uses on both
+# engines. It is a pure graph (core + the shell seam); no kernel, no GPU.
+ferrocad_doc_api.workspace = true
 # `ViewObject.RootNode` is a Coin scene graph: the trunk is `ferrocad_inventor`'s
 # `view_root` (shared with the RustPython host) and the adapter is the PyO3 facade.
 ferrocad_inventor.workspace = true

@@ -1899,6 +1899,34 @@ mod ferrocad {
         ))
     }
 
+    /// The document JSON protocol, as `ferrocad.call(request)`.
+    ///
+    /// The shared Python surface reaches the document through this, so the desktop and the
+    /// browser run one create/set/declare/delete implementation. A fixed-payload host
+    /// refuses a write rather than targeting a registry document nobody asked about.
+    #[pyfunction]
+    pub fn call(request: String) -> String {
+        let refused = !crate::document_writes()
+            && serde_json::from_str::<serde_json::Value>(&request)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("call")
+                        .and_then(|name| name.as_str())
+                        .map(str::to_owned)
+                })
+                .is_some_and(|name| ferrocad_shell_api::document_api::is_write(&name));
+        if refused {
+            return serde_json::json!({
+                "ok": false,
+                "version": ferrocad_doc_api::VERSION,
+                "error": "read-only: this host's document is a fixed payload",
+            })
+            .to_string();
+        }
+        ferrocad_doc_api::DocApi::new().call(&request)
+    }
+
     /// The active document, read fresh on every call (`None` when nothing is open).
     #[pyfunction]
     pub fn activeDocument(vm: &VirtualMachine) -> PyObjectRef {

@@ -28,7 +28,8 @@
 //! | `call` | arguments | `result` |
 //! | --- | --- | --- |
 //! | `document` | — | the payload in [`payload`], or `null` when nothing is open |
-//! | `object` | `object` | that object's row: label, type, rows, state and status |
+//! | `object` | `object`, optional `properties` (`false` omits the rows) | that object's row: label, type, rows, state and status |
+//! | `names` | — | `{names: [names]}` in dependency order, without the property rows |
 //! | `properties` | `object` | that object's property rows |
 //! | `get` | `object`, `property` | `{object, property, value}` (a typed value) |
 //! | `create` | `type`, optional `name`, optional `properties` | `{name, properties, recomputed}` |
@@ -124,15 +125,11 @@ impl Default for DocApi {
 
 impl DocumentApi for DocApi {
     fn call(&self, request: &str) -> String {
+        // The envelope is assembled key by key: `json!` would run `to_value` on
+        // `result`, copying a whole document payload on every call.
         let (response, events) = match dispatch(request) {
-            Ok((result, events)) => (
-                json!({ "ok": true, "version": VERSION, "result": result }),
-                events,
-            ),
-            Err(error) => (
-                json!({ "ok": false, "version": VERSION, "error": error }),
-                Vec::new(),
-            ),
+            Ok((result, events)) => (envelope(true, result), events),
+            Err(error) => (envelope(false, Value::String(error)), Vec::new()),
         };
         // Announced after `dispatch` released the document lock: a sink is the host's
         // callback and may reach back into the document.
@@ -145,6 +142,15 @@ impl DocumentApi for DocApi {
     }
 }
 
+/// The response envelope: `{"ok", "version", "result"|"error"}`.
+fn envelope(ok: bool, body: Value) -> Value {
+    let mut response = serde_json::Map::new();
+    response.insert("ok".to_string(), Value::Bool(ok));
+    response.insert("version".to_string(), json!(VERSION));
+    response.insert(if ok { "result" } else { "error" }.to_string(), body);
+    Value::Object(response)
+}
+
 fn dispatch(request: &str) -> Result<(Value, Vec<DocumentEvent>), String> {
     let request: Value =
         serde_json::from_str(request).map_err(|error| format!("request is not JSON: {error}"))?;
@@ -155,6 +161,7 @@ fn dispatch(request: &str) -> Result<(Value, Vec<DocumentEvent>), String> {
     match call {
         "document" => Ok((document_value(&request)?, Vec::new())),
         "object" => object_call(&request),
+        "names" => names_call(&request),
         "properties" => Ok((properties(&request)?, Vec::new())),
         "get" => get(&request),
         "create" => create(&request),
@@ -163,7 +170,7 @@ fn dispatch(request: &str) -> Result<(Value, Vec<DocumentEvent>), String> {
         "delete" => delete(&request),
         "recompute" => recompute(&request),
         other => Err(format!(
-            "unknown call {other:?}; expected document, object, properties, get, create, set, declare, delete or recompute"
+            "unknown call {other:?}; expected document, names, object, properties, get, create, set, declare, delete or recompute"
         )),
     }
 }
@@ -198,12 +205,24 @@ fn document_value(request: &Value) -> Result<Value, String> {
     Ok(payload::value(&name, &document))
 }
 
+/// The document's object names, in dependency order.
+fn names_call(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let (_, handle) = document_for(request)?;
+    let document = payload::lock(&handle);
+    Ok((json!({ "names": payload::names(&document) }), Vec::new()))
+}
+
 /// One object's row: the entry `document` would list for it, state included.
 ///
 /// The shared surface reads `Label`, `TypeId`, `State` and `getStatusString` from
 /// here, so an object handle does not pay for the whole document payload each time.
 fn object_call(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let name = text(request, "object")?;
+    // `properties: false` asks for the header only; the rows are the expensive half.
+    let with_rows = request
+        .get("properties")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let (_, handle) = document_for(request)?;
     let document = payload::lock(&handle);
     let id = document
@@ -212,7 +231,12 @@ fn object_call(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let object = document
         .object(id)
         .ok_or_else(|| format!("no object {name:?}"))?;
-    Ok((payload::object_value(object), Vec::new()))
+    let value = if with_rows {
+        payload::object_value(object)
+    } else {
+        payload::object_header(object)
+    };
+    Ok((value, Vec::new()))
 }
 
 /// One object's property rows, in [`payload`]'s shape.
@@ -226,7 +250,7 @@ fn properties(request: &Value) -> Result<Value, String> {
     let object = document
         .object(id)
         .ok_or_else(|| format!("no object {name:?}"))?;
-    Ok(payload::object_value(object)["properties"].clone())
+    Ok(Value::Array(payload::property_rows(object)))
 }
 
 /// One property's typed value, for a reader that wants the value rather than the row text.

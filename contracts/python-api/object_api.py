@@ -40,6 +40,9 @@ sobj.addProperty("App::PropertyLink", "Ally", "Base", "Link")
 sobj.Ally = friend
 print(sobj.Ally.Name, sobj.Ally.Document.Name)
 
+# The document lists names; each object's row is read on its own.
+print(len(shared.Objects), shared.getObject("Nope") is None, shared.Objects[0].Name)
+
 # A property the object does not have is an AttributeError, so `hasattr` behaves.
 print(hasattr(sobj, "Nope"), hasattr(sobj, "Points"))
 

@@ -911,30 +911,32 @@ class _SharedObject:
         request.update(extra)
         return _shared_call(request)
 
-    def _row(self):
-        """The object's own row: label, type, property rows, state and status."""
-        return _shared_call(
-            {
-                "call": "object",
-                "document": self.Document.Name,
-                "object": self.Name,
-            }
-        )
+    def _row(self, properties=True):
+        """The object's own row: label, type, state, status — and, when asked, its
+        property rows (about 5 KB per object)."""
+        request = {
+            "call": "object",
+            "document": self.Document.Name,
+            "object": self.Name,
+        }
+        if not properties:
+            request["properties"] = False
+        return _shared_call(request)
 
     @property
     def Label(self):
-        return self._row()["label"]
+        return self._row(properties=False)["label"]
 
     @property
     def TypeId(self):
-        return self._row()["type_id"]
+        return self._row(properties=False)["type_id"]
 
     @property
     def State(self):
-        return list(self._row()["state"])
+        return list(self._row(properties=False)["state"])
 
     def getStatusString(self):
-        return self._row()["status"]
+        return self._row(properties=False)["status"]
 
     @property
     def PropertiesList(self):
@@ -1010,15 +1012,16 @@ class _SharedDocument:
             object.__setattr__(self, "_name", name)
         return name
 
-    def _payload(self):
-        return _shared_call({"call": "document", "document": self.Name})
+    def _names(self):
+        """The document's object names; the rows are only read one object at a time."""
+        return _shared_call({"call": "names", "document": self.Name})["names"]
 
     @property
     def Objects(self):
-        return [_SharedObject(self, row["name"]) for row in self._payload()["objects"]]
+        return [_SharedObject(self, name) for name in self._names()]
 
     def getObject(self, name):
-        if any(row["name"] == name for row in self._payload()["objects"]):
+        if name in self._names():
             return _SharedObject(self, name)
         return None
 

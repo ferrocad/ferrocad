@@ -198,7 +198,9 @@ the whole document to answer a `Label` read.
 
 `State` and `getStatusString` used to be written out in both bindings. The rule now
 lives in `ferrocad_core::present::object_state` / `object_status`, and the two native
-getters, the payload and the shared class all call it. The
+getters, the payload and the shared class all call it. A `names` verb answers the
+object list without the property rows, because `Objects` and `getObject` used to fetch
+the whole payload to learn a few names. The
 native classes remain what the facade returns; the shared ones are adopted
 incrementally, so a bug in the shared layer cannot take the desktop's typed object
 identity or undo with it.
@@ -299,3 +301,60 @@ addition to the same gate.
   proposed.
 - **A second document model.** `ferrocad_doc_api` stays the one document API; option 3
   adds a geometry doorway beside it, not a competing document path.
+
+## 7. What it costs
+
+The doorway is JSON, so a call has a floor of one encode and one decode. Measured on
+2026-11-30 (Linux, release build; the absolute numbers belong to the machine, the ratios
+are the point):
+
+```sh
+cargo test --release -p ferrocad_doc_api --test cost -- --ignored --nocapture
+cargo test --release -p ferrocad_shell_pywasm --test cost -- --ignored --nocapture
+```
+
+**The doorway** (Rust, one `App::FeatureTest`, which carries 38 properties):
+
+| `call` | result | cost |
+| --- | --- | --- |
+| `get` | one typed value | 2 µs |
+| `names` | 50 names, no rows | 2 µs |
+| `object`, `properties: false` | the header (159 B) | 3–5 µs |
+| `object` | the row with rows (4.3 KB) | 73–85 µs |
+| `properties` | the 38 rows | 65–78 µs |
+| `document` | one object | 74 µs |
+| `document` | 50 objects | 4.0 ms |
+
+**The shared classes against the native facade** (µs per operation):
+
+| operation | CPython native | CPython shared | RustPython native | RustPython shared |
+| --- | --- | --- | --- | --- |
+| read a property | 0.65 | 8.6 | 0.4 | 30–33 |
+| write a property | 0.83 | 16 | 608 | 43 |
+| `Label` | 0.13 | 11 | 0.4 | 34–36 |
+| `doc.Objects`, 1 object | 0.25 | 8 | 650 | 27 |
+| `doc.Objects`, 50 objects | 0.25 | 60 | — | 120 |
+
+Read that table as two different stories. On the desktop the shared class is a
+*script-speed* API: 8–16 µs per property (`json.dumps` + doorway + `json.loads`), which
+is fine for a command that touches tens of properties and wrong for a per-frame path.
+In the browser the shared class is **faster than the native facade** for `Objects` and
+for writes, because the browser's native classes rebuild the document's row payload on
+each access (650 µs for one object; 608 µs for one write), while the doorway edits the
+core directly. That is the direction the migration wants: the shared class is not a
+tax on the browser, it is a way out of the snapshot.
+
+Two fields cost almost nothing: `state`/`status` add 39 B to a 4.3 KB row (0.9%).
+
+The measurements paid for themselves. `json!` runs `serde_json::to_value` on every
+interpolated expression, so a response payload was being built twice and then copied
+again into the envelope; `properties` built a whole object row and cloned its rows out;
+`Objects`/`getObject` fetched every row to read names; `Label`/`State` fetched rows they
+never look at. Fixing those took `document` from 183 to 74 µs, `properties` from 168 to
+65 µs, `object` from 146 to 73 µs, and 50-object `Objects` from 7.0 ms to 0.06 ms.
+
+What remains is the Python-side JSON: 8 µs `dumps` + 5 µs `loads` per call in
+RustPython, roughly a third of a shared property read. A binding-level
+`dispatch(dict) → dict` (or the typed hooks in §6) would remove it; the JS half needs
+the string form in any case, so this is an optimisation to take when a workbench needs
+it, not a correctness gap.

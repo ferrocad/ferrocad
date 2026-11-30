@@ -105,15 +105,30 @@ pub fn value(name: &str, document: &Document) -> Value {
         .filter_map(|id| document.object(id))
         .map(|object| object.name.clone())
         .collect();
-    json!({
-        "name": name,
-        // An active (uncommitted) transaction counts, which is what
-        // `PyDocument::UndoCount` (`undo_names().len()`) already reports to CPython.
-        "undo_count": document.available_undos(0),
-        "redo_count": document.available_redos(0),
-        "drawable": drawable,
-        "objects": objects,
-    })
+    // Built key by key, not with `json!`: the macro runs `serde_json::to_value` on an
+    // interpolated expression, which would reserialize every object row a second time.
+    let mut value = serde_json::Map::new();
+    value.insert("name".to_string(), Value::String(name.to_string()));
+    // An active (uncommitted) transaction counts, which is what
+    // `PyDocument::UndoCount` (`undo_names().len()`) already reports to CPython.
+    value.insert("undo_count".to_string(), json!(document.available_undos(0)));
+    value.insert("redo_count".to_string(), json!(document.available_redos(0)));
+    value.insert("drawable".to_string(), json!(drawable));
+    value.insert("objects".to_string(), Value::Array(objects));
+    Value::Object(value)
+}
+
+/// The document's object names, in the order [`value`] lists them.
+///
+/// A tree, a lookup or a script's `Objects` wants the names, not every property row;
+/// the full payload costs about 5 KB per object.
+pub fn names(document: &Document) -> Vec<String> {
+    document
+        .topological_sorted_objects()
+        .into_iter()
+        .filter_map(|id| document.object(id))
+        .map(|object| object.name.clone())
+        .collect()
 }
 
 /// [`value`] as text.
@@ -123,24 +138,67 @@ pub fn render(name: &str, document: &Document) -> String {
 
 /// One object's rows.
 pub fn object_value(object: &DocumentObject) -> Value {
-    let properties: Vec<Value> = object
+    object_map(object, Some(property_rows(object)))
+}
+
+/// One object's row without its property rows.
+///
+/// `Label`, `TypeId`, `State` and `getStatusString` are object fields, not property
+/// values, and the rows are about 5 KB per object; a caller that wants only the header
+/// should not pay for them.
+pub fn object_header(object: &DocumentObject) -> Value {
+    object_map(object, None)
+}
+
+fn object_map(object: &DocumentObject, properties: Option<Vec<Value>>) -> Value {
+    // As in [`value`]: the rows are moved in, not interpolated through `json!`.
+    let mut value = serde_json::Map::new();
+    value.insert("name".to_string(), json!(object.name));
+    value.insert("label".to_string(), json!(object.label));
+    value.insert("type_id".to_string(), json!(object.type_id));
+    // The stage's pick identity (`DocumentBackend` assigns `id + 1`): a display
+    // hook echoes it so a pick of its mesh resolves to this object's name.
+    value.insert("entity".to_string(), json!(object.id as u32 + 1));
+    value.insert(
+        "additional_type_ids".to_string(),
+        json!(object
+            .type_id
+            .split("::")
+            .map(str::to_string)
+            .collect::<Vec<_>>()),
+    );
+    if let Some(properties) = properties {
+        value.insert("properties".to_string(), Value::Array(properties));
+    }
+    value.insert(
+        "driven".to_string(),
+        json!(object.expressions.keys().cloned().collect::<Vec<_>>()),
+    );
+    value.insert(
+        "state".to_string(),
+        json!(present::object_state(object.invalid, object.must_execute)),
+    );
+    value.insert(
+        "status".to_string(),
+        json!(present::object_status(
+            object.invalid,
+            object.must_execute,
+            object.error.as_deref()
+        )),
+    );
+    Value::Object(value)
+}
+
+/// One object's property rows, in [`row`]'s shape.
+///
+/// Shared by [`object_value`] and the `properties` verb, so a caller that wants only
+/// the rows does not build an object payload to throw the rest away.
+pub fn property_rows(object: &DocumentObject) -> Vec<Value> {
+    object
         .properties
         .iter()
         .map(|(name, value)| row(name, value, object.properties.status(name)))
-        .collect();
-    json!({
-        "name": object.name,
-        "label": object.label,
-        "type_id": object.type_id,
-        // The stage's pick identity (`DocumentBackend` assigns `id + 1`): a display
-        // hook echoes it so a pick of its mesh resolves to this object's name.
-        "entity": object.id as u32 + 1,
-        "additional_type_ids": object.type_id.split("::").map(str::to_string).collect::<Vec<_>>(),
-        "properties": properties,
-        "driven": object.expressions.keys().cloned().collect::<Vec<_>>(),
-        "state": present::object_state(object.invalid, object.must_execute),
-        "status": present::object_status(object.invalid, object.must_execute, object.error.as_deref()),
-    })
+        .collect()
 }
 
 /// One property row: the trait asks for a value, a type and a kind; `present` owns

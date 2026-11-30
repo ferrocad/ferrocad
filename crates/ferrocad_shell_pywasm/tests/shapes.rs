@@ -265,6 +265,50 @@ fn a_script_paints_the_face_it_built() {
         .expect("no panic");
 }
 
+/// Primitive placement arguments, as upstream's `Part.makeBox(…, pnt=, dir=)`: a point
+/// may be a `FreeCAD.Vector` or a three-tuple, and the direction turns the primitive off
+/// `+Z`. This is the browser regression where `pnt=` raised "unexpected keyword argument".
+#[test]
+fn a_script_places_primitives_by_point_and_direction() {
+    with_host(|host| {
+        // A box translated by `pnt`, passed as a tuple.
+        let text = output(
+            host,
+            "b = Part.makeBox(10, 20, 30, pnt=(1, 2, 3))\n\
+             print(round(b.BoundBox.XMin), round(b.BoundBox.YMin), round(b.BoundBox.ZMin), round(b.BoundBox.XMax))\n",
+        );
+        assert_eq!(text, "1 2 3 11", "{text}");
+
+        // A cylinder with `pnt` as a `FreeCAD.Vector`, growing along `+Z`.
+        let text = output(
+            host,
+            "c = Part.makeCylinder(5, 10, pnt=FreeCAD.Vector(1, 2, 3))\n\
+             print(round(c.BoundBox.XMin), round(c.BoundBox.YMin), round(c.BoundBox.ZMin), round(c.BoundBox.ZMax))\n",
+        );
+        assert_eq!(text, "-4 -3 3 13", "{text}");
+
+        // `dir` turns the cylinder off `+Z`; along `+X` it lies across the YZ disk.
+        let text = output(
+            host,
+            "d = Part.makeCylinder(5, 10, dir=(1, 0, 0))\n\
+             print(round(d.BoundBox.XMin), round(d.BoundBox.XMax), round(d.BoundBox.ZMin), round(d.BoundBox.ZMax))\n",
+        );
+        assert_eq!(text, "0 10 -5 5", "{text}");
+
+        // A sphere is centred where `center` says.
+        let text = output(
+            host,
+            "s = Part.makeSphere(5, center=(1, 2, 3))\n\
+             print(round(s.BoundBox.XMin), round(s.BoundBox.YMin), round(s.BoundBox.ZMin), round(s.BoundBox.ZMax))\n",
+        );
+        assert_eq!(text, "-4 -3 -2 8", "{text}");
+
+        // A malformed point is a `TypeError`, not a silent origin.
+        let bad = evaluate(host, "Part.makeCylinder(5, 10, pnt=(1, 2))");
+        assert_eq!(bad["ok"], false, "{bad}");
+    });
+}
+
 /// The B-Rep explorer: a face's `Surface` and an edge's `Curve` are the kernel's own
 /// classification, the same calls `ferrocad_part_py` makes for the CPython binding.
 #[test]

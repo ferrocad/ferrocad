@@ -228,9 +228,9 @@ mod part {
     use std::sync::{Arc, Mutex};
 
     use super::{
-        EdgeCurve, ElementKind, OptionalArg, Placement, Py, PyObjectRef, PyPayload, PyRef, PyResult,
-        PyStrRef, Rotation, Shape, SurfaceData, Vector3, VirtualMachine, kernel, pyclass, sub_shapes,
-        tessellate,
+        EdgeCurve, ElementKind, FuncArgs, OptionalArg, Placement, Py, PyObjectRef, PyPayload, PyRef,
+        PyResult, PyStrRef, Rotation, Shape, SurfaceData, Vector3, VirtualMachine, kernel, pyclass,
+        sub_shapes, tessellate,
     };
     use rustpython_vm::types::Representable;
 
@@ -295,6 +295,59 @@ mod part {
             .ok_or_else(|| vm.new_type_error("expected a FreeCAD.Vector"))
     }
 
+    /// A positional argument or its keyword (`Part.makeCylinder(radius, height, pnt=…)`).
+    fn argument<'a>(args: &'a FuncArgs, index: usize, name: &str) -> Option<&'a PyObjectRef> {
+        args.args.get(index).or_else(|| args.kwargs.get(name))
+    }
+
+    fn required<'a>(
+        args: &'a FuncArgs,
+        index: usize,
+        name: &str,
+        vm: &VirtualMachine,
+    ) -> PyResult<&'a PyObjectRef> {
+        argument(args, index, name).ok_or_else(|| vm.new_type_error(format!("{name} is required")))
+    }
+
+    fn number_or(
+        args: &FuncArgs,
+        index: usize,
+        name: &str,
+        default: f64,
+        vm: &VirtualMachine,
+    ) -> PyResult<f64> {
+        match argument(args, index, name) {
+            Some(value) => number(value, name, vm),
+            None => Ok(default),
+        }
+    }
+
+    /// A point as the scripts pass it: a `FreeCAD.Vector` or a three-tuple.
+    fn point_arg(value: &PyObjectRef, label: &str, vm: &VirtualMachine) -> PyResult<Vector3> {
+        if let Some(vector) = crate::native::vector_of(value) {
+            return Ok(vector);
+        }
+        let items = value.try_to_value::<Vec<PyObjectRef>>(vm).map_err(|_| {
+            vm.new_type_error(format!("{label} must be a FreeCAD.Vector or a three-tuple"))
+        })?;
+        if items.len() != 3 {
+            return Err(vm.new_type_error(format!("{label} must have three components")));
+        }
+        Ok(Vector3::new(
+            number(&items[0], label, vm)?,
+            number(&items[1], label, vm)?,
+            number(&items[2], label, vm)?,
+        ))
+    }
+
+    /// The direction a primitive grows along, defaulting to `+Z`.
+    fn direction_arg(args: &FuncArgs, index: usize, vm: &VirtualMachine) -> PyResult<Vector3> {
+        match argument(args, index, "dir") {
+            Some(value) => point_arg(value, "dir", vm),
+            None => Ok(Vector3::new(0.0, 0.0, 1.0)),
+        }
+    }
+
     /// A Python number as `f64`. `int` is accepted, which `f64::try_from_object` is not.
     fn number(value: &PyObjectRef, label: &str, vm: &VirtualMachine) -> PyResult<f64> {
         value
@@ -311,77 +364,99 @@ mod part {
         vm.ctx.new_list(items).into()
     }
 
-    /// `Part.makeBox(length, width, height)`.
+    /// `Part.makeBox(length, width, height, pnt=None, dir=None)`.
     #[pyfunction]
-    pub fn makeBox(
-        length: PyObjectRef,
-        width: PyObjectRef,
-        height: PyObjectRef,
-        vm: &VirtualMachine,
-    ) -> PyResult<PyObjectRef> {
+    pub fn makeBox(args: FuncArgs, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+        let length = number(required(&args, 0, "length", vm)?, "length", vm)?;
+        let width = number(required(&args, 1, "width", vm)?, "width", vm)?;
+        let height = number(required(&args, 2, "height", vm)?, "height", vm)?;
+        let mut shape = kernel()
+            .make_box(length, width, height)
+            .map_err(|error| geometry_error(vm, error))?;
+        if argument(&args, 3, "pnt").is_some() || argument(&args, 4, "dir").is_some() {
+            let base = match argument(&args, 3, "pnt") {
+                Some(value) => point_arg(value, "pnt", vm)?,
+                None => Vector3::zero(),
+            };
+            let direction = direction_arg(&args, 4, vm)?;
+            let rotation = if direction.length() > 0.0 {
+                Rotation::from_vectors(Vector3::new(0.0, 0.0, 1.0), direction)
+            } else {
+                Rotation::identity()
+            };
+            shape = kernel()
+                .place(&shape, &Placement { base, rotation })
+                .map_err(|error| geometry_error(vm, error))?;
+        }
+        Ok(shape_py(shape, vm))
+    }
+
+    /// `Part.makeCylinder(radius, height, pnt=None, dir=None, angle=360)`.
+    #[pyfunction]
+    pub fn makeCylinder(args: FuncArgs, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+        let radius = number(required(&args, 0, "radius", vm)?, "radius", vm)?;
+        let height = number(required(&args, 1, "height", vm)?, "height", vm)?;
+        let angle = number_or(&args, 4, "angle", 360.0, vm)?;
+        if (angle - 360.0).abs() > 1e-9 {
+            return Err(vm.new_value_error(
+                "Part.makeCylinder: only a full 360° cylinder is bound in this build",
+            ));
+        }
+        let base = match argument(&args, 2, "pnt") {
+            Some(value) => point_arg(value, "pnt", vm)?,
+            None => Vector3::zero(),
+        };
+        let direction = direction_arg(&args, 3, vm)?;
         let shape = kernel()
-            .make_box(
-                number(&length, "length", vm)?,
-                number(&width, "width", vm)?,
-                number(&height, "height", vm)?,
-            )
+            .make_cylinder(radius, height, base, direction)
             .map_err(|error| geometry_error(vm, error))?;
         Ok(shape_py(shape, vm))
     }
 
-    /// `Part.makeCylinder(radius, height, angle=360)`.
+    /// `Part.makeSphere(radius, center=None, dir=None, angle1=-90, angle2=90, angle3=360)`.
     #[pyfunction]
-    pub fn makeCylinder(
-        radius: PyObjectRef,
-        height: PyObjectRef,
-        angle: OptionalArg<PyObjectRef>,
-        vm: &VirtualMachine,
-    ) -> PyResult<PyObjectRef> {
-        // The full-angle cylinder is the backend's; a partial one needs a kernel feature
-        // this slice does not bind, so it is refused rather than silently made full.
-        if let Some(angle) = angle.into_option() {
-            if (number(&angle, "angle", vm)? - 360.0).abs() > 1e-9 {
-                return Err(vm.new_value_error(
-                    "Part.makeCylinder: only a full 360° cylinder is bound in this build",
-                ));
-            }
+    pub fn makeSphere(args: FuncArgs, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+        let radius = number(required(&args, 0, "radius", vm)?, "radius", vm)?;
+        let center = match argument(&args, 1, "center") {
+            Some(value) => point_arg(value, "center", vm)?,
+            None => Vector3::zero(),
+        };
+        let angle1 = number_or(&args, 3, "angle1", -90.0, vm)?;
+        let angle2 = number_or(&args, 4, "angle2", 90.0, vm)?;
+        let angle3 = number_or(&args, 5, "angle3", 360.0, vm)?;
+        if (angle1 + 90.0).abs() > 1e-9
+            || (angle2 - 90.0).abs() > 1e-9
+            || (angle3 - 360.0).abs() > 1e-9
+        {
+            return Err(vm.new_value_error(
+                "Part.makeSphere: only a full sphere is bound in this build",
+            ));
         }
         let shape = kernel()
-            .make_cylinder(
-                number(&radius, "radius", vm)?,
-                number(&height, "height", vm)?,
-                Vector3::zero(),
-                Vector3::new(0.0, 0.0, 1.0),
-            )
+            .make_sphere(radius, center)
             .map_err(|error| geometry_error(vm, error))?;
         Ok(shape_py(shape, vm))
     }
 
-    /// `Part.makeSphere(radius)`.
+    /// `Part.makeCone(radius1, radius2, height, pnt=None, dir=None, angle=360)`.
     #[pyfunction]
-    pub fn makeSphere(radius: PyObjectRef, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+    pub fn makeCone(args: FuncArgs, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+        let radius1 = number(required(&args, 0, "radius1", vm)?, "radius1", vm)?;
+        let radius2 = number(required(&args, 1, "radius2", vm)?, "radius2", vm)?;
+        let height = number(required(&args, 2, "height", vm)?, "height", vm)?;
+        let angle = number_or(&args, 5, "angle", 360.0, vm)?;
+        if (angle - 360.0).abs() > 1e-9 {
+            return Err(vm.new_value_error(
+                "Part.makeCone: only a full 360° cone is bound in this build",
+            ));
+        }
+        let base = match argument(&args, 3, "pnt") {
+            Some(value) => point_arg(value, "pnt", vm)?,
+            None => Vector3::zero(),
+        };
+        let direction = direction_arg(&args, 4, vm)?;
         let shape = kernel()
-            .make_sphere(number(&radius, "radius", vm)?, Vector3::zero())
-            .map_err(|error| geometry_error(vm, error))?;
-        Ok(shape_py(shape, vm))
-    }
-
-    /// `Part.makeCone(radius1, radius2, height)`.
-    #[pyfunction]
-    pub fn makeCone(
-        radius1: PyObjectRef,
-        radius2: PyObjectRef,
-        height: PyObjectRef,
-        vm: &VirtualMachine,
-    ) -> PyResult<PyObjectRef> {
-        let shape = kernel()
-            .make_cone(
-                number(&radius1, "radius1", vm)?,
-                number(&radius2, "radius2", vm)?,
-                number(&height, "height", vm)?,
-                Vector3::zero(),
-                Vector3::new(0.0, 0.0, 1.0),
-            )
+            .make_cone(radius1, radius2, height, base, direction)
             .map_err(|error| geometry_error(vm, error))?;
         Ok(shape_py(shape, vm))
     }

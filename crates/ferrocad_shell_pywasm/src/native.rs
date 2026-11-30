@@ -188,7 +188,15 @@ mod ferrocad {
         VirtualMachine, active_row, canonical_name, doorway, pyclass,
     };
     use std::cell::RefCell;
+    use std::collections::BTreeMap;
     use rustpython_vm::{protocol::PyNumberMethods, types::AsNumber};
+
+    thread_local! {
+        /// The Python proxy an object was created with (`addObject(type, name, proxy, …)`),
+        /// by object name. A `Part::FeaturePython` rebuilds through `proxy.execute(obj)`,
+        /// which only this interpreter can call; core asks for it with `take_python_pending`.
+        static PROXIES: RefCell<BTreeMap<String, PyObjectRef>> = RefCell::new(BTreeMap::new());
+    }
 
     #[pyattr]
     const __version__: &str = "0.1.5";
@@ -375,6 +383,37 @@ mod ferrocad {
                 .map(|choice| vm.new_pyobj(choice.clone()))
                 .collect();
             Ok(vm.ctx.new_list(choices).into())
+        }
+
+        /// The object's FreeCAD status (`Invalid`/`Touched`/`Up-to-date`).
+        ///
+        /// `_invalid()` in the workbenches reads this to refuse committing a failed
+        /// rebuild, so it has to come from the live document, not the row snapshot.
+        #[pygetset]
+        fn State(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+            let (invalid, touched, _) =
+                live_object_status(&zelf.row.name).unwrap_or((false, false, String::new()));
+            let mut states: Vec<PyObjectRef> = Vec::new();
+            if invalid {
+                states.push(vm.new_pyobj("Invalid"));
+                states.push(vm.new_pyobj("Touched"));
+            } else if touched {
+                states.push(vm.new_pyobj("Touched"));
+            } else {
+                states.push(vm.new_pyobj("Up-to-date"));
+            }
+            Ok(vm.ctx.new_list(states).into())
+        }
+
+        /// The object's last execute status, with the failure message when it has one.
+        #[pymethod]
+        fn getStatusString(zelf: &Py<Self>, _vm: &VirtualMachine) -> String {
+            match live_object_status(&zelf.row.name) {
+                Some((true, _, error)) if !error.is_empty() => format!("Invalid: {error}"),
+                Some((true, _, _)) => "Invalid".to_string(),
+                Some((_, true, _)) => "Touched".to_string(),
+                _ => "Valid".to_string(),
+            }
         }
 
         /// The object's view state (`obj.ViewObject`).
@@ -1073,13 +1112,17 @@ mod ferrocad {
         }
 
         #[pymethod]
-        fn getObject(zelf: &Py<Self>, name: String, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            match zelf
-                .row
+        fn getObject(_zelf: &Py<Self>, name: String, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+            // The document row is a snapshot taken when this handle was read; an object
+            // created since (the common case: `addObject` then `getObject`) is in the
+            // live document, not in that row.
+            let Some(row) = active_row() else {
+                return Ok(vm.ctx.none());
+            };
+            match row
                 .objects
-                .iter()
+                .into_iter()
                 .find(|row| row.name == name)
-                .cloned()
             {
                 Some(row) => object_py(row, vm),
                 None => Ok(vm.ctx.none()),
@@ -1111,6 +1154,9 @@ mod ferrocad {
                 .into_option()
                 .map(|name| name.to_str().unwrap_or_default().to_string())
                 .unwrap_or_default();
+            // A `*Python` type needs its behaviour registered before core builds its
+            // default properties (a `Shape` for a Part feature).
+            register_python_features();
             let answer = doorway(serde_json::json!({
                 "call": "create",
                 "type": type_id,
@@ -1128,16 +1174,17 @@ mod ferrocad {
                 ))
             })?;
             // `objProxy`/`viewProxy`/`attach`/`viewType` are upstream's signature. The
-            // proxy is stored on the instance so the object the script holds answers
-            // `obj.Proxy`; the recompute that calls `execute` is the interpreter's
-            // (`Proxy` is a Python callable JSON cannot carry).
-            let _ = (attach, viewType);
+            // proxy is kept for the interpreter's recompute (`proxy.execute(obj)`) and on
+            // the instance dict so the object the script holds answers `obj.Proxy`.
+            let _ = (attach, viewType, viewProxy);
             if let Some(proxy) = objProxy.into_option() {
+                PROXIES.with(|map| {
+                    map.borrow_mut().insert(created.clone(), proxy.clone());
+                });
                 if let Some(dict) = object.dict() {
                     dict.set_item("Proxy", proxy, vm)?;
                 }
             }
-            let _ = viewProxy;
             Ok(object)
         }
 
@@ -1152,27 +1199,61 @@ mod ferrocad {
                 return Err(read_only("removing an object", vm));
             }
             let name = name.to_str().unwrap_or_default().to_string();
+            PROXIES.with(|map| {
+                map.borrow_mut().remove(&name);
+            });
             doorway(serde_json::json!({ "call": "delete", "object": name }))
                 .map_err(|error| vm.new_value_error(error))?;
             Ok(())
         }
 
-        /// Recompute through the doorway, answering how many objects executed.
+        /// Recompute the document, running Python-feature proxies between passes.
         ///
-        /// A read-only host has nothing to recompute (its payload is a projection), so
-        /// this is `0` rather than a refusal: scripts call it unconditionally.
+        /// Core's dependency walk cannot call a Python `execute`, so for a
+        /// `Part::FeaturePython`-style type it only records a request
+        /// (`take_python_pending`). This loop serves those requests, exactly as the
+        /// desktop's CPython binding does: the policy is `ferrocad_core`'s, the call is
+        /// the interpreter's. A read-only host has nothing to recompute.
         #[pymethod]
         fn recompute(_zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<usize> {
             if !crate::document_writes() {
                 return Ok(0);
             }
-            let answer = doorway(serde_json::json!({ "call": "recompute" }))
-                .map_err(|error| vm.new_value_error(error))?;
-            Ok(answer
-                .get("recomputed")
-                .and_then(|names| names.as_array())
-                .map(Vec::len)
-                .unwrap_or(0))
+            ferrocad_core::object_registry::set_python_executor_available(true);
+            register_python_features();
+            let handle = crate::native_shapes::active_handle()
+                .map_err(|error| vm.new_runtime_error(error))?;
+            let mut executed: Vec<ferrocad_core::ObjectId> = Vec::new();
+            let mut rounds = 0usize;
+            loop {
+                let pending = {
+                    let mut document = handle.lock().map_err(|error| {
+                        vm.new_runtime_error(format!("the document is poisoned: {error}"))
+                    })?;
+                    let pass = document
+                        .recompute()
+                        .map_err(|error| vm.new_value_error(error))?;
+                    for id in pass {
+                        if !executed.contains(&id) {
+                            executed.push(id);
+                        }
+                    }
+                    document.take_python_pending()
+                };
+                if pending.is_empty() {
+                    break;
+                }
+                rounds += 1;
+                if rounds > 64 {
+                    return Err(vm.new_runtime_error(
+                        "recompute did not converge: Python proxies keep touching their objects",
+                    ));
+                }
+                for id in pending {
+                    run_proxy(&handle, id, vm);
+                }
+            }
+            Ok(executed.len())
         }
 
         // Accepted, and deliberately no-ops: every doorway write is its own committed
@@ -1548,6 +1629,111 @@ mod ferrocad {
             }
         }
         out
+    }
+
+    /// Register the Python-feature object types the browser can drive.
+    ///
+    /// The desktop registers `Part::FeaturePython` in `ferrocad_part_py`, which the wasm
+    /// build cannot link. A plain Python feature is a `Part::Feature` whose rebuild is the
+    /// proxy's, so take that type's defaults and request Python execution.
+    fn register_python_features() {
+        use ferrocad_core::object_registry::{self, ObjectType};
+        use std::sync::{Arc, OnceLock};
+
+        struct BrowserFeaturePython;
+
+        impl ObjectType for BrowserFeaturePython {
+            // A Python feature is a `Part::Feature` whose rebuild is the proxy's, so it
+            // carries that type's defaults (`Shape`, `Placement`). Look them up per call:
+            // the `Shape` value is a kernel extension and cannot be stored in this
+            // `Send + Sync` behaviour.
+            fn default_properties(&self) -> Vec<(String, ferrocad_core::Property, u32)> {
+                object_registry::get("Part::Feature")
+                    .map(|behavior| behavior.default_properties())
+                    .unwrap_or_default()
+            }
+
+            fn execute(&self, document: &mut ferrocad_core::Document, id: ferrocad_core::ObjectId) {
+                document.mark_python_pending(id);
+            }
+
+            fn is_python_feature(&self) -> bool {
+                true
+            }
+        }
+
+        static READY: OnceLock<()> = OnceLock::new();
+        READY.get_or_init(|| {
+            if object_registry::get("Part::Feature").is_none() {
+                ferrocad_part::register(Arc::new(ferrocad_occt::OcctBackend::new()));
+            }
+            for type_id in ["Part::FeaturePython", "Part::Part2DObjectPython"] {
+                object_registry::register(type_id, Arc::new(BrowserFeaturePython));
+            }
+        });
+    }
+
+    /// Run a Python-feature object's `execute`, then let its dependents rebuild.
+    ///
+    /// The document lock is released while Python runs: `execute` writes properties
+    /// (including `obj.Shape`), which lock the document again.
+    fn run_proxy(
+        handle: &ferrocad_core::DocumentHandle,
+        id: ferrocad_core::ObjectId,
+        vm: &VirtualMachine,
+    ) {
+        let name = match handle.lock() {
+            Ok(document) => document.object(id).map(|object| object.name.clone()),
+            Err(_) => None,
+        };
+        let Some(name) = name else {
+            return;
+        };
+        let proxy = PROXIES.with(|map| map.borrow().get(&name).cloned());
+        let Some(proxy) = proxy else {
+            if let Ok(mut document) = handle.lock() {
+                document.purge_touched(id);
+                document.mark_invalid_with(id, "the feature has no Python proxy to execute");
+            }
+            return;
+        };
+        let result = object_named(&name, vm).map(|object| {
+            proxy
+                .get_attr(vm.ctx.intern_str("execute"), vm)
+                .and_then(|method| method.call((object,), vm))
+        });
+        let Some(result) = result else {
+            return;
+        };
+        let failure = result.err().map(|error| format!("proxy.execute failed: {error:?}"));
+        if let Ok(mut document) = handle.lock() {
+            // `execute` may write `Shape`, whose setter runs a nested recompute and
+            // requests another pass; the proxy has run, so clear that request too.
+            document.purge_touched(id);
+            document.take_python_pending_one(id);
+            for dependent in document.dependents(id) {
+                document.enforce_recompute(dependent);
+            }
+            if let Some(message) = failure {
+                document.mark_invalid_with(id, message);
+            }
+        }
+    }
+
+    /// An object's `invalid`/`must_execute` flags and last error, from the live document.
+    fn live_object_status(object: &str) -> Option<(bool, bool, String)> {
+        if !crate::document_writes() {
+            return None;
+        }
+        let handle = crate::native_shapes::active_handle().ok()?;
+        let document = handle.lock().ok()?;
+        let id = document.get_by_name(object)?;
+        let object = document.object(id)?;
+        Some((
+            object.invalid,
+            object.must_execute,
+            object.error.clone().unwrap_or_default(),
+        ))
     }
 
     /// A property's live value, as Python, when the host owns the registry.

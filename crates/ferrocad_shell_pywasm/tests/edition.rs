@@ -6,6 +6,14 @@ use ferrocad_shell_api::app::ScriptHost;
 use ferrocad_shell_pywasm::RustPythonRuntime;
 use serde_json::Value;
 
+/// The document registry is process-wide; the two tests that insert a document take this
+/// one at a time (cargo runs the tests in one process, in parallel).
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 /// The script the browser boots by default registers the Parametric creation commands,
 /// exposes the datum hook (so the edition, not the document half, owns it), and reads
 /// the same sample tree the document half does.
@@ -66,13 +74,56 @@ fn an_unknown_app_script_is_refused() {
     assert!(error.contains("unknown app script"), "{error}");
 }
 
-/// The Parametric creation path in the browser: `makeBox` adds a `Part::Feature`, writes
+/// A `Part::FeaturePython` rebuilds through its proxy during recompute: the browser has no
+/// `ferrocad_part_py`, so the type is registered here and the interpreter runs
+/// `proxy.execute(obj)`, exactly as the desktop binding does. This is the polyline's
+/// mechanism.
+#[test]
+fn a_python_feature_rebuilds_through_its_proxy() {
+    let _guard = serial();
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            let host = ferrocad_shell_pywasm::live_as("ferrocad_parametric").expect("boot");
+            ferrocad_core::application()
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .insert_document("Bridge", ferrocad_core::Document::new());
+
+            let answer = host
+                .call(
+                    "evaluate",
+                    &[r#"import Part
+class P:
+    def execute(self, obj):
+        obj.Shape = Part.makeBox(2, 3, 4)
+doc = FreeCAD.ActiveDocument
+o = doc.addObject('Part::FeaturePython', 'Proxy', P(), None)
+doc.recompute()
+fresh = doc.getObject('Proxy')
+print(round(fresh.Shape.Volume, 1), 'Invalid' in fresh.State)
+"#],
+                )
+                .expect("evaluate runs");
+            let answer: Value = serde_json::from_str(&answer).expect("evaluate returns JSON");
+            assert_eq!(answer["ok"], true, "{answer}");
+            assert_eq!(
+                answer["output"].as_str().unwrap_or_default(),
+                "24.0 False",
+                "{answer}"
+            );
+        })
+        .expect("thread")
+        .join()
+        .expect("join");
+}
 /// its baked `Shape`, declares the display properties with `addProperty`, and assigns the
 /// enumeration/colour/placement through the typed doorway. This is the path the browser's
 /// creation pill drives, and it used to fail at the missing `addProperty` and the
 /// text-only property write.
 #[test]
 fn the_creation_command_builds_a_box_in_the_browser_document() {
+    let _guard = serial();
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| {

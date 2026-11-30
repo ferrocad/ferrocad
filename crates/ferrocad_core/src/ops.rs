@@ -421,6 +421,65 @@ pub fn set_property_value(
     Ok(shown)
 }
 
+/// A property as a read carries it — the inverse of [`value_to_property`].
+///
+/// Scalars and lists are plain JSON; a vector, a placement, a quantity and a link carry a
+/// tag, because JSON has no object for them. Like the write side, this is the **one**
+/// place a `Property` becomes a value; a binding only rebuilds its own Python objects from
+/// the tagged JSON.
+pub fn property_to_value(value: &Property) -> Value {
+    use serde_json::json;
+    match value {
+        Property::String(text) | Property::FileIncluded(text) | Property::PythonObject(text) => {
+            json!(text)
+        }
+        Property::Bool(flag) => json!(flag),
+        Property::Integer(number) => json!(number),
+        Property::Float(number) => json!(number),
+        Property::Quantity(quantity) => json!({ "$": "quantity", "text": quantity.user_string() }),
+        Property::FloatList(values) => json!(values),
+        Property::IntegerList(values) => json!(values),
+        Property::StringList(values) => json!(values),
+        Property::BoolList(values) => json!(values),
+        Property::Enumeration(values, index) => {
+            json!(values.get(*index).cloned().unwrap_or_default())
+        }
+        Property::ColorList(colors) => json!(colors),
+        Property::Vector(vector) => json!({ "$": "vector", "v": [vector.x, vector.y, vector.z] }),
+        Property::VectorList(vectors) => json!(
+            vectors
+                .iter()
+                .map(|v| json!({ "$": "vector", "v": [v.x, v.y, v.z] }))
+                .collect::<Vec<_>>()
+        ),
+        Property::Placement(placement) => {
+            let q = placement.rotation.q;
+            json!({
+                "$": "placement",
+                "base": [placement.base.x, placement.base.y, placement.base.z],
+                "rotation": [q[0], q[1], q[2], q[3]],
+            })
+        }
+        Property::Link(name) => json!({ "$": "object", "name": name }),
+        Property::LinkSub(name, subs) => json!({ "$": "object", "name": name, "subs": subs }),
+        Property::LinkList(names) => json!(
+            names
+                .iter()
+                .map(|name| json!({ "$": "object", "name": name }))
+                .collect::<Vec<_>>()
+        ),
+        Property::LinkSubList(items) => json!(
+            items
+                .iter()
+                .map(|(name, subs)| json!([{ "$": "object", "name": name }, subs]))
+                .collect::<Vec<_>>()
+        ),
+        // A shape/extension is the kernel's: the binding hands over a handle, not a value.
+        Property::Extension(_) => Value::Null,
+        other => json!(present::format(other)),
+    }
+}
+
 /// Add a property to an existing object (`obj.addProperty(...)`).
 pub fn declare_property(
     document: &mut Document,

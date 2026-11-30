@@ -115,6 +115,40 @@ fn a_script_deletes_an_object_by_name() {
 }
 
 #[test]
+fn a_script_reads_typed_property_values() {
+    let _guard = serial();
+    clear_registry();
+    with_big_stack(|| {
+        let host = ferrocad_shell_pywasm::live().expect("the interpreter boots");
+        ferrocad_core::application()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert_document("Bridge", sample_document());
+
+        // A list property reads as a Python list, a bool as a bool, and a length as a
+        // `Quantity` that `float()` accepts — the values the polyline proxy needs.
+        let answer = evaluate(
+            &host,
+            "doc = FreeCAD.ActiveDocument\n\
+             w = doc.addObject('Part::Feature', 'Read')\n\
+             w.addProperty('App::PropertyFloatList', 'Points', 'Base', '')\n\
+             w.addProperty('App::PropertyBool', 'Flag', 'Base', '')\n\
+             w.addProperty('App::PropertyLength', 'Thickness', 'Base', '')\n\
+             w.Points = [0.0, 1.0, 2.0, 3.0]\n\
+             w.Flag = True\n\
+             w.Thickness = 10.0\n\
+             print(type(w.Points).__name__, len(w.Points), w.Points[2], w.Flag, round(float(w.Thickness), 1))\n",
+        );
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert_eq!(
+            answer["output"].as_str().unwrap_or_default(),
+            "list 4 2.0 True 10.0",
+            "{answer}"
+        );
+    });
+}
+
+#[test]
 fn a_script_creates_and_edits_the_documents_object() {
     let _guard = serial();
     clear_registry();
@@ -175,7 +209,7 @@ fn a_script_creates_and_edits_the_documents_object() {
         assert_eq!(row(&rows(&host, "Measured"), "Distance")["value"], "5 mm");
 
         // The instance the script already holds was re-seeded from the fresh payload.
-        assert_eq!(evaluate(&host, "obj.Float")["output"], "'3.5'");
+        assert_eq!(evaluate(&host, "obj.Float")["output"], "3.5");
         assert_eq!(evaluate(&host, "obj.Label")["output"], "'Measured body'");
 
         // The property pane's path: the bridge opens a transaction, coerces the editor

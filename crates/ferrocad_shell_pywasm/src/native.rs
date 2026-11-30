@@ -188,6 +188,7 @@ mod ferrocad {
         VirtualMachine, active_row, canonical_name, doorway, pyclass,
     };
     use std::cell::RefCell;
+    use rustpython_vm::{protocol::PyNumberMethods, types::AsNumber};
 
     #[pyattr]
     const __version__: &str = "0.1.5";
@@ -557,33 +558,21 @@ mod ferrocad {
         name: &str,
         vm: &VirtualMachine,
     ) -> PyResult<PyObjectRef> {
+        // A real property wins over the view forwarder. The row is a snapshot taken when
+        // the object was read; a property declared afterwards (e.g. `_add_appearance`
+        // adding `DisplayMode`) is in the document but not in the row, so ask the live
+        // document first — and answer the typed value, not the rendered string.
+        if let Some(value) = live_property_py(&object.name, name, vm) {
+            return Ok(value);
+        }
         if let Some(row) = object.property(name) {
             return Ok(vm.new_pyobj(row.value.clone()));
-        }
-        // The snapshot is taken when the object is read; a property declared afterwards
-        // (e.g. `_add_appearance` adding `DisplayMode`) is in the document but not in the
-        // row, so a real property must win over the view forwarder by asking the live
-        // document.
-        if let Some(value) = live_property_value(&object.name, name) {
-            return Ok(vm.new_pyobj(value));
         }
         if VIEW_PROPERTIES.contains(&name) {
             let view = PyViewObject::fresh(&object.name, vm);
             return view.get_attr(vm.ctx.intern_str(name), vm);
         }
         Err(attribute_error(name, vm))
-    }
-
-    /// A property's display value from the live document, if the object has it.
-    fn live_property_value(object: &str, property: &str) -> Option<String> {
-        let handle = crate::native_shapes::active_handle().ok()?;
-        let document = handle.lock().ok()?;
-        let id = document.get_by_name(object)?;
-        document
-            .object(id)?
-            .properties
-            .get(property)
-            .map(ferrocad_core::present::format)
     }
 
     /// `App::Origin` and its axes and planes draw opaque whatever the preference says;
@@ -1433,20 +1422,26 @@ mod ferrocad {
     /// Native types do not reach a Python `__getattr__` from `get_attr` here, so the
     /// payload's values are seeded into the object's dict instead; a normal attribute
     /// lookup finds them. `Label` is seeded beside them because it has no getter — the
-    /// dict is where a rename lands.
+    /// dict is where a rename lands. On a host that owns the registry the values are the
+    /// **typed** ones (`ops::property_to_value`), so `obj.Points` is a list and
+    /// `obj.Closed` a bool; a fixed-payload host keeps the rendered strings.
     fn object_py(row: ObjectRow, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
         let name = row.name.clone();
         let label = row.label.clone();
-        let values: Vec<(String, String)> = row
+        let values: Vec<(String, PyObjectRef)> = row
             .properties
             .iter()
-            .map(|property| (property.name.clone(), property.value.clone()))
+            .map(|property| {
+                let value = live_property_py(&name, &property.name, vm)
+                    .unwrap_or_else(|| vm.new_pyobj(property.value.clone()));
+                (property.name.clone(), value)
+            })
             .collect();
         let object: PyObjectRef = PyDocumentObject { row }.into_ref(&vm.ctx).into();
         if let Some(dict) = object.dict() {
             dict.set_item("Label", vm.new_pyobj(label), vm)?;
-            for (name, value) in values {
-                dict.set_item(&*name, vm.new_pyobj(value), vm)?;
+            for (property, value) in values {
+                dict.set_item(&*property, value, vm)?;
             }
             // A `Shape` is a B-Rep, not text: hand the script the kernel handle the
             // document holds (B18b item 2), not the payload's placeholder string.
@@ -1475,6 +1470,103 @@ mod ferrocad {
     /// The placement a Python value holds, when it is a `FreeCAD.Placement`.
     pub(crate) fn placement_of(value: &PyObjectRef) -> Option<Placement> {
         value.downcast_ref::<PyPlacement>().map(|placement| placement.inner)
+    }
+
+    /// A doorway value (the tagged JSON `ops::property_to_value` produces) as Python.
+    ///
+    /// This is the read half of the marshalling: the *rules* (an enumeration reads as its
+    /// selected string, a quantity as a `Quantity`, a link as its object) are in
+    /// `ferrocad_core::ops::property_to_value`; this only rebuilds the interpreter's
+    /// values from the tags.
+    pub(crate) fn json_to_py(value: &serde_json::Value, vm: &VirtualMachine) -> PyObjectRef {
+        use serde_json::Value as J;
+        match value {
+            J::Null => vm.ctx.none(),
+            J::Bool(flag) => vm.new_pyobj(*flag),
+            J::Number(number) => match number.as_i64() {
+                Some(integer) => vm.new_pyobj(integer),
+                None => vm.new_pyobj(number.as_f64().unwrap_or(0.0)),
+            },
+            J::String(text) => vm.new_pyobj(text.clone()),
+            J::Array(items) => vm
+                .ctx
+                .new_list(items.iter().map(|item| json_to_py(item, vm)).collect())
+                .into(),
+            J::Object(map) => match map.get("$").and_then(J::as_str) {
+                Some("vector") => {
+                    let v = vector_components(map.get("v"));
+                    vector_py(Vector3::new(v[0], v[1], v[2]), vm)
+                }
+                Some("placement") => {
+                    let base = vector_components(map.get("base"));
+                    let mut q = [0.0; 4];
+                    if let Some(values) = map.get("rotation").and_then(J::as_array) {
+                        for (slot, value) in q.iter_mut().zip(values) {
+                            *slot = value.as_f64().unwrap_or(0.0);
+                        }
+                    }
+                    placement_py(
+                        Placement {
+                            base: Vector3::new(base[0], base[1], base[2]),
+                            rotation: Rotation { q, raw_axis: None },
+                        },
+                        vm,
+                    )
+                }
+                Some("object") => {
+                    let name = map.get("name").and_then(J::as_str).unwrap_or_default();
+                    match map.get("subs").and_then(J::as_array) {
+                        // A `PropertyLinkSub` reads as `(object, [subnames])`.
+                        Some(subs) => {
+                            let object = object_named(name, vm).unwrap_or_else(|| vm.ctx.none());
+                            let subs = vm
+                                .ctx
+                                .new_list(subs.iter().map(|sub| json_to_py(sub, vm)).collect())
+                                .into();
+                            vm.ctx.new_tuple(vec![object, subs]).into()
+                        }
+                        None => object_named(name, vm).unwrap_or_else(|| vm.ctx.none()),
+                    }
+                }
+                Some("quantity") => {
+                    let text = map.get("text").and_then(J::as_str).unwrap_or_default();
+                    match Quantity::parse(text) {
+                        Ok(inner) => PyQuantity { inner }.into_ref(&vm.ctx).into(),
+                        Err(_) => vm.ctx.none(),
+                    }
+                }
+                _ => vm.ctx.none(),
+            },
+        }
+    }
+
+    fn vector_components(value: Option<&serde_json::Value>) -> [f64; 3] {
+        let mut out = [0.0; 3];
+        if let Some(items) = value.and_then(serde_json::Value::as_array) {
+            for (slot, item) in out.iter_mut().zip(items) {
+                *slot = item.as_f64().unwrap_or(0.0);
+            }
+        }
+        out
+    }
+
+    /// A property's live value, as Python, when the host owns the registry.
+    fn live_property_py(object: &str, property: &str, vm: &VirtualMachine) -> Option<PyObjectRef> {
+        if !crate::document_writes() {
+            return None;
+        }
+        // Clone the value and release the document lock before converting: a link value
+        // builds a Python object, which reads the document again (a non-reentrant lock).
+        let value = {
+            let handle = crate::native_shapes::active_handle().ok()?;
+            let document = handle.lock().ok()?;
+            let id = document.get_by_name(object)?;
+            document.object(id)?.properties.get(property)?.clone()
+        };
+        Some(json_to_py(
+            &ferrocad_core::ops::property_to_value(&value),
+            vm,
+        ))
     }
 
     /// A Python value as the doorway's typed JSON.
@@ -1590,12 +1682,15 @@ mod ferrocad {
             return Ok(());
         };
         let object_ref: PyObjectRef = object.to_owned().into();
+        let fresh_name = fresh.name.clone();
         if let Some(dict) = object_ref.dict() {
             dict.set_item("Label", vm.new_pyobj(fresh.label), vm)?;
             for property in fresh.properties {
-                dict.set_item(&*property.name, vm.new_pyobj(property.value), vm)?;
+                let value = live_property_py(&fresh_name, &property.name, vm)
+                    .unwrap_or_else(|| vm.new_pyobj(property.value.clone()));
+                dict.set_item(&*property.name, value, vm)?;
             }
-            if let Some(shape) = crate::native_shapes::shape_py_of(&fresh.name, vm) {
+            if let Some(shape) = crate::native_shapes::shape_py_of(&fresh_name, vm) {
                 dict.set_item("Shape", shape, vm)?;
             }
         }
@@ -1840,7 +1935,7 @@ mod ferrocad {
         }
     }
 
-    #[pyclass(with(Constructor))]
+    #[pyclass(with(Constructor, AsNumber))]
     impl PyQuantity {
         #[pygetset]
         fn Value(zelf: &Py<Self>) -> f64 {
@@ -1862,6 +1957,24 @@ mod ferrocad {
         #[pymethod]
         fn __str__(zelf: &Py<Self>) -> String {
             zelf.inner.user_string()
+        }
+    }
+
+    /// `float(quantity)` is the magnitude in the quantity's own unit, as the desktop
+    /// binding's `Quantity.__float__` (the polyline reads `float(obj.Thickness)`).
+    impl AsNumber for PyQuantity {
+        fn as_number() -> &'static PyNumberMethods {
+            static AS_NUMBER: PyNumberMethods = PyNumberMethods {
+                float: Some(|number, vm| {
+                    let quantity = number
+                        .obj
+                        .downcast_ref::<PyQuantity>()
+                        .expect("the float slot is PyQuantity's");
+                    Ok(vm.ctx.new_float(quantity.inner.value()).into())
+                }),
+                ..PyNumberMethods::NOT_IMPLEMENTED
+            };
+            &AS_NUMBER
         }
     }
 

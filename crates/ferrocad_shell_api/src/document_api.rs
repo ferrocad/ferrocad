@@ -44,7 +44,7 @@ pub fn is_write(call: &str) -> bool {
 /// `recompute` is a write on purpose: it executes the dependency graph, and an expression
 /// can change a value.
 pub fn is_read(call: &str) -> bool {
-    matches!(call, "document" | "properties")
+    matches!(call, "document" | "properties" | "get")
 }
 
 #[cfg(test)]
@@ -59,7 +59,7 @@ mod tests {
             assert!(is_write(call), "{call} writes");
             assert!(!is_read(call), "{call} is not a read");
         }
-        for call in ["document", "properties"] {
+        for call in ["document", "properties", "get"] {
             assert!(is_read(call), "{call} reads");
             assert!(!is_write(call), "{call} does not write");
         }

@@ -29,6 +29,7 @@
 //! | --- | --- | --- |
 //! | `document` | — | the payload in [`payload`], or `null` when nothing is open |
 //! | `properties` | `object` | that object's property rows |
+//! | `get` | `object`, `property` | `{object, property, value}` (a typed value) |
 //! | `create` | `type`, optional `name`, optional `properties` | `{name, properties, recomputed}` |
 //! | `set` | `object`, `property`, `value` (editor text **or** a typed JSON value) | `{object, property, value, [recompute]}` |
 //! | `declare` | `object`, `type`, `name`, optional `group`, `doc`, `status` | `{object, property}` |
@@ -139,13 +140,14 @@ fn dispatch(request: &str) -> Result<(Value, Vec<DocumentEvent>), String> {
     match call {
         "document" => Ok((payload::active_value().unwrap_or(Value::Null), Vec::new())),
         "properties" => Ok((properties(&text(&request, "object")?)?, Vec::new())),
+        "get" => get(&request),
         "create" => create(&request),
         "set" => set(&request),
         "declare" => declare(&request),
         "delete" => delete(&request),
         "recompute" => recompute(),
         other => Err(format!(
-            "unknown call {other:?}; expected document, properties, create, set, declare, delete or recompute"
+            "unknown call {other:?}; expected document, properties, get, create, set, declare, delete or recompute"
         )),
     }
 }
@@ -161,6 +163,30 @@ fn properties(name: &str) -> Result<Value, String> {
         .object(id)
         .ok_or_else(|| format!("no object {name:?}"))?;
     Ok(payload::object_value(object)["properties"].clone())
+}
+
+/// One property's typed value, for a reader that wants the value rather than the row text.
+fn get(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let object = text(request, "object")?;
+    let property = text(request, "property")?;
+    let handle = active_handle()?;
+    let document = payload::lock(&handle);
+    let id = document
+        .get_by_name(&object)
+        .ok_or_else(|| format!("no object {object:?}"))?;
+    let value = document
+        .object(id)
+        .and_then(|row| row.properties.get(&property))
+        .cloned()
+        .ok_or_else(|| format!("{object} has no property {property:?}"))?;
+    Ok((
+        json!({
+            "object": object,
+            "property": property,
+            "value": ops::property_to_value(&value),
+        }),
+        Vec::new(),
+    ))
 }
 
 fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {

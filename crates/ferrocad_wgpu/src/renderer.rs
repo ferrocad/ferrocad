@@ -1586,76 +1586,21 @@ impl WgpuRenderer {
     }
 }
 
-/// Spawn the readback worker. The thread exits when the renderer drops its sender.
-fn spawn_readback_worker() -> (mpsc::Sender<ReadbackJob>, mpsc::Receiver<ReadbackDone>) {
-    let (job_tx, job_rx) = mpsc::channel();
-    let (done_tx, done_rx) = mpsc::channel();
-    let _ = std::thread::Builder::new()
-        .name("ferrocad-readback".to_string())
-        .spawn(move || readback_worker(job_rx, done_tx));
-    (job_tx, done_rx)
-}
+// The blocking worker that maps a readback buffer has no wasm counterpart: a browser
+// cannot spawn threads, so `begin_image` fails and the host falls back to `image`.
+#[cfg(not(target_family = "wasm"))]
+mod readback;
+#[cfg(not(target_family = "wasm"))]
+use readback::spawn_readback_worker;
 
-/// Wait for a submitted copy, map it and copy the rows out of GPU memory.
-///
-/// This is the blocking half of the image path, and it runs on its own thread: the UI
-/// thread only submits the copy and later polls the result channel.
-fn readback_worker(jobs: mpsc::Receiver<ReadbackJob>, results: mpsc::Sender<ReadbackDone>) {
-    // A device that never completes the copy must not wedge the worker forever; the
-    // UI keeps its previous frame and the next request starts a fresh job.
-    const MAP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-    while let Ok(job) = jobs.recv() {
-        let wait_started = Instant::now();
-        let slice = job.buffer.slice(..);
-        let (mapped_tx, mapped_rx) = mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = mapped_tx.send(result);
-        });
-        // Poll from the worker rather than blocking in `PollType::Wait`: a wait holds
-        // the device's progress lock, and the UI thread polls the same device for
-        // hover picks. A short spin keeps both callers moving and never blocks the UI.
-        let deadline = wait_started + MAP_TIMEOUT;
-        let mapped = loop {
-            match mapped_rx.try_recv() {
-                Ok(result) => break result.is_ok(),
-                Err(mpsc::TryRecvError::Disconnected) => break false,
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
-            if Instant::now() >= deadline {
-                break false;
-            }
-            if job.device.poll(wgpu::PollType::Poll).is_err() {
-                break false;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        };
-        let wait = wait_started.elapsed();
-        let done = if mapped {
-            let copy_started = Instant::now();
-            let image = copy_rows(&slice, job.size, job.padded, job.unpadded, job.bgra);
-            let copy = copy_started.elapsed();
-            job.buffer.unmap();
-            trace::readback_done(
-                job.size,
-                u64::from(job.padded) * u64::from(job.size[1]),
-                wait,
-                copy,
-            );
-            ReadbackDone {
-                buffer: Some(job.buffer),
-                image,
-            }
-        } else {
-            job.buffer.unmap();
-            ReadbackDone {
-                buffer: Some(job.buffer),
-                image: Err(RenderError::Readback("mapped range unavailable")),
-            }
-        };
-        if results.send(done).is_err() {
-            break;
-        }
-    }
+/// On wasm there are no threads, so return a channel whose job end is already closed:
+/// [`begin_image`](InventorView::begin_image) then reports the failure and the host
+/// falls back to the synchronous [`image`](InventorView::image) path.
+#[cfg(target_family = "wasm")]
+fn spawn_readback_worker() -> (mpsc::Sender<ReadbackJob>, mpsc::Receiver<ReadbackDone>) {
+    let (job_tx, _job_rx) = mpsc::channel();
+    let (_done_tx, done_rx) = mpsc::channel();
+    (job_tx, done_rx)
 }
 
 /// Copy a mapped readback into an unpadded [`ImageData`].

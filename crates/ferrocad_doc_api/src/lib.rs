@@ -30,7 +30,8 @@
 //! | `document` | — | the payload in [`payload`], or `null` when nothing is open |
 //! | `properties` | `object` | that object's property rows |
 //! | `create` | `type`, optional `name`, optional `properties` | `{name, properties, recomputed}` |
-//! | `set` | `object`, `property`, `value` (editor text) | `{object, property, value, [recompute]}` |
+//! | `set` | `object`, `property`, `value` (editor text **or** a typed JSON value) | `{object, property, value, [recompute]}` |
+//! | `declare` | `object`, `type`, `name`, optional `group`, `doc`, `status` | `{object, property}` |
 //! | `delete` | `object` | `{deleted, [recompute]}` |
 //! | `recompute` | — | `{recomputed: [names]}` |
 //!
@@ -140,10 +141,11 @@ fn dispatch(request: &str) -> Result<(Value, Vec<DocumentEvent>), String> {
         "properties" => Ok((properties(&text(&request, "object")?)?, Vec::new())),
         "create" => create(&request),
         "set" => set(&request),
+        "declare" => declare(&request),
         "delete" => delete(&request),
         "recompute" => recompute(),
         other => Err(format!(
-            "unknown call {other:?}; expected document, properties, create, set, delete or recompute"
+            "unknown call {other:?}; expected document, properties, create, set, declare, delete or recompute"
         )),
     }
 }
@@ -210,7 +212,11 @@ fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
 fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let object_name = text(request, "object")?;
     let property = text(request, "property")?;
-    let typed = text(request, "value")?;
+    // The value is whatever the caller sent: a string is editor text, an array or a
+    // tagged object is a typed value. `ops` is the one place that interprets it.
+    let value = request
+        .get("value")
+        .ok_or_else(|| "request has no `value`".to_string())?;
 
     let handle = active_handle()?;
     let mut document = payload::lock(&handle);
@@ -224,7 +230,7 @@ fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
         format!("Set {object_name}.{property}")
     };
     document.open_transaction_named(&transaction);
-    let shown = match ops::set_property_text(&mut document, &object_name, &property, &typed) {
+    let shown = match ops::set_property_value(&mut document, &object_name, &property, value) {
         Ok(shown) => shown,
         Err(error) => {
             document.abort_transaction();
@@ -247,6 +253,35 @@ fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
         }
     }
     Ok((result, events))
+}
+
+/// Add a property to an existing object (`obj.addProperty(...)`), inside one undoable
+/// transaction. Declaring does not recompute: no existing value depends on a new row.
+fn declare(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let object = text(request, "object")?;
+    let type_id = text(request, "type")?;
+    let name = text(request, "name")?;
+    let group = request.get("group").map(text_of).unwrap_or_default();
+    let doc = request.get("doc").map(text_of).unwrap_or_default();
+    let status = request.get("status").and_then(Value::as_u64).unwrap_or(0) as u32;
+    let handle = active_handle()?;
+    let mut document = payload::lock(&handle);
+    let transaction = format!("Declare {object}.{name}");
+    document.open_transaction_named(&transaction);
+    if let Err(error) =
+        ops::declare_property(&mut document, &object, &type_id, &name, &group, &doc, status)
+    {
+        document.abort_transaction();
+        return Err(error);
+    }
+    document.commit_transaction();
+    Ok((
+        json!({ "object": object, "property": name }),
+        vec![DocumentEvent::edited(
+            &transaction,
+            std::slice::from_ref(&object),
+        )],
+    ))
 }
 
 /// Remove one object as its own undoable transaction, then recompute.
@@ -360,7 +395,7 @@ mod tests {
     /// writable, which is exactly what the sandbox must not do.
     #[test]
     fn the_document_api_verbs_are_classified() {
-        for call in ["create", "set", "delete", "recompute"] {
+        for call in ["create", "set", "declare", "delete", "recompute"] {
             assert!(is_write(call), "`{call}` mutates the document");
         }
         for call in ["document", "properties"] {

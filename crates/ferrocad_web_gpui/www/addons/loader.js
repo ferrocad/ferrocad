@@ -16,9 +16,9 @@
 // `run.sh` copies beside it) says `{"document": "read-write"}`. The refusal happens in
 // the document API below, so a refused request never reaches the host — the same rule the
 // desktop applies with `ferrocad_shell_api::document_api::is_write`, and `WRITE_VERBS`
-// mirrors that list (it is four verbs; there is no cross-language check).
+// mirrors that list (it is five verbs; there is no cross-language check).
 
-export const WRITE_VERBS = ["create", "set", "delete", "recompute"];
+export const WRITE_VERBS = ["create", "set", "declare", "delete", "recompute"];
 
 const REFUSAL = JSON.stringify({
   ok: false,

@@ -10,6 +10,9 @@ name: Crates
 on:
   push:
     tags: ["v*"]
+  # Resume a publish after a manifest fix without moving the tag: already-published
+  # versions are skipped, so this only fills in the crates that failed.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,6 +43,9 @@ jobs:
           .occt/bin/micromamba create -y -p "$PWD/.occt/prefix" -c conda-forge occt=8.0.1=novtk_*
 
       - name: Verify the tag matches the workspace version
+        # A dispatch runs from `main` and is a resume, not a release: there is no tag
+        # to compare against.
+        if: github.event_name == 'push'
         run: |
           tag="${GITHUB_REF_NAME#v}"
           version=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')

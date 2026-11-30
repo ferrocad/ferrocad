@@ -44,7 +44,7 @@ pyo3 = { version = "0.25", features = ["abi3-py311", "auto-initialize"] }
 # The booted tests build `Part.makeBox`, `Shape.tessellate` and `Part.makePolygon`
 # in the same image; the library itself does not depend on Part (MeshPart is
 # duck-typed).
-ferrocad_part_py.workspace = true
+ferrocad_part_py = { path = "../ferrocad_part_py" }
 
 [features]
 # Enabled when producing the standalone `Mesh` extension module.

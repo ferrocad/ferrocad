@@ -250,7 +250,9 @@ jobs:
             exit 1
           fi
           cargo run -q -p ferrocad_shell_rust --example headless | tee /tmp/headless.log
-          grep -q 'document Sample (2 object(s))' /tmp/headless.log
+          grep -q 'document Sample (5 object(s))' /tmp/headless.log
+          grep -q '  Params · App::FeaturePython' /tmp/headless.log
+          grep -q '  Group · App::DocumentObjectGroup' /tmp/headless.log
           grep -q 'Fillet · 40 triangles' /tmp/headless.log
 
       - name: The wasm-Python backend runs the real shell script (S8)
@@ -411,22 +413,16 @@ jobs:
       # fails fast on a GPUI/wgpu regression.
       - name: Check the shell core for wasm32
         run: cargo check -p ferrocad_shell_core --target wasm32-unknown-unknown --locked
-      # D1/D2 written as a check: the document is `ferrocad_shell_rust`'s. The JS half
-      # only calls out to the page, so it must not name the document at all; the
-      # wasm-Python half does render property rows with `ferrocad_core::present`, but
-      # the Part/OCCT kernel stays in the document half. `ferrocad_shell_web` is the
-      # assembly that may name both: it composes the document half with one script
-      # half, and no host installs a script half without it.
+      # D1/D2 written as a check: the JS half only calls out to the page, so it must
+      # not name the document at all, and the JSON doorway must not name the kernel
+      # (Part arrives through the registry the host populated). The wasm-Python half
+      # deliberately links the kernel (B18b item 2: a script's shape and a document's
+      # `Part::Box` are one shape type), so it is not asserted here.
       - name: The script halves stay script halves
         run: |
           if cargo tree -p ferrocad_shell_js --target wasm32-unknown-unknown --locked \
               -e normal --prefix none | grep -Eq '^ferrocad_(core|part|occt) '; then
             echo "ferrocad_shell_js must not depend on the document" >&2
-            exit 1
-          fi
-          if cargo tree -p ferrocad_shell_pywasm --target wasm32-unknown-unknown --locked \
-              -e normal --prefix none | grep -Eq '^ferrocad_(part|occt) '; then
-            echo "ferrocad_shell_pywasm must not depend on the kernel" >&2
             exit 1
           fi
           # The doorway names `ferrocad_core` (it *is* the document), and must not name

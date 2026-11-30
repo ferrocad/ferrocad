@@ -91,6 +91,7 @@ A drop-in, Rust-backed stand-in for FreeCAD's Python ``App`` module.
 | addExtension(name) | — |
 | addObject(other) | — |
 | addProperty(type_id, name, group='', doc='', attr=0, read_only=False, hidden=False, locked=False, enum_vals=None) | — |
+| addView(other) | `DrawPage.addView(view)`: append a view to the page's `Views`. |
 | changeAttacherType(mode) | `changeAttacherType(name)`: provided by an attached extension (Part's `AttachExtensionPython`), not by this crate. |
 | configLinkProperty(*args, **kwargs) | `configLinkProperty(property, **links)`: provided by an attached extension (App's `LinkExtensionPython`), not by this crate. Keyword arguments reach the provider as a final `dict` element of the tuple. |
 | dumpContent() | Serialize this object's content to bytes (`dumpContent`). |
@@ -119,6 +120,7 @@ A drop-in, Rust-backed stand-in for FreeCAD's Python ``App`` module.
 | isDerivedFrom(type_id) | FreeCAD `DocumentObject.isDerivedFrom(typeId)`. |
 | isLink() | `isLink()`: true for `App::Link` and its registered containers, and for the `Part::LinkArray*` types. |
 | isValid() | Whether the object is valid (`DocumentObject.isValid`). |
+| outgoing_links() | The objects this object links to, in property order and deduplicated. |
 | purgeTouched() | Mark the object as unchanged (FreeCAD `purgeTouched`). |
 | recompute() | Recompute this object (FreeCAD `DocumentObject.recompute`). |
 | removeExtension(name) | — |

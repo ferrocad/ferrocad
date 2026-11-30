@@ -832,3 +832,206 @@ class PropertyType:
     Prop_Output = 8
     Prop_NoRecompute = 16
     Prop_NoPersist = 32
+
+
+# --- the shared object surface -------------------------------------------------
+#
+# The Python-visible document classes, written once over `ferrocad.call`. Both engines
+# expose that typed protocol, so `Document`/`DocumentObject` here are the one
+# implementation shared code uses; the native classes remain the primitive they drive.
+# Installed as `FreeCAD._surface` so a script can adopt it today while the facade still
+# returns the native objects.
+
+
+def _surface_call(request):
+    reply = json.loads(_fc.call(json.dumps(request)))
+    if not reply.get("ok"):
+        raise ValueError(reply.get("error", "the document call failed"))
+    return reply.get("result")
+
+
+def _surface_value_to_json(value):
+    """A Python value as the protocol's JSON. The type of a list (choices, a colour, a
+    float list) is decided by the property on the Rust side, not here."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    vector = getattr(_fc, "Vector", None)
+    if vector is not None and isinstance(value, vector):
+        return {"$": "vector", "v": [value.x, value.y, value.z]}
+    if hasattr(value, "Name") and hasattr(value, "Document"):
+        return {"$": "object", "name": value.Name}
+    if isinstance(value, (list, tuple)):
+        return [_surface_value_to_json(item) for item in value]
+    raise TypeError(f"cannot assign {type(value).__name__} to a property")
+
+
+def _surface_json_to_py(value, document=None):
+    """A protocol value as a Python one. A linked object belongs to `document` (the
+    document the property was read from), never to whatever happens to be active."""
+    if isinstance(value, dict):
+        tag = value.get("$")
+        if tag == "vector":
+            components = value["v"]
+            return _fc.Vector(components[0], components[1], components[2])
+        if tag == "object":
+            return _SurfaceObject(document or _surface_document(), value["name"])
+        if tag == "quantity":
+            return _fc.Quantity(value["text"])
+        raise TypeError(f"unknown value tag {tag!r}")
+    if isinstance(value, list):
+        return [_surface_json_to_py(item, document) for item in value]
+    return value
+
+
+def _surface_document():
+    return _SurfaceDocument()
+
+
+class _SurfaceObject:
+    """A document object over `ferrocad.call`."""
+
+    def __init__(self, document, name):
+        object.__setattr__(self, "_document", document)
+        object.__setattr__(self, "_name", name)
+
+    @property
+    def Name(self):
+        return object.__getattribute__(self, "_name")
+
+    @property
+    def Document(self):
+        return object.__getattribute__(self, "_document")
+
+    def _request(self, call, **extra):
+        request = {
+            "call": call,
+            "document": self.Document.Name,
+            "object": self.Name,
+        }
+        request.update(extra)
+        return _surface_call(request)
+
+    @property
+    def PropertiesList(self):
+        rows = _surface_call(
+            {
+                "call": "properties",
+                "document": self.Document.Name,
+                "object": self.Name,
+            }
+        )
+        return [row["name"] for row in rows]
+
+    def addProperty(
+        self,
+        type_id,
+        name,
+        group="",
+        doc="",
+        attr=0,
+        read_only=False,
+        hidden=False,
+        locked=False,
+        enum_vals=None,
+    ):
+        status = attr
+        if read_only:
+            status |= 1
+        if hidden:
+            status |= 4
+        _surface_call(
+            {
+                "call": "declare",
+                "document": self.Document.Name,
+                "object": self.Name,
+                "type": type_id,
+                "name": name,
+                "group": group,
+                "doc": doc,
+                "status": status,
+            }
+        )
+        if enum_vals is not None:
+            self.__setattr__(name, list(enum_vals))
+        return self
+
+    def __getattr__(self, name):
+        result = self._request("get", property=name)
+        return _surface_json_to_py(result["value"], self.Document)
+
+    def __setattr__(self, name, value):
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+            return
+        self._request("set", property=name, value=_surface_value_to_json(value))
+
+
+class _SurfaceDocument:
+    """A document over `ferrocad.call`; `name=None` means the active document."""
+
+    def __init__(self, name=None):
+        object.__setattr__(self, "_name", name)
+
+    @property
+    def Name(self):
+        name = object.__getattribute__(self, "_name")
+        if name is None:
+            answer = _surface_call({"call": "document"})
+            if not answer:
+                raise ValueError("no active document")
+            name = answer["name"]
+            object.__setattr__(self, "_name", name)
+        return name
+
+    def _payload(self):
+        return _surface_call({"call": "document", "document": self.Name})
+
+    @property
+    def Objects(self):
+        return [_SurfaceObject(self, row["name"]) for row in self._payload()["objects"]]
+
+    def getObject(self, name):
+        if any(row["name"] == name for row in self._payload()["objects"]):
+            return _SurfaceObject(self, name)
+        return None
+
+    def addObject(
+        self,
+        type_id,
+        name=None,
+        proxy=None,
+        view_proxy=None,
+        attach=False,
+        view_type=None,
+    ):
+        if proxy is not None or view_proxy is not None:
+            # The proxy lives with the interpreter (its `execute` runs on the
+            # binding's pending queue), so it has no place in the protocol yet.
+            raise NotImplementedError(
+                "a proxy needs the native document; the shared surface has no proxy slot"
+            )
+        result = _surface_call(
+            {
+                "call": "create",
+                "document": self.Name,
+                "type": type_id,
+                "name": name or "",
+            }
+        )
+        return _SurfaceObject(self, result["name"])
+
+    def removeObject(self, name):
+        _surface_call({"call": "delete", "document": self.Name, "object": name})
+
+    def recompute(self):
+        result = _surface_call({"call": "recompute", "document": self.Name})
+        return len(result.get("recomputed", []))
+
+
+import types as _types
+
+_surface = _types.ModuleType(__name__ + "._surface")
+_surface.Document = _SurfaceDocument
+_surface.DocumentObject = _SurfaceObject
+sys.modules[_surface.__name__] = _surface
+setattr(sys.modules[__name__], "_surface", _surface)

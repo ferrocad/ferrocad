@@ -145,8 +145,6 @@ type Observers = RefCell<Vec<PyObjectRef>>;
 /// This is the one road to the document a non-Rust runtime has (the JS half and a wasm
 /// bundle use the same protocol), so a Python write and a JS write are the same write.
 fn doorway(request: serde_json::Value) -> Result<serde_json::Value, String> {
-    use ferrocad_shell_api::DocumentApi as _;
-
     let answer = ferrocad_doc_api::DocApi::new().call(&request.to_string());
     let answer: serde_json::Value =
         serde_json::from_str(&answer).map_err(|error| format!("document doorway: {error}"))?;

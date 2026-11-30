@@ -20,3 +20,21 @@ import json
 import ferrocad as _fc
 reply = json.loads(_fc.call('{"call": "get", "object": "Widget", "property": "Float"}'))
 print(reply["ok"], reply["result"]["value"])
+
+# The shared class, written once over ferrocad.call, answers the same surface.
+from FreeCAD._surface import Document as SurfaceDocument
+
+shared = SurfaceDocument()
+sobj = shared.addObject("App::FeatureTest", "Shared")
+sobj.addProperty("App::PropertyEnumeration", "Mode", "Base", "Mode")
+sobj.Mode = ["A", "B"]
+sobj.Mode = "B"
+sobj.addProperty("App::PropertyFloatList", "Points", "Base", "Points")
+sobj.Points = [4.0, 5.0, 6.0]
+sobj.Float = 7.5
+fresh_shared = shared.getObject("Shared")
+print(fresh_shared.Mode, len(fresh_shared.Points), fresh_shared.Points[1], fresh_shared.Float)
+
+# A named document that is not open is a refusal, with the name in the reason.
+missing = json.loads(_fc.call('{"call": "document", "document": "NoSuchDoc"}'))
+print(missing["ok"], "NoSuchDoc" in missing["error"])

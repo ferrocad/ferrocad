@@ -6,7 +6,6 @@
 //! report.
 
 use ferrocad_core::Document;
-use ferrocad_shell_api::app::ScriptHost;
 use serde_json::Value;
 
 const SCRIPT: &str = include_str!("../../../contracts/surface/object_surface.py");

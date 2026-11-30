@@ -146,26 +146,57 @@ fn dispatch(request: &str) -> Result<(Value, Vec<DocumentEvent>), String> {
         .and_then(Value::as_str)
         .ok_or_else(|| "request has no `call` name".to_string())?;
     match call {
-        "document" => Ok((payload::active_value().unwrap_or(Value::Null), Vec::new())),
-        "properties" => Ok((properties(&text(&request, "object")?)?, Vec::new())),
+        "document" => Ok((document_value(&request)?, Vec::new())),
+        "properties" => Ok((properties(&request)?, Vec::new())),
         "get" => get(&request),
         "create" => create(&request),
         "set" => set(&request),
         "declare" => declare(&request),
         "delete" => delete(&request),
-        "recompute" => recompute(),
+        "recompute" => recompute(&request),
         other => Err(format!(
             "unknown call {other:?}; expected document, properties, get, create, set, declare, delete or recompute"
         )),
     }
 }
 
+/// The document a request targets: the named one, else the active one.
+///
+/// A shared `Document` holds its name, so it can operate on a document that is not the
+/// active one (a desktop session can hold several). Without a `document` field the
+/// request means the active document, as before.
+fn document_for(request: &Value) -> Result<(String, ferrocad_core::DocumentHandle), String> {
+    if let Some(name) = request.get("document").and_then(Value::as_str) {
+        return payload::named(name).ok_or_else(|| format!("no document {name:?}"));
+    }
+    payload::active().ok_or_else(|| "no active document".to_string())
+}
+
+/// The targeted document's payload, in [`payload`]'s shape.
+///
+/// A named document that is not open is a refusal, but *no* document asked for means
+/// "what is active?", which is a question with a `null` answer — the browser runs
+/// scripts before a document exists.
+fn document_value(request: &Value) -> Result<Value, String> {
+    if let Some(name) = request.get("document").and_then(Value::as_str) {
+        let (name, handle) = payload::named(name).ok_or_else(|| format!("no document {name:?}"))?;
+        let document = payload::lock(&handle);
+        return Ok(payload::value(&name, &document));
+    }
+    let Some((name, handle)) = payload::active() else {
+        return Ok(Value::Null);
+    };
+    let document = payload::lock(&handle);
+    Ok(payload::value(&name, &document))
+}
+
 /// One object's property rows, in [`payload`]'s shape.
-fn properties(name: &str) -> Result<Value, String> {
-    let handle = active_handle()?;
+fn properties(request: &Value) -> Result<Value, String> {
+    let name = text(request, "object")?;
+    let (_, handle) = document_for(request)?;
     let document = payload::lock(&handle);
     let id = document
-        .get_by_name(name)
+        .get_by_name(&name)
         .ok_or_else(|| format!("no object {name:?}"))?;
     let object = document
         .object(id)
@@ -177,7 +208,7 @@ fn properties(name: &str) -> Result<Value, String> {
 fn get(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let object = text(request, "object")?;
     let property = text(request, "property")?;
-    let handle = active_handle()?;
+    let (_, handle) = document_for(request)?;
     let document = payload::lock(&handle);
     let id = document
         .get_by_name(&object)
@@ -207,7 +238,7 @@ fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
         .to_string();
     let wanted = wanted_properties(request)?;
 
-    let handle = active_handle()?;
+    let (_, handle) = document_for(request)?;
     let mut document = payload::lock(&handle);
     let label = if name.is_empty() {
         type_id.clone()
@@ -252,7 +283,7 @@ fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
         .get("value")
         .ok_or_else(|| "request has no `value`".to_string())?;
 
-    let handle = active_handle()?;
+    let (_, handle) = document_for(request)?;
     let mut document = payload::lock(&handle);
     // `Label` is a document-object field, not a property row: the property pane
     // synthesizes it (`python/ferrocad_shell.properties`), and a rename recomputes
@@ -282,7 +313,9 @@ fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     // recompute is announced.
     if !rename {
         match document.recompute() {
-            Ok(executed) => events.push(DocumentEvent::recomputed(&ops::names(&document, &executed))),
+            Ok(executed) => {
+                events.push(DocumentEvent::recomputed(&ops::names(&document, &executed)))
+            }
             Err(error) => result["recompute"] = json!(format!("failed: {error}")),
         }
     }
@@ -298,13 +331,19 @@ fn declare(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let group = request.get("group").map(text_of).unwrap_or_default();
     let doc = request.get("doc").map(text_of).unwrap_or_default();
     let status = request.get("status").and_then(Value::as_u64).unwrap_or(0) as u32;
-    let handle = active_handle()?;
+    let (_, handle) = document_for(request)?;
     let mut document = payload::lock(&handle);
     let transaction = format!("Declare {object}.{name}");
     document.open_transaction_named(&transaction);
-    if let Err(error) =
-        ops::declare_property(&mut document, &object, &type_id, &name, &group, &doc, status)
-    {
+    if let Err(error) = ops::declare_property(
+        &mut document,
+        &object,
+        &type_id,
+        &name,
+        &group,
+        &doc,
+        status,
+    ) {
         document.abort_transaction();
         return Err(error);
     }
@@ -324,7 +363,7 @@ fn declare(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
 /// error, because a script that deletes by name is asking whether the name existed.
 fn delete(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let object_name = text(request, "object")?;
-    let handle = active_handle()?;
+    let (_, handle) = document_for(request)?;
     let mut document = payload::lock(&handle);
     let transaction = format!("Delete {object_name}");
     document.open_transaction_named(&transaction);
@@ -347,8 +386,8 @@ fn delete(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     Ok((result, events))
 }
 
-fn recompute() -> Result<(Value, Vec<DocumentEvent>), String> {
-    let handle = active_handle()?;
+fn recompute(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let (_, handle) = document_for(request)?;
     let mut document = payload::lock(&handle);
     let executed = document.recompute()?;
     let names = ops::names(&document, &executed);
@@ -358,13 +397,7 @@ fn recompute() -> Result<(Value, Vec<DocumentEvent>), String> {
     ))
 }
 
-/// The active document's handle, or the reason a script has nothing to talk to.
-fn active_handle() -> Result<ferrocad_core::DocumentHandle, String> {
-    payload::active()
-        .map(|(_, handle)| handle)
-        .ok_or_else(|| "no active document".to_string())
-}
-
+/// The `properties` argument, as `(name, request)` pairs.
 fn text(request: &Value, key: &str) -> Result<String, String> {
     request
         .get(key)

@@ -54,6 +54,16 @@ pub fn active() -> Option<(String, DocumentHandle)> {
     Some((name, handle))
 }
 
+/// The document named `name` and its shared handle, if it is open.
+pub fn named(name: &str) -> Option<(String, DocumentHandle)> {
+    let registry = ferrocad_core::application()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let handle = registry.get(name)?;
+    drop(registry);
+    Some((name.to_string(), handle))
+}
+
 /// Lock a document handle, ignoring a previous owner's panic.
 pub fn lock(handle: &DocumentHandle) -> MutexGuard<'_, Document> {
     handle.lock().unwrap_or_else(|error| error.into_inner())

@@ -1,7 +1,9 @@
 # The Python surface: one contract, two bindings
 
-Status: **in progress**. The shared document operations (§5) and the typed property
-protocol (§5a) are in the tree; the shared-class migration in §6 is a plan.
+Status: **in progress**. The shared document operations (§5), the typed property
+protocol (§5a–5b), Python `execute` (§5c), `ferrocad.call` on both engines, and a first
+shared class (`FreeCAD._surface`) are in the tree; the rest of the shared-class
+migration in §6 is the remaining work.
 
 ## 1. The problem
 
@@ -176,6 +178,31 @@ hand-written once per engine.
 
 ## 6. The next step: one surface in shared Python (option 3)
 
+### What has landed
+
+`ferrocad.call(request) -> response` exists on both engines (`DocApi::call`; the PyO3
+and RustPython bindings each expose it), and every verb now accepts an optional
+`"document": name` selector, so a handle can address a document that is not the active
+one — the reason a shared class is viable on the desktop at all. A named document that
+is not open is refused with its name; asking `document` with no selector still answers
+`null` rather than raising, because a browser script legitimately runs before a
+document exists.
+
+`python/FreeCAD/__init__.py` now defines `Document` and `DocumentObject` **once**, over
+`ferrocad.call`, and installs them as `FreeCAD._surface`. They cover the object subset
+the parameter surface needs: `addObject`, `getObject`, `Objects`, `removeObject`,
+`recompute`, `addProperty`, `PropertiesList`, typed property reads and writes. The
+native classes remain what the facade returns; the shared ones are adopted
+incrementally, so a bug in the shared layer cannot take the desktop's typed object
+identity or undo with it.
+
+The guard is the cross-engine contract: `contracts/surface/object_surface.py` runs under
+CPython (`ferrocad_py`) and RustPython (`ferrocad_shell_pywasm`) and both must print
+`contracts/surface/object_surface.expected` exactly. A shared class that one engine
+cannot run is a red test, not a browser report.
+
+The figure below is the target end-state.
+
 The desktop and browser binding layers still hand-write the *classes*. The structural
 end-state is to move those classes into shared Python and shrink the per-engine code to a
 primitive protocol plus the typed hooks:
@@ -220,7 +247,8 @@ The pieces:
 2. **Move the `Part` subset the browser ships** into `python/Part/`. The desktop's fuller
    `ferrocad_part_py` keeps its extra methods; the shared class is the single source for
    the overlap, and the desktop module re-exports it for the rest.
-3. **Move `Document`/`DocumentObject`** onto the existing document doorway. The typed
+3. **Move `Document`/`DocumentObject`** onto the existing document doorway. *(Started:
+   `FreeCAD._surface` is that class; the facade has yet to hand it out.)* The typed
    object identity and the slot observer model are re-expressed in Python over the
    event sink, not re-implemented in Rust.
 4. **Delete the duplicated native classes** once the shared ones own the behaviour; the

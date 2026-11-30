@@ -94,9 +94,9 @@ fn without_a_provider_the_document_half_answers() {
 /// A declared handle reaches the shell in provider order, which is what the viewport
 /// draws for the armed selection.
 ///
-/// The shell passes the **object's name**, not a document object (see
-/// `ferrocad_shell.manipulator_specs`); a handle is declarative data, so the name is what
-/// the viewport resolves it against.
+/// The shell passes the **document object** (see
+/// `ferrocad_shell.manipulator_specs`), so a handle names it with `obj.Name`: a spec is
+/// declarative JSON, and the name is what the viewport resolves.
 #[test]
 fn a_manipulator_provider_declares_handles() {
     with_host(|host| {
@@ -105,7 +105,7 @@ fn a_manipulator_provider_declares_handles() {
             r#"import FerroCAD
 
 def provider(obj, element):
-    return [{'kind': 'translate', 'label': 'Move', 'object': obj}]
+    return [{'kind': 'translate', 'label': 'Move', 'object': obj.Name}]
 
 FerroCAD.register_manipulator_provider(provider)
 "#,

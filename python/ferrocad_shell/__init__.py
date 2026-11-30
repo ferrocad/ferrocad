@@ -378,14 +378,17 @@ def model_tree() -> str:
             {"name": obj.Name, "label": obj.Label, "type": obj.TypeId}
             for obj in doc.Objects
         ]
+        # The RustPython binding has no transaction-name getters yet; an empty
+        # history is the honest answer there, and the document half renders the
+        # documents anyway (this function only contributes the Settings root).
         docs.append(
             {
                 "name": doc.Name,
                 "label": doc.Label,
                 "active": doc.Name == active_name,
                 "objects": objects,
-                "undo_names": list(doc.UndoNames),
-                "redo_names": list(doc.RedoNames),
+                "undo_names": list(getattr(doc, "UndoNames", [])),
+                "redo_names": list(getattr(doc, "RedoNames", [])),
             }
         )
     return _json(docs)

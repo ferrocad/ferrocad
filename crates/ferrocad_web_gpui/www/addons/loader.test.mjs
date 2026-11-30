@@ -101,9 +101,10 @@ test("a read-only bundle cannot write the document", async () => {
 
 test("the write verbs are the sandbox's list", async () => {
   // Mirrors `ferrocad_shell_api::document_api::is_write`; keep them in step.
-  assert.deepEqual(WRITE_VERBS, ["create", "set", "recompute"]);
+  assert.deepEqual(WRITE_VERBS, ["create", "set", "delete", "recompute"]);
   assert.equal(isWrite('{"call":"create"}'), true);
   assert.equal(isWrite('{"call":"set","object":"Toy"}'), true);
+  assert.equal(isWrite('{"call":"delete","object":"Toy"}'), true);
   assert.equal(isWrite('{"call":"recompute"}'), true);
   assert.equal(isWrite('{"call":"document"}'), false);
   assert.equal(isWrite("not json"), false);

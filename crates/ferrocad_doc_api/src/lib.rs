@@ -31,6 +31,7 @@
 //! | `properties` | `object` | that object's property rows |
 //! | `create` | `type`, optional `name`, optional `properties` | `{name, properties, recomputed}` |
 //! | `set` | `object`, `property`, `value` (editor text) | `{object, property, value, [recompute]}` |
+//! | `delete` | `object` | `{deleted, [recompute]}` |
 //! | `recompute` | — | `{recomputed: [names]}` |
 //!
 //! A `create` property value is **either** editor text (set a property the type already
@@ -134,9 +135,10 @@ fn dispatch(request: &str) -> Result<(Value, Vec<DocumentEvent>), String> {
         "properties" => Ok((properties(&text(&request, "object")?)?, Vec::new())),
         "create" => create(&request),
         "set" => set(&request),
+        "delete" => delete(&request),
         "recompute" => recompute(),
         other => Err(format!(
-            "unknown call {other:?}; expected document, properties, create, set or recompute"
+            "unknown call {other:?}; expected document, properties, create, set, delete or recompute"
         )),
     }
 }
@@ -316,6 +318,38 @@ fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     Ok((result, events))
 }
 
+/// Remove one object as its own undoable transaction, then recompute.
+///
+/// The name is the FreeCAD `Document.removeObject` argument: an absent object is an
+/// error, because a script that deletes by name is asking whether the name existed.
+fn delete(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let object_name = text(request, "object")?;
+    let handle = active_handle()?;
+    let mut document = payload::lock(&handle);
+    let id = document
+        .get_by_name(&object_name)
+        .ok_or_else(|| format!("no object named '{object_name}'"))?;
+    let transaction = format!("Delete {object_name}");
+    document.open_transaction_named(&transaction);
+    if !document.remove_object(id) {
+        document.abort_transaction();
+        return Err(format!("no object named '{object_name}'"));
+    }
+    document.commit_transaction();
+    let mut result = json!({ "deleted": object_name });
+    let mut events = vec![DocumentEvent::edited(
+        &transaction,
+        std::slice::from_ref(&object_name),
+    )];
+    // The removal is committed; a failing recompute is reported beside it rather than
+    // rolled back, exactly as `set` does.
+    match document.recompute() {
+        Ok(executed) => events.push(DocumentEvent::recomputed(&names(&document, &executed))),
+        Err(error) => result["recompute"] = json!(format!("failed: {error}")),
+    }
+    Ok((result, events))
+}
+
 fn recompute() -> Result<(Value, Vec<DocumentEvent>), String> {
     let handle = active_handle()?;
     let mut document = payload::lock(&handle);
@@ -419,7 +453,7 @@ mod tests {
     /// writable, which is exactly what the sandbox must not do.
     #[test]
     fn the_document_api_verbs_are_classified() {
-        for call in ["create", "set", "recompute"] {
+        for call in ["create", "set", "delete", "recompute"] {
             assert!(is_write(call), "`{call}` mutates the document");
         }
         for call in ["document", "properties"] {

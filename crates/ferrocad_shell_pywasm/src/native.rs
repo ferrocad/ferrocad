@@ -1053,6 +1053,22 @@ mod ferrocad {
             })
         }
 
+        /// Remove an object through the doorway (FreeCAD `Document.removeObject`).
+        ///
+        /// The doorway removes it as one undoable transaction and recomputes, so a
+        /// script that deletes a name the document does not hold gets a `ValueError`,
+        /// exactly as the desktop binding raises.
+        #[pymethod]
+        fn removeObject(_zelf: &Py<Self>, name: PyStrRef, vm: &VirtualMachine) -> PyResult<()> {
+            if !crate::document_writes() {
+                return Err(read_only("removing an object", vm));
+            }
+            let name = name.to_str().unwrap_or_default().to_string();
+            doorway(serde_json::json!({ "call": "delete", "object": name }))
+                .map_err(|error| vm.new_value_error(error))?;
+            Ok(())
+        }
+
         /// Recompute through the doorway, answering how many objects executed.
         ///
         /// A read-only host has nothing to recompute (its payload is a projection), so

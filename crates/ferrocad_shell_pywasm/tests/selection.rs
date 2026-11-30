@@ -169,11 +169,12 @@ fn a_scripted_selection_is_queued_for_the_shell() {
 }
 
 /// `App_Delete` with nothing selected is the script's own early-out (the CPython
-/// answer). With a selection it reaches the document and stops at the doorway's one
-/// missing verb: `removeObject` is not part of it (the event vocabulary has no delete
-/// id either), so the command reports that, rather than the selection mirror.
+/// answer). With a selection on a **read-only** host it reaches the document and stops at
+/// the doorway's write guard: the fixed-payload host has no writable document, so the
+/// command reports the refusal instead of deleting. (The writable path is covered by
+/// `writes.rs`'s `a_script_deletes_an_object_by_name`.)
 #[test]
-fn app_delete_refuses_on_the_documents_missing_delete_verb() {
+fn app_delete_is_refused_on_a_read_only_host() {
     with_host(|host| {
         let idle = host
             .run_command("App_Delete")
@@ -188,8 +189,8 @@ fn app_delete_refuses_on_the_documents_missing_delete_verb() {
         // The command catches its own failure and reports it as a status (one
         // transaction, then the message), so `ok` is not the field to read.
         assert!(
-            refused.status.contains("removeObject"),
-            "the refusal names the missing verb: {refused:?}"
+            refused.status.contains("read-only"),
+            "the refusal names the closed doorway: {refused:?}"
         );
         assert!(
             !refused.status.contains("Selection"),

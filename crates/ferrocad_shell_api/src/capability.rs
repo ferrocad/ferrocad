@@ -14,7 +14,7 @@ use std::fmt;
 pub enum DocumentGrant {
     /// The tree and the property rows; writes are refused.
     Read,
-    /// Read and write: create, set properties, recompute.
+    /// Read and write: create, set properties, delete, recompute.
     ReadWrite,
 }
 

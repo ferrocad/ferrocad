@@ -36,7 +36,7 @@ pub trait DocumentApi: Send + Sync {
 /// it here rather than in the implementation is what lets a host refuse a write *before*
 /// the request reaches the document — on either host, without knowing the payloads.
 pub fn is_write(call: &str) -> bool {
-    matches!(call, "create" | "set" | "recompute")
+    matches!(call, "create" | "set" | "delete" | "recompute")
 }
 
 /// The verbs that only read the document.
@@ -55,7 +55,7 @@ mod tests {
     fn the_write_verbs_are_the_mutating_ones() {
         // Keep in step with `ferrocad_doc_api`'s dispatch: a new mutating arm belongs
         // here, and a read-only door that missed it would not be read-only.
-        for call in ["create", "set", "recompute"] {
+        for call in ["create", "set", "delete", "recompute"] {
             assert!(is_write(call), "{call} writes");
             assert!(!is_read(call), "{call} is not a read");
         }

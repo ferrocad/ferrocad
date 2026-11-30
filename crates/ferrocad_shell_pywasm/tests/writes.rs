@@ -14,6 +14,13 @@ use ferrocad_shell_api::{DocumentGrant, ScriptHost as _};
 use ferrocad_shell_pywasm::PywasmScriptHost;
 use serde_json::Value;
 
+/// The registry is process-wide; tests that write it take this one at a time.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 /// The registry is process-wide; start from nothing.
 fn clear_registry() {
     let mut registry = ferrocad_core::application()
@@ -60,8 +67,56 @@ fn with_big_stack<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> 
         .expect("no panic")
 }
 
+/// `Document.removeObject`: the missing method behind the browser's "delete failed:
+/// Document object has no attribute removeObject". The shell's `App_Delete` body removes
+/// each object by name, recomputes and commits; the same body must run under RustPython.
+#[test]
+fn a_script_deletes_an_object_by_name() {
+    let _guard = serial();
+    clear_registry();
+    with_big_stack(|| {
+        let host = ferrocad_shell_pywasm::live().expect("the interpreter boots");
+        ferrocad_core::application()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert_document("Bridge", sample_document());
+
+        // The `App_Delete` body, over the sample object: one transaction, one recompute.
+        let answer = evaluate(
+            &host,
+            "import ferrocad_shell\n\
+             doc = FreeCAD.ActiveDocument\n\
+             ferrocad_shell._delete_objects(doc, [doc.getObject('Widget')])\n",
+        );
+        assert_eq!(answer["ok"], true, "{answer}");
+
+        // The registry is the document the shell draws: the object has to be gone there.
+        {
+            let registry = ferrocad_core::application()
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let handle = registry.get("Bridge").expect("the document is registered");
+            drop(registry);
+            let document = handle.lock().unwrap_or_else(|error| error.into_inner());
+            assert!(document.get_by_name("Widget").is_none(), "Widget is gone");
+        }
+
+        // A name the document does not hold is a `ValueError`, not a silent no-op.
+        let missing = evaluate(&host, "doc.removeObject('Nope')");
+        assert_eq!(missing["ok"], false, "{missing}");
+        assert!(
+            missing["output"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("no object named 'Nope'"),
+            "{missing}"
+        );
+    });
+}
+
 #[test]
 fn a_script_creates_and_edits_the_documents_object() {
+    let _guard = serial();
     clear_registry();
     with_big_stack(|| {
         let host = ferrocad_shell_pywasm::live().expect("the interpreter boots");

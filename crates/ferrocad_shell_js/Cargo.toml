@@ -7,11 +7,10 @@ readme.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "FerroCAD's JS scripting surface: ScriptHost over a page's ES module (spike)"
+description = "FerroCAD's JS scripting surface: ScriptHost over a page's ES module"
 keywords = ["cad", "freecad", "wasm"]
 categories = ["graphics"]
 documentation = "https://docs.rs/ferrocad_shell_js"
-publish = false
 
 [dependencies]
 # The scripting half of the seam. The document half stays `ferrocad_shell_rust`'s.

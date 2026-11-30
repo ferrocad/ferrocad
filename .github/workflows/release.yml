@@ -6,8 +6,9 @@ name: Release
 #
 # The `verify` job checks the tag against the workspace version and runs the
 # tests; `build` produces the base app's AppImage and Windows zip; `edition`
-# produces the Parametric edition's AppImage and Windows zip (with the OCCT
-# closure); `release` attaches them to a GitHub Release.
+# produces the Parametric and Sculpt editions' AppImage and Windows zip (with the
+# OCCT closure); `web` packages the browser shell for the rolling `web-latest`
+# release; `release` attaches the desktop artifacts to a GitHub Release.
 #
 # macOS is deliberately absent: the Apple target compiles against `bite-gpui`
 # 1.25.203, but the Mach-O closure, signing and packaging path is unverified.
@@ -54,6 +55,59 @@ jobs:
 
       - name: Headless shell tests (embedded CPython)
         run: cargo test -p ferrocad_shell_api -p ferrocad_shell_core -p ferrocad_shell_python
+
+  # The browser shell: packaged once per tag and published to the rolling `web-latest`
+  # release. `ferrocad/app` downloads that asset and deploys it to
+  # https://ferrocad.github.io/app/ , so the Pages site never compiles anything.
+  web:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      # The kernel tarball, the one-off TKFeat archive and the wasm-bindgen CLI are
+      # deterministic inputs; the compiled target is keyed to the lockfile. This is why
+      # a re-tag does not refetch OCCT or rebuild TKFeat.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .occt-wasm
+            target/wasm-bindgen
+          key: wasm-toolchain-${{ runner.os }}-${{ hashFiles('tools/wasm-prepare.sh', 'tools/wasm-tkfeat.sh', 'Cargo.lock') }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/wasm-cargo
+            target/wasm-cargo-home
+          key: wasm-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            wasm-cargo-${{ runner.os }}-
+
+      - name: Build the browser host
+        env:
+          JOBS: "2"
+        run: crates/ferrocad_web_gpui/run.sh --build-only
+
+      - name: Package the site
+        # `run.sh` produced `www/pkg` and `www/mods`; `.nojekyll` stops Pages from
+        # running Jekyll over the module and the mod packs.
+        run: |
+          touch crates/ferrocad_web_gpui/www/.nojekyll
+          tar -czf ferrocad-web.tar.gz -C crates/ferrocad_web_gpui/www .
+
+      - name: Publish the rolling web asset
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: web-latest
+          name: FerroCAD web (latest)
+          prerelease: true
+          overwrite_files: true
+          files: ferrocad-web.tar.gz
+          body: |
+            The FerroCAD browser shell, built from `${{ github.ref_name }}`.
+            Deployed by `ferrocad/app` to https://ferrocad.github.io/app/ .
 
   build:
     needs: verify

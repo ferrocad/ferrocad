@@ -11,7 +11,6 @@ description = "FerroCAD's wasm-addon scripting surface: a workbench bundle over 
 keywords = ["cad", "wasm", "freecad"]
 categories = ["graphics"]
 documentation = "https://docs.rs/ferrocad_shell_wasm"
-publish = false
 
 [dependencies]
 # The scripting half's contract, and the types its answers are made of.

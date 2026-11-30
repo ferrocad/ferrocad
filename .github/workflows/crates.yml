@@ -57,6 +57,29 @@ jobs:
         # --python-only` in below to ship a smaller, workbench-less crate.
         run: cargo xtask mods
 
+      - name: Verify the forked OCCT sys crate is on crates.io
+        # `ferrocad_occt` depends on `ferrocad_occt_cxx` (the renamed
+        # `opencascade-sys`) and resolves it locally through `[patch.crates-io]`.
+        # `cargo publish` ignores `[patch]` for a published dependency, so a
+        # stable 0.3.x `ferrocad_occt_cxx` must already be on crates.io. That
+        # crate lives in github.com/ferrocad/ferrocad_occt_cxx, not this
+        # workspace, so this job cannot publish it; fail here with the fix
+        # instead of letting the `ferrocad_occt` verify-build fail obscurely.
+        run: |
+          versions=$(curl -s -H 'User-Agent: ferrocad-release' \
+            https://crates.io/api/v1/crates/ferrocad_occt_cxx \
+            | python3 -c 'import json,sys; print(" ".join(v["num"] for v in json.load(sys.stdin).get("versions", []) if v["num"].startswith("0.3.") and "-" not in v["num"]))')
+          echo "stable 0.3.x ferrocad_occt_cxx on crates.io: ${versions:-none}"
+          if [ -z "$versions" ]; then
+            echo "error: no stable 0.3.x ferrocad_occt_cxx on crates.io." >&2
+            echo "Publish the fork at the tag pinned in Cargo.toml before tagging:" >&2
+            echo "  git clone https://github.com/ferrocad/ferrocad_occt_cxx" >&2
+            echo "  git -C ferrocad_occt_cxx checkout v0.3.0-ferrocad.29" >&2
+            echo "  cargo publish -p ferrocad_occt_cxx --manifest-path ferrocad_occt_cxx/Cargo.toml" >&2
+            echo "(the fork's publish verify-build needs the same OCCT env this job exports)" >&2
+            exit 1
+          fi
+
       - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
@@ -69,14 +92,23 @@ jobs:
           # ferrocad_wgpu needs ferrocad_stage. `ferrocad_gen` (a wheel-only
           # cdylib), `xtask` and the edition binary set `publish = false`.
           #
+          # `ferrocad_shell_doc` is a normal dependency of `ferrocad_shell_rust`
+          # and `ferrocad_shell_python`, so it publishes before both.
+          #
+          # The script halves `ferrocad_shell_python` composes are libraries too:
+          # `ferrocad_doc_api` and the three `ferrocad_shell_*` halves publish
+          # before it, and `ferrocad_shell_pywasm` also needs `ferrocad_mesh`.
+          #
           # `ferrocad_occt`, `ferrocad_part_py` and `ferrocad_shell_rust` compile
-          # against OCCT.
+          # against OCCT. `ferrocad_occt` also depends on the forked
+          # `ferrocad_occt_cxx` (published from its own repository, checked above)
+          # and resolved locally through `[patch.crates-io]`.
           export CMAKE_POLICY_VERSION_MINIMUM=3.5
           export OpenCASCADE_DIR="$PWD/.occt/prefix/lib/cmake/opencascade"
           export OCCT_INCLUDE_DIR="$PWD/.occt/prefix/include/opencascade"
           export LD_LIBRARY_PATH="$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH"
 
-          crates="ferrocad_types ferrocad_theme ferrocad_lineage ferrocad_curves ferrocad_ui ferrocad_core ferrocad_geom ferrocad_graphics ferrocad_widgets ferrocad_inventor ferrocad_stage ferrocad_inventor_py ferrocad_stage_py ferrocad_occt ferrocad_part ferrocad_py ferrocad_wgpu ferrocad_viewport ferrocad_part_py ferrocad_shell_api ferrocad_shell_core ferrocad_shell_rust ferrocad_shell_python ferrocad"
+          crates="ferrocad_types ferrocad_theme ferrocad_lineage ferrocad_curves ferrocad_sketch_solver ferrocad_text ferrocad_ui ferrocad_core ferrocad_geom ferrocad_graphics ferrocad_widgets ferrocad_inventor ferrocad_stage ferrocad_mesh ferrocad_inventor_py ferrocad_stage_py ferrocad_occt ferrocad_part ferrocad_py ferrocad_wgpu ferrocad_viewport ferrocad_part_py ferrocad_shell_api ferrocad_doc_api ferrocad_python_host ferrocad_shell_core ferrocad_shell_doc ferrocad_shell_js ferrocad_shell_wasm ferrocad_shell_pywasm ferrocad_shell_rust ferrocad_shell_python ferrocad"
 
           on_crates_io() {
             code=$(curl -s -o /dev/null -w '%{http_code}' \

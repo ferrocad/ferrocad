@@ -97,6 +97,16 @@ WASM_OFFLINE=1 crates/ferrocad_web_gpui/run.sh # no network; seed the cargo home
 Requirements: Docker (usable without `sudo`), `curl`, `tar`, `git` and `python3`.
 A host Rust toolchain is not needed.
 
+## Publish it
+
+A `v*` tag runs this repository's `release.yml` `web` job: it builds `www/` with
+`run.sh --build-only` and replaces the rolling `web-latest` release asset
+(`ferrocad-web.tar.gz`). The `ferrocad/app` repository downloads that asset and
+deploys it to <https://ferrocad.github.io/app/> (nightly, on a push there, and by
+manual dispatch); it compiles nothing. The page uses relative URLs, so it works under
+its `/app/` sub-path. This is the application site; the Diátaxis book is deployed
+separately from the `ferrocad/docs` repository.
+
 `Ctrl+O` opens a `.FCStd` file from the browser's file picker, `Ctrl+S` downloads
 the active document, and dropping a `.FCStd` on the window opens it.
 

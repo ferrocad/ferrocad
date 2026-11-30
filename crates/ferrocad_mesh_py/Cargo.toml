@@ -11,7 +11,7 @@
 # `default-members`.
 [package]
 name = "ferrocad_mesh_py"
-version = "0.1.4"
+version = "0.1.5"
 edition.workspace = true
 license.workspace = true
 readme.workspace = true

@@ -11,7 +11,6 @@ description = "FerroCAD's wasm-Python scripting surface: ScriptHost over RustPyt
 keywords = ["cad", "freecad", "wasm"]
 categories = ["graphics"]
 documentation = "https://docs.rs/ferrocad_shell_pywasm"
-publish = false
 
 [dependencies]
 # The scripting half of the seam; the document half stays `ferrocad_shell_rust`'s

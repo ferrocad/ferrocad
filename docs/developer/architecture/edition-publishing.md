@@ -182,12 +182,14 @@ shared shell.
 `ferrocad-parametric-x86_64.AppImage`; the base invocation and artifact name are
 unchanged.
 
-**E2 — implemented; the next tag (`v0.1.5`) will be the first four-artifact release.**
-`.github/workflows/release.yml` has an `edition` job (Linux + Windows) that
-fetches OCCT 8.0.1, builds `ferrocad_parametric`, walks its library closure and
-uploads the Parametric artifact beside the base ones. `v0.1.4` shipped three
-(its Windows leg predated the MSVC fix); a tag from here on yields **four**:
-two base, two Parametric. macOS is still absent, so six would be the full set.
+**E2 — implemented; a tag now yields six desktop artifacts.** `.github/workflows/
+release.yml` has an `edition` job (Linux + Windows) that fetches OCCT 8.0.1,
+builds `ferrocad_parametric` and `ferrocad_sculpt`, walks their library closures and
+uploads them beside the base ones: base, Parametric and Sculpt, each as a Linux
+AppImage and a Windows zip. (`v0.1.4` shipped three; its Windows leg predated the
+MSVC fix.) macOS is still absent, so eight would be the full set. The same workflow's
+`web` job separately publishes the browser shell to the rolling `web-latest` release
+for `ferrocad/app`.
 
 **The Windows bridge needs a fork.** `opencascade-sys` 0.3.0 does not build with
 MSVC. OCCT's `DEFINE_STANDARD_HANDLE` makes `Handle_T` a **derived class** on MSVC

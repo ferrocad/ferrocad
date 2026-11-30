@@ -27,7 +27,8 @@ ferrocad_core.workspace = true
 ferrocad_geom.workspace = true
 ferrocad_curves.workspace = true
 ferrocad_types.workspace = true
+# The geometry doorway speaks the same JSON as the document doorway.
+serde_json.workspace = true
 
 [dev-dependencies]
 ferrocad_occt.workspace = true
-serde_json.workspace = true

@@ -113,6 +113,7 @@ pub mod ops;
 pub mod present;
 mod property;
 pub mod property_types;
+pub mod shapes;
 mod stringhasher;
 mod typeregistry;
 

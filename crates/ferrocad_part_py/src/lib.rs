@@ -4782,9 +4782,20 @@ fn weld_point(
     index
 }
 
+/// The geometry doorway, as `Part.call(request)`.
+///
+/// The shared Python `Part` class reaches the kernel through this, the same way the
+/// shared document classes reach the document through `ferrocad.call`. The verbs are
+/// `ferrocad_part::geometry`'s, so the browser answers with the same implementation.
+#[pyfunction]
+fn call(request: &str) -> String {
+    ferrocad_part::geometry::call(request)
+}
+
 #[pymodule]
 pub fn Part(m: &Bound<'_, PyModule>) -> PyResult<()> {
     register_kernel();
+    m.add_function(wrap_pyfunction!(call, m)?)?;
     ferrocad_py::register_extension_converter(TYPE_NAME, shape_to_py, shape_to_extension);
     ferrocad_py::register_sub_element_resolver(TYPE_NAME, shape_sub_element_to_py);
     ferrocad_py::register_extension_converter(

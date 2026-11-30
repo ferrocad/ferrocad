@@ -30,6 +30,7 @@ mod containers;
 mod datum;
 mod dress_up;
 mod extrusion;
+pub mod geometry;
 mod partdesign;
 mod shape_property;
 
@@ -269,6 +270,14 @@ pub fn backend() -> Arc<dyn GeometryBackend> {
             .get()
             .expect("ferrocad_part::register was not called"),
     )
+}
+
+/// The injected geometry backend, or `None` when this host has no kernel.
+///
+/// The doorway uses this so a host that linked no kernel gets a refusal from
+/// `Part.call` rather than a panic.
+pub fn registered_backend() -> Option<Arc<dyn GeometryBackend>> {
+    BACKEND.get().map(Arc::clone)
 }
 
 /// Compose Part with a geometry backend and register its types. Idempotent; an

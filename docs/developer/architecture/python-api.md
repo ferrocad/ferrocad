@@ -1,9 +1,9 @@
 # The Python API: one contract, two bindings
 
 Status: **in progress**. The shared document operations (§5), the typed property
-protocol (§5a–5b), Python `execute` (§5c), `ferrocad.call` on both engines, and a first
-shared class (`FreeCAD._shared`) are in the tree; the rest of the shared-class
-migration in §6 is the remaining work.
+protocol (§5a–5b), Python `execute` (§5c), the document and geometry doorways, and a
+first shared class (`FreeCAD._shared`) are in the tree. What remains is the shared
+`Part` class itself and deleting the native classes it replaces (§6).
 
 ## 1. The problem
 
@@ -212,6 +212,20 @@ CPython (`ferrocad_py`) and RustPython (`ferrocad_shell_pywasm`) and both must p
 `contracts/python-api/object_api.expected` exactly. A shared class that one engine
 cannot run is a red test, not a browser report.
 
+**The geometry doorway** is the other half a shared `Part` needs. A kernel shape cannot
+travel as JSON, so `makeBox`/`makeCylinder` park the result in
+`ferrocad_core::shapes` and answer `{"$": "shape", "id": N}`; `volume`, `boundBox`,
+`tessellate` and `release` take that handle back. The verbs live in
+`ferrocad_part::geometry` — one implementation, reached as `Part.call(request)` from
+both bindings — and the registry is in core because its entry is an
+`ExtensionValue`, the same opaque payload a `Part::PropertyPartShape` holds, so an id
+can become a property value later without core ever naming the kernel. The contract is
+`contracts/python-api/part_api.py`, run by `ferrocad_part_py/tests/part_api_contract.rs`
+and `ferrocad_shell_pywasm/tests/part_api_contract.rs`; it builds a box, measures it
+(12000 mm³, 5800 mm², 60×40×5 bounds), meshes it, builds a cylinder (6283.2 mm³) and
+checks both refusals. Geometry calls are kernel-bound (milliseconds), so the JSON
+overhead the doorway pays is irrelevant on this side of the API.
+
 The figure below is the target end-state.
 
 The desktop and browser binding layers still hand-write the *classes*. The structural
@@ -233,14 +247,14 @@ ferrocad_shell_pywasm ──┘                 expose call/shape, typed hooks
 
 The pieces:
 
-1. **A shape-handle registry.** `Shape` is an opaque kernel handle; it cannot cross as
-   JSON. Add a process-wide `id -> Shape` map (alongside the document registry) and let
-   the geometry doorway return ids. `ferrocad_part` already owns the kernel seam, so the
-   registry belongs there or in a small `ferrocad_script_api` crate.
-2. **A geometry doorway** mirroring the document one: `makeBox`/`makeCylinder`/… with
-   named arguments, and reads such as `Volume`, `BoundBox`, `Faces`, `tessellate`,
-   `cut`/`fuse`/`common`, `translate`/`rotate`. Versioned like `DocumentApi`, with a
-   capability list so a read-only bundle can be refused before it reaches the kernel.
+1. **A shape-handle registry.** *(Landed: `ferrocad_core::shapes`.)* It holds
+   `ExtensionValue` rather than a kernel type, which is what lets it sit in core; the
+   Part crate is the only thing that knows what is inside an entry.
+2. **A geometry doorway** mirroring the document one. *(Started: `makeBox`,
+   `makeCylinder`, `volume`, `boundBox`, `tessellate`, `release` in
+   `ferrocad_part::geometry`, as `Part.call`.)* Still to come: `cut`/`fuse`/`common`,
+   `translate`/`rotate`, element enumeration, and assignment of a handle to
+   `obj.Shape` (`ops::value_to_property` resolving `{"$": "shape", "id": N}`).
 3. **The shared class.** `Part`, `Document`, `DocumentObject`, `Vector`, `Placement`, …
    move into `python/`, over `_native.call` / `_native.shape`. Both engines install the
    same source (the RustPython host already installs the facade this way).
@@ -252,9 +266,9 @@ The pieces:
 
 ### Phasing
 
-1. **Shape registry + a minimal geometry doorway** (`makeBox`/`makeCylinder`/`Volume`/
+1. ~~**Shape registry + a minimal geometry doorway** (`makeBox`/`makeCylinder`/`Volume`/
    `BoundBox`/`tessellate`) and a conformance test that the same calls answer identically
-   from both engines.
+   from both engines.~~ Done — `contracts/python-api/part_api.py`.
 2. **Move the `Part` subset the browser ships** into `python/Part/`. The desktop's fuller
    `ferrocad_part_py` keeps its extra methods; the shared class is the single source for
    the overlap, and the desktop module re-exports it for the rest.

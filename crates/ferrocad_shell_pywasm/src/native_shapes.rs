@@ -237,6 +237,15 @@ mod part {
     #[pyattr]
     const __version__: &str = env!("CARGO_PKG_VERSION");
 
+    /// The geometry doorway, as `Part.call(request)`.
+    ///
+    /// The shared Python `Part` class reaches the kernel through this; the verbs are
+    /// `ferrocad_part::geometry`'s, so both engines answer one implementation.
+    #[pyfunction]
+    fn call(request: String) -> String {
+        ferrocad_part::geometry::call(&request)
+    }
+
     /// The kernel this binding was composed with (the same id the document half reports).
     #[pyattr]
     const _kernel_id: &str = "occt";

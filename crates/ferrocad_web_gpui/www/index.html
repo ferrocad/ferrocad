@@ -89,17 +89,19 @@
     const params = new URLSearchParams(location.search);
 
     // The loader's half of the host kernel. `JsScriptHost::with_kernel` calls this once
-    // at boot with JSON-in/JSON-out functions: the document API, the program-overlay
-    // channel, and the two presentation queues (a `{"view": …}` request and a dialog
-    // spec). Each sink answers `""` on success or the reason it refused. A page without
+    // at boot with the document API in both forms (`call` takes and returns JSON text,
+    // `dispatch` takes and returns a value, so an addon does not stringify per call),
+    // the program-overlay channel, and the two presentation queues (a `{"view": …}`
+    // request and a dialog spec). Each sink answers `""` on success or the reason it refused. A page without
     // this line still renders the shell; only an addon that uses the kernel is missing.
-    window.__ferrocadInstallKernel = (call, overlay, view, dialog) => {
+    window.__ferrocadInstallKernel = (call, overlay, view, dialog, dispatch) => {
       const checked = (sink) => (text) => {
         const error = sink(text);
         if (error) throw new Error(error);
       };
       window.ferrocad = {
         call,
+        dispatch,
         overlay: checked(overlay),
         view: checked(view),
         dialog: checked(dialog),

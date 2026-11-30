@@ -278,6 +278,30 @@ fn the_document_api_reaches_the_hosts_document() {
 }
 
 #[test]
+fn the_kernel_offers_a_value_path() {
+    let page = Arc::new(FakePage::default());
+    let document = Arc::new(FakeDocument::default());
+    let _host = JsScriptHost::with_kernel(erased(&page), erased_document(&document));
+
+    let dispatch = page
+        .kernel
+        .lock()
+        .unwrap()
+        .as_ref()
+        .expect("the page took the document")
+        .dispatch
+        .clone();
+    let answer = dispatch(serde_json::json!({ "call": "document" }));
+
+    assert_eq!(answer["ok"], true, "{answer}");
+    // The fake implements only `call`, so the default value path is what reached it.
+    assert_eq!(
+        document.requests.lock().unwrap().as_slice(),
+        [r#"{"call":"document"}"#]
+    );
+}
+
+#[test]
 fn a_page_that_refuses_the_document_api_still_works() {
     /// A page that registers commands and takes no document.
     struct CommandsOnly;

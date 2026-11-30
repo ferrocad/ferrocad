@@ -4,7 +4,8 @@
 // window boots and reads `window.__ferrocadJs` once, so this merges into whatever another
 // package installed instead of replacing it.
 //
-// Every write goes through `window.ferrocad.call` — the JSON API — which is the same
+// Every write goes through `window.ferrocad.dispatch` (or `.call` when the host has
+// only the text form) — the document API — which is the same
 // document CPython and the viewport reach. A host that refuses the write answers
 // `{"ok": false, …}`, and the command reports that instead of pretending it ran.
 //
@@ -24,6 +25,12 @@ const SIZES = [
 
 const byId = new Map(SIZES.map((size) => [size.id, size]));
 
+/** One document call, in and out: a value when the host has the value form. */
+function call(api, request) {
+  if (typeof api.dispatch === "function") return api.dispatch(request);
+  return JSON.parse(api.call(JSON.stringify(request)));
+}
+
 /** One cylinder, its base at `z`. */
 function cylinder(name, radius, height, z) {
   const api = window.ferrocad;
@@ -42,9 +49,7 @@ function cylinder(name, radius, height, z) {
     // none: the head sits square on the shank.
     properties.Placement = `(0, 0, ${z})`;
   }
-  const answer = JSON.parse(
-    api.call(JSON.stringify({ call: "create", name, type: "Part::Cylinder", properties })),
-  );
+  const answer = call(api, { call: "create", name, type: "Part::Cylinder", properties });
   if (!answer.ok) {
     console.error("fastener:", answer.error);
     return false;

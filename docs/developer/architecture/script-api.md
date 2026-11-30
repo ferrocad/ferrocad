@@ -1,9 +1,9 @@
 # The script API: one doorway, four runtimes
 
-Status: **in progress**. Step A (the namespace router) is in the tree; B–D are plans.
-Nothing here is implemented unless it is marked *exists*. This note supersedes the
-cross-runtime parts of [`python-api.md`](python-api.md) §6; that page remains the record
-of what landed for Python and of the shared-class migration.
+Status: **in progress**. Steps A (the namespace router) and B (the JS value path) are in
+the tree; C–D are plans. Nothing here is implemented unless it is marked *exists*. This
+note supersedes the cross-runtime parts of [`python-api.md`](python-api.md) §6; that page
+remains the record of what landed for Python and of the shared-class migration.
 
 ## 1. The problem
 
@@ -71,7 +71,8 @@ Two invariants make the layers hold:
   property value (item 7 of `python-api.md`).
 - **Python** — `FreeCAD._shared` (Document/DocumentObject over the doorway) and two
   cross-engine contracts (`object_api.py`, `part_api.py`) run on both interpreters.
-- **JS** — `ferrocad.call(json)` only. Addons hand-roll requests and parse text.
+- **JS** — `ferrocad.call(json)` and `ferrocad.dispatch(value)`; the page installs both,
+  and the shipped addons use `dispatch` when it is there (< 4.3).
 - **Wasm** — `ferrocad_shell_wasm::read_only` wraps a `DocumentApi`; the refusal list is
   `is_write`.
 
@@ -115,14 +116,21 @@ namespace, and `ferrocad.dispatch` with the same request answer the same volume.
 
 ### 4.3 The JS value path
 
-The page and QuickJS get `ferrocad.dispatch(request: object) -> object`, over the same
-router, with a `JsValue <-> serde_json::Value` converter in `ferrocad_shell_js`
-(booleans before numbers, strings before arrays, objects as dicts). `ferrocad.call`
-stays for bundles that prefer strings and for the wasm ABI.
+*Exists.* `DocumentApi` gained a value form with a text default, so a host that holds a
+trait object gets it too; `DocApi` overrides it to skip the text. The JS kernel carries
+both: `window.ferrocad.call(request)` (text) and
+`window.ferrocad.dispatch(request) -> response` (a value).
 
-This is the single largest ergonomic win left: every addon currently does
-`JSON.parse(api.call(JSON.stringify(...)))` and interprets rendered text. The converter
-is small and lives with the bridge, where the interpreter type already is.
+The `JsValue <-> serde_json::Value` converter lives in `ferrocad_shell_js`'s wasm page,
+next to the interpreter type: booleans before numbers, strings before arrays, arrays
+before plain objects, and an integral number becomes a JSON integer so a shape handle's
+`id` still satisfies the Rust side's `u64`. A value JSON cannot carry is refused in the
+envelope rather than thrown.
+
+The shipped addons (`mods/Explode`, `mods/Fasteners`) call `dispatch` when the page has
+it and fall back to `call` + `JSON.parse`, so the loader is the only thing that decides.
+The QuickJS engine page still installs the text form only; its addons are a spike, and
+its converter is the remaining work if the desktop JS host grows a real workbench.
 
 ### 4.4 The schema and generation
 
@@ -144,11 +152,12 @@ is what the generated check covers.
 | Step | Work | State | Acceptance |
 | --- | --- | --- | --- |
 | **A** | Router + `"part"` namespace + per-namespace policy | done | `part_api.py` proves `Part.call`, `ferrocad.call(namespace)` and `ferrocad.dispatch(namespace)` agree; `doc_api/tests/router.rs` covers dispatch, refusal and policy; editions unchanged |
-| **B** | `ferrocad.dispatch` in `ferrocad_shell_js` (and the page shim) | plan | a JS addon test that uses it; the existing `call` path still works |
+| **B** | `ferrocad.dispatch` in `ferrocad_shell_js` (and the page shim) | done | `DocumentApi::dispatch` (default over `call`) has its own test; the JS kernel wires it (`shell_js/tests/page.rs`); the shipped addons use it when present; the existing `call` path still works |
 | **C** | *(optional)* move `DocumentApi`/`DocumentEvent`/`is_write` into a leaf `ferrocad_protocol` crate | plan | `ferrocad_doc_api` depends on `ferrocad_core` + `serde_json` + that leaf only; 6 hosts compile |
 | **D** | Schema + `xtask api-gen` for JS (and `.pyi`) | plan | generated files checked in CI, like `api_docs.py --check` |
 
-A was behaviour-preserving and is the prerequisite for B and D. C is pure dependency
+A was behaviour-preserving and is the prerequisite for B and D; B adds the value path
+without removing the text one, so no addon breaks. C is pure dependency
 hygiene: `DocumentApi` and `DocumentEvent` are used by `shell_js`, `shell_wasm`,
 `shell_python`, `shell_web` and two addon tests, so they must move to a leaf both
 `shell_api` and `doc_api` can depend on — not into `doc_api`, which would invert the

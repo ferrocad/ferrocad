@@ -2859,6 +2859,7 @@ dependencies = [
  "ferrocad_inventor",
  "ferrocad_shell_api",
  "ferrocad_stage",
+ "js-sys",
  "log",
  "naga 29.0.4",
  "rquickjs",

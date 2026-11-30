@@ -19,6 +19,12 @@
 //! not hold a lock across the call and must not assume it is only ever entered from
 //! the top of the stack.
 
+/// The protocol version every envelope carries.
+///
+/// One number, in the seam, because the default [`DocumentApi::dispatch`] has to build
+/// an envelope without knowing the implementation.
+pub const PROTOCOL_VERSION: u32 = 1;
+
 /// A script runtime's document API into the document.
 pub trait DocumentApi: Send + Sync {
     /// Run one request and return its JSON response.
@@ -27,6 +33,25 @@ pub trait DocumentApi: Send + Sync {
     /// a script can report it and keep running. Implementations must not panic and
     /// must not return an empty string.
     fn call(&self, request: &str) -> String;
+
+    /// Run one request as a value and return the envelope as a value.
+    ///
+    /// The default goes through [`call`](Self::call), so a host that holds a trait
+    /// object gets the value form for the cost of one re-encode. An implementation that
+    /// already has the request as a value (`ferrocad_doc_api::DocApi`) overrides it to
+    /// skip the text, which is what a Python or JS caller uses to avoid stringify/parse.
+    fn dispatch(&self, request: serde_json::Value) -> serde_json::Value {
+        match serde_json::from_str(&self.call(&request.to_string())) {
+            Ok(response) => response,
+            // An implementation that broke its own contract: answer in the envelope
+            // rather than panic inside a script call.
+            Err(error) => serde_json::json!({
+                "ok": false,
+                "version": PROTOCOL_VERSION,
+                "error": format!("request is not JSON: {error}"),
+            }),
+        }
+    }
 }
 
 /// The verbs that **change** the document.
@@ -63,6 +88,21 @@ mod tests {
             assert!(is_read(call), "{call} reads");
             assert!(!is_write(call), "{call} does not write");
         }
+    }
+
+    #[test]
+    fn the_default_value_path_goes_through_the_text_path() {
+        struct Echo;
+
+        impl DocumentApi for Echo {
+            fn call(&self, request: &str) -> String {
+                format!(r#"{{"ok":true,"version":1,"echo":{request}}}"#)
+            }
+        }
+
+        let answer = Echo.dispatch(serde_json::json!({ "call": "document" }));
+        assert_eq!(answer["ok"], true);
+        assert_eq!(answer["echo"], serde_json::json!({ "call": "document" }));
     }
 
     #[test]

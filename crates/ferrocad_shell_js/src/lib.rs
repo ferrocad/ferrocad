@@ -26,9 +26,11 @@
 //! **The document API.** A JS workbench that edits the document cannot link
 //! `ferrocad_core` — a second registry in the same page is a second document. Instead
 //! the host hands this half a [`DocumentApi`], which [`Page::install_kernel`] turns
-//! into a page function (`window.ferrocad.call(request)`) before the first command
-//! runs. The page never sees a `Document`; it sees JSON, and the host's one document
-//! answers.
+//! into two page functions before the first command runs:
+//! `window.ferrocad.call(request)` (JSON text in and out) and
+//! `window.ferrocad.dispatch(request)` (a JS object in and out, so an addon does not
+//! stringify and parse on every call). The page never sees a `Document`; it sees
+//! values, and the host's one document answers.
 //!
 //! **The presentation channels.** The same kernel also installs
 //! `window.ferrocad.overlay(spec)` (a named program overlay described as JSON),
@@ -73,6 +75,11 @@ pub use overlay::Spec;
 pub struct Kernel {
     /// `window.ferrocad.call(request)`: JSON in, JSON out, the host's one document.
     pub call: Arc<dyn Fn(String) -> String + Send + Sync>,
+    /// `window.ferrocad.dispatch(request)`: the same API over values.
+    ///
+    /// A page that can carry a value installs this (the browser does); the JSON helper
+    /// stays for bundles and for an embedder that only has text.
+    pub dispatch: Arc<dyn Fn(serde_json::Value) -> serde_json::Value + Send + Sync>,
     /// `window.ferrocad.overlay(spec)`: register, replace or remove a program overlay.
     pub overlay: Arc<dyn Fn(String) -> String + Send + Sync>,
     /// `window.ferrocad.view(request)`: queue a presentation request for the next
@@ -334,6 +341,9 @@ impl JsScriptHost {
     /// shell, the viewport and the console keep working.
     pub fn with_kernel(page: Arc<dyn Page>, api: Arc<dyn DocumentApi>) -> Self {
         let session = Arc::new(Session::default());
+        let dispatch_api = Arc::clone(&api);
+        let dispatch: Arc<dyn Fn(serde_json::Value) -> serde_json::Value + Send + Sync> =
+            Arc::new(move |request: serde_json::Value| dispatch_api.dispatch(request));
         let call: Arc<dyn Fn(String) -> String + Send + Sync> =
             Arc::new(move |request: String| api.call(&request));
 
@@ -361,6 +371,7 @@ impl JsScriptHost {
 
         let kernel = Kernel {
             call,
+            dispatch,
             overlay,
             view,
             dialog,
@@ -835,7 +846,7 @@ impl EventListener for JsEventListener {
 mod web {
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::prelude::wasm_bindgen;
-    use wasm_bindgen::JsValue;
+    use wasm_bindgen::{JsCast, JsValue};
 
     use super::Page;
 
@@ -937,12 +948,89 @@ mod web {
             overlay: &JsValue,
             view: &JsValue,
             dialog: &JsValue,
+            dispatch: &JsValue,
         ) -> Result<(), JsValue>;
     }
 
     /// A page import's `JsValue` as the message this crate reports.
     fn js_error(error: JsValue) -> String {
         format!("{error:?}")
+    }
+
+    /// A JS value as the protocol's JSON.
+    ///
+    /// Only the JSON subset crosses: `null`/`undefined`, booleans, numbers, strings,
+    /// arrays and plain objects. An integral number becomes an integer, so a shape
+    /// handle's `id` still satisfies the Rust side's `as_u64`.
+    fn js_to_json(value: &JsValue) -> Result<serde_json::Value, String> {
+        use serde_json::Value as Json;
+        if value.is_null() || value.is_undefined() {
+            return Ok(Json::Null);
+        }
+        if let Some(flag) = value.as_bool() {
+            return Ok(Json::Bool(flag));
+        }
+        if let Some(text) = value.as_string() {
+            return Ok(Json::String(text));
+        }
+        if let Some(number) = value.as_f64() {
+            const EXACT: f64 = 9_007_199_254_740_992.0; // 2^53
+            if number.fract() == 0.0 && number.abs() <= EXACT {
+                return Ok(Json::from(number as i64));
+            }
+            return serde_json::Number::from_f64(number)
+                .map(Json::Number)
+                .ok_or_else(|| "NaN and infinity are not JSON numbers".to_string());
+        }
+        if let Some(array) = value.dyn_ref::<js_sys::Array>() {
+            let mut items = Vec::with_capacity(array.length() as usize);
+            for item in array.iter() {
+                items.push(js_to_json(&item)?);
+            }
+            return Ok(Json::Array(items));
+        }
+        if value.is_object() {
+            let object = value
+                .dyn_ref::<js_sys::Object>()
+                .ok_or_else(|| "a JS object that is not enumerable".to_string())?;
+            let mut map = serde_json::Map::new();
+            for key in js_sys::Object::keys(object).iter() {
+                let key = key
+                    .as_string()
+                    .ok_or_else(|| "a request key is not a string".to_string())?;
+                let item = js_sys::Reflect::get(object, &JsValue::from_str(&key))
+                    .map_err(|error| format!("{error:?}"))?;
+                map.insert(key, js_to_json(&item)?);
+            }
+            return Ok(Json::Object(map));
+        }
+        Err(format!("a JS value JSON cannot carry: {value:?}"))
+    }
+
+    /// The protocol's JSON as a JS value.
+    fn value_to_js(value: &serde_json::Value) -> JsValue {
+        use serde_json::Value as Json;
+        match value {
+            Json::Null => JsValue::NULL,
+            Json::Bool(flag) => JsValue::from_bool(*flag),
+            Json::Number(number) => JsValue::from_f64(number.as_f64().unwrap_or_default()),
+            Json::String(text) => JsValue::from_str(text),
+            Json::Array(items) => {
+                let array = js_sys::Array::new();
+                for item in items {
+                    array.push(&value_to_js(item));
+                }
+                array.into()
+            }
+            Json::Object(map) => {
+                let object = js_sys::Object::new();
+                for (key, item) in map {
+                    let _ =
+                        js_sys::Reflect::set(&object, &JsValue::from_str(key), &value_to_js(item));
+                }
+                object.into()
+            }
+        }
     }
 
     /// The browser's page.
@@ -1028,11 +1116,25 @@ mod web {
             });
             let dialog =
                 Closure::<dyn Fn(String) -> String>::new(move |spec: String| (kernel.dialog)(spec));
+            let dispatch = Closure::<dyn Fn(JsValue) -> JsValue>::new(move |request: JsValue| {
+                let request = match js_to_json(&request) {
+                    Ok(request) => request,
+                    Err(error) => {
+                        return value_to_js(&serde_json::json!({
+                            "ok": false,
+                            "version": ferrocad_shell_api::document_api::PROTOCOL_VERSION,
+                            "error": error,
+                        }));
+                    }
+                };
+                value_to_js(&(kernel.dispatch)(request))
+            });
             js_install_kernel(
                 &call.into_js_value(),
                 &overlay.into_js_value(),
                 &view.into_js_value(),
                 &dialog.into_js_value(),
+                &dispatch.into_js_value(),
             )
             .map_err(js_error)
         }

@@ -88,8 +88,8 @@ pub mod payload;
 /// call the same functions, so an add/remove/set cannot mean two different things.
 pub use ferrocad_core::ops;
 
-/// The protocol version a loader may check.
-pub const VERSION: u32 = 1;
+/// The protocol version a loader may check (the seam's, so both agree).
+pub const VERSION: u32 = ferrocad_shell_api::document_api::PROTOCOL_VERSION;
 
 /// The JSON API over the process-wide document registry.
 pub struct DocApi {
@@ -151,6 +151,11 @@ impl Default for DocApi {
 }
 
 impl DocumentApi for DocApi {
+    /// The value form: no text is built or parsed on the caller's side.
+    fn dispatch(&self, request: Value) -> Value {
+        self.handle(request)
+    }
+
     fn call(&self, request: &str) -> String {
         match serde_json::from_str::<Value>(request) {
             Ok(request) => self.handle(request).to_string(),

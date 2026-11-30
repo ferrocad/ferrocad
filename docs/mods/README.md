@@ -71,9 +71,10 @@ The reference mods in this tree are:
 
 A **JS workbench** is `mods/<Name>/InitGui.js`, an ES module exporting `install()`.
 It merges its commands into `window.__ferrocadJs`, writes the document through
-`window.ferrocad.call`, and may use the three presentation channels the JS kernel
-installs: `.overlay(spec)` for a program overlay, `.view(request)` for a `{"view": …}`
-request, and `.dialog(spec)` for a declarative dialog. It may also register a feature
+`window.ferrocad.dispatch(request)` (a value in and out; `.call(request)` is the same API
+in JSON text for a host that has only the text form), and may use the three presentation
+channels the JS kernel installs: `.overlay(spec)` for a program overlay, `.view(request)`
+for a `{"view": …}` request, and `.dialog(spec)` for a declarative dialog. It may also register a feature
 provider by exposing `providers`, `setProvider`, `releaseProvider`, `refreshProvider`,
 `providerSummary` and `providerSkin` on the page object; `JsScriptHost` forwards the
 provider verbs to them, so the JS backend appears in `Mods_Settings`, Dev Tools and the

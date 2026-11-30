@@ -1,8 +1,9 @@
 // The explode view: spread the model's objects out, and put them back.
 //
 // A view operation, not a model edit: the addon writes `Placement` through the document
-// API (`window.ferrocad.call`) and remembers the strings it replaced, so collapsing restores
-// exactly what was there rather than dividing by a factor and drifting.
+// API (`window.ferrocad.dispatch`, or `call` on a host that has only the text form) and
+// remembers the strings it replaced, so collapsing restores exactly what was there
+// rather than dividing by a factor and drifting.
 //
 // The rotation is carried through as text: a placement reads `(x, y, z)` or
 // `(x, y, z; ax, ay, az; angle)`, and this only rewrites the three base numbers.
@@ -34,10 +35,11 @@ function documentApi() {
   return api;
 }
 
-/** One JSON call, in and out. */
+/** One call, in and out: a value when the host has the value form. */
 function call(request) {
   const api = documentApi();
   if (!api) return { ok: false, error: "no document API" };
+  if (typeof api.dispatch === "function") return api.dispatch(request);
   return JSON.parse(api.call(JSON.stringify(request)));
 }
 

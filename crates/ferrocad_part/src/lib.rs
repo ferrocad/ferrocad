@@ -284,6 +284,10 @@ pub fn registered_backend() -> Option<Arc<dyn GeometryBackend>> {
 /// application calls this once at startup with the kernel it wants.
 pub fn register(backend: Arc<dyn GeometryBackend>) {
     let _ = BACKEND.set(backend);
+    // The geometry verbs are the `"part"` namespace of the script doorway. Registering
+    // them here means a host that composes Part gets them whichever binding it embeds,
+    // and the doorway itself never names this crate.
+    ferrocad_doc_api::namespace::register("part", Arc::new(geometry::Geometry));
     shape_property::register();
     register_shape_list();
     object_registry::register("Part::Feature", Arc::new(Feature));

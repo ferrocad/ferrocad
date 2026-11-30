@@ -53,6 +53,25 @@ read_back = body.Shape
 print(read_back["$"], read_back["id"] == box["id"])
 print(round(call(call="volume", shape=read_back)["volume"], 3))
 
+# The doorway is one router: `Part.call` is the `"part"` namespace, and the document
+# entry points reach the same verbs.
+import ferrocad
+
+part_call = call(call="volume", shape=box)
+via_call = json.loads(
+    ferrocad.call(json.dumps({"namespace": "part", "call": "volume", "shape": box}))
+)
+via_dispatch = ferrocad.dispatch(
+    {"namespace": "part", "call": "volume", "shape": box}
+)
+same = (
+    part_call["volume"]
+    == via_call["result"]["volume"]
+    == via_dispatch["result"]["volume"]
+)
+print(via_call["ok"], same)
+print(json.loads(ferrocad.call('{"namespace": "nope", "call": "x"}'))["ok"])
+
 print(call(call="release", shape=box)["released"])
 
 # A refusal is a response: an unknown handle and an unknown verb both answer `false`.

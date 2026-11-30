@@ -226,7 +226,8 @@ travel as JSON, so `makeBox`/`makeCylinder` park the result in
 `ferrocad_core::shapes` and answer `{"$": "shape", "id": N}`; `volume`, `boundBox`,
 `tessellate` and `release` take that handle back. The verbs live in
 `ferrocad_part::geometry` — one implementation, reached as `Part.call(request)` from
-both bindings — and the registry is in core because its entry is an
+both bindings (the `"part"` namespace of the doorways' router, so
+`ferrocad.call({"namespace": "part", …})` reaches the same verbs) — and the registry is in core because its entry is an
 `ExtensionValue`, the same opaque payload a `Part::PropertyPartShape` holds, so an id
 can become a property value later without core ever naming the kernel. The contract is
 `contracts/python-api/part_api.py`, run by `ferrocad_part_py/tests/part_api_contract.rs`

@@ -1928,8 +1928,14 @@ mod ferrocad {
         if crate::document_writes() {
             return None;
         }
-        let name = request.get("call")?.as_str()?;
-        if !ferrocad_shell_api::document_api::is_write(name) {
+        let verb = request.get("call")?.as_str()?;
+        let namespace = request
+            .get("namespace")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(ferrocad_doc_api::namespace::DOC);
+        // The policy is the router's: the document verbs keep their list, and a module
+        // declares its own (a geometry verb writes no document).
+        if !ferrocad_doc_api::namespace::is_write(namespace, verb) {
             return None;
         }
         Some(serde_json::json!({

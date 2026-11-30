@@ -20,7 +20,11 @@
 //!
 //! # The protocol
 //!
-//! Every request is one JSON object with a `call` name and its arguments. Every
+//! Every request is one JSON object with a `call` name and its arguments. A request may
+//! also name a `namespace`; without one it means `"doc"` (the verbs below). A module
+//! registers its own namespace — `ferrocad_part` registers `"part"` when it is composed
+//! with a kernel — and the doorway dispatches to it, so a script has one entry point and
+//! a host has one policy point ([`namespace`]). Every
 //! response is `{"ok": true, "version": 1, "result": …}` or
 //! `{"ok": false, "version": 1, "error": "…"}` — a failure is a *response*, so a
 //! script reports it and keeps running.
@@ -75,6 +79,7 @@
 use ferrocad_shell_api::{DocumentApi, DocumentEvent, DocumentEventSink};
 use serde_json::{Value, json};
 
+pub mod namespace;
 pub mod payload;
 /// The document mutations, written once for every runtime that edits the document.
 ///
@@ -167,7 +172,38 @@ fn envelope(ok: bool, body: Value) -> Value {
     Value::Object(response)
 }
 
+/// A failure response in the doorway's envelope.
+///
+/// For a caller that could not form a request at all (invalid JSON, a namespace it
+/// injected and could not use) but still owes the script an envelope.
+pub fn error_response(error: impl Into<String>) -> String {
+    envelope(false, Value::String(error.into())).to_string()
+}
+
+/// Dispatch one request: to the namespace it names, or to the document verbs.
 fn dispatch(request: Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let namespace = request
+        .get("namespace")
+        .and_then(Value::as_str)
+        .unwrap_or(namespace::DOC);
+    if namespace == namespace::DOC {
+        return dispatch_doc(request);
+    }
+    let handler = namespace::get(namespace).ok_or_else(|| {
+        format!(
+            "unknown namespace {namespace:?}; known namespaces: {}",
+            namespace::known().join(", ")
+        )
+    })?;
+    // A namespace answers its own values and announces no document events: a verb that
+    // edits the document belongs in the document namespace.
+    handler
+        .handle(&request)
+        .map(|result| (result, Vec::new()))
+}
+
+/// The document verbs.
+fn dispatch_doc(request: Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let call = request
         .get("call")
         .and_then(Value::as_str)

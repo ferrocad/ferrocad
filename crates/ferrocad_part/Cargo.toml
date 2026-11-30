@@ -1,9 +1,10 @@
 # The Part workbench: the first module built on the document-object SPI.
 #
-# It registers `Part::Feature` (an object type) and `Part::PropertyPartShape` (a
-# property value type) over the injected `ferrocad_geom::GeometryBackend`. The
-# library itself depends only on the seam; its tests use the OCCT backend as a
-# dev-dependency, so building the library needs no kernel — a workspace member,
+# It registers `Part::Feature` (an object type), `Part::PropertyPartShape` (a
+# property value type) and the `"part"` namespace of the script doorway, over the
+# injected `ferrocad_geom::GeometryBackend`. The library depends on the seam and on
+# the doorway (the doorway never depends on Part); its tests use the OCCT backend as
+# a dev-dependency, so building the library needs no kernel — a workspace member,
 # but NOT in `default-members`.
 [package]
 name = "ferrocad_part"
@@ -27,7 +28,10 @@ ferrocad_core.workspace = true
 ferrocad_geom.workspace = true
 ferrocad_curves.workspace = true
 ferrocad_types.workspace = true
-# The geometry doorway speaks the same JSON as the document doorway.
+# The script doorway, which this crate plugs into as the `"part"` namespace. The edge
+# points this way on purpose: the doorway never names Part, so a kernel-free edition
+# composes the same doorway.
+ferrocad_doc_api.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

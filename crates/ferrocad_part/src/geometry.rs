@@ -1,54 +1,90 @@
-//! The geometry doorway: shapes over handles, as values.
+//! The geometry verbs: shapes over handles, as values.
 //!
-//! `ferrocad_doc_api` carries the document; this carries geometry. A kernel shape
-//! cannot travel as JSON, so the `make*` verbs park the result in
-//! `ferrocad_core::shapes` and answer `{"$": "shape", "id": N}`; every other verb
-//! takes that handle back (`volume`, `boundBox`, `tessellate`, `release`).
+//! These are the `"part"` namespace of the script doorway (`ferrocad_doc_api`). A kernel
+//! shape cannot travel as JSON, so the `make*` verbs park the result in
+//! `ferrocad_core::shapes` and answer `{"$": "shape", "id": N}`; every other verb takes
+//! that handle back (`volume`, `boundBox`, `tessellate`, `release`).
 //!
-//! The shared Python `Part` class is written against this, so both engines answer
-//! one implementation instead of two. The envelope, the version and the refusal
-//! shape match the document doorway: a failure is a response, not an exception.
+//! The shared Python `Part` class is written against this, so both engines answer one
+//! implementation instead of two. The envelope is the doorway's; a failure is a
+//! response, not an exception.
 
 use ferrocad_core::{ExtensionValue, shapes};
+use ferrocad_doc_api::namespace::{NamespaceHandler, Verb};
 use ferrocad_geom::{GeometryBackend, Shape, TessellationOptions};
 use ferrocad_types::Vector3;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::registered_backend;
 use crate::shape_property::ShapeProperty;
 
-/// The protocol version a loader may check.
-pub const VERSION: u32 = 1;
+/// The `"part"` namespace: these verbs, registered when Part is composed.
+pub struct Geometry;
+
+/// The verbs, and the fact that none of them writes the document.
+///
+/// `release` drops a handle; it does not touch a document. A read-only host may serve
+/// all of them, and the registry's size is a host policy, not a sandbox rule.
+const VERBS: [Verb; 6] = [
+    Verb {
+        name: "makeBox",
+        writes: false,
+    },
+    Verb {
+        name: "makeCylinder",
+        writes: false,
+    },
+    Verb {
+        name: "volume",
+        writes: false,
+    },
+    Verb {
+        name: "boundBox",
+        writes: false,
+    },
+    Verb {
+        name: "tessellate",
+        writes: false,
+    },
+    Verb {
+        name: "release",
+        writes: false,
+    },
+];
+
+impl NamespaceHandler for Geometry {
+    fn handle(&self, request: &Value) -> Result<Value, String> {
+        dispatch(request)
+    }
+
+    fn verbs(&self) -> &'static [Verb] {
+        &VERBS
+    }
+}
 
 /// The JSON entry point, as `Part.call(request)`.
+///
+/// This is the `"part"` namespace of the document doorway, so it is one call path with
+/// `ferrocad.call({"namespace": "part", …})`. The namespace is forced, so `Part.call`
+/// cannot be used to reach a document verb on a host that guards those separately.
 pub fn call(request: &str) -> String {
-    match serde_json::from_str::<Value>(request) {
-        Ok(request) => handle(request).to_string(),
-        Err(error) => envelope(
-            false,
-            Value::String(format!("request is not JSON: {error}")),
-        )
-        .to_string(),
+    let mut request: Value = match serde_json::from_str(request) {
+        Ok(request) => request,
+        Err(error) => {
+            return ferrocad_doc_api::error_response(format!("request is not JSON: {error}"));
+        }
+    };
+    match &mut request {
+        Value::Object(map) => {
+            map.insert("namespace".to_string(), json!("part"));
+        }
+        _ => return ferrocad_doc_api::error_response("request is not a JSON object"),
     }
+    ferrocad_doc_api::DocApi::new().call(&request.to_string())
 }
 
-/// The protocol over values, for a binding that has no reason to build text.
-pub fn handle(request: Value) -> Value {
-    match dispatch(&request) {
-        Ok(result) => envelope(true, result),
-        Err(error) => envelope(false, Value::String(error)),
-    }
-}
-
-fn envelope(ok: bool, body: Value) -> Value {
-    let mut response = Map::new();
-    response.insert("ok".to_string(), Value::Bool(ok));
-    response.insert("version".to_string(), json!(VERSION));
-    response.insert(if ok { "result" } else { "error" }.to_string(), body);
-    Value::Object(response)
-}
-
-fn dispatch(request: &Value) -> Result<Value, String> {
+/// One request of this namespace; the doorway wraps the result.
+pub fn dispatch(request: &Value) -> Result<Value, String> {
     let call = request
         .get("call")
         .and_then(Value::as_str)

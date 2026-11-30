@@ -1,9 +1,9 @@
 # The script API: one doorway, four runtimes
 
-Status: **plan**. Nothing here is implemented unless it is marked *exists*. This note
-supersedes the cross-runtime parts of
-[`python-api.md`](python-api.md) §6; that page remains the record of what landed for
-Python and of the shared-class migration.
+Status: **in progress**. Step A (the namespace router) is in the tree; B–D are plans.
+Nothing here is implemented unless it is marked *exists*. This note supersedes the
+cross-runtime parts of [`python-api.md`](python-api.md) §6; that page remains the record
+of what landed for Python and of the shared-class migration.
 
 ## 1. The problem
 
@@ -62,7 +62,9 @@ Two invariants make the layers hold:
 - **`ferrocad_doc_api`** — the document doorway: `document`, `names`, `object`,
   `properties`, `get`, `create`, `set`, `declare`, `delete`, `recompute`, each with an
   optional `document` selector; `call` (text) and `dispatch`/`handle` (values) share one
-  implementation; `payload` is the protocol's response shape.
+  implementation; `payload` is the protocol's response shape. It also *routes*: a module
+  registers a namespace (`ferrocad_part` registers `"part"`) and a request's `namespace`
+  selects it (< 4.2).
 - **`ferrocad_part::geometry`** — the geometry doorway: `makeBox`, `makeCylinder`,
   `volume`, `boundBox`, `tessellate`, `release`, reached as `Part.call` from both
   Python bindings. A handle is `{"$": "shape", "id": N}`, and `ops` accepts it as a
@@ -90,22 +92,26 @@ requires one, it belongs at the doorway boundary, not in the document model.
 
 ### 4.2 The namespace router
 
-Today there are two doorways with two envelopes: `ferrocad.call` and `Part.call`. They
-should be one.
+*Exists* (`ferrocad_doc_api::namespace`). It is a process-wide table of
+`NamespaceHandler`s: the doorway serves `"doc"` itself, and a module registers its own
+name at startup (`ferrocad_part::register` registers `"part"`). The edge points from the
+module to the doorway, so the doorway never names a kernel and a kernel-free edition
+composes the same doorway.
 
-- A `NamespaceHandler` trait: `fn handle(&self, request: Value) -> Result<Value, String>`
-  and `fn verbs(&self) -> VerbSet` (which verbs read, which write — per namespace).
-- `ferrocad_doc_api` owns the router, the envelope and the version; it registers the
-  `"doc"` namespace itself. The host registers `ferrocad_part::geometry` as `"part"`
-  (the same startup that calls `ferrocad_part::register`), and `ferrocad_mesh` later.
-- Requests name the namespace: `{"namespace": "part", "call": "makeBox", …}`. A missing
-  namespace means `"doc"`, so every existing request keeps its meaning and the
-  `ferrocad.call` text form is unchanged.
-- `Part.call(request)` stays as an alias of `{"namespace": "part"}` until the shared
-  `Part` class consumes the router; then it can go.
-- Policy moves with it: `is_write` becomes a per-namespace answer, and a read-only host
-  can decide about geometry verbs explicitly (they do not write the document; they do
-  allocate handles, which is a different limit).
+- A request names its namespace: `{"namespace": "part", "call": "makeBox", …}`. Without
+  one it means `"doc"`, so every earlier request is unchanged.
+- The envelope, the version and the refusal shape are the doorway's. A namespace returns
+  a value or an error and announces no document events; a verb that edits the document
+  belongs to `"doc"`.
+- A handler declares its verbs and whether each writes. `namespace::is_write` answers for
+  both namespaces and the browser's read-only guard now asks it. Geometry verbs are
+  declared non-writing — they park a handle, they do not touch a document.
+- `Part.call(request)` is the alias: it forces `"namespace": "part"` and goes through the
+  same `DocApi`, so it cannot reach a document verb on a host that guards those.
+- An unknown namespace is refused with the known names in the message.
+
+The contract asserts the three entry points agree: `Part.call`, `ferrocad.call` with a
+namespace, and `ferrocad.dispatch` with the same request answer the same volume.
 
 ### 4.3 The JS value path
 
@@ -135,14 +141,14 @@ is what the generated check covers.
 
 ## 5. The order
 
-| Step | Work | Acceptance |
-| --- | --- | --- |
-| **A** | Router + `"part"` namespace + per-namespace policy | `object_api.py` and `part_api.py` unchanged; a new line proves `ferrocad.call` and `ferrocad.dispatch` reach `part` identically; no new dependency edges |
-| **B** | `ferrocad.dispatch` in `ferrocad_shell_js` (and the page shim) | a JS addon test that uses it; the existing `call` path still works |
-| **C** | *(optional)* move `DocumentApi`/`DocumentEvent`/`is_write` into a leaf `ferrocad_protocol` crate | `ferrocad_doc_api` depends on `ferrocad_core` + `serde_json` + that leaf only; 6 hosts compile |
-| **D** | Schema + `xtask api-gen` for JS (and `.pyi`) | generated files checked in CI, like `api_docs.py --check` |
+| Step | Work | State | Acceptance |
+| --- | --- | --- | --- |
+| **A** | Router + `"part"` namespace + per-namespace policy | done | `part_api.py` proves `Part.call`, `ferrocad.call(namespace)` and `ferrocad.dispatch(namespace)` agree; `doc_api/tests/router.rs` covers dispatch, refusal and policy; editions unchanged |
+| **B** | `ferrocad.dispatch` in `ferrocad_shell_js` (and the page shim) | plan | a JS addon test that uses it; the existing `call` path still works |
+| **C** | *(optional)* move `DocumentApi`/`DocumentEvent`/`is_write` into a leaf `ferrocad_protocol` crate | plan | `ferrocad_doc_api` depends on `ferrocad_core` + `serde_json` + that leaf only; 6 hosts compile |
+| **D** | Schema + `xtask api-gen` for JS (and `.pyi`) | plan | generated files checked in CI, like `api_docs.py --check` |
 
-A is behaviour-preserving and is the prerequisite for B and D. C is pure dependency
+A was behaviour-preserving and is the prerequisite for B and D. C is pure dependency
 hygiene: `DocumentApi` and `DocumentEvent` are used by `shell_js`, `shell_wasm`,
 `shell_python`, `shell_web` and two addon tests, so they must move to a leaf both
 `shell_api` and `doc_api` can depend on — not into `doc_api`, which would invert the
@@ -166,12 +172,14 @@ edge. It is only worth doing if the compile-time saving matters.
 
 ## 7. Open questions
 
-- **Verb declaration.** Whether a namespace returns its verb set (names + read/write) or
-  the router keeps a static table. The former keeps `is_write` honest as verbs are added.
+- **Verb declaration.** The trait returns a `'static` verb list today, which keeps
+  `is_write` honest as verbs are added but cannot be built dynamically. A schema may want
+  the list to be owned; that is the moment to change the signature.
 - **Handle lifetime.** The table has no eviction; `release` exists and the shared
   wrapper should call it. A cap for read-only bundles is a host policy, not a router one.
-- **`Part.call` after the router.** Drop it once `python/Part` uses `ferrocad.dispatch`,
-  or keep it as the documented alias for the geometry half?
+- **`Part.call` after the router.** It is the namespace alias now. Keep it as the
+  documented geometry entry (`Part.call` reads better in a workbench than a namespace
+  field), or drop it once `python/Part` calls `ferrocad.dispatch`?
 - **Schema source of truth.** Rust descriptors (compile-time, no drift) versus a dumped
   JSON file (language-agnostic, checkable). Godot dumps; `ferrocad_shell_api::catalog`
   already generates `catalog.json`, so a dump is the established pattern here.

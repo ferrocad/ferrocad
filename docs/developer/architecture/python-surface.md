@@ -240,20 +240,21 @@ The pieces:
 - **Migration size.** This is a multi-release change, not a bug fix. Each phase must keep
   the desktop's typed behaviour and the browser's boot green.
 
-## 7. The guard that should exist regardless (option 1)
+## 7. The guard (implemented)
 
-The structural changes above make the surface one source; they do not by themselves
-prove the two engines agree. A **runtime-parameterized conformance suite** does, and it
-is cheap:
+The structural changes above make the surface one source; the guard proves the two engines
+still agree while that migration is in progress. It is in the tree:
 
-- run one table of `(script, expected)` under both `PythonHost<CpythonRuntime>` and
-  `PythonHost<RustPythonRuntime>`;
-- diff `dir(Document)`, `dir(Part)` and `inspect.signature(...)` against a committed
-  `contracts/python-surface.json`.
+- `contracts/surface/object_surface.py` is the script, `.expected` the answer;
+- `crates/ferrocad_py/tests/surface_contract.rs` runs it under CPython (through the shared
+  `FreeCAD` facade), and `crates/ferrocad_shell_pywasm/tests/surface_contract.rs` runs the
+  same file under RustPython. A difference is a red test on both sides.
 
-Both of this release's bugs would have been a red test on the day they landed. The suite
-is complementary to option 3: it catches drift during the migration and guards the
-subset the shared class owns afterwards.
+It has already paid for itself: it caught the browser's `Document.Objects` (and
+`drawableObjects`/`UndoCount`/`RedoCount`) reading the row snapshot instead of the live
+document. New scripts are added to `contracts/surface/` as classes move. The
+`contracts/python-surface.json` manifest (methods and signatures) is the natural next
+addition to the same gate.
 
 ## 8. Non-goals
 

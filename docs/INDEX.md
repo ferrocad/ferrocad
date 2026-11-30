@@ -141,6 +141,7 @@ here.
 - [developer/architecture/property-types.md](developer/architecture/property-types.md) — the C++ property registry and what it demands of the document-object SPI.
 - [developer/architecture/property-value-extension.md](developer/architecture/property-value-extension.md) — how a module holds its own property value.
 - [developer/architecture/python-bindings.md](developer/architecture/python-bindings.md) — the PyO3 binding design.
+- [developer/architecture/python-surface.md](developer/architecture/python-surface.md) — one Python contract, two interpreters: what is inherently per-engine, the shared `ferrocad_doc_api::ops`, and the plan to move the native classes into shared Python over a geometry doorway.
 - [developer/architecture/releasing.md](developer/architecture/releasing.md) — how a release is cut: crates.io, the tag and the artifacts.
 - [developer/architecture/repackaging.md](developer/architecture/repackaging.md) — the one-shell/many-editions repackaging strategy.
 - [developer/architecture/transactions.md](developer/architecture/transactions.md) — transactions and undo: which writes are recorded, why a type's derived mirror must be, and how `Label` fits.

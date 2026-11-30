@@ -1,0 +1,208 @@
+# The Python surface: one contract, two bindings
+
+Status: **partly implemented**. The shared document operations (§5) are in the tree;
+the migration in §6 is a plan, not yet started.
+
+## 1. The problem
+
+FerroCAD runs Python on two interpreters:
+
+| Host | Interpreter | Binding crate | `Part` |
+| --- | --- | --- | --- |
+| Desktop | CPython (PyO3) | `ferrocad_py`, `ferrocad_part_py` | full upstream surface (~46k lines) |
+| Browser | RustPython | `ferrocad_shell_pywasm` (`native*.rs`) | a subset (~1.3k lines) |
+
+The **script half** is written once: `python/ferrocad_shell` and the `FreeCAD` /
+`FreeCADGui` facades are shared source, and `ferrocad_python_host` answers the whole
+`ScriptHost` seam once over the `PythonRuntime` trait (see
+[`host-backends.md`](host-backends.md)). That split used to drift too — the two halves
+described the same 35 methods twice — and the module doc in
+`crates/ferrocad_python_host/src/runtime.rs` records the fix.
+
+The **native classes** the facade calls did not get that treatment. `Document`,
+`DocumentObject`, `Part.Shape`, `FreeCAD.Vector` and friends are hand-written twice, once
+per interpreter. That is where the class of bug that motivated this note lives:
+
+- `Document.removeObject` existed in `ferrocad_py` but was never forwarded in
+  `native.rs`, so deleting anything in the browser reported
+  `Document object has no attribute removeObject`.
+- `Part.makeCylinder` parsed `pnt`/`angle` in `ferrocad_part_py` but not in
+  `native_shapes.rs`, so placing a primitive in the browser raised
+  `unexpected keyword argument pnt`.
+
+Both were fixed as bugs. This note is about making the *next* one harder.
+
+## 2. What is inherently twice, and what is not
+
+The **interpreter bridge** is inherently per-engine: holding a reference, raising a
+Python exception, entering the GIL versus a RustPython `VirtualMachine`, marshalling a
+`PyObjectRef` versus a `Bound<'_, PyAny>`. Nothing can be shared there.
+
+The **surface and its semantics** are not inherent. Method existence, names, signatures,
+defaults, argument parsing, error text and the effect on the document can all have one
+source of truth. Today they do not, because each binding also hand-writes those.
+
+So the target is: *the bridge is twice; the contract is once.*
+
+## 3. What is already shared
+
+Before proposing new work, it is worth naming the pieces that already prevent drift:
+
+- **`ferrocad_core`** — the document, the property model, transactions, recompute,
+  `drawable`, and `present` (the editor-text coercion). Both bindings call the same
+  functions.
+- **`ferrocad_core::present`** — `coerce`/`format` are the one rule for "25" on a length
+  and for an enumeration outside its set; the desktop setter, the property pane and the
+  JSON doorway all use it.
+- **`ferrocad_doc_api`** — the JSON `DocumentApi` a non-Rust runtime shares
+  (`document`/`properties`/`create`/`set`/`delete`/`recompute`). The browser's
+  RustPython document writes already go through it, and so does every JS/wasm addon.
+- **`ferrocad_python_host`** — the `PythonRuntime` trait and `Contract`: which groups of
+  the seam a facade implements. The rest is answered once.
+- **The shared Python facade** — `python/ferrocad_shell` calls `doc.removeObject`,
+  `Part.makeCylinder` and so on; there is no second copy of the *commands*.
+
+What was missing is that the *native methods those calls land on* were duplicated.
+
+## 4. The shared registry handle
+
+A key fact makes a real fix possible: the desktop's `PyDocument.inner` is an
+`Arc<Mutex<Document>>` — the exact `DocumentHandle` (`ferrocad_core::application()`)
+that the registry stores. `newDocument` in `ferrocad_py` obtains it from
+`application().new_document(...)`, not by building a private document. So a desktop
+document is the same object the JSON doorway would see when it is active, and the same
+code can serve it directly.
+
+## 5. What was done: shared document operations (option 2)
+
+`crates/ferrocad_core/src/ops.rs` now holds the mutating operations as functions over
+`&mut Document`, independent of the registry (and re-exported as `ferrocad_doc_api::ops`,
+the name the doorway uses):
+
+- `add_object(document, type_id, name, duplicate_labels)`
+- `create(document, type_id, name, duplicate_labels, wanted)` — add, touch, apply
+  properties and a `Label`
+- `remove_object(document, name)` — lookup, remove, and the canonical
+  `no object named '…'` error
+- `set_property_text(document, object, property, text)` — coercion and the shown value;
+  `Label` is a rename
+- `recompute(document)` and `names(document, ids)`
+
+The JSON verbs (`dispatch` in `lib.rs`) compose these with their policy: one named
+transaction per verb, a recompute, and `DocumentEvent`s. The desktop binding composes
+the same functions with *its* policy: `begin_transaction_if_pending`, the typed object
+slots (`slotCreatedObject`, `slotDeletedObject`, …) and proxies. `ferrocad_py` (which
+already depends on `ferrocad_core`) calls `ops::add_object` / `ops::remove_object`; the
+error is enriched at the call site with the document name, but the lookup and the removal
+rule are one implementation.
+
+`ops` lives in `ferrocad_core` rather than `ferrocad_doc_api` on purpose. The App-only
+`ferrocad_py` extension must not pull the shell/graphics seam (`ferrocad_shell_api` →
+`ferrocad_stage` → `ferrocad_graphics`) merely to share a function that needs only the
+core; the edition rules in `contracts/editions.json` and the layering in
+[`host-backends.md`](host-backends.md) both keep that seam out of the extension. The
+doorway re-exports the module, so the public path is still `ferrocad_doc_api::ops`.
+
+This is deliberately **not** "route the desktop's JSON through `DocApi::call`". That
+would drag the desktop into the registry's *active* document (a desktop session holds
+several, only one active), and would replace its typed-object identity, proxies and
+undo/redo with the JSON model. `ops` shares the part both engines must agree on and
+leaves the interpreter-facing policy per binding.
+
+A few paths remain binding-specific on purpose, and the reason is the same: they carry
+something JSON cannot. `Document.addObject`'s proxies and origin children, `recompute`'s
+Python-`execute` loop, and the desktop's **typed** property setter (`setPropertyByName`,
+which takes a `Property`, not editor text) all move Python objects or typed values. Their
+coercion is still `present`, the same function `ops::set_property_text` calls, so the
+*rule* is shared even where the entry point differs. They are the `Contract`
+typed-hooks problem, not a document-semantics problem.
+
+## 6. The next step: one surface in shared Python (option 3)
+
+The desktop and browser binding layers still hand-write the *classes*. The structural
+end-state is to move those classes into shared Python and shrink the per-engine code to a
+primitive protocol plus the typed hooks:
+
+```text
+python/Part/__init__.py          one class, both engines
+python/FreeCAD/__init__.py       one facade, both engines
+        │
+        │  _native.call(json) -> json        (document doorway, already exists)
+        │  _native.shape(json) -> id         (a geometry doorway, new)
+        ▼
+ferrocad_doc_api / ferrocad_part        one Rust implementation
+        ▲
+ferrocad_py (CPython) ──┐                 per-engine: interpret Python,
+ferrocad_shell_pywasm ──┘                 expose call/shape, typed hooks
+```
+
+The pieces:
+
+1. **A shape-handle registry.** `Shape` is an opaque kernel handle; it cannot cross as
+   JSON. Add a process-wide `id -> Shape` map (alongside the document registry) and let
+   the geometry doorway return ids. `ferrocad_part` already owns the kernel seam, so the
+   registry belongs there or in a small `ferrocad_script_api` crate.
+2. **A geometry doorway** mirroring the document one: `makeBox`/`makeCylinder`/… with
+   named arguments, and reads such as `Volume`, `BoundBox`, `Faces`, `tessellate`,
+   `cut`/`fuse`/`common`, `translate`/`rotate`. Versioned like `DocumentApi`, with a
+   capability list so a read-only bundle can be refused before it reaches the kernel.
+3. **The shared class.** `Part`, `Document`, `DocumentObject`, `Vector`, `Placement`, …
+   move into `python/`, over `_native.call` / `_native.shape`. Both engines install the
+   same source (the RustPython host already installs the facade this way).
+4. **Per-engine code shrinks to the protocol.** The bridge still marshals, but only for
+   `call(json)`, `shape(json)`, and the typed hooks `stage_meshes`, `tool`,
+   `inventor_scene`, `event_listener` — the `Contract` groups that move Python objects
+   and are measured (`display` is 35 ms typed vs 1.3 s as text on a 1.24 M-triangle
+   document; see `runtime.rs`).
+
+### Phasing
+
+1. **Shape registry + a minimal geometry doorway** (`makeBox`/`makeCylinder`/`Volume`/
+   `BoundBox`/`tessellate`) and a conformance test that the same calls answer identically
+   from both engines.
+2. **Move the `Part` subset the browser ships** into `python/Part/`. The desktop's fuller
+   `ferrocad_part_py` keeps its extra methods; the shared class is the single source for
+   the overlap, and the desktop module re-exports it for the rest.
+3. **Move `Document`/`DocumentObject`** onto the existing document doorway. The typed
+   object identity and the slot observer model are re-expressed in Python over the
+   event sink, not re-implemented in Rust.
+4. **Delete the duplicated native classes** once the shared ones own the behaviour; the
+   per-engine crates keep only the bridge and the typed hooks.
+
+### Costs and risks
+
+- **JSON round-trips on shape properties.** Acceptable for human-speed script work (the
+  project already states this for the document doorway), but it is a real cost on a
+  hot path; the typed hooks exist precisely to avoid it where it is measured.
+- **Object identity.** `obj is doc.getObject("Box")` and `shape.Placement.Base.x = …`
+  must keep working. Python-side caching over ids can preserve identity; live views need
+  a setter path (or a documented value-only cut, as `native_shapes` already states).
+- **The desktop surface is a superset.** Option 3 must not force the desktop down to the
+  browser's subset; the shared class owns the *common* subset and the desktop adds the
+  rest.
+- **Migration size.** This is a multi-release change, not a bug fix. Each phase must keep
+  the desktop's typed behaviour and the browser's boot green.
+
+## 7. The guard that should exist regardless (option 1)
+
+The structural changes above make the surface one source; they do not by themselves
+prove the two engines agree. A **runtime-parameterized conformance suite** does, and it
+is cheap:
+
+- run one table of `(script, expected)` under both `PythonHost<CpythonRuntime>` and
+  `PythonHost<RustPythonRuntime>`;
+- diff `dir(Document)`, `dir(Part)` and `inspect.signature(...)` against a committed
+  `contracts/python-surface.json`.
+
+Both of this release's bugs would have been a red test on the day they landed. The suite
+is complementary to option 3: it catches drift during the migration and guards the
+subset the shared class owns afterwards.
+
+## 8. Non-goals
+
+- **One interpreter.** Running RustPython on the desktop, or CPython-in-wasm in the
+  browser, would remove the double bridge entirely, but it drags the C-ABI/OCCT work in
+  `kernel-state-sharing.md` with it and is far riskier than the drift it removes. Not
+  proposed.
+- **A second document model.** `ferrocad_doc_api` stays the one document API; option 3
+  adds a geometry doorway beside it, not a competing document path.

@@ -1,8 +1,8 @@
-# The Python surface: one contract, two bindings
+# The Python API: one contract, two bindings
 
 Status: **in progress**. The shared document operations (§5), the typed property
 protocol (§5a–5b), Python `execute` (§5c), `ferrocad.call` on both engines, and a first
-shared class (`FreeCAD._surface`) are in the tree; the rest of the shared-class
+shared class (`FreeCAD._shared`) are in the tree; the rest of the shared-class
 migration in §6 is the remaining work.
 
 ## 1. The problem
@@ -11,7 +11,7 @@ FerroCAD runs Python on two interpreters:
 
 | Host | Interpreter | Binding crate | `Part` |
 | --- | --- | --- | --- |
-| Desktop | CPython (PyO3) | `ferrocad_py`, `ferrocad_part_py` | full upstream surface (~46k lines) |
+| Desktop | CPython (PyO3) | `ferrocad_py`, `ferrocad_part_py` | full upstream API (~46k lines) |
 | Browser | RustPython | `ferrocad_shell_pywasm` (`native*.rs`) | a subset (~1.3k lines) |
 
 The **script half** is written once: `python/ferrocad_shell` and the `FreeCAD` /
@@ -40,7 +40,7 @@ The **interpreter bridge** is inherently per-engine: holding a reference, raisin
 Python exception, entering the GIL versus a RustPython `VirtualMachine`, marshalling a
 `PyObjectRef` versus a `Bound<'_, PyAny>`. Nothing can be shared there.
 
-The **surface and its semantics** are not inherent. Method existence, names, signatures,
+The **API and its semantics** are not inherent. Method existence, names, signatures,
 defaults, argument parsing, error text and the effect on the document can all have one
 source of truth. Today they do not, because each binding also hand-writes those.
 
@@ -147,7 +147,7 @@ marshalling wrong, and the marshalling is small and covered by the end-to-end te
 writes the baked `Shape`, declares `DisplayMode`/`Color`, and asserts the enum, colour
 and placement stick).
 
-What is still per-engine, and therefore still able to diverge, is the **surface**:
+What is still per-engine, and therefore still able to diverge, is the **API**:
 constructor arity (`Placement(base)` had to be added), method presence (`addProperty`),
 and typed reads for Python-feature objects. That is what §6 removes.
 
@@ -173,10 +173,10 @@ failed rebuild is visible instead of silently committed.
 
 With this the polyline — `addObject(type, name, proxy, …)` + declared
 `Points`/`Closed`/`Thickness` + `proxy.execute` — runs in the browser. What remains from
-§6 is the **surface**: constructors, method presence, and the class definitions still
+§6 is the **API**: constructors, method presence, and the class definitions still
 hand-written once per engine.
 
-## 6. The next step: one surface in shared Python (option 3)
+## 6. The next step: one API in shared Python (option 3)
 
 ### What has landed
 
@@ -189,8 +189,8 @@ is not open is refused with its name; asking `document` with no selector still a
 document exists.
 
 `python/FreeCAD/__init__.py` now defines `Document` and `DocumentObject` **once**, over
-`ferrocad.call`, and installs them as `FreeCAD._surface`. They cover the object subset
-the parameter surface needs: `addObject`, `getObject`, `Objects`, `removeObject`,
+`ferrocad.call`, and installs them as `FreeCAD._shared`. They cover the object subset
+the parameter workbench needs: `addObject`, `getObject`, `Objects`, `removeObject`,
 `recompute`, `addProperty`, `PropertiesList`, `Label`, `TypeId`, `State`,
 `getStatusString`, typed property reads and writes. The `object` verb returns one
 object's row (label, type, property rows, state and status), so a handle does not fetch
@@ -203,9 +203,9 @@ native classes remain what the facade returns; the shared ones are adopted
 incrementally, so a bug in the shared layer cannot take the desktop's typed object
 identity or undo with it.
 
-The guard is the cross-engine contract: `contracts/surface/object_surface.py` runs under
+The guard is the cross-engine contract: `contracts/python-api/object_api.py` runs under
 CPython (`ferrocad_py`) and RustPython (`ferrocad_shell_pywasm`) and both must print
-`contracts/surface/object_surface.expected` exactly. A shared class that one engine
+`contracts/python-api/object_api.expected` exactly. A shared class that one engine
 cannot run is a red test, not a browser report.
 
 The figure below is the target end-state.
@@ -255,7 +255,7 @@ The pieces:
    `ferrocad_part_py` keeps its extra methods; the shared class is the single source for
    the overlap, and the desktop module re-exports it for the rest.
 3. **Move `Document`/`DocumentObject`** onto the existing document doorway. *(Started:
-   `FreeCAD._surface` is that class; the facade has yet to hand it out.)* The typed
+   `FreeCAD._shared` is that class; the facade has yet to hand it out.)* The typed
    object identity and the slot observer model are re-expressed in Python over the
    event sink, not re-implemented in Rust.
 4. **Delete the duplicated native classes** once the shared ones own the behaviour; the
@@ -269,7 +269,7 @@ The pieces:
 - **Object identity.** `obj is doc.getObject("Box")` and `shape.Placement.Base.x = …`
   must keep working. Python-side caching over ids can preserve identity; live views need
   a setter path (or a documented value-only cut, as `native_shapes` already states).
-- **The desktop surface is a superset.** Option 3 must not force the desktop down to the
+- **The desktop API is a superset.** Option 3 must not force the desktop down to the
   browser's subset; the shared class owns the *common* subset and the desktop adds the
   rest.
 - **Migration size.** This is a multi-release change, not a bug fix. Each phase must keep
@@ -277,18 +277,18 @@ The pieces:
 
 ## 7. The guard (implemented)
 
-The structural changes above make the surface one source; the guard proves the two engines
+The structural changes above make the API one source; the guard proves the two engines
 still agree while that migration is in progress. It is in the tree:
 
-- `contracts/surface/object_surface.py` is the script, `.expected` the answer;
-- `crates/ferrocad_py/tests/surface_contract.rs` runs it under CPython (through the shared
-  `FreeCAD` facade), and `crates/ferrocad_shell_pywasm/tests/surface_contract.rs` runs the
+- `contracts/python-api/object_api.py` is the script, `.expected` the answer;
+- `crates/ferrocad_py/tests/python_api_contract.rs` runs it under CPython (through the
+  shared `FreeCAD` facade), and `crates/ferrocad_shell_pywasm/tests/python_api_contract.rs` runs the
   same file under RustPython. A difference is a red test on both sides.
 
 It has already paid for itself: it caught the browser's `Document.Objects` (and
 `drawableObjects`/`UndoCount`/`RedoCount`) reading the row snapshot instead of the live
-document. New scripts are added to `contracts/surface/` as classes move. The
-`contracts/python-surface.json` manifest (methods and signatures) is the natural next
+document. New scripts are added to `contracts/python-api/` as classes move. The
+`contracts/python-api-manifest.json` manifest (methods and signatures) is the natural next
 addition to the same gate.
 
 ## 8. Non-goals

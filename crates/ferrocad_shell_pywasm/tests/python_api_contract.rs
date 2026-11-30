@@ -1,15 +1,15 @@
-//! The RustPython half of the cross-engine surface contract.
+//! The RustPython half of the cross-engine Python API contract.
 //!
-//! `contracts/surface/object_surface.py` is run here and, with the same expected output,
+//! `contracts/python-api/object_api.py` is run here and, with the same expected output,
 //! under CPython in `ferrocad_py/tests/surface_contract.rs`. This is the gate the shared
-//! surface rests on: a change that only one engine gets is a red test, not a browser
+//! API rests on: a change that only one engine gets is a red test, not a browser
 //! report.
 
 use ferrocad_core::Document;
 use serde_json::Value;
 
-const SCRIPT: &str = include_str!("../../../contracts/surface/object_surface.py");
-const EXPECTED: &str = include_str!("../../../contracts/surface/object_surface.expected");
+const SCRIPT: &str = include_str!("../../../contracts/python-api/object_api.py");
+const EXPECTED: &str = include_str!("../../../contracts/python-api/object_api.expected");
 
 #[test]
 fn the_object_surface_matches_the_desktop() {

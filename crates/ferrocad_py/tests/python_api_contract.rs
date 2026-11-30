@@ -1,6 +1,6 @@
-//! The CPython half of the cross-engine surface contract.
+//! The CPython half of the cross-engine Python API contract.
 //!
-//! `contracts/surface/object_surface.py` is run here and, with the same expected output,
+//! `contracts/python-api/object_api.py` is run here and, with the same expected output,
 //! under RustPython in `ferrocad_shell_pywasm/tests/surface_contract.rs`. The desktop
 //! `ferrocad` extension is the `ferrocad` module the shared `FreeCAD` facade imports.
 
@@ -9,8 +9,8 @@ use std::ffi::CString;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-const SCRIPT: &str = include_str!("../../../contracts/surface/object_surface.py");
-const EXPECTED: &str = include_str!("../../../contracts/surface/object_surface.expected");
+const SCRIPT: &str = include_str!("../../../contracts/python-api/object_api.py");
+const EXPECTED: &str = include_str!("../../../contracts/python-api/object_api.expected");
 
 fn boot() {
     static BOOT: std::sync::Once = std::sync::Once::new();

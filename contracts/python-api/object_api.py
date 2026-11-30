@@ -21,10 +21,10 @@ import ferrocad as _fc
 reply = json.loads(_fc.call('{"call": "get", "object": "Widget", "property": "Float"}'))
 print(reply["ok"], reply["result"]["value"])
 
-# The shared class, written once over ferrocad.call, answers the same surface.
-from FreeCAD._surface import Document as SurfaceDocument
+# The shared class, written once over ferrocad.call, answers the same API.
+from FreeCAD._shared import Document as SharedDocument
 
-shared = SurfaceDocument()
+shared = SharedDocument()
 sobj = shared.addObject("App::FeatureTest", "Shared")
 sobj.addProperty("App::PropertyEnumeration", "Mode", "Base", "Mode")
 sobj.Mode = ["A", "B"]
@@ -43,7 +43,7 @@ print(sobj.Ally.Name, sobj.Ally.Document.Name)
 # A property the object does not have is an AttributeError, so `hasattr` behaves.
 print(hasattr(sobj, "Nope"), hasattr(sobj, "Points"))
 
-# The object's row surface: the label is a document field (not a property), and the
+# The object's row: the label is a document field (not a property), and the
 # state/status rules come from the one implementation both engines call.
 sobj.Label = "Renamed"
 shared.recompute()

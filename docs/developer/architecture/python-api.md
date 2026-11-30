@@ -180,8 +180,10 @@ hand-written once per engine.
 
 ### What has landed
 
-`ferrocad.call(request) -> response` exists on both engines (`DocApi::call`; the PyO3
-and RustPython bindings each expose it), and every verb now accepts an optional
+`ferrocad.call(request) -> response` exists on both engines, with a value-level twin —
+`ferrocad.dispatch(request) -> response` over the shared `DocApi::handle` — so a
+Python caller does not turn its dict into text for Rust to parse again. Every verb now
+accepts an optional
 `"document": name` selector, so a handle can address a document that is not the active
 one — the reason a shared class is viable on the desktop at all. A named document that
 is not open is refused with its name; asking `document` with no selector still answers
@@ -304,9 +306,13 @@ addition to the same gate.
 
 ## 7. What it costs
 
-The doorway is JSON, so a call has a floor of one encode and one decode. Measured on
-2026-11-30 (Linux, release build; the absolute numbers belong to the machine, the ratios
-are the point):
+JSON is the host boundary's language (the JS half and the wasm export speak it), but a
+Python binding does not have to serialize: `ferrocad.dispatch(request) -> response`
+takes and returns Python values over the same `DocApi::handle`, and the shared classes
+prefer it. `ferrocad.call` keeps the string form and is what the page uses.
+
+Measured on 2026-11-30 (Linux, release build; the absolute numbers belong to the
+machine, the ratios are the point):
 
 ```sh
 cargo test --release -p ferrocad_doc_api --test cost -- --ignored --nocapture
@@ -329,20 +335,20 @@ cargo test --release -p ferrocad_shell_pywasm --test cost -- --ignored --nocaptu
 
 | operation | CPython native | CPython shared | RustPython native | RustPython shared |
 | --- | --- | --- | --- | --- |
-| read a property | 0.65 | 8.6 | 0.4 | 30–33 |
-| write a property | 0.83 | 16 | 608 | 43 |
-| `Label` | 0.13 | 11 | 0.4 | 34–36 |
-| `doc.Objects`, 1 object | 0.25 | 8 | 650 | 27 |
-| `doc.Objects`, 50 objects | 0.25 | 60 | — | 120 |
+| read a property | 0.85 | 6.8 | 0.4 | 9.1 |
+| write a property | 1.1 | 16 | 647 | 20 |
+| `Label` | 0.17 | 8.7 | 0.4 | 9.8 |
+| `doc.Objects`, 1 object | 0.30 | 5.2 | 734 | 6.7 |
+| `doc.Objects`, 50 objects | 0.30 | 50 | — | 90 |
 
 Read that table as two different stories. On the desktop the shared class is a
-*script-speed* API: 8–16 µs per property (`json.dumps` + doorway + `json.loads`), which
-is fine for a command that touches tens of properties and wrong for a per-frame path.
-In the browser the shared class is **faster than the native facade** for `Objects` and
-for writes, because the browser's native classes rebuild the document's row payload on
-each access (650 µs for one object; 608 µs for one write), while the doorway edits the
-core directly. That is the direction the migration wants: the shared class is not a
-tax on the browser, it is a way out of the snapshot.
+*script-speed* API: 7–16 µs per property, which is fine for a command that touches tens
+of properties and wrong for a per-frame path. In the browser the shared class is
+**faster than the native facade** for `Objects` and for writes, because the browser's
+native classes rebuild the document's row payload on each access (734 µs for one
+object; 647 µs for one write), while the doorway edits the core directly. That is the
+direction the migration wants: the shared class is not a tax on the browser, it is a way
+out of the snapshot.
 
 Two fields cost almost nothing: `state`/`status` add 39 B to a 4.3 KB row (0.9%).
 
@@ -350,11 +356,12 @@ The measurements paid for themselves. `json!` runs `serde_json::to_value` on eve
 interpolated expression, so a response payload was being built twice and then copied
 again into the envelope; `properties` built a whole object row and cloned its rows out;
 `Objects`/`getObject` fetched every row to read names; `Label`/`State` fetched rows they
-never look at. Fixing those took `document` from 183 to 74 µs, `properties` from 168 to
-65 µs, `object` from 146 to 73 µs, and 50-object `Objects` from 7.0 ms to 0.06 ms.
+never look at; and the Python side serialized each request to text and parsed each
+response back. Fixing those took `document` from 183 to 74 µs, `properties` from 168 to
+65 µs, `object` from 146 to 73 µs, 50-object `Objects` from 7.0 ms to 0.05 ms, and a
+browser property read from 30 µs to 9 µs.
 
-What remains is the Python-side JSON: 8 µs `dumps` + 5 µs `loads` per call in
-RustPython, roughly a third of a shared property read. A binding-level
-`dispatch(dict) → dict` (or the typed hooks in §6) would remove it; the JS half needs
-the string form in any case, so this is an optimisation to take when a workbench needs
-it, not a correctness gap.
+What remains is the wrapper itself: 5–7 µs of attribute dispatch, request building and
+value conversion in Python. That is the price of one class on two interpreters, paid
+once instead of written twice, and it is the floor until the typed hooks in §6 replace
+the per-call marshalling for the paths that are measured.

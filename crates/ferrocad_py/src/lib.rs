@@ -59,7 +59,10 @@ use pyo3::exceptions::{
     PyAttributeError, PyIndexError, PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyAnyMethods, PyBool, PyBytes, PyDict, PyDictMethods, PyTuple, PyType};
+use pyo3::types::{
+    PyAny, PyAnyMethods, PyBool, PyBytes, PyDict, PyDictMethods, PyList, PyListMethods, PyTuple,
+    PyType,
+};
 use pyo3::IntoPyObjectExt;
 
 // ---------------------------------------------------------------------------
@@ -7527,6 +7530,103 @@ fn call(request: &str) -> String {
     ferrocad_doc_api::DocApi::new().call(request)
 }
 
+/// The document protocol over values, as `ferrocad.dispatch(request) -> response`.
+///
+/// `call` is the form a JS addon and the wasm export need. A Python binding would
+/// otherwise serialize its dict to text only for Rust to parse it again, so the shared
+/// classes send the dict itself: same [`DocApi::handle`], same envelope, same events.
+#[pyfunction]
+fn dispatch(py: Python<'_>, request: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let request = request_to_json(request)?;
+    let response = ferrocad_doc_api::DocApi::new().handle(request);
+    json_to_py(py, &response)
+}
+
+/// A request as the protocol's JSON.
+///
+/// Only plain data crosses here: the shared class has already turned a vector, a
+/// placement or a link into its tagged form (`{"$": "vector", …}`), so this is the
+/// dict/list/str/number/bool/`None` subset.
+fn request_to_json(value: &Bound<'_, PyAny>) -> PyResult<serde_json::Value> {
+    use serde_json::Value as Json;
+    if value.is_none() {
+        return Ok(Json::Null);
+    }
+    // `bool` before the integers: Python's `True` is an `int` subclass.
+    if value.is_instance_of::<PyBool>() {
+        return Ok(Json::Bool(value.extract()?));
+    }
+    if let Ok(integer) = value.extract::<i64>() {
+        return Ok(Json::from(integer));
+    }
+    if let Ok(number) = value.extract::<f64>() {
+        let number = serde_json::Number::from_f64(number)
+            .ok_or_else(|| PyValueError::new_err("NaN and infinity are not JSON numbers"))?;
+        return Ok(Json::Number(number));
+    }
+    if let Ok(text) = value.extract::<String>() {
+        return Ok(Json::String(text));
+    }
+    if let Ok(dict) = value.downcast::<PyDict>() {
+        let mut object = serde_json::Map::with_capacity(dict.len());
+        for (key, item) in dict.iter() {
+            object.insert(key.extract()?, request_to_json(&item)?);
+        }
+        return Ok(Json::Object(object));
+    }
+    if let Ok(list) = value.downcast::<PyList>() {
+        let mut items = Vec::with_capacity(list.len());
+        for item in list.iter() {
+            items.push(request_to_json(&item)?);
+        }
+        return Ok(Json::Array(items));
+    }
+    if let Ok(tuple) = value.downcast::<PyTuple>() {
+        let mut items = Vec::with_capacity(tuple.len());
+        for item in tuple.iter() {
+            items.push(request_to_json(&item)?);
+        }
+        return Ok(Json::Array(items));
+    }
+    Err(PyTypeError::new_err(format!(
+        "a document request is a dict of plain values; got {}",
+        value.get_type().name()?
+    )))
+}
+
+/// A protocol response as Python values.
+fn json_to_py(py: Python<'_>, value: &serde_json::Value) -> PyResult<Py<PyAny>> {
+    use serde_json::Value as Json;
+    Ok(match value {
+        Json::Null => py.None(),
+        Json::Bool(flag) => flag.into_pyobject(py)?.to_owned().into_any().unbind(),
+        Json::Number(number) => match number.as_i64() {
+            Some(integer) => integer.into_pyobject(py)?.into_any().unbind(),
+            None => number
+                .as_f64()
+                .unwrap_or_default()
+                .into_pyobject(py)?
+                .into_any()
+                .unbind(),
+        },
+        Json::String(text) => text.into_pyobject(py)?.into_any().unbind(),
+        Json::Array(items) => {
+            let list = PyList::empty(py);
+            for item in items {
+                list.append(json_to_py(py, item)?)?;
+            }
+            list.into_any().unbind()
+        }
+        Json::Object(map) => {
+            let dict = PyDict::new(py);
+            for (key, item) in map {
+                dict.set_item(key, json_to_py(py, item)?)?;
+            }
+            dict.into_any().unbind()
+        }
+    })
+}
+
 #[pyfunction]
 #[pyo3(signature = (name=None))]
 fn newDocument(py: Python<'_>, name: Option<String>) -> PyResult<Py<PyDocument>> {
@@ -7766,6 +7866,7 @@ pub fn ferrocad(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyStringHasher>()?;
     m.add_class::<PyStringID>()?;
     m.add_function(wrap_pyfunction!(call, m)?)?;
+    m.add_function(wrap_pyfunction!(dispatch, m)?)?;
     m.add_function(wrap_pyfunction!(newDocument, m)?)?;
     m.add_function(wrap_pyfunction!(openDocument, m)?)?;
     m.add_function(wrap_pyfunction!(getDocument, m)?)?;

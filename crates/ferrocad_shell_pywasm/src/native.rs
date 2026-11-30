@@ -1618,7 +1618,15 @@ mod ferrocad {
                         Err(_) => vm.ctx.none(),
                     }
                 }
-                _ => vm.ctx.none(),
+                // A protocol envelope or a plain request: a dict, as JSON says.
+                _ => {
+                    let dict = vm.ctx.new_dict();
+                    for (key, item) in map {
+                        let item = json_to_py(item, vm);
+                        let _ = dict.set_item(key.as_str(), item, vm);
+                    }
+                    dict.into()
+                }
             },
         }
     }
@@ -1786,6 +1794,18 @@ mod ferrocad {
         if let Some(object) = value.downcast_ref::<PyDocumentObject>() {
             return json!({ "$": "object", "name": object.row.name });
         }
+        // A dict before a sequence: iterating a dict yields its keys, which would turn a
+        // request object into a list of strings.
+        if let Some(dict) = value.downcast_ref::<PyDict>() {
+            let mut object = serde_json::Map::new();
+            for (key, item) in dict {
+                // A non-string key cannot name a protocol field; its text is the closest
+                // thing JSON has, and nothing in the protocol sends one.
+                let key = key.try_to_value::<String>(vm).unwrap_or_default();
+                object.insert(key, py_to_json(&item, vm));
+            }
+            return serde_json::Value::Object(object);
+        }
         // A string before a sequence: a Python `str` is iterable, so asking for a list
         // first would split it into characters.
         if let Ok(text) = value.try_to_value::<String>(vm) {
@@ -1885,6 +1905,22 @@ mod ferrocad {
         Ok(())
     }
 
+    /// The refusal a fixed-payload host gives a write verb, as a response envelope.
+    fn refused(request: &serde_json::Value) -> Option<serde_json::Value> {
+        if crate::document_writes() {
+            return None;
+        }
+        let name = request.get("call")?.as_str()?;
+        if !ferrocad_shell_api::document_api::is_write(name) {
+            return None;
+        }
+        Some(serde_json::json!({
+            "ok": false,
+            "version": ferrocad_doc_api::VERSION,
+            "error": "read-only: this host's document is a fixed payload",
+        }))
+    }
+
     fn read_only(what: &str, vm: &VirtualMachine) -> rustpython_vm::builtins::PyBaseExceptionRef {
         vm.new_runtime_error(format!(
             "pywasm: {what} is the shell's; this host's document is read-only from Python"
@@ -1898,25 +1934,28 @@ mod ferrocad {
     /// refuses a write rather than targeting a registry document nobody asked about.
     #[pyfunction]
     pub fn call(request: String) -> String {
-        let refused = !crate::document_writes()
-            && serde_json::from_str::<serde_json::Value>(&request)
-                .ok()
-                .and_then(|value| {
-                    value
-                        .get("call")
-                        .and_then(|name| name.as_str())
-                        .map(str::to_owned)
-                })
-                .is_some_and(|name| ferrocad_shell_api::document_api::is_write(&name));
-        if refused {
-            return serde_json::json!({
-                "ok": false,
-                "version": ferrocad_doc_api::VERSION,
-                "error": "read-only: this host's document is a fixed payload",
-            })
-            .to_string();
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&request) {
+            if let Some(refusal) = refused(&value) {
+                return refusal.to_string();
+            }
         }
         ferrocad_doc_api::DocApi::new().call(&request)
+    }
+
+    /// The document protocol over values, as `ferrocad.dispatch(request) -> response`.
+    ///
+    /// `call` is the form the page's JS half and the wasm export use. Python would
+    /// otherwise serialize its dict to text only for Rust to parse it again, so the
+    /// shared classes send the dict itself: same `DocApi::handle`, same envelope, same
+    /// write guard, so the two routes cannot answer differently.
+    #[pyfunction]
+    pub fn dispatch(request: PyObjectRef, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+        let request = py_to_json(&request, vm);
+        if let Some(refusal) = refused(&request) {
+            return Ok(json_to_py(&refusal, vm));
+        }
+        let response = ferrocad_doc_api::DocApi::new().handle(request);
+        Ok(json_to_py(&response, vm))
     }
 
     /// The active document, read fresh on every call (`None` when nothing is open).

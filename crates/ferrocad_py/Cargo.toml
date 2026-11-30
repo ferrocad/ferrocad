@@ -32,6 +32,9 @@ ferrocad_inventor_py.workspace = true
 # module but breaks `cargo build --workspace` (the `ferrocad_shell_python` bin needs the
 # libpython symbols). It is enabled only when packaging the extension.
 pyo3 = { version = "0.25", features = ["abi3-py311"] }
+# `ferrocad.dispatch` converts a request dict to the protocol's value; the shapes are
+# `serde_json`'s, shared with `ferrocad_doc_api`.
+serde_json.workspace = true
 
 [features]
 # Enabled by maturin / build.sh when producing the Python extension module.

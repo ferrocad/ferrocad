@@ -9,11 +9,12 @@
 //! cargo test --release -p ferrocad_shell_pywasm --test cost -- --ignored --nocapture
 //! ```
 //!
-//! Measured on 2026-11-30 (Linux, release): a shared property read is ≈ 32 µs against
-//! ≈ 0.4 µs for the native attribute, and the split is roughly 9 µs `json.dumps`,
-//! 5 µs `json.loads`, 3 µs doorway, the rest Python. `Objects` is the interesting
-//! reversal: the shared class asks for names (≈ 27 µs), while the native facade
-//! rebuilds the whole document payload (≈ 0.7 ms per call even for one object).
+//! Measured on 2026-11-30 (Linux, release): a shared property read is ≈ 9 µs against
+//! ≈ 0.4 µs for the native attribute. `json.dumps`/`json.loads` are measured separately
+//! because they are what `dispatch` avoids — through `call` the same read cost ≈ 32 µs.
+//! `Objects` is the interesting reversal: the shared class asks for names (≈ 7 µs),
+//! while the native facade rebuilds the whole document payload (≈ 0.7 ms per call even
+//! for one object).
 
 use std::sync::MutexGuard;
 

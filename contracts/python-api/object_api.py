@@ -21,6 +21,10 @@ import ferrocad as _fc
 reply = json.loads(_fc.call('{"call": "get", "object": "Widget", "property": "Float"}'))
 print(reply["ok"], reply["result"]["value"])
 
+# `call` (text) and `dispatch` (values) are one protocol: the same request, the same
+# answer, so a build can use the cheaper route without drifting.
+print(json.loads(_fc.call('{"call": "names"}')) == _fc.dispatch({"call": "names"}))
+
 # The shared class, written once over ferrocad.call, answers the same API.
 from FreeCAD._shared import Document as SharedDocument
 

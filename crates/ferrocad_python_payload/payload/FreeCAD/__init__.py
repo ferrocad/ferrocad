@@ -844,7 +844,17 @@ class PropertyType:
 
 
 def _shared_call(request):
-    reply = json.loads(_fc.call(json.dumps(request)))
+    """Run one protocol request against the document.
+
+    The binding's `dispatch` takes and returns Python values, so a request costs no
+    `json.dumps`/`json.loads`; `call` is the text form the JS half speaks and stays as
+    the fallback for a build without `dispatch`.
+    """
+    dispatch = getattr(_fc, "dispatch", None)
+    if dispatch is not None:
+        reply = dispatch(request)
+    else:
+        reply = json.loads(_fc.call(json.dumps(request)))
     if not reply.get("ok"):
         raise ValueError(reply.get("error", "the document call failed"))
     return reply.get("result")

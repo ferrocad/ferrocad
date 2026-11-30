@@ -100,10 +100,32 @@ impl DocApi {
 
     /// The JSON protocol entry point, callable without importing [`DocumentApi`].
     ///
-    /// The shared Python surface reaches the document through this (`ferrocad.call`), so a
+    /// The shared Python API reaches the document through this (`ferrocad.call`), so a
     /// host that only has the extension does not need the trait in scope.
     pub fn call(&self, request: &str) -> String {
         <Self as DocumentApi>::call(self, request)
+    }
+
+    /// The protocol over values: what [`call`](Self::call) wraps, without the text.
+    ///
+    /// A host whose boundary is a JSON string (the JS half, the wasm export) uses `call`;
+    /// a Python binding has no reason to serialize a dict to text and parse it back, so
+    /// it converts the request to a [`Value`], calls this, and converts the answer back.
+    /// The dispatch, the envelope and the events are shared with `call`, so the two
+    /// routes cannot answer differently.
+    pub fn handle(&self, request: Value) -> Value {
+        let (response, events) = match dispatch(request) {
+            Ok((result, events)) => (envelope(true, result), events),
+            Err(error) => (envelope(false, Value::String(error)), Vec::new()),
+        };
+        // Announced after `dispatch` released the document lock: a sink is the host's
+        // callback and may reach back into the document.
+        if let Some(sink) = &self.events {
+            for event in &events {
+                sink.document_event(event);
+            }
+        }
+        response
     }
 
     /// A document API that announces every committed edit and successful recompute.
@@ -125,20 +147,14 @@ impl Default for DocApi {
 
 impl DocumentApi for DocApi {
     fn call(&self, request: &str) -> String {
-        // The envelope is assembled key by key: `json!` would run `to_value` on
-        // `result`, copying a whole document payload on every call.
-        let (response, events) = match dispatch(request) {
-            Ok((result, events)) => (envelope(true, result), events),
-            Err(error) => (envelope(false, Value::String(error)), Vec::new()),
-        };
-        // Announced after `dispatch` released the document lock: a sink is the host's
-        // callback and may reach back into the document.
-        if let Some(sink) = &self.events {
-            for event in &events {
-                sink.document_event(event);
-            }
+        match serde_json::from_str::<Value>(request) {
+            Ok(request) => self.handle(request).to_string(),
+            Err(error) => envelope(
+                false,
+                Value::String(format!("request is not JSON: {error}")),
+            )
+            .to_string(),
         }
-        response.to_string()
     }
 }
 
@@ -151,9 +167,7 @@ fn envelope(ok: bool, body: Value) -> Value {
     Value::Object(response)
 }
 
-fn dispatch(request: &str) -> Result<(Value, Vec<DocumentEvent>), String> {
-    let request: Value =
-        serde_json::from_str(request).map_err(|error| format!("request is not JSON: {error}"))?;
+fn dispatch(request: Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let call = request
         .get("call")
         .and_then(Value::as_str)

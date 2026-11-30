@@ -2766,6 +2766,7 @@ dependencies = [
  "ferrocad_inventor",
  "ferrocad_inventor_py",
  "pyo3",
+ "serde_json",
 ]
 
 [[package]]

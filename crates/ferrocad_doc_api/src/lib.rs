@@ -62,11 +62,16 @@
 //! command. A static-link addon (`ferrocad_toy` compiled into the host) does not need
 //! this crate at all — it calls `ferrocad_core` directly and is the same process.
 
-use ferrocad_core::{Document, ObjectId, present};
 use ferrocad_shell_api::{DocumentApi, DocumentEvent, DocumentEventSink};
 use serde_json::{Value, json};
 
 pub mod payload;
+/// The document mutations, written once for every runtime that edits the document.
+///
+/// Re-exported from `ferrocad_core`, which both the JSON doorway and the desktop's PyO3
+/// binding already depend on: the doorway's verbs and the desktop's `Document` methods
+/// call the same functions, so an add/remove/set cannot mean two different things.
+pub use ferrocad_core::ops;
 
 /// The protocol version a loader may check.
 pub const VERSION: u32 = 1;
@@ -175,13 +180,13 @@ fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     };
     let transaction = format!("Create {label}");
     document.open_transaction_named(&transaction);
-    match build(&mut document, &name, &type_id, &wanted) {
+    match ops::create(&mut document, &type_id, &name, false, &wanted) {
         Ok((name, applied)) => {
             document.commit_transaction();
             let executed = document.recompute().map_err(|error| {
                 format!("{name} was created, but the recompute failed: {error}")
             })?;
-            let executed = names(&document, &executed);
+            let executed = ops::names(&document, &executed);
             let events = vec![
                 DocumentEvent::edited(&transaction, std::slice::from_ref(&name)),
                 DocumentEvent::recomputed(&executed),
@@ -202,66 +207,6 @@ fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     }
 }
 
-/// Add the object and apply its properties, inside the caller's transaction.
-fn build(
-    document: &mut Document,
-    name: &str,
-    type_id: &str,
-    wanted: &[(String, Wanted)],
-) -> Result<(String, Vec<String>), String> {
-    let id = document.add_object(name, type_id);
-    // A fresh object is not scheduled by itself (`add_object` leaves `must_execute`
-    // false), and a create with no properties would otherwise draw nothing.
-    document.touch(id, false);
-    let mut applied = Vec::new();
-    for (property, wanted) in wanted {
-        match wanted {
-            Wanted::Set(text) => {
-                // `Label` is the object's user-visible name, not a property-container
-                // entry (see `set`); a create with a label is a rename beside the
-                // property writes.
-                if property == "Label" {
-                    document.set_label(id, text);
-                    applied.push(property.clone());
-                    continue;
-                }
-                let current = document
-                    .object(id)
-                    .and_then(|object| object.properties.get(property))
-                    .cloned()
-                    .ok_or_else(|| format!("{type_id} has no property {property:?}"))?;
-                document.set_property(id, property, present::coerce(&current, text)?)?;
-            }
-            Wanted::Declare {
-                type_id: property_type,
-                value,
-                group,
-                doc,
-            } => {
-                let default = ferrocad_core::property_types::default_for(property_type)
-                    .ok_or_else(|| format!("unknown property type {property_type:?}"))?;
-                document.add_property(
-                    id,
-                    property,
-                    default.clone(),
-                    ferrocad_core::prop_status::NONE,
-                    group,
-                    doc,
-                )?;
-                if let Some(text) = value {
-                    document.set_property(id, property, present::coerce(&default, text)?)?;
-                }
-            }
-        }
-        applied.push(property.clone());
-    }
-    let name = document
-        .object(id)
-        .map(|object| object.name.clone())
-        .unwrap_or_default();
-    Ok((name, applied))
-}
-
 fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let object_name = text(request, "object")?;
     let property = text(request, "property")?;
@@ -269,39 +214,23 @@ fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
 
     let handle = active_handle()?;
     let mut document = payload::lock(&handle);
-    let id = document
-        .get_by_name(&object_name)
-        .ok_or_else(|| format!("no object {object_name:?}"))?;
     // `Label` is a document-object field, not a property row: the property pane
     // synthesizes it (`python/ferrocad_shell.properties`), and a rename recomputes
     // nothing. Every facade can write it, so the doorway can too.
-    if property == "Label" {
-        let transaction = format!("Rename {object_name}");
-        document.open_transaction_named(&transaction);
-        document.set_label(id, &typed);
-        document.commit_transaction();
-        return Ok((
-            json!({ "object": object_name, "property": property, "value": typed }),
-            vec![DocumentEvent::edited(
-                &transaction,
-                std::slice::from_ref(&object_name),
-            )],
-        ));
-    }
-    let current = document
-        .object(id)
-        .and_then(|object| object.properties.get(&property))
-        .cloned()
-        .ok_or_else(|| format!("{object_name} has no property {property:?}"))?;
-    let value = present::coerce(&current, &typed)?;
-    let shown = present::format(&value);
-
-    let transaction = format!("Set {object_name}.{property}");
+    let rename = property == ops::LABEL;
+    let transaction = if rename {
+        format!("Rename {object_name}")
+    } else {
+        format!("Set {object_name}.{property}")
+    };
     document.open_transaction_named(&transaction);
-    if let Err(error) = document.set_property(id, &property, value) {
-        document.abort_transaction();
-        return Err(error);
-    }
+    let shown = match ops::set_property_text(&mut document, &object_name, &property, &typed) {
+        Ok(shown) => shown,
+        Err(error) => {
+            document.abort_transaction();
+            return Err(error);
+        }
+    };
     document.commit_transaction();
     let mut result = json!({ "object": object_name, "property": property, "value": shown });
     let mut events = vec![DocumentEvent::edited(
@@ -311,9 +240,11 @@ fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     // The edit is committed; a failing recompute is reported beside it rather than
     // rolled back, because the value is what the user asked for. Only a successful
     // recompute is announced.
-    match document.recompute() {
-        Ok(executed) => events.push(DocumentEvent::recomputed(&names(&document, &executed))),
-        Err(error) => result["recompute"] = json!(format!("failed: {error}")),
+    if !rename {
+        match document.recompute() {
+            Ok(executed) => events.push(DocumentEvent::recomputed(&ops::names(&document, &executed))),
+            Err(error) => result["recompute"] = json!(format!("failed: {error}")),
+        }
     }
     Ok((result, events))
 }
@@ -326,14 +257,11 @@ fn delete(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let object_name = text(request, "object")?;
     let handle = active_handle()?;
     let mut document = payload::lock(&handle);
-    let id = document
-        .get_by_name(&object_name)
-        .ok_or_else(|| format!("no object named '{object_name}'"))?;
     let transaction = format!("Delete {object_name}");
     document.open_transaction_named(&transaction);
-    if !document.remove_object(id) {
+    if let Err(error) = ops::remove_object(&mut document, &object_name) {
         document.abort_transaction();
-        return Err(format!("no object named '{object_name}'"));
+        return Err(error);
     }
     document.commit_transaction();
     let mut result = json!({ "deleted": object_name });
@@ -344,7 +272,7 @@ fn delete(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     // The removal is committed; a failing recompute is reported beside it rather than
     // rolled back, exactly as `set` does.
     match document.recompute() {
-        Ok(executed) => events.push(DocumentEvent::recomputed(&names(&document, &executed))),
+        Ok(executed) => events.push(DocumentEvent::recomputed(&ops::names(&document, &executed))),
         Err(error) => result["recompute"] = json!(format!("failed: {error}")),
     }
     Ok((result, events))
@@ -354,19 +282,11 @@ fn recompute() -> Result<(Value, Vec<DocumentEvent>), String> {
     let handle = active_handle()?;
     let mut document = payload::lock(&handle);
     let executed = document.recompute()?;
-    let names = names(&document, &executed);
+    let names = ops::names(&document, &executed);
     Ok((
         json!({ "recomputed": names }),
         vec![DocumentEvent::recomputed(&names)],
     ))
-}
-
-/// The names of `ids`, in order, skipping any object the recompute removed.
-fn names(document: &Document, ids: &[ObjectId]) -> Vec<String> {
-    ids.iter()
-        .filter_map(|id| document.object(*id))
-        .map(|object| object.name.clone())
-        .collect()
 }
 
 /// The active document's handle, or the reason a script has nothing to talk to.
@@ -391,21 +311,8 @@ fn text_of(value: &Value) -> String {
     }
 }
 
-/// One requested property on `create`.
-enum Wanted {
-    /// Editor text for a property the object's type already has.
-    Set(String),
-    /// A property the workbench declares, with its type and optional initial value.
-    Declare {
-        type_id: String,
-        value: Option<String>,
-        group: String,
-        doc: String,
-    },
-}
-
 /// The `properties` argument, as `(name, request)` pairs.
-fn wanted_properties(request: &Value) -> Result<Vec<(String, Wanted)>, String> {
+fn wanted_properties(request: &Value) -> Result<Vec<(String, ops::Wanted)>, String> {
     let Some(value) = request.get("properties") else {
         return Ok(Vec::new());
     };
@@ -420,9 +327,9 @@ fn wanted_properties(request: &Value) -> Result<Vec<(String, Wanted)>, String> {
         .collect()
 }
 
-fn wanted(name: &str, value: &Value) -> Result<(String, Wanted), String> {
+fn wanted(name: &str, value: &Value) -> Result<(String, ops::Wanted), String> {
     let Value::Object(fields) = value else {
-        return Ok((name.to_string(), Wanted::Set(text_of(value))));
+        return Ok((name.to_string(), ops::Wanted::Set(text_of(value))));
     };
     // An object is a declaration; anything else is the text an editor would type.
     let type_id = fields
@@ -431,7 +338,7 @@ fn wanted(name: &str, value: &Value) -> Result<(String, Wanted), String> {
         .ok_or_else(|| format!("property {name:?}: a declaration needs a `type`"))?;
     Ok((
         name.to_string(),
-        Wanted::Declare {
+        ops::Wanted::Declare {
             type_id,
             value: fields.get("value").map(text_of),
             group: fields

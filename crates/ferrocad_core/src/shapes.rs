@@ -53,6 +53,29 @@ pub fn insert(value: ExtensionValue) -> ShapeId {
     id
 }
 
+/// A clone of the value behind `id`.
+///
+/// Cloning is cheap for the payloads the registry holds (a Part shape clone shares its
+/// geometry handle), and it is what a property assignment needs.
+pub fn get(id: ShapeId) -> Option<ExtensionValue> {
+    lock().values.get(&id).cloned()
+}
+
+/// The handle `value` is registered under, if it is in the table.
+///
+/// A document stores a **clone** of the value assigned to it, and `ExtensionValue`
+/// equality is the payload's own (for a Part shape: the handle's identity), so the
+/// clone answers the same id. A shape the kernel rebuilt is a new identity and has no
+/// handle; the reader then answers `null`, as it did before handles existed.
+pub fn id_of(value: &ExtensionValue) -> Option<ShapeId> {
+    let registry = lock();
+    registry
+        .values
+        .iter()
+        .find(|(_, registered)| *registered == value)
+        .map(|(id, _)| *id)
+}
+
 /// Run `f` on the value behind `id`, or return `None` when the handle is unknown.
 ///
 /// The registry lock is held for the duration: the values are `Send` but not `Sync`

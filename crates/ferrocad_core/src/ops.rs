@@ -283,6 +283,29 @@ fn tagged_to_property(
                 },
             }))
         }
+        Some("shape") => {
+            let id = map
+                .get("id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "a shape handle needs an id".to_string())?;
+            let registered = crate::shapes::get(id)
+                .ok_or_else(|| format!("no shape handle {id}"))?;
+            match current {
+                Property::Extension(existing) => {
+                    // A handle is typed: a shape is not a shape-list, and a mesh is not a
+                    // shape. Compare the payload types, not the ids.
+                    if existing.type_name() != registered.type_name() {
+                        return Err(format!(
+                            "handle {id} holds {}, but this property holds {}",
+                            registered.type_name(),
+                            existing.type_name()
+                        ));
+                    }
+                    Ok(Property::Extension(registered))
+                }
+                other => Err(format!("{} does not hold a shape", other.type_name())),
+            }
+        }
         Some("object") => {
             let name = map
                 .get("name")
@@ -474,8 +497,14 @@ pub fn property_to_value(value: &Property) -> Value {
                 .map(|(name, subs)| json!([{ "$": "object", "name": name }, subs]))
                 .collect::<Vec<_>>()
         ),
-        // A shape/extension is the kernel's: the binding hands over a handle, not a value.
-        Property::Extension(_) => Value::Null,
+        // A shape/extension is the kernel's: the binding hands over a handle, not a
+        // value. A value the script assigned from a handle is still in the registry, so
+        // reading it back answers the same id; a shape the kernel built is a new
+        // identity and answers `null`.
+        Property::Extension(value) => match crate::shapes::id_of(value) {
+            Some(id) => json!({ "$": "shape", "id": id }),
+            None => Value::Null,
+        },
         other => json!(present::format(other)),
     }
 }

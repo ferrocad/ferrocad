@@ -3,9 +3,10 @@
 Status: **in progress**. Landed: the shared document operations (§5), the typed
 property protocol and Python `execute` (§5a–5c), the document doorway with
 `call`/`dispatch` and a document selector, the geometry doorway with a shape-handle
-registry, and the first shared class (`FreeCAD._shared`). Not yet: the shared `Part`
-class, handing the shared classes out from the facade, and deleting the native classes
-they replace. §6 has the itemised list.
+registry, a shape handle as a property value (`obj.Shape = shape`), and the first
+shared class (`FreeCAD._shared`). Not yet: the shared `Part` class, handing the shared
+classes out from the facade, and deleting the native classes they replace. §6 has the
+itemised list.
 
 ## 1. The problem
 
@@ -234,6 +235,14 @@ and `ferrocad_shell_pywasm/tests/part_api_contract.rs`; it builds a box, measure
 checks both refusals. Geometry calls are kernel-bound (milliseconds), so the JSON
 overhead the doorway pays is irrelevant on this side of the API.
 
+A handle **is** a property value: `ops::tagged_to_property` accepts
+`{"$": "shape", "id": N}` for a `Property::Extension`, and checks that the payload
+types match, so a shape cannot be assigned to a shape list or a mesh. The document
+stores a clone, which keeps the shape's identity, so `property_to_value` finds the
+handle again and reads the same id back — the contract asserts that round trip. A shape
+the kernel rebuilt (a `Part::Box`'s recompute) is a new identity and still reads as
+`null`, which is what it answered before handles existed.
+
 The target end-state is still to move the classes into shared Python and shrink the
 per-engine code to the two doorways plus the typed hooks:
 
@@ -283,7 +292,7 @@ next step (states as of 2026-11-30):
 | 4 | Shape reads: `Area`, `CenterOfMass`, `ShapeType`, `Faces`/`Edges`/`Vertexes`/`Solids`/`Shells`/`Wires`, `Surface`, `Curve`, `isValid`, `isNull` | missing | same |
 | 5 | Shape edits: `cut`, `fuse`, `common`, `translate`, `rotate`, `Placement` (read **and** write) | missing | same |
 | 6 | The tessellation payload (`positions`/`normals`/`triangles`), not just counts — for `Shape.tessellate`; the viewport keeps using the typed display hook | missing | same |
-| 7 | `obj.Shape = shape`: `{"$":"shape","id":N}` in `ops::value_to_property` for `Property::Extension`, and the reverse in `property_to_value` (which answers `Null` today) | missing | `ferrocad_core::ops` |
+| 7 | `obj.Shape = shape`: `{"$":"shape","id":N}` in `ops::value_to_property` for `Property::Extension`, and the reverse in `property_to_value` | done | `ferrocad_core::ops` |
 | 8 | The shared `Part` class over `Part.call` | missing | `python/Part/` |
 | 9 | The facade hands out `_shared.Document`/`DocumentObject` | missing | `python/FreeCAD/__init__.py` |
 | 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo and transactions, `save`/`open`/`FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | missing | `python/FreeCAD/__init__.py` |
@@ -293,9 +302,12 @@ next step (states as of 2026-11-30):
 Two notes on order. **The browser can adopt before the desktop**: its native objects
 already rebuild the document payload on every access, so the shared class is faster
 there (§8), while the desktop's adoption must keep typed object identity for
-`ferrocad_part_py`'s converters. And **item 7 is the hinge for a shared `Part`**: until
-a handle can be assigned to `obj.Shape`, a shared shape can be measured but not put in
-a document, which is why items 3–7 come before the class itself (item 8).
+`ferrocad_part_py`'s converters. And **a shared `Part` needs the doorway to cover what
+`native_shapes.rs` covers** (items 3–6): a handle can now be measured and assigned, so
+the class can start, but it cannot be *complete* until the constructors, the element
+lists and the booleans are verbs. Item 6 (the tessellation payload) is only for
+`Shape.tessellate`; the viewport draws through the typed display hook and does not need
+it.
 
 ### Phasing
 

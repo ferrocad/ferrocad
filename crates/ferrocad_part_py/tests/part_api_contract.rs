@@ -31,11 +31,18 @@ fn the_geometry_api_matches_the_browser() {
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
         globals
+            .set_item("PYTHON_DIR", concat!(env!("CARGO_MANIFEST_DIR"), "/../../python"))
+            .expect("set PYTHON_DIR");
+        globals
             .set_item("CONTRACT_SCRIPT", SCRIPT)
             .expect("set the script");
 
+        // The assignment half goes through the shared `FreeCAD` facade, which is Python
+        // source on disk; the extension is the built-in `ferrocad` it imports.
         let source = CString::new(
             r#"
+import sys
+sys.path.insert(0, PYTHON_DIR)
 import io, contextlib
 _buf = io.StringIO()
 with contextlib.redirect_stdout(_buf):

@@ -865,6 +865,11 @@ def _shared_value_to_json(value):
     float list) is decided by the property on the Rust side, not here."""
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
+    if isinstance(value, dict):
+        # A protocol value the script already holds — a shape handle from `Part.call`.
+        if "$" in value:
+            return value
+        raise TypeError("a dict is not a property value; pass a shape handle")
     vector = getattr(_fc, "Vector", None)
     if vector is not None and isinstance(value, vector):
         return {"$": "vector", "v": [value.x, value.y, value.z]}
@@ -885,6 +890,9 @@ def _shared_json_to_py(value, document=None):
             return _fc.Vector(components[0], components[1], components[2])
         if tag == "object":
             return _SharedObject(document or _active_shared(), value["name"])
+        if tag == "shape":
+            # Until the shared `Part` class lands, a shape is the handle it came from.
+            return dict(value)
         if tag == "quantity":
             return _fc.Quantity(value["text"])
         raise TypeError(f"unknown value tag {tag!r}")

@@ -1,11 +1,13 @@
 """The geometry doorway, run under both engines with the same expected output.
 
-A box is built from parameters, measured, meshed and released. The answers come
-from `ferrocad_part::geometry` on both sides, so this is the gate that a shared
-Python `Part` class will sit on: a verb that only one engine gets is a red test.
+A box is built, measured, meshed, assigned to a document object's `Shape`, and read
+back as the same handle; then a cylinder, a release, and two refusals. The answers
+come from `ferrocad_part::geometry` and `ferrocad_core::ops` on both sides, so a
+shared Python `Part` class can rely on them.
 """
 
 import json
+
 import Part
 
 
@@ -33,6 +35,23 @@ print(mesh["triangles"] > 0, mesh["points"] > 0, mesh["edges"] > 0)
 
 cylinder = call(call="makeCylinder", radius=10.0, height=20.0)["shape"]
 print(round(call(call="volume", shape=cylinder)["volume"], 1))
+
+# A handle becomes a property value, and the property reads back the same handle: the
+# document stores a clone that keeps the shape's identity.
+import FreeCAD
+from FreeCAD._shared import Document as SharedDocument
+
+doc = FreeCAD.ActiveDocument
+if doc is None:
+    doc = FreeCAD.newDocument("Geometry")
+shared = SharedDocument(doc.Name)
+body = shared.getObject("Body")
+if body is None:
+    body = shared.addObject("Part::Feature", "Body")
+body.Shape = box
+read_back = body.Shape
+print(read_back["$"], read_back["id"] == box["id"])
+print(round(call(call="volume", shape=read_back)["volume"], 3))
 
 print(call(call="release", shape=box)["released"])
 

@@ -412,6 +412,70 @@ mod ferrocad {
             }
             Err(attribute_error(name, vm))
         }
+
+        /// Declare a property on this object (`obj.addProperty(...)`).
+        ///
+        /// The declaration goes through the doorway (`declare`), so the type default and
+        /// the unknown-type rule are `ferrocad_core::ops`', the same ones the desktop and
+        /// the JSON addons use. A later assignment is interpreted against the declared
+        /// type by the same `ops::value_to_property`.
+        #[pymethod]
+        fn addProperty(
+            zelf: &Py<Self>,
+            args: FuncArgs,
+            vm: &VirtualMachine,
+        ) -> PyResult<PyObjectRef> {
+            if !crate::document_writes() {
+                return Err(read_only("adding a property", vm));
+            }
+            let arg = |index: usize, name: &str| -> Option<&PyObjectRef> {
+                args.args.get(index).or_else(|| args.kwargs.get(name))
+            };
+            let text = |index: usize, name: &str| -> String {
+                arg(index, name)
+                    .and_then(|value| value.try_to_value::<String>(vm).ok())
+                    .unwrap_or_default()
+            };
+            let flag = |index: usize, name: &str| -> bool {
+                arg(index, name)
+                    .and_then(|value| value.try_to_value::<bool>(vm).ok())
+                    .unwrap_or(false)
+            };
+            let type_id = text(0, "type_id");
+            let name = text(1, "name");
+            if name.is_empty() {
+                return Err(vm.new_value_error("property name must not be empty"));
+            }
+            let group = text(2, "group");
+            let doc = text(3, "doc");
+            let attr = arg(4, "attr")
+                .and_then(|value| value.try_to_value::<i64>(vm).ok())
+                .unwrap_or(0);
+            let mut status = attr.max(0) as u32;
+            if flag(5, "read_only") {
+                status |= ferrocad_core::prop_status::READONLY;
+            }
+            if flag(6, "hidden") {
+                status |= ferrocad_core::prop_status::HIDDEN;
+            }
+            // `locked` and `enum_vals` are accepted for upstream's signature; a list is
+            // set afterwards through the typed `set` (an enumeration's choices), so a
+            // seed here is not needed and `ops::declare_property` owns the default.
+            let _ = (arg(7, "locked"), arg(8, "enum_vals"));
+            let object = zelf.row.name.clone();
+            doorway(serde_json::json!({
+                "call": "declare",
+                "object": object,
+                "type": type_id,
+                "name": name,
+                "group": group,
+                "doc": doc,
+                "status": status,
+            }))
+            .map_err(|error| vm.new_value_error(error))?;
+            reseed(zelf, vm)?;
+            Ok(zelf.to_owned().into())
+        }
     }
 
     /// The write path when the host owns the document (B18b item 5).
@@ -449,19 +513,19 @@ mod ferrocad {
             // (`box.Visibility = False`), which is how upstream spells it in a GUI
             // session. The row is checked first: a real `DisplayMode` property is a
             // document property.
-            if zelf.row.property(&property).is_none()
+            if !object_has_property(&zelf.row.name, &property)
                 && VIEW_PROPERTIES.contains(&property.as_str())
             {
                 let view = PyViewObject::fresh(&zelf.row.name, vm);
                 return view.set_attr(vm.ctx.intern_str(property.as_str()), value.clone(), vm);
             }
-            let text = value.str(vm)?.to_str().unwrap_or_default().to_string();
+            let value = py_to_json(&value, vm);
             let object = zelf.row.name.clone();
             doorway(serde_json::json!({
                 "call": "set",
                 "object": object,
                 "property": property,
-                "value": text,
+                "value": value,
             }))
             .map_err(|error| vm.new_value_error(error))?;
             reseed(zelf, vm)
@@ -496,11 +560,30 @@ mod ferrocad {
         if let Some(row) = object.property(name) {
             return Ok(vm.new_pyobj(row.value.clone()));
         }
+        // The snapshot is taken when the object is read; a property declared afterwards
+        // (e.g. `_add_appearance` adding `DisplayMode`) is in the document but not in the
+        // row, so a real property must win over the view forwarder by asking the live
+        // document.
+        if let Some(value) = live_property_value(&object.name, name) {
+            return Ok(vm.new_pyobj(value));
+        }
         if VIEW_PROPERTIES.contains(&name) {
             let view = PyViewObject::fresh(&object.name, vm);
             return view.get_attr(vm.ctx.intern_str(name), vm);
         }
         Err(attribute_error(name, vm))
+    }
+
+    /// A property's display value from the live document, if the object has it.
+    fn live_property_value(object: &str, property: &str) -> Option<String> {
+        let handle = crate::native_shapes::active_handle().ok()?;
+        let document = handle.lock().ok()?;
+        let id = document.get_by_name(object)?;
+        document
+            .object(id)?
+            .properties
+            .get(property)
+            .map(ferrocad_core::present::format)
     }
 
     /// `App::Origin` and its axes and planes draw opaque whatever the preference says;
@@ -1025,6 +1108,10 @@ mod ferrocad {
             _zelf: &Py<Self>,
             r#type: PyStrRef,
             name: OptionalArg<PyStrRef>,
+            objProxy: OptionalArg<PyObjectRef>,
+            viewProxy: OptionalArg<PyObjectRef>,
+            attach: OptionalArg<bool>,
+            viewType: OptionalArg<PyStrRef>,
             vm: &VirtualMachine,
         ) -> PyResult<PyObjectRef> {
             if !crate::document_writes() {
@@ -1046,11 +1133,23 @@ mod ferrocad {
                 .and_then(|name| name.as_str())
                 .unwrap_or_default()
                 .to_string();
-            object_named(&created, vm).ok_or_else(|| {
+            let object = object_named(&created, vm).ok_or_else(|| {
                 vm.new_runtime_error(format!(
                     "{created} was created but the document does not list it"
                 ))
-            })
+            })?;
+            // `objProxy`/`viewProxy`/`attach`/`viewType` are upstream's signature. The
+            // proxy is stored on the instance so the object the script holds answers
+            // `obj.Proxy`; the recompute that calls `execute` is the interpreter's
+            // (`Proxy` is a Python callable JSON cannot carry).
+            let _ = (attach, viewType);
+            if let Some(proxy) = objProxy.into_option() {
+                if let Some(dict) = object.dict() {
+                    dict.set_item("Proxy", proxy, vm)?;
+                }
+            }
+            let _ = viewProxy;
+            Ok(object)
         }
 
         /// Remove an object through the doorway (FreeCAD `Document.removeObject`).
@@ -1378,6 +1477,60 @@ mod ferrocad {
         value.downcast_ref::<PyPlacement>().map(|placement| placement.inner)
     }
 
+    /// A Python value as the doorway's typed JSON.
+    ///
+    /// This is the **only** thing the interpreter half does for a property write: turn its
+    /// own values into the shared shape. The rules — a list of strings on an enumeration
+    /// sets its choices, four numbers on a colour are one RGBA value, a `(object, subs)`
+    /// pair is a link-sub — live in `ferrocad_core::ops::value_to_property`, so the
+    /// CPython binding, the RustPython binding and the JSON addons cannot disagree.
+    pub(crate) fn py_to_json(value: &PyObjectRef, vm: &VirtualMachine) -> serde_json::Value {
+        use serde_json::json;
+        if value
+            .downcast_ref::<rustpython_vm::builtins::PyBool>()
+            .is_some()
+        {
+            return json!(value.try_to_value::<bool>(vm).unwrap_or(false));
+        }
+        if let Some(vector) = vector_of(value) {
+            return json!({ "$": "vector", "v": [vector.x, vector.y, vector.z] });
+        }
+        if let Some(placement) = placement_of(value) {
+            let q = placement.rotation.q;
+            return json!({
+                "$": "placement",
+                "base": [placement.base.x, placement.base.y, placement.base.z],
+                "rotation": [q[0], q[1], q[2], q[3]],
+            });
+        }
+        if let Some(object) = value.downcast_ref::<PyDocumentObject>() {
+            return json!({ "$": "object", "name": object.row.name });
+        }
+        // A string before a sequence: a Python `str` is iterable, so asking for a list
+        // first would split it into characters.
+        if let Ok(text) = value.try_to_value::<String>(vm) {
+            return serde_json::Value::String(text);
+        }
+        if let Ok(items) = value.try_to_value::<Vec<PyObjectRef>>(vm) {
+            return serde_json::Value::Array(
+                items.iter().map(|item| py_to_json(item, vm)).collect(),
+            );
+        }
+        if let Ok(number) = value.try_to_value::<i64>(vm) {
+            return json!(number);
+        }
+        if let Ok(number) = value.try_float(vm) {
+            return json!(number.to_f64());
+        }
+        // A `Quantity` and the like: its text is what `present::coerce` parses.
+        serde_json::Value::String(
+            value
+                .str(vm)
+                .map(|text| text.to_str().unwrap_or_default().to_string())
+                .unwrap_or_default(),
+        )
+    }
+
     /// An `App.BoundBox` from a min/max pair (a `Part.Shape`'s bounds).
     pub(crate) fn bound_box_py(min: Vector3, max: Vector3, vm: &VirtualMachine) -> PyObjectRef {
         PyBoundBox {
@@ -1400,6 +1553,25 @@ mod ferrocad {
     fn object_named(name: &str, vm: &VirtualMachine) -> Option<PyObjectRef> {
         let row = active_row()?;
         object_py(row.objects.into_iter().find(|row| row.name == name)?, vm).ok()
+    }
+
+    /// Whether the active document's object really has `property`.
+    ///
+    /// The object's row is a snapshot taken when it was read; a property declared with
+    /// `addProperty` lands in the document but not in that snapshot, so the view-property
+    /// short-circuit in `setattro` must ask the live document — otherwise a freshly
+    /// declared `DisplayMode` would be routed to the view object instead of the doorway.
+    fn object_has_property(object: &str, property: &str) -> bool {
+        let Ok(handle) = crate::native_shapes::active_handle() else {
+            return false;
+        };
+        let Ok(document) = handle.lock() else {
+            return false;
+        };
+        document
+            .get_by_name(object)
+            .and_then(|id| document.object(id))
+            .is_some_and(|row| row.properties.get(property).is_some())
     }
 
     /// Refresh an object's instance dict from the payload after a write.
@@ -1988,8 +2160,15 @@ mod ferrocad {
             let positional = args.args;
             let inner = match positional.len() {
                 0 => Placement::identity(),
-                // `Placement(base, rotation)`; `Placement(matrix)` (C++'s three-vector
-                // form) is not used by the shared code.
+                // `Placement(base)` is `Placement(base, Rotation())`, as upstream's
+                // one-argument form; `Placement(matrix)` (C++'s three-vector form) is
+                // not used by the shared code.
+                1 => {
+                    let base = positional[0]
+                        .clone()
+                        .try_into_value::<PyRef<PyVector>>(vm)?;
+                    Placement::new(base.inner, Rotation::identity())
+                }
                 2 => {
                     let base = positional[0]
                         .clone()
@@ -1999,7 +2178,7 @@ mod ferrocad {
                         .try_into_value::<PyRef<PyRotation>>(vm)?;
                     Placement::new(base.inner, rotation.inner)
                 }
-                _ => return Err(vm.new_type_error("Placement() takes 0 or 2 arguments")),
+                _ => return Err(vm.new_type_error("Placement() takes 0, 1 or 2 arguments")),
             };
             Ok(Self { inner })
         }

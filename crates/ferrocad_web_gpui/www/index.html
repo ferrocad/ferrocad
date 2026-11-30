@@ -8,13 +8,80 @@
     /* GPUI's web platform appends its own full-size canvas to `body`. */
     html, body { margin: 0; height: 100%; overflow: hidden; background: #101014; }
     canvas { display: block; }
+    /* The boot overlay: wasm fetch progress before GPUI appends its canvas. */
+    #boot {
+      position: fixed; inset: 0; z-index: 10;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; background: #101014; color: #cdd6f4;
+      font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      transition: opacity .25s ease;
+    }
+    #boot.hidden { opacity: 0; pointer-events: none; }
+    #boot .spinner {
+      width: 44px; height: 44px; border-radius: 50%;
+      border: 3px solid rgba(205, 214, 244, .18); border-top-color: #89b4fa;
+      animation: boot-spin 900ms linear infinite;
+    }
+    #boot.failed .spinner { animation: none; border-top-color: #f38ba8; }
+    #boot-progress { width: 220px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(205, 214, 244, .14); }
+    #boot-bar { width: 0; height: 100%; background: #89b4fa; transition: width .2s ease; }
+    #boot-status { max-width: 80vw; text-align: center; }
+    @keyframes boot-spin { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
+  <div id="boot" role="status" aria-live="polite">
+    <div class="spinner"></div>
+    <div id="boot-status">Loading FerroCAD…</div>
+    <div id="boot-progress"><div id="boot-bar"></div></div>
+  </div>
   <script type="module">
     // `--target web` glue. `init` instantiates the module, which runs the
     // `#[wasm_bindgen(start)]` entry point (log setup, then GPUI's application).
     import init, { ferrocad_open } from "./pkg/ferrocad_web_gpui.js";
+
+    const boot = document.getElementById("boot");
+    const bootStatus = document.getElementById("boot-status");
+    const bootBar = document.getElementById("boot-bar");
+
+    const setBoot = (text, progress) => {
+      if (!boot) return;
+      bootStatus.textContent = text;
+      bootBar.style.width = `${Math.round((progress ?? 0) * 100)}%`;
+    };
+    const hideBoot = () => {
+      if (!boot) return;
+      boot.classList.add("hidden");
+      setTimeout(() => boot.remove(), 300);
+    };
+
+    // Fetch the wasm ourselves so the overlay can show real progress; `init` accepts
+    // the finished Response and still uses `instantiateStreaming` on it.
+    const loadWasm = async (url) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+      const total = Number(response.headers.get("content-length")) || 0;
+      if (!response.body || total <= 0) return response;
+      const reader = response.body.getReader();
+      const chunks = [];
+      let received = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+        const fraction = received / total;
+        setBoot(`Loading the engine… ${Math.round(fraction * 100)}%`, fraction);
+      }
+      const body = new Blob(chunks, { type: "application/wasm" });
+      return new Response(body, { headers: { "Content-Type": "application/wasm" } });
+    };
+    const wasm = loadWasm(
+      new URL("./pkg/ferrocad_web_gpui_bg.wasm", import.meta.url),
+    );
+    // The page fetches mods/settings before `init`; keep a rejection from surfacing
+    // as unhandled until it is awaited below.
+    wasm.catch(() => {});
 
     const params = new URLSearchParams(location.search);
 
@@ -204,7 +271,16 @@
       }
     }
 
-    await init();
+    setBoot("Starting the shell…", 1);
+    try {
+      await init({ module_or_path: await wasm });
+      hideBoot();
+    } catch (error) {
+      console.error("ferrocad: boot failed", error);
+      boot.classList.add("failed");
+      setBoot(`Failed to start FerroCAD: ${error}`, 0);
+      throw error;
+    }
 
     // `?select=x,y` clicks a row, then `?keys=` and `?type=` drive the keyboard.
     // Together they let a headless capture exercise the editing path: select an

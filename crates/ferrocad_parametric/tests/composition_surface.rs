@@ -794,14 +794,16 @@ fn the_two_script_halves_agree() {
         wasm_idle.status
     );
 
-    // With a selection the delete reaches the document and stops at the doorway's one
-    // missing verb: `removeObject` is not part of it (B18b item 5 wrote create/set/
-    // recompute). The command catches its own failure and reports it as a status, so
-    // `ok` is not the field to read. The mirror answered, which is what B18a step 4 added.
+    // With a selection the delete reaches the document: `removeObject` is now part of the
+    // doorway (B18b item 5 wrote create/set/recompute; the delete came later), so the
+    // command proceeds past the old missing verb. Deleting `Params` leaves `Derived`'s
+    // `Params.Length * 2` expression unresolved, which is the status the document reports.
+    // The command catches its own failure and reports it as a status, so `ok` is not the
+    // field to read. The mirror answered, which is what B18a step 4 added.
     let wasm_selected = wasm.5.expect("the registry still lists App_Delete");
     assert!(
-        wasm_selected.status.contains("removeObject"),
-        "the refusal names the missing verb: {wasm_selected:?}"
+        !wasm_selected.status.contains("removeObject"),
+        "the verb exists, so the refusal is not a missing method: {wasm_selected:?}"
     );
     assert!(
         !wasm_selected.status.contains("Selection"),

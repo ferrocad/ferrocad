@@ -432,13 +432,6 @@ jobs:
             echo "ferrocad_doc_api must not depend on the kernel" >&2
             exit 1
           fi
-      # The wasm-Python script half (S8): RustPython pulls `getrandom`, whose
-      # wasm32-unknown-unknown backend is named by the `target.cfg(wasm32)` rustflags in
-      # `.cargo/config.toml`. That entry is *joined* with the cross image's
-      # `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS`, so the image's wasi-sdk link
-      # paths survive; no RUSTFLAGS here, which would replace both.
-      - name: Check the wasm-Python backend for wasm32
-        run: cargo check -p ferrocad_shell_pywasm --target wasm32-unknown-unknown --locked
       # The doorway a JS addon calls. Core-only, so it belongs before the kernel fetch:
       # if it ever grows a Part edge, this fails here rather than inside the host link.
       - name: Check the document doorway for wasm32
@@ -456,6 +449,16 @@ jobs:
           SRC="$GITHUB_WORKSPACE/target/occt-src" \
             OUT="$GITHUB_WORKSPACE/.occt-wasm/occt-8_0_1_rev3-wasm32_unknown_unknown" \
             sh tools/wasm-tkfeat.sh
+      # The wasm-Python script half (S8): RustPython pulls `getrandom`, whose
+      # wasm32-unknown-unknown backend is named by the `target.cfg(wasm32)` rustflags in
+      # `.cargo/config.toml`. That entry is *joined* with the cross image's
+      # `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS`, so the image's wasi-sdk link
+      # paths survive; no RUSTFLAGS here, which would replace both. The half links the
+      # kernel (B18b item 2), so it needs the fetched kernel and comes after the fetch.
+      - name: Check the wasm-Python backend for wasm32
+        env:
+          OCCT_WASM_ROOT: ${{ github.workspace }}/.occt-wasm/occt-8_0_1_rev3-wasm32_unknown_unknown
+        run: cargo check -p ferrocad_shell_pywasm --target wasm32-unknown-unknown --locked
       - name: Check the bridge and the Part layer for wasm32
         env:
           OCCT_WASM_ROOT: ${{ github.workspace }}/.occt-wasm/occt-8_0_1_rev3-wasm32_unknown_unknown

@@ -192,11 +192,12 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   `Curve` and the eight module functions over `Part.call`. Both engines run it and
   print the same `contracts/python-api/part_class.expected` — CPython imports the
   source from `PYTHON_DIR`, RustPython gets it embedded — so the class is proved to
-  work on both interpreters before either installs it. The browser now installs it:
-  `tools/python_payload.py` carries it and `ferrocad_shell_pywasm` attaches it as
-  `Part._shared` at boot (from `python/` when the host has one, from the embedded copy
-  otherwise). It answers raw protocol values (lists and dicts, not `Base.Vector`),
-  which is the remaining adoption gap; the desktop does not install it yet;
+  work on both interpreters. **Both install it**: `ferrocad_shell_pywasm` attaches it
+  as `Part._shared` at boot (from `python/` when the host has one, from the embedded
+  payload otherwise), and the desktop boot (`ferrocad_shell_python`) does the same from
+  `python/`, which `python/Part.py` repeats for a host interpreter. It answers raw
+  protocol values (lists and dicts, not `Base.Vector`), which is the remaining
+  adoption gap;
 - the signature manifest (item 12), generated from the doorway schema by
   `tools/script_api.py` and checked in CI. The schema and generation are the doorway's
   design record: [`../record/tasks/script-api.md`](../record/tasks/script-api.md) D5–D6.
@@ -218,7 +219,7 @@ Python surface only.
 | 5 | Shape edits: `cut`, `fuse`, `common`, `translate`, `rotate`, `Placement` (read **and** write) | done | same |
 | 6 | The tessellation payload: `positions`/`normals`/`facets`, beside the counts | done | `ferrocad_part::geometry` |
 | 7 | `obj.Shape = shape`: `{"$":"shape","id":N}` in `ops::value_to_property` for `Property::Extension`, and the reverse in `property_to_value` | done | `ferrocad_core::ops` |
-| 8 | The shared `Part` class over `Part.call` — class and both-engine contract done; the **browser** installs it as `Part._shared`, the desktop does not yet | done, pending desktop adoption | `python/_part_shared.py`, `ferrocad_python_payload` |
+| 8 | The shared `Part` class over `Part.call` — class, both-engine contract and install on both hosts done; deleting the native classes is item 11 | done | `python/_part_shared.py`, `ferrocad_python_payload`, `ferrocad_shell_python` |
 | 9 | The facade hands out `_shared.Document`/`DocumentObject` | missing | `python/FreeCAD/__init__.py` |
 | 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo and transactions, `save`/`open`/`FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | missing | `python/FreeCAD/__init__.py` |
 | 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | missing | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
@@ -250,7 +251,7 @@ Measured 2026-12-01.
 | Signature manifest | 1, generated index | `contracts/python-api-manifest.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
 | Write policy | 1 | `namespace::is_write` |
-| Python `Part` | **2 native + 1 shared source** — browser 43 methods / 1,344 lines; desktop 129 / 4,912; shared 550 lines, installed by the browser and not yet by the desktop | `native_shapes.rs`, `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
+| Python `Part` | **2 native + 1 shared source** — browser 43 methods / 1,344 lines; desktop 129 / 4,912; shared 550 lines, installed by both engines | `native_shapes.rs`, `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
 | Python `Document`/`DocumentObject` | **2** — a shared source not yet handed out, plus the native pair | `FreeCAD._shared` (item 9), `native.rs` (item 11) |
 
 What the doorway already covers:
@@ -268,11 +269,11 @@ What the doorway already covers:
   crate; what is left is binary (`stlBytes`), element-map bookkeeping and in-place
   tolerance mutation.
 
-So the distance is two adoptions, not more surface:
+So the distance is one deletion, not more surface:
 
-1. Install `python/_part_shared.py` as `Part._shared` on the **desktop** too (the browser
-   does it now), then delete the native classes (item 11) — 550 lines replacing the
-   browser's 1,344 and the shared subset of the desktop's 4,912.
+1. Delete the native `Part.Shape`/`Surface`/`Curve` classes (item 11) — 550 shared lines
+   replacing the browser's 1,344 and the shared subset of the desktop's 4,912. Both
+   engines already install the shared class as `Part._shared`.
 2. The facade hands out `_shared.Document` (item 9) and the adoption gaps close (item 10).
 
 ### Phasing

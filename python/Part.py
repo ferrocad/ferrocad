@@ -29,4 +29,14 @@ except ImportError as error:  # pragma: no cover - depends on the build
         "Part needs the combined ferrocad_combined extension; run ./build.sh"
     ) from error
 
+# The one `Part` class set over the geometry doorway, as the app's boot and the
+# browser both install it. A tree that does not carry it keeps the native classes.
+try:
+    import _part_shared
+
+    sys.modules["Part"]._shared = _part_shared
+    sys.modules["Part._shared"] = _part_shared
+except ImportError:  # pragma: no cover - a reduced tree
+    pass
+
 sys.modules[__name__] = sys.modules["Part"]

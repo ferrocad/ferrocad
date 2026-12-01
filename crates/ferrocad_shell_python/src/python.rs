@@ -215,6 +215,22 @@ pub fn bootstrap() -> Result<Bootstrap, String> {
         path.call_method1("insert", (0, dir.as_str()))
             .map_err(|e| e.to_string())?;
 
+        // The one `Part` class set over the geometry doorway (`python/_part_shared.py`),
+        // installed as `Part._shared` the way the browser runtime installs it. `Part` is
+        // a builtin here and `_part_shared` is Python source in the facade directory a
+        // few lines above; a composition without the Part workbench has no `Part`, so
+        // this stays best effort rather than a boot failure.
+        if let Ok(part) = py.import("Part") {
+            if let Ok(shared) = py.import("_part_shared") {
+                part.setattr("_shared", &shared).map_err(|e| e.to_string())?;
+                sys.getattr("modules")
+                    .and_then(|modules| {
+                        modules.call_method1("__setitem__", ("Part._shared", &shared))
+                    })
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+
         // Bring the scene layer (`pivy.coin`) up before any script imports it — the
         // analogue of `SoFCDB::init()` at GUI startup.
         ferrocad_inventor_py::install(py).map_err(|e| e.to_string())?;

@@ -570,3 +570,48 @@ fn a_page_command_can_start_its_own_tool() {
     // The id the outcome named resolves through the same bridge the shell uses.
     assert!(host.tool("polyline").is_ok());
 }
+
+/// A workbench whose feature rebuilds itself when the doorway asks it to.
+const REBUILD: &str = r#"
+const rebuilt = [];
+
+export function install() {
+  window.__ferrocadJs = {
+    active: () => true,
+    commands: () => "[]",
+    evaluate: (code) => String(eval(code)),
+    runCommand: () => false,
+    onRecompute(names) {
+      rebuilt.push(JSON.parse(names));
+    },
+  };
+}
+"#;
+
+#[test]
+fn the_recompute_runner_reaches_the_pages_callbacks() {
+    let (_temp, entry) = workbench("Toy", REBUILD);
+    let page = page(entry);
+    let host = JsScriptHost::with_kernel(
+        Arc::clone(&page),
+        Arc::new(Echo::default()) as Arc<dyn DocumentApi>,
+    );
+
+    // What a `DocApi::with_script_recompute` runner does for one pass.
+    let runner = JsScriptHost::recompute_runner(&page);
+    runner(&["Spring".to_string()]);
+
+    let seen = host
+        .evaluate("JSON.stringify(rebuilt)")
+        .expect("the console runs");
+    assert_eq!(seen.output, r#"[["Spring"]]"#);
+}
+
+#[test]
+fn a_page_without_an_on_recompute_hook_is_silent() {
+    let (_temp, entry) = workbench("Toy", CONSOLE);
+    let page = page(entry);
+    // The runner is infallible: a page with no hook simply receives nothing.
+    let runner = JsScriptHost::recompute_runner(&page);
+    runner(&["Spring".to_string()]);
+}

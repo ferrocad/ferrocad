@@ -163,6 +163,11 @@ enum Job {
         verb: String,
         reply: Sender<Result<String, String>>,
     },
+    /// The script's recompute callbacks for one pass.
+    Recompute {
+        names: String,
+        reply: Sender<Result<(), String>>,
+    },
     /// Hand the page the host's channels. No reply: the functions are set up and the
     /// call returns, which is all the caller needs to know.
     InstallKernel(super::Kernel),
@@ -332,6 +337,13 @@ impl Page for EnginePage {
             payload: payload.to_string(),
         });
         Ok(())
+    }
+
+    fn on_recompute(&self, names: &str) -> Result<(), String> {
+        self.round_trip(|reply| Job::Recompute {
+            names: names.to_string(),
+            reply,
+        })
     }
 
     fn on_view_state(&self, state: &str) -> Result<(), String> {
@@ -557,6 +569,11 @@ fn run(modules: Vec<PathBuf>, inbox: Receiver<Job>, ready: Sender<Result<(), Str
             } => {
                 let _ = reply
                     .send(context.with(|ctx| call_page(&ctx, "toolCommand", (name, verb))));
+            }
+            Job::Recompute { names, reply } => {
+                // A page with no `onRecompute` is silent: its features stay parked.
+                let _ =
+                    reply.send(context.with(|ctx| call_optional(&ctx, "onRecompute", (names,))));
             }
             Job::DialogAccept {
                 token,

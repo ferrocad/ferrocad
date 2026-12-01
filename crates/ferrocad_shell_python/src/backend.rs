@@ -304,10 +304,16 @@ fn js_page() -> Result<Box<dyn ferrocad_shell_api::ScriptHost + Send + Sync>, St
     };
     let page: Arc<dyn ferrocad_shell_js::Page> =
         Arc::new(page.map_err(|error| format!("the JS page did not boot: {error}"))?);
-    // The page's own document API announces to the page, as the browser's does.
+    // The page's own document API announces to the page, as the browser's does, and
+    // drives the scripted-recompute loop: a feature's `execute` only requests its
+    // callback, so the doorway runs it between passes (the same loop the CPython half
+    // runs inside its own `recompute()`).
     let events: Arc<dyn ferrocad_shell_api::DocumentEventSink> =
         Arc::new(ferrocad_shell_js::PageEvents::new(Arc::clone(&page)));
-    let document = Arc::new(ferrocad_doc_api::DocApi::with_events(events));
+    let document = Arc::new(ferrocad_doc_api::DocApi::with_script_recompute(
+        Some(events),
+        ferrocad_shell_js::JsScriptHost::recompute_runner(&page),
+    ));
     Ok(Box::new(ferrocad_shell_js::JsScriptHost::with_kernel(
         page, document,
     )))

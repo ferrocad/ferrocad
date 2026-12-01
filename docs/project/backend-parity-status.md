@@ -45,7 +45,7 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 | **Document lifecycle** | `newDocument`, `openDocument`, `closeDocument`, `save`/`saveAs`, `FileName` | Host-owned (`new`/`open`/`close` refused); `Meta`/`settings` via native hooks | Host-owned | Host-owned |
 | **Undo / transactions** | Grouped `openTransaction` / `commitTransaction` / `abortTransaction`; `undo`/`redo`; undo names | Grouped `openTransaction` / `commitTransaction` / `abortTransaction` over the same core stack; `undo`/`redo`; one undo step per group | 1 undo step per write | 1 undo step per write |
 | **DAG & object helpers** | `InList`, `OutList`, `touch`, `purgeTouched`, `ActiveObject` | `InList`/`OutList` (`links`), `touch()`/`purgeTouched()`; `ActiveObject` is host selection state (`None`) | Not exposed | Not exposed |
-| **Custom recompute (`FeaturePython`)** | Full (`proxy.execute(obj)`) | Full (`proxy.execute(obj)` via `_recompute` hook) | Not supported | Not supported |
+| **Custom recompute (`FeaturePython`)** | Full (`proxy.execute(obj)`) | Full (`proxy.execute(obj)` via `_recompute` hook) | `onRecompute(names)` between doorway passes (`Part::FeaturePython` is a registered script feature; bounded at 64, like the Python halves) | Not supported |
 | **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show` | `ferrocad.Part.*` (generated: every `part` verb, handles as `{$:"shape",id}`) | Same doorway; no Wasm `Part` SDK yet |
 | **Fast display tessellation** | `Shape.mesh(binary=True)` + `Part._mesh_binary` (memoised `TessellationCache`) | Same `Part._mesh_binary` over `TessellationCache` | `stageMeshes` / `overlay()` JSON | `stage_meshes` JSON |
 | **`Mesh` & `MeshPart`** | Full mutable `Mesh` (`decimate`, `harmonizeNormals`, segments, I/O) + `MeshPart` | `_mesh_shared`: construction, queries, `obj.Mesh` handles, `MeshPart.meshFromShape` (shared weld) | `ferrocad.Mesh.*` (generated: every `mesh` verb); `MeshPart.meshFromShape` is the shared Python helper | Same doorway |
@@ -157,9 +157,14 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
   `manipulatorProbe`, the JSON wire form a Python mod declares), and viewport tools
   (`tool` / `toolEvent` / `toolKey` / `toolCommand`, resolved by a `js:<name>` id and
   sharing the shell's scripted-tool path). A JS tool commits through the doorway, the
-  same way a `Draft` tool does, so the model refresh is the shell's. Still missing:
-  custom recompute callbacks in JS, and all of these in Wasm addons (the sandboxed ABI
-  has no such import).
+  same way a `Draft` tool does, so the model refresh is the shell's.
+- **Custom recompute callbacks.** A JS workbench's feature rebuilds through
+  `onRecompute(names)`: the doorway registers `Part::FeaturePython` (a type whose
+  `execute` only records a request), and `DocApi::with_script_recompute` runs the page's
+  callback between passes with no lock held, bounded at 64 — the same queue
+  (`Document::take_python_pending`) and bound the Python halves use in their own
+  `recompute()`. Still missing: all of these in Wasm addons (the sandboxed ABI has no
+  such import).
 - **Mod events & desktop Wasm runner**: `mod-events` is still open across all runtimes,
   and the desktop `wasmi` host for Wasm addons is planned but not built.
 

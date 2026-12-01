@@ -91,6 +91,10 @@ mesh plus a draw mode and colours (`{positions, normals, triangles, edges, mode,
 color}`). The tool commits through the same facade (`ferrocad.doc`, `ferrocad.Part`), so
 `finish` — or the `toolEvent` that completes it — is where a scripted tool creates its
 objects. It may
+also own a **feature's rebuild**: create a `Part::FeaturePython` and implement
+`onRecompute(names)` on the page object — the doorway calls it between recompute passes
+with the objects that asked for a rebuild, and a write back through the facade is seen by
+the next pass (64 passes maximum, then the recompute is refused). It may
 also register a feature
 provider by exposing `providers`, `setProvider`, `releaseProvider`, `refreshProvider`,
 `providerSummary` and `providerSkin` on the page object; `JsScriptHost` forwards the

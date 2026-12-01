@@ -243,6 +243,15 @@ pub trait Page: Send + Sync {
         Ok(())
     }
 
+    /// The script's recompute callbacks: `names` is a JSON array of object names.
+    ///
+    /// The doorway calls this between recompute passes, with no document lock held, so
+    /// the page may write through the facade. A page with no hook is silent — its
+    /// objects stay parked until it grows one — which is why this is not an error.
+    fn on_recompute(&self, _names: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     /// The shell's presentation state, as JSON (`{ "axis": …, "grid": … }`).
     ///
     /// A page that draws a feature (the axis/grid overlay) mirrors the shared policy
@@ -480,6 +489,23 @@ impl JsScriptHost {
             installed: OnceLock::new(),
             session,
         }
+    }
+
+    /// The runner a doorway installs so a scripted recompute reaches the page.
+    ///
+    /// It turns the pending names into one JSON array and calls the page's
+    /// `onRecompute`; a missing hook or a raising callback is logged, never fatal — the
+    /// doorway keeps its own pass bound, so a page that cannot converge still stops.
+    pub fn recompute_runner(page: &Arc<dyn Page>) -> Arc<dyn Fn(&[String]) + Send + Sync> {
+        let page = Arc::clone(page);
+        Arc::new(move |names: &[String]| {
+            let Ok(names) = serde_json::to_string(names) else {
+                return;
+            };
+            if let Err(error) = page.on_recompute(&names) {
+                log::debug!("ferrocad js: onRecompute: {error}");
+            }
+        })
     }
 
     /// The page, for a host that needs to ask it something directly.
@@ -1110,6 +1136,9 @@ mod web {
         )]
         fn js_tool_command(name: &str, verb: &str) -> Result<String, JsValue>;
 
+        #[wasm_bindgen(js_namespace = ["window", "__ferrocadJs"], js_name = onRecompute, catch)]
+        fn js_on_recompute(names: &str) -> Result<(), JsValue>;
+
         #[wasm_bindgen(
             js_namespace = ["window", "__ferrocadJs"],
             js_name = onDialogAccept,
@@ -1291,6 +1320,10 @@ mod web {
 
         fn on_document_event(&self, id: &str, payload: &str) -> Result<(), String> {
             js_on_document_event(id, payload).map_err(js_error)
+        }
+
+        fn on_recompute(&self, names: &str) -> Result<(), String> {
+            js_on_recompute(names).map_err(js_error)
         }
 
         fn on_view_state(&self, state: &str) -> Result<(), String> {

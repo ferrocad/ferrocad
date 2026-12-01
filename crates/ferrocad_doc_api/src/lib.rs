@@ -98,16 +98,69 @@ pub use ferrocad_core::ops;
 /// The protocol version a loader may check (the seam's, so both agree).
 pub const VERSION: u32 = ferrocad_protocol::PROTOCOL_VERSION;
 
+/// The most passes a **scripted** recompute may take before it is refused.
+///
+/// The Python halves bound their own loops at the same 64, so a script that keeps
+/// touching its objects fails identically on every runtime.
+const RECOMPUTE_ROUNDS: usize = 64;
+
+/// Runs the script callbacks one recompute pass requested, outside the document lock.
+///
+/// The host installs one (the JS page's `onRecompute`); it may write straight back
+/// through this doorway, which is exactly why it is called with no lock held.
+pub type PendingRunner = std::sync::Arc<dyn Fn(&[String]) + Send + Sync>;
+
+/// Register the script-feature object types a JS workbench can create.
+///
+/// `Part::FeaturePython` and `Part::Part2DObjectPython` are the types the Python
+/// browser registers: their `execute` only records a request
+/// ([`Document::mark_python_pending`](ferrocad_core::Document::mark_python_pending))
+/// and the host runs the callback after the dependency walk. Their defaults come from
+/// `Part::Feature` when it is registered, looked up by type id so this crate never
+/// names the kernel. A type another half already registered keeps that behaviour.
+pub fn register_script_features() {
+    use ferrocad_core::object_registry::{self, ObjectType};
+
+    struct ScriptFeature;
+
+    impl ObjectType for ScriptFeature {
+        fn default_properties(&self) -> Vec<(String, ferrocad_core::Property, u32)> {
+            object_registry::get("Part::Feature")
+                .map(|behavior| behavior.default_properties())
+                .unwrap_or_default()
+        }
+
+        fn execute(&self, document: &mut ferrocad_core::Document, id: ferrocad_core::ObjectId) {
+            document.mark_python_pending(id);
+        }
+
+        fn is_python_feature(&self) -> bool {
+            true
+        }
+    }
+
+    for type_id in ["Part::FeaturePython", "Part::Part2DObjectPython"] {
+        if object_registry::get(type_id).is_none() {
+            object_registry::register(type_id, std::sync::Arc::new(ScriptFeature));
+        }
+    }
+}
+
 /// The JSON API over the process-wide document registry.
 pub struct DocApi {
     /// Where committed edits are announced, when the host installed a sink.
     events: Option<std::sync::Arc<dyn DocumentEventSink>>,
+    /// The script's recompute callbacks, when the host installed a runner.
+    pending: Option<PendingRunner>,
 }
 
 impl DocApi {
     /// A document API that announces nothing: reads work, writes are not observed.
     pub fn new() -> Self {
-        Self { events: None }
+        Self {
+            events: None,
+            pending: None,
+        }
     }
 
     /// The JSON protocol entry point, callable without importing [`DocumentApi`].
@@ -126,19 +179,46 @@ impl DocApi {
     /// The dispatch, the envelope and the events are shared with `call`, so the two
     /// routes cannot answer differently.
     pub fn handle(&self, request: Value) -> Value {
-        // Resolved before dispatch: a group buffers the events of its verbs, and the
-        // commit/abort call that closes it must still reach the sink.
         let document = request_document(&request);
-        let (response, events) = match dispatch(request) {
+        let mut response = self.dispatch_and_announce(&request, document.as_deref());
+        let Some(runner) = self.pending.as_ref() else {
+            return response;
+        };
+        if !is_recompute_request(&request) || in_scripted_recompute() {
+            return response;
+        }
+        // The loop the Python halves run inside their own `recompute()`: a feature's
+        // `execute` only *requests* its proxy, so the host runs the request and then
+        // recomputes again, so dependents see the new output. The lock is released
+        // between passes — the runner writes through this doorway.
+        let _guard = ScriptedRecompute::enter();
+        for _ in 0..RECOMPUTE_ROUNDS {
+            let pending = take_pending(&request);
+            if pending.is_empty() {
+                return response;
+            }
+            runner(&pending);
+            response = self.dispatch_and_announce(&request, document.as_deref());
+        }
+        envelope(
+            false,
+            Value::String(
+                "recompute did not converge: the script keeps touching its objects".to_string(),
+            ),
+        )
+    }
+
+    /// One dispatch, with its events announced after the document lock is released.
+    ///
+    /// A sink is the host's callback and may reach back into the document, so the
+    /// announcement cannot happen while a verb holds the lock.
+    fn dispatch_and_announce(&self, request: &Value, document: Option<&str>) -> Value {
+        let (response, events) = match dispatch(request.clone()) {
             Ok((result, events)) => (envelope(true, result), events),
             Err(error) => (envelope(false, Value::String(error)), Vec::new()),
         };
-        // Announced after `dispatch` released the document lock: a sink is the host's
-        // callback and may reach back into the document. A group absorbs them instead,
-        // so an edit a later abort reverts is never announced.
         if !events.is_empty() {
             let buffered = document
-                .as_deref()
                 .is_some_and(|name| transaction::absorb(name, &events));
             if !buffered {
                 if let Some(sink) = &self.events {
@@ -158,6 +238,25 @@ impl DocApi {
     pub fn with_events(events: std::sync::Arc<dyn DocumentEventSink>) -> Self {
         Self {
             events: Some(events),
+            pending: None,
+        }
+    }
+
+    /// A doorway whose recompute also runs the script's own callbacks.
+    ///
+    /// `runner` receives the objects a pass asked for and runs their callbacks; the
+    /// doorway recomputes again, bounded at [`RECOMPUTE_ROUNDS`]. This is the loop the
+    /// Python halves run inside their own `recompute()` — a JS page has no core access,
+    /// so the doorway drives it here. The registration of the script-feature types is
+    /// part of the same deal: without it a feature's `execute` never records a request.
+    pub fn with_script_recompute(
+        events: Option<std::sync::Arc<dyn DocumentEventSink>>,
+        runner: PendingRunner,
+    ) -> Self {
+        register_script_features();
+        Self {
+            events,
+            pending: Some(runner),
         }
     }
 }
@@ -234,6 +333,56 @@ fn request_document(request: &Value) -> Option<String> {
         return Some(name.to_string());
     }
     payload::active().map(|(name, _)| name)
+}
+
+/// Whether `request` is the document namespace's `recompute` verb.
+fn is_recompute_request(request: &Value) -> bool {
+    let namespace = request
+        .get("namespace")
+        .and_then(Value::as_str)
+        .unwrap_or("doc");
+    namespace == "doc" && request.get("call").and_then(Value::as_str) == Some("recompute")
+}
+
+/// The objects the last pass asked its script to rebuild, with the request cleared.
+///
+/// Taking (not reading) is deliberate: the host promises to run each callback, and a
+/// later pass must see only what *that* pass requested.
+fn take_pending(request: &Value) -> Vec<String> {
+    let Ok((_, handle)) = document_for(request) else {
+        return Vec::new();
+    };
+    let mut document = payload::lock(&handle);
+    let ids = document.take_python_pending();
+    ops::names(&document, &ids)
+}
+
+thread_local! {
+    /// Whether this thread is already driving a scripted recompute.
+    ///
+    /// A callback that calls `recompute()` itself must not start a second loop: the
+    /// outer one owns the passes, and nesting would double both the work and the bound.
+    static SCRIPTED_RECOMPUTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn in_scripted_recompute() -> bool {
+    SCRIPTED_RECOMPUTE.with(|state| state.get())
+}
+
+/// Clears the thread flag when the loop ends, including on an early return.
+struct ScriptedRecompute;
+
+impl ScriptedRecompute {
+    fn enter() -> Self {
+        SCRIPTED_RECOMPUTE.with(|state| state.set(true));
+        Self
+    }
+}
+
+impl Drop for ScriptedRecompute {
+    fn drop(&mut self) {
+        SCRIPTED_RECOMPUTE.with(|state| state.set(false));
+    }
 }
 
 /// The document verbs.

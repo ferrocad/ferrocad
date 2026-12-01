@@ -244,6 +244,14 @@ what the checks cover.
   shape a Python `Draft` tool has, so the shell's refresh path is unchanged. A command
   starts one by answering a JSON outcome (`{"tool": "js:<name>"}`); `runCommand` may
   answer the original boolean or that outcome, so no shipped workbench changes.
+- **A JS page can own a feature's rebuild.** `DocApi::with_script_recompute` registers
+  `Part::FeaturePython`/`Part::Part2DObjectPython` (the types whose `execute` only records
+  a request, exactly as the Python halves register them) and installs a runner. On a
+  script's own `recompute` the doorway then loops: drain the queue
+  (`Document::take_python_pending`), call the page's `onRecompute(names)` with no lock
+  held, recompute again if it asked for another pass, and refuse after 64 rounds — the
+  same queue and bound the Python halves run inside their own `recompute()`. A page
+  without `onRecompute` leaves its features parked, which is the plain doorway's answer.
 - **Wasm addons** (`ferrocad_shell_wasm`) reach a `DocumentApi` through the imported
   `ferrocad.call`; a read-only bundle is the same object with `is_write` refused before
   the request reaches the document.

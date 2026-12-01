@@ -208,7 +208,13 @@ fn js_host() -> Result<Box<dyn ferrocad_shell_api::ScriptHost>, String> {
     let events: std::sync::Arc<dyn ferrocad_shell_api::DocumentEventSink> = std::sync::Arc::new(
         ferrocad_shell_js::PageEvents::new(std::sync::Arc::clone(&page)),
     );
-    let document = std::sync::Arc::new(ferrocad_doc_api::DocApi::with_events(events));
+    // The doorway announces to the page **and** drives its scripted-recompute loop: a
+    // feature's `execute` only requests its callback, so the runner runs it between
+    // passes, exactly as the CPython half's own `recompute()` does.
+    let document = std::sync::Arc::new(ferrocad_doc_api::DocApi::with_script_recompute(
+        Some(events),
+        ferrocad_shell_js::JsScriptHost::recompute_runner(&page),
+    ));
     Ok(Box::new(ferrocad_shell_js::JsScriptHost::with_kernel(
         page, document,
     )))

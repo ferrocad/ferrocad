@@ -271,6 +271,43 @@ print("ok")
 }
 
 #[test]
+fn transactions_group_and_undo_on_the_shared_document() {
+    let _guard = serial();
+    clear_registry();
+    with_host(|host| {
+        open_document("Transactions");
+
+        let text = output(
+            host,
+            r#"
+from FreeCAD._shared import Document
+
+doc = Document()
+w = doc.addObject("App::FeatureTest", "W")
+w.addProperty("App::PropertyFloat", "F")
+w.F = 11.0
+before = doc.UndoCount
+doc.openTransaction("Pair")
+w.F = 12.0
+w.F = 13.0
+doc.commitTransaction()
+print(doc.UndoCount - before, doc.UndoNames[0])
+doc.undo()
+print(w.F, doc.RedoCount)
+doc.redo()
+print(w.F)
+
+doc.openTransaction("Abort")
+w.F = 99.0
+doc.abortTransaction()
+print(w.F)
+"#,
+        );
+        assert_eq!(text, "1 Pair\n11.0 1\n13.0\n13.0", "{text}");
+    });
+}
+
+#[test]
 fn a_fixed_payload_document_reads_without_a_registry() {
     // The sample host has no registry document; the native module answers read verbs
     // from its payload, so the shared class is complete there too.

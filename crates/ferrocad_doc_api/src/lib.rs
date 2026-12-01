@@ -83,6 +83,7 @@ pub mod handles;
 pub mod namespace;
 pub mod payload;
 pub mod schema;
+pub mod transaction;
 pub mod value;
 mod verbs;
 mod doc_groups;
@@ -125,15 +126,26 @@ impl DocApi {
     /// The dispatch, the envelope and the events are shared with `call`, so the two
     /// routes cannot answer differently.
     pub fn handle(&self, request: Value) -> Value {
+        // Resolved before dispatch: a group buffers the events of its verbs, and the
+        // commit/abort call that closes it must still reach the sink.
+        let document = request_document(&request);
         let (response, events) = match dispatch(request) {
             Ok((result, events)) => (envelope(true, result), events),
             Err(error) => (envelope(false, Value::String(error)), Vec::new()),
         };
         // Announced after `dispatch` released the document lock: a sink is the host's
-        // callback and may reach back into the document.
-        if let Some(sink) = &self.events {
-            for event in &events {
-                sink.document_event(event);
+        // callback and may reach back into the document. A group absorbs them instead,
+        // so an edit a later abort reverts is never announced.
+        if !events.is_empty() {
+            let buffered = document
+                .as_deref()
+                .is_some_and(|name| transaction::absorb(name, &events));
+            if !buffered {
+                if let Some(sink) = &self.events {
+                    for event in &events {
+                        sink.document_event(event);
+                    }
+                }
             }
         }
         response
@@ -211,6 +223,17 @@ fn dispatch(request: Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     handler
         .handle(&request)
         .map(|result| (result, Vec::new()))
+}
+
+/// The document a request targets: its own name, else the active document's.
+///
+/// Used only to find the transaction group's event buffer; a request that names a
+/// missing document simply has no group and fails in `document_for` as before.
+fn request_document(request: &Value) -> Option<String> {
+    if let Some(name) = request.get("document").and_then(Value::as_str) {
+        return Some(name.to_string());
+    }
+    payload::active().map(|(name, _)| name)
 }
 
 /// The document verbs.
@@ -376,10 +399,17 @@ pub(crate) fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), Str
         name.clone()
     };
     let transaction = format!("Create {label}");
-    document.open_transaction_named(&transaction);
+    // A script-opened transaction owns the undo step; the verb joins it instead of
+    // wrapping its own.
+    let grouped = document.is_in_transaction();
+    if !grouped {
+        document.open_transaction_named(&transaction);
+    }
     match ops::create(&mut document, &type_id, &name, false, &wanted) {
         Ok((name, applied)) => {
-            document.commit_transaction();
+            if !grouped {
+                document.commit_transaction();
+            }
             let executed = document.recompute().map_err(|error| {
                 format!("{name} was created, but the recompute failed: {error}")
             })?;
@@ -398,7 +428,13 @@ pub(crate) fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), Str
             ))
         }
         Err(error) => {
-            document.abort_transaction();
+            // A failed verb does not commit; the group stays open, as it does in
+            // FreeCAD, so the caller's error path decides (every command in the shell
+            // and the editions aborts). The verbs validate before they mutate, so a
+            // failure leaves no change behind.
+            if !grouped {
+                document.abort_transaction();
+            }
             Err(error)
         }
     }
@@ -424,15 +460,24 @@ pub(crate) fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String
     } else {
         format!("Set {object_name}.{property}")
     };
-    document.open_transaction_named(&transaction);
+    let grouped = document.is_in_transaction();
+    if !grouped {
+        document.open_transaction_named(&transaction);
+    }
     let shown = match value::set_property_value(&mut document, &object_name, &property, value) {
         Ok(shown) => shown,
         Err(error) => {
-            document.abort_transaction();
+            // The group stays open (the caller may still abort); a non-grouped verb
+            // unwinds the transaction it opened.
+            if !grouped {
+                document.abort_transaction();
+            }
             return Err(error);
         }
     };
-    document.commit_transaction();
+    if !grouped {
+        document.commit_transaction();
+    }
     let mut result = json!({ "object": object_name, "property": property, "value": shown });
     let mut events = vec![DocumentEvent::edited(
         &transaction,
@@ -464,7 +509,10 @@ pub(crate) fn declare(request: &Value) -> Result<(Value, Vec<DocumentEvent>), St
     let (_, handle) = document_for(request)?;
     let mut document = payload::lock(&handle);
     let transaction = format!("Declare {object}.{name}");
-    document.open_transaction_named(&transaction);
+    let grouped = document.is_in_transaction();
+    if !grouped {
+        document.open_transaction_named(&transaction);
+    }
     if let Err(error) = ops::declare_property(
         &mut document,
         &object,
@@ -474,10 +522,14 @@ pub(crate) fn declare(request: &Value) -> Result<(Value, Vec<DocumentEvent>), St
         &doc,
         status,
     ) {
-        document.abort_transaction();
+        if !grouped {
+            document.abort_transaction();
+        }
         return Err(error);
     }
-    document.commit_transaction();
+    if !grouped {
+        document.commit_transaction();
+    }
     Ok((
         json!({ "object": object, "property": name }),
         vec![DocumentEvent::edited(
@@ -496,12 +548,19 @@ pub(crate) fn delete(request: &Value) -> Result<(Value, Vec<DocumentEvent>), Str
     let (_, handle) = document_for(request)?;
     let mut document = payload::lock(&handle);
     let transaction = format!("Delete {object_name}");
-    document.open_transaction_named(&transaction);
+    let grouped = document.is_in_transaction();
+    if !grouped {
+        document.open_transaction_named(&transaction);
+    }
     if let Err(error) = ops::remove_object(&mut document, &object_name) {
-        document.abort_transaction();
+        if !grouped {
+            document.abort_transaction();
+        }
         return Err(error);
     }
-    document.commit_transaction();
+    if !grouped {
+        document.commit_transaction();
+    }
     let mut result = json!({ "deleted": object_name });
     let mut events = vec![DocumentEvent::edited(
         &transaction,
@@ -525,6 +584,71 @@ pub(crate) fn recompute(request: &Value) -> Result<(Value, Vec<DocumentEvent>), 
         json!({ "recomputed": names }),
         vec![DocumentEvent::recomputed(&names)],
     ))
+}
+
+/// Open a grouped transaction (`Doc.openTransaction`).
+pub(crate) fn open_transaction(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let name = request.get("name").and_then(Value::as_str).unwrap_or_default();
+    let (document_name, handle) = document_for(request)?;
+    let mut document = payload::lock(&handle);
+    transaction::open(&mut document, &document_name, name)?;
+    Ok((json!({ "transaction": name, "open": true }), Vec::new()))
+}
+
+/// Commit the open group as one undo step (`Doc.commitTransaction`).
+pub(crate) fn commit_transaction(
+    request: &Value,
+) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let (document_name, handle) = document_for(request)?;
+    let mut document = payload::lock(&handle);
+    let (committed, events) = transaction::commit(&mut document, &document_name);
+    Ok((json!({ "committed": committed }), events))
+}
+
+/// Abort the open group and revert its edits (`Doc.abortTransaction`).
+pub(crate) fn abort_transaction(
+    request: &Value,
+) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let (document_name, handle) = document_for(request)?;
+    let mut document = payload::lock(&handle);
+    match transaction::abort(&mut document, &document_name) {
+        Some(events) => Ok((json!({ "aborted": true }), events)),
+        None => Ok((json!({ "aborted": false }), Vec::new())),
+    }
+}
+
+/// Undo the newest transaction (`Doc.undo`).
+pub(crate) fn undo(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    rewind(request, true)
+}
+
+/// Redo the newest undone transaction (`Doc.redo`).
+pub(crate) fn redo(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    rewind(request, false)
+}
+
+/// Undo or redo, refusing while a group is open (its edits are not a step yet).
+fn rewind(request: &Value, backward: bool) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let (_, handle) = document_for(request)?;
+    let mut document = payload::lock(&handle);
+    if document.is_in_transaction() {
+        return Err("a transaction is open; commit or abort it before undo/redo".to_string());
+    }
+    let changed = if backward {
+        document.undo()
+    } else {
+        document.redo()
+    };
+    let events = if changed {
+        vec![DocumentEvent::recomputed(&payload::names(&document))]
+    } else {
+        Vec::new()
+    };
+    if backward {
+        Ok((json!({ "undone": changed }), events))
+    } else {
+        Ok((json!({ "redone": changed }), events))
+    }
 }
 
 /// The `properties` argument, as `(name, request)` pairs.

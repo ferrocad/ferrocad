@@ -56,6 +56,19 @@ sobj.Label = "Renamed"
 shared.recompute()
 print(sobj.Label, sobj.TypeId, sobj.getStatusString(), sobj.State)
 
+# A grouped transaction is one undo step; undo and redo walk the same stack.
+obj.Float = 11.0
+before = doc.UndoCount
+doc.openTransaction("Pair")
+obj.Float = 12.0
+obj.Float = 13.0
+doc.commitTransaction()
+print(doc.UndoCount - before)
+doc.undo()
+print(obj.Float)
+doc.redo()
+print(obj.Float)
+
 # A named document that is not open is a refusal, with the name in the reason.
 missing = json.loads(_fc.call('{"call": "document", "document": "NoSuchDoc"}'))
 print(missing["ok"], "NoSuchDoc" in missing["error"])

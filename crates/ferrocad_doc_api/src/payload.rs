@@ -127,6 +127,8 @@ pub fn header(name: &str, document: &Document) -> Value {
     // `PyDocument::UndoCount` (`undo_names().len()`) already reports to CPython.
     value.insert("undo_count".to_string(), json!(document.available_undos(0)));
     value.insert("redo_count".to_string(), json!(document.available_redos(0)));
+    value.insert("undo_names".to_string(), json!(document.undo_names()));
+    value.insert("redo_names".to_string(), json!(document.redo_names()));
     value.insert("drawable".to_string(), json!(drawable));
     Value::Object(value)
 }

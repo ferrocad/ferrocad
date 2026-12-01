@@ -175,7 +175,11 @@ its schema entry and its dispatch arm.
   `massprops`, `elements`, `handles`); `schema::part()` concatenates their `SPECS` and
   `geometry::dispatch` asks their `handle`.
 - `"doc"` is one event group (`doc_groups`); `schema::doc()` uses its `SPECS` and
-  `dispatch_doc` asks its `handle`, which carries the verb's `DocumentEvent`s.
+  `dispatch_doc` asks its `handle`, which carries the verb's `DocumentEvent`s. It also
+  carries the transaction controls (`openTransaction`/`commitTransaction`/
+  `abortTransaction`) and `undo`/`redo`: the controls group writes into one core
+  transaction and buffer the group's events until commit, so an aborted edit is never
+  announced.
 - `"mesh"` is one plain table (`ferrocad_mesh::doorway`): thirteen verbs over
   `{"$": "mesh"}` handles, no document writes, described by `schema::mesh()`.
 

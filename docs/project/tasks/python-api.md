@@ -329,8 +329,12 @@ The browser's `Document` and `DocumentObject` are now `FreeCAD._shared`, and
   host answers `document`/`names`/`object`/`properties`/`get` from its payload and keeps
   refusing writes, so `_shared` has no snapshot path of its own.
 - **Meta/settings** stay the native process store behind `_meta_get`/`_meta_set`/
-  `_document_settings`; transactions stay accepted no-ops (each doorway write is its own
-  committed transaction).
+  `_document_settings`. **Transactions are real**: `openTransaction` books the core
+  transaction, each write joins it (no per-verb commit), and `commitTransaction` yields
+  one undo step; `abortTransaction` reverts it. Events are buffered until commit, so an
+  aborted edit is never announced. `undo`/`redo` and `UndoNames`/`RedoNames` are exposed
+  as well (the shell's `App_Undo`/`App_Redo` read them). The grouping controls are
+  non-writes, so a read-only host accepts them and refuses the edit instead.
 - **Performance** (release, 2026-12-01): `doc.Objects` 11.3 µs, `doc.getObject` 9.9 µs,
   `obj.F` 18.2 µs, `write obj.F` 36.7 µs — against ≈ 650–730 µs for the native payload
   rebuild. `doc.UndoCount` is 11.0 µs: the `document` verb grew `objects: false` (the

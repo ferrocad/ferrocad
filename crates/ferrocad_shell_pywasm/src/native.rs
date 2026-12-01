@@ -1014,7 +1014,17 @@ mod ferrocad {
             return None;
         }
         let verb = request.get("call")?.as_str()?;
-        if !matches!(verb, "document" | "names" | "object" | "properties" | "get") {
+        if !matches!(
+            verb,
+            "document"
+                | "names"
+                | "object"
+                | "properties"
+                | "get"
+                | "openTransaction"
+                | "commitTransaction"
+                | "abortTransaction"
+        ) {
             return None;
         }
         let document: Value = serde_json::from_str(&crate::document_json()).ok()?;
@@ -1038,6 +1048,19 @@ mod ferrocad {
             } else {
                 refusal("no active document".to_string())
             });
+        }
+        // A fixed payload has no undo stack to group: the controls are accepted as no-ops
+        // so a command's write is what reports the read-only refusal.
+        match verb {
+            "openTransaction" => {
+                return Some(envelope(serde_json::json!({
+                    "transaction": request.get("name").and_then(Value::as_str).unwrap_or_default(),
+                    "open": true,
+                })))
+            }
+            "commitTransaction" => return Some(envelope(serde_json::json!({ "committed": false }))),
+            "abortTransaction" => return Some(envelope(serde_json::json!({ "aborted": false }))),
+            _ => {}
         }
         if verb == "document" {
             let with_objects = request

@@ -152,10 +152,12 @@ subset the parameter workbench needs (`addObject`, `getObject`, `Objects`, `remo
 `getStatusString`, typed property reads and writes) plus what adoption needed: one wrapper
 per document and per object (so `obj is doc.getObject(name)` and `link.Base is target`),
 `ViewObject` with view-property forwarding (`box.Visibility = False`), proxy storage and a
-`recompute` that drains `proxy.execute(obj)`, `UndoCount`/`RedoCount`/`drawableObjects`
-from the payload, `Meta`/`settings` through the native store, and accepted no-op
-transactions. The browser hands it out (`_use_shared_documents`); a fixed-payload host
-answers the read verbs from the payload it booted with, and refuses writes.
+and `recompute` that drains `proxy.execute(obj)`, `UndoCount`/`RedoCount`/`drawableObjects`
+from the payload, `Meta`/`settings` through the native store, and grouped transactions
+(`openTransaction`/`commitTransaction`/`abortTransaction` over the same core stack, with
+`undo`/`redo` and the event buffer). The browser hands it out (`_use_shared_documents`);
+a fixed-payload host answers the read verbs from the payload it booted with, refuses
+writes, and accepts the transaction controls as no-ops.
 
 `python/_part_shared.py` defines `Shape`, `Surface`, `Curve` and the module functions
 (`makeBox`, `makeCylinder`, …) once, over `Part.call`. Its values are the facade's:

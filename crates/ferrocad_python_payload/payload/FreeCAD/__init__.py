@@ -1261,6 +1261,23 @@ class _SharedDocument:
         return int(self._row().get("redo_count", 0))
 
     @property
+    def UndoNames(self):
+        return list(self._row().get("undo_names", []))
+
+    @property
+    def RedoNames(self):
+        return list(self._row().get("redo_names", []))
+
+    def undo(self):
+        """Undo the newest transaction, answering whether one was undone."""
+        self._forget_wrappers()
+        return bool(self._call({"call": "undo"}).get("undone"))
+
+    def redo(self):
+        self._forget_wrappers()
+        return bool(self._call({"call": "redo"}).get("redone"))
+
+    @property
     def ActiveObject(self):
         # The browser has no selection-driven active object; upstream answers `None`.
         return None
@@ -1369,16 +1386,31 @@ class _SharedDocument:
 
         return hook(self.Name, execute)
 
-    # Accepted, and deliberately no-ops: every doorway write is its own committed
-    # transaction, so an outer transaction cannot group or roll back several of them.
+    def _forget_wrappers(self):
+        """Drop the cached object wrappers, keeping the proxies.
+
+        An undo/redo/abort can add or remove objects; the next `getObject`/`Objects`
+        rebuilds wrappers from the live document. A still-present FeaturePython keeps its
+        proxy (only `removeObject` drops it).
+        """
+        object.__getattribute__(self, "_objects").clear()
+
+    def _call(self, request):
+        """One doorway call on this document."""
+        request["document"] = self.Name
+        return _shared_call(request)
+
+    # The doorway groups the verbs between these calls into one undo step; the core's
+    # transaction stack is the same one a native caller uses.
     def openTransaction(self, name=None):
-        del name
+        self._call({"call": "openTransaction", "name": name or ""})
 
     def commitTransaction(self):
-        pass
+        return bool(self._call({"call": "commitTransaction"}).get("committed"))
 
     def abortTransaction(self):
-        pass
+        self._forget_wrappers()
+        return bool(self._call({"call": "abortTransaction"}).get("aborted"))
 
 
 import types as _types

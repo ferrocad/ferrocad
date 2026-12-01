@@ -139,4 +139,33 @@ verb_group_events! {
     args: [ DOCUMENT ],
     result: "{recomputed: number}",
     handler: crate::recompute,
+
+    "openTransaction": "Open a grouped transaction; the verbs join one undo step.",
+    writes: false,
+    args: [
+        arg("name", Kind::String, false, Some("\"\""), "the undo entry's name"),
+        DOCUMENT,
+    ],
+    result: "{transaction, open}",
+    handler: crate::open_transaction,
+
+    "commitTransaction": "Commit the open transaction as one undo step.", writes: false,
+    args: [ DOCUMENT ],
+    result: "{committed: boolean}",
+    handler: crate::commit_transaction,
+
+    "abortTransaction": "Abort the open transaction and revert its edits.", writes: false,
+    args: [ DOCUMENT ],
+    result: "{aborted: boolean}",
+    handler: crate::abort_transaction,
+
+    "undo": "Undo the newest transaction.", writes: true,
+    args: [ DOCUMENT ],
+    result: "{undone: boolean}",
+    handler: crate::undo,
+
+    "redo": "Redo the newest undone transaction.", writes: true,
+    args: [ DOCUMENT ],
+    result: "{redone: boolean}",
+    handler: crate::redo,
 }

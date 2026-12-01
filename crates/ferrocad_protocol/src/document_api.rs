@@ -61,13 +61,17 @@ pub trait DocumentApi: Send + Sync {
 /// it here rather than in the implementation is what lets a host refuse a write *before*
 /// the request reaches the document — on either host, without knowing the payloads.
 pub fn is_write(call: &str) -> bool {
-    matches!(call, "create" | "set" | "declare" | "delete" | "recompute")
+    matches!(
+        call,
+        "create" | "set" | "declare" | "delete" | "recompute" | "undo" | "redo"
+    )
 }
 
-/// The verbs that only read the document.
+/// Whether a verb only reads the document.
 ///
-/// `recompute` is a write on purpose: it executes the dependency graph, and an expression
-/// can change a value.
+/// `openTransaction`/`commitTransaction`/`abortTransaction` are neither: they control the
+/// undo grouping, and a read-only host must accept them so a command's `try` block is what
+/// reports the refusal (there can be no edits to commit or abort on such a host).
 pub fn is_read(call: &str) -> bool {
     matches!(call, "document" | "properties" | "get")
 }
@@ -80,9 +84,14 @@ mod tests {
     fn the_write_verbs_are_the_mutating_ones() {
         // Keep in step with `ferrocad_doc_api`'s dispatch: a new mutating arm belongs
         // here, and a read-only door that missed it would not be read-only.
-        for call in ["create", "set", "declare", "delete", "recompute"] {
+        for call in ["create", "set", "declare", "delete", "recompute", "undo", "redo"] {
             assert!(is_write(call), "{call} writes");
             assert!(!is_read(call), "{call} is not a read");
+        }
+        // The grouping controls are accepted on a read-only host: the write inside the
+        // group is what refuses, and its command reports that refusal.
+        for call in ["openTransaction", "commitTransaction", "abortTransaction"] {
+            assert!(!is_write(call), "{call} is not a document write");
         }
         for call in ["document", "properties", "get"] {
             assert!(is_read(call), "{call} reads");

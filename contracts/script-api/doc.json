@@ -285,6 +285,88 @@
       "result": "{recomputed: number}",
       "summary": "Execute the document's dependency graph.",
       "writes": true
+    },
+    {
+      "args": [
+        {
+          "default": "\"\"",
+          "kind": "string",
+          "name": "name",
+          "required": false,
+          "summary": "the undo entry's name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "openTransaction",
+      "result": "{transaction, open}",
+      "summary": "Open a grouped transaction; the verbs join one undo step.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "commitTransaction",
+      "result": "{committed: boolean}",
+      "summary": "Commit the open transaction as one undo step.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "abortTransaction",
+      "result": "{aborted: boolean}",
+      "summary": "Abort the open transaction and revert its edits.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "undo",
+      "result": "{undone: boolean}",
+      "summary": "Undo the newest transaction.",
+      "writes": true
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "redo",
+      "result": "{redone: boolean}",
+      "summary": "Redo the newest undone transaction.",
+      "writes": true
     }
   ]
 }

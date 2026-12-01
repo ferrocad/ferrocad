@@ -552,6 +552,11 @@
             },
             {
               "decorators": [],
+              "name": "generalFuse",
+              "signature": "(shapes, fuzzy_value=0.0)"
+            },
+            {
+              "decorators": [],
               "name": "generalTransform",
               "signature": "(matrix)"
             },
@@ -751,6 +756,11 @@
               "decorators": [],
               "name": "toNurbs",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "transformGeometry",
+              "signature": "(matrix, copy=False)"
             },
             {
               "decorators": [],

@@ -795,7 +795,7 @@
      * Fuse any number of shapes in one operation and park the result.
      * @param {unknown[]} shapes shape handles to fuse
      * @param {number} tolerance the fuzzy tolerance (default 0)
-     * @returns {unknown} {shape}
+     * @returns {unknown} {shape, images: [[handle, …], …]}
      */
     generalFuse: function (shapes, tolerance) {
       return send("part", "generalFuse", { shapes: shapes, tolerance: tolerance });

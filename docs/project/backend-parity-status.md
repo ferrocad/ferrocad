@@ -35,14 +35,14 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 
 ## 2. The measurement (2026-12-01)
 
-Set against tree `ea347bd` plus the surface additions of this round; every number was
+Set against tree `9c9e798` plus the fused/matrix additions of this round; every number was
 re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
 | Doorway verbs | **doc 18, part 103, mesh 30** (151 total, one schema each) |
 | Shared modules | `Part._shared` **23 classes / 19 functions / 131 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
-| Shared `Part.Shape` | **73 members**, **51 of the 107 upstream `Part::Shape` names (47.7%)** |
+| Shared `Part.Shape` | **75 members**, **53 of the 107 upstream `Part::Shape` names (49.5%)** |
 | Shared `Mesh.Mesh` | **30 members**, **26 of the 28 native names** (missing only `read`/`write`) |
 | Desktop Part audit | **254 / 408 methods (62.3%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
@@ -150,10 +150,15 @@ The closed detail is in
   `makeThickness`, `revolve`, `scale`, `mirror`, `globalTolerance`,
   `inTolerance`/`overTolerance`, `Orientation`, `discretize`, `splitEdge`, `outerWire`,
   `shellFreeEdges`, `subShapesOfType`, `isSeam`, `isPartner` — plus module-level
-  `makeLoft`, `makeRuledSurface`, `makeFilledFace`, `makeShellFromWires`. Still
-  missing from the shared class: `generalFuse`/`multiFuse` (the verb exists), the
-  matrix `transformGeometry`/`transformed`, `removeInternalWires`, the `ElementMap`
-  family (`getElement`/`mapShapes`/`getElementHistory`), and the filesystem I/O.
+  `makeLoft`, `makeRuledSurface`, `makeFilledFace`, `makeShellFromWires`. The fused and
+  matrix forms are there too: `generalFuse(shapes, fuzzy_value)` answers
+  `(fused, splits)` with the backend's per-input images (the doorway's `general_fuse`
+  also returns the `images` split map), and `transformGeometry(matrix[, copy])` reads a
+  `FreeCAD.Matrix` (`A11`…`A44`, or `.A`, or a flat 16-sequence) and applies the affine
+  transform. Still missing from the shared class: `multiFuse` (the entity-wise form of
+  `generalFuse`), the matrix form of `transformed`, `removeInternalWires`, the
+  `ElementMap` family (`getElement`/`mapShapes`/`getElementHistory`), and the filesystem
+  I/O.
 - **`Part` remaining long tail**: STEP/IGES/BREP I/O (needs a filesystem the browser
   lacks), full `ElementMap` queries, and the helix/thread factories. Pull each in when a
   browser or JS workbench needs it.

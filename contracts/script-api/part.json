@@ -1443,7 +1443,7 @@
         }
       ],
       "name": "generalFuse",
-      "result": "{shape}",
+      "result": "{shape, images: [[handle, …], …]}",
       "summary": "Fuse any number of shapes in one operation and park the result.",
       "writes": false
     },

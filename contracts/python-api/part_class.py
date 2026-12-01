@@ -473,3 +473,24 @@ spine = shared.makeLine([0.0, 0.0, 0.0], [0.0, 0.0, 20.0])
 profile = shared.Circle([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 2.0).toShape()
 swept = shared.makeSweepSurface(spine, profile)
 print(swept.ShapeType, swept.isValid(), round(swept.Area, 1))
+
+# `generalFuse` answers upstream's `(result, map)`: the fused shape and one split
+# list per input, this shape first.
+overlap = shared.makeBox(60.0, 40.0, 5.0, pnt=[30.0, 0.0, 0.0])
+fused, splits = box.generalFuse([overlap])
+print(round(fused.Volume, 1), len(splits), [len(pieces) for pieces in splits])
+
+# `transformGeometry` is a gp_GTrsf: a non-uniform scale turns a circle into an
+# ellipse, which a Placement or `scale` could not express.
+matrix = FreeCAD.Matrix(
+    2.0, 0.0, 0.0, 0.0,
+    0.0, 1.0, 0.0, 0.0,
+    0.0, 0.0, 1.0, 0.0,
+    0.0, 0.0, 0.0, 1.0,
+)
+disc_edge = shared.Circle([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 10.0).toShape()
+disc = shared.Face([shared.Wire([disc_edge])])
+ellipse_face = disc.transformGeometry(matrix)
+print(round(disc.Area, 1), round(ellipse_face.Area, 1))
+flat = [2.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+print(round(box.transformGeometry(flat).Volume, 1))

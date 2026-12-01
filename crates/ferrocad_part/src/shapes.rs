@@ -140,10 +140,18 @@ fn slice(request: &Value) -> Result<Value, String> {
 
 fn general_fuse(request: &Value) -> Result<Value, String> {
     let shapes = shape_list(request, "shapes")?;
-    let (fused, _images) = backend()?
+    let (fused, images) = backend()?
         .general_fuse(&shapes, optional_number(request, "tolerance", 0.0))
         .map_err(|error| format!("generalFuse failed: {error}"))?;
-    Ok(handle_of_shape(fused))
+    let images: Vec<Value> = images
+        .into_iter()
+        .map(|pieces| Value::Array(pieces.into_iter().map(handle_of).collect()))
+        .collect();
+    let mut answer = handle_of_shape(fused);
+    if let Value::Object(map) = &mut answer {
+        map.insert("images".to_string(), Value::Array(images));
+    }
+    Ok(answer)
 }
 
 fn is_same(request: &Value) -> Result<Value, String> {
@@ -326,7 +334,7 @@ verb_group! {
         arg("shapes", Kind::Array, true, None, "shape handles to fuse"),
         arg("tolerance", Kind::Number, false, Some("0"), "the fuzzy tolerance"),
     ],
-    result: "{shape}",
+    result: "{shape, images: [[handle, …], …]}",
     handler: general_fuse,
 
     "isSame": "Whether two shapes share a kernel shape and location.", writes: false,

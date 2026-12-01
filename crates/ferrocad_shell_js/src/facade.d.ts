@@ -438,7 +438,7 @@ export interface PartFacade {
   slice(shape: ShapeHandle, direction: number[], distance: number): unknown;
   /**
    * Fuse any number of shapes in one operation and park the result.
-   * @returns {unknown} {shape}
+   * @returns {unknown} {shape, images: [[handle, …], …]}
    */
   generalFuse(shapes: unknown[], tolerance?: number): unknown;
   /**

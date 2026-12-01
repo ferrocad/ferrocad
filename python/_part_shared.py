@@ -302,6 +302,30 @@ def _perpendicular(normal):
     return _unit(_sub(candidate, _scale(normal, _dot(normal, candidate))))
 
 
+#: The row-major component names upstream's `Base.Matrix` exposes (`A11` … `A44`).
+_MATRIX_NAMES = tuple(
+    "A%d%d" % (row, column) for row in range(1, 5) for column in range(1, 5)
+)
+
+
+def _matrix_values(matrix):
+    """A 4x4 matrix as sixteen floats from a `Matrix` or a flat sequence."""
+    try:
+        return [float(getattr(matrix, name)) for name in _MATRIX_NAMES]
+    except AttributeError:
+        pass
+    try:
+        return [float(value) for value in matrix.A]
+    except AttributeError:
+        pass
+    try:
+        return [float(value) for value in matrix]
+    except TypeError:
+        raise TypeError(
+            "expected a Matrix or 16 numbers, not %r" % (matrix,)
+        ) from None
+
+
 def _arc_through_points(p1, p2, p3):
     """The arc descriptor through three points, as the desktop solves it.
 
@@ -591,6 +615,28 @@ class Shape:
             _call(call="common", shape=self._handle, tool=_handle_of(tool))["shape"]
         )
 
+    def generalFuse(self, shapes, fuzzy_value=0.0):
+        """Fuse this shape and ``shapes`` in one operation (`generalFuse`).
+
+        Answers upstream's `(result, map)`: the fused shape and, for each input
+        (this shape first), the pieces it was split into.
+        """
+        inputs = [self]
+        if isinstance(shapes, (Shape, dict)):
+            inputs.append(shapes)
+        else:
+            inputs.extend(shapes)
+        answer = _call(
+            call="generalFuse",
+            shapes=_handles(inputs),
+            tolerance=float(fuzzy_value),
+        )
+        splits = [
+            [_shape_from_handle(handle) for handle in pieces]
+            for pieces in answer["images"]
+        ]
+        return (_shape_from_handle(answer["shape"]), splits)
+
     def makeFillet(self, *args):
         """Round edges (`makeFillet`), at one radius or a variable one.
 
@@ -680,6 +726,24 @@ class Shape:
         `rotate`.
         """
         return self.rotate(center, axis, angle)
+
+    def transformGeometry(self, matrix, copy=False):
+        """Apply a 4x4 matrix to the geometry (`transformGeometry`).
+
+        Unlike `Placement`/`translate`/`rotate`, this is a `gp_GTrsf`, so it can
+        express a non-uniform scale or shear (a circle becomes an ellipse).
+        `matrix` is a ``FreeCAD.Matrix`` or a flat 16-number sequence, row-major
+        with the translation in slots 3, 7 and 11. `copy` is accepted for signature
+        compatibility; the source is never modified.
+        """
+        del copy
+        return _shape_from_handle(
+            _call(
+                call="generalTransform",
+                shape=self._handle,
+                matrix=_matrix_values(matrix),
+            )["shape"]
+        )
 
     def tessellate(self, tolerance=0.5, angular=None):
         """Mesh the shape (`tessellate`) as ``(positions, facets)``.

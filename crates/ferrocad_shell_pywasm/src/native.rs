@@ -1896,15 +1896,55 @@ mod ferrocad {
     impl Constructor for PyMatrix {
         type Args = FuncArgs;
 
-        fn py_new(_cls: &Py<PyType>, _args: Self::Args, _vm: &VirtualMachine) -> PyResult<Self> {
+        fn py_new(_cls: &Py<PyType>, args: Self::Args, vm: &VirtualMachine) -> PyResult<Self> {
+            let positional = args.args;
+            let mut m = Matrix4::identity();
+            match positional.len() {
+                0 => {}
+                4 => {
+                    for (slot, value) in m.m.iter_mut().take(4).zip(positional.iter()) {
+                        *slot = number(value, vm)?;
+                    }
+                }
+                12 => {
+                    for (slot, value) in m.m.iter_mut().take(12).zip(positional.iter()) {
+                        *slot = number(value, vm)?;
+                    }
+                    m.m[12] = 0.0;
+                    m.m[13] = 0.0;
+                    m.m[14] = 0.0;
+                    m.m[15] = 1.0;
+                }
+                16 => {
+                    for (slot, value) in m.m.iter_mut().zip(positional.iter()) {
+                        *slot = number(value, vm)?;
+                    }
+                }
+                _ => {
+                    return Err(vm.new_type_error("Matrix() takes 0, 4, 12 or 16 arguments"))
+                }
+            }
             Ok(Self {
-                inner: RefCell::new(Matrix4::identity()),
+                inner: RefCell::new(m),
             })
         }
     }
 
     #[pyclass(with(Constructor))]
     impl PyMatrix {
+        /// The sixteen components, row-major (upstream's `Matrix.A`).
+        #[pygetset]
+        fn A(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+            let items: Vec<PyObjectRef> = zelf
+                .inner
+                .borrow()
+                .m
+                .iter()
+                .map(|value| vm.ctx.new_float(*value).into())
+                .collect();
+            Ok(vm.ctx.new_list(items).into())
+        }
+
         #[pymethod]
         fn __getattr__(zelf: &Py<Self>, name: PyStrRef, vm: &VirtualMachine) -> PyResult<f64> {
             let name = name.to_str().unwrap_or_default();

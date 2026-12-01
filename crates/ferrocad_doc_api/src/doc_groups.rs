@@ -18,7 +18,16 @@ fn properties(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
 
 verb_group_events! {
     "document": "List the document and its objects.", writes: false,
-    args: [ DOCUMENT ],
+    args: [
+        DOCUMENT,
+        arg(
+            "objects",
+            Kind::Boolean,
+            false,
+            Some("true"),
+            "include the object rows; false answers the header alone",
+        ),
+    ],
     result: "the document payload (null when no document is active)",
     handler: document,
 

@@ -11,6 +11,13 @@
           "name": "document",
           "required": false,
           "summary": "the document name; absent means the active document"
+        },
+        {
+          "default": "true",
+          "kind": "boolean",
+          "name": "objects",
+          "required": false,
+          "summary": "include the object rows; false answers the header alone"
         }
       ],
       "name": "document",

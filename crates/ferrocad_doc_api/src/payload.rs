@@ -91,12 +91,26 @@ pub fn active_json() -> String {
 
 /// A document under the name it is known by.
 pub fn value(name: &str, document: &Document) -> Value {
+    let mut value = header(name, document);
     let objects: Vec<Value> = document
         .topological_sorted_objects()
         .into_iter()
         .filter_map(|id| document.object(id))
         .map(object_value)
         .collect();
+    if let Value::Object(map) = &mut value {
+        map.insert("objects".to_string(), Value::Array(objects));
+    }
+    value
+}
+
+/// The document row **without** the object rows.
+///
+/// A history or drawable read wants only `name`, `undo_count`, `redo_count` and
+/// `drawable`; an object's property rows are about 5 KB each, so rendering them to throw
+/// them away is the expensive half. `{"call": "document", "objects": false}` asks for
+/// this header alone — the same idea as `object`'s `properties: false`.
+pub fn header(name: &str, document: &Document) -> Value {
     // `Document.drawableObjects()`: the objects the viewport draws, by name. The
     // browser's RustPython binding projects the document through this payload, so the
     // names travel here rather than through a second visibility copy.
@@ -114,7 +128,6 @@ pub fn value(name: &str, document: &Document) -> Value {
     value.insert("undo_count".to_string(), json!(document.available_undos(0)));
     value.insert("redo_count".to_string(), json!(document.available_redos(0)));
     value.insert("drawable".to_string(), json!(drawable));
-    value.insert("objects".to_string(), Value::Array(objects));
     Value::Object(value)
 }
 

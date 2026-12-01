@@ -333,7 +333,9 @@ The browser's `Document` and `DocumentObject` are now `FreeCAD._shared`, and
   committed transaction).
 - **Performance** (release, 2026-12-01): `doc.Objects` 11.3 µs, `doc.getObject` 9.9 µs,
   `obj.F` 18.2 µs, `write obj.F` 36.7 µs — against ≈ 650–730 µs for the native payload
-  rebuild. `doc.UndoCount` is 188 µs because the `document` verb renders every row.
+  rebuild. `doc.UndoCount` is 11.0 µs: the `document` verb grew `objects: false` (the
+  same idea as `object`'s `properties: false`), so a history read takes the header alone
+  instead of rendering every property row (it was 188 µs).
 
 What remains is the desktop's native `Part` (the typed-only superset) and the desktop's
 native `Document`, which the facade still hands out on CPython.

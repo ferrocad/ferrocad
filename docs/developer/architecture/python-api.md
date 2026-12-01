@@ -236,8 +236,9 @@ The shared class is a **script-speed** API on the desktop (a few microseconds pe
 property, fine for a command and wrong for a per-frame path). In the browser it is now
 the only document path, and it is faster than the native projection it replaced: on the
 2026-12-01 release run `doc.Objects` (one object) is 11.3 µs and `doc.getObject` 9.9 µs,
-against ≈ 650–730 µs for the payload rebuild; `doc.UndoCount` is 188 µs because the
-`document` verb still renders every row. The measured tables are in the design record (§5).
+against ≈ 650–730 µs for the payload rebuild; `doc.UndoCount` is 11.0 µs because the
+`document` verb's `objects: false` answers the header alone (it was 188 µs when the verb
+rendered every object's property rows). The measured tables are in the design record (§5).
 
 ## 9. Boundaries
 

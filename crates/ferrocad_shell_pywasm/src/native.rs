@@ -1040,6 +1040,16 @@ mod ferrocad {
             });
         }
         if verb == "document" {
+            let with_objects = request
+                .get("objects")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let mut document = document;
+            if !with_objects {
+                if let Value::Object(map) = &mut document {
+                    map.remove("objects");
+                }
+            }
             return Some(envelope(document));
         }
         let object = |name: &str| -> Option<&Value> {

@@ -13,10 +13,10 @@
 //! class, so these are the numbers a browser script sees. `doc.Objects` for one object is
 //! 11.3 µs (the old native projection rebuilt the whole payload, ≈ 650–730 µs),
 //! `doc.getObject` 9.9 µs, a property read 18.2 µs and a label 19.1 µs; a write is 36.7 µs
-//! on this flat property (a geometry write carries the recompute). `doc.UndoCount` is the
-//! outlier at 188 µs: it reads the `document` verb, which renders every object's row.
-//! `json.dumps`/`json.loads` are measured separately because they are what `dispatch`
-//! avoids.
+//! on this flat property (a geometry write carries the recompute). `doc.UndoCount` is
+//! 11.0 µs since the `document` verb grew `objects: false` (it was 188 µs when the verb
+//! rendered every object's property rows). `json.dumps`/`json.loads` are measured
+//! separately because they are what `dispatch` avoids.
 
 use std::sync::MutexGuard;
 

@@ -972,7 +972,7 @@ _VIEW_PROPERTIES = (
 
 def _shared_active_name():
     """The active document's name, or `None` when nothing is open."""
-    answer = _shared_call({"call": "document"})
+    answer = _shared_call({"call": "document", "objects": False})
     return answer["name"] if answer else None
 
 
@@ -1210,8 +1210,13 @@ class _SharedDocument:
         return self.Name
 
     def _row(self):
-        """The document payload: name, history counts, drawable names, objects."""
-        return _shared_call({"call": "document", "document": self.Name})
+        """The document header: name, history counts, drawable names.
+
+        `objects: false` is the doorway's header flag (the same idea as `object`'s
+        `properties: false`): a history or pane read must not render every object's
+        property rows to throw them away.
+        """
+        return _shared_call({"call": "document", "document": self.Name, "objects": False})
 
     def _names(self):
         """The document's object names; the rows are only read one object at a time."""

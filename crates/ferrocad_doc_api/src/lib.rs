@@ -260,16 +260,30 @@ fn document_for(request: &Value) -> Result<(String, ferrocad_core::DocumentHandl
 /// "what is active?", which is a question with a `null` answer — the browser runs
 /// scripts before a document exists.
 pub(crate) fn document_value(request: &Value) -> Result<Value, String> {
+    // `objects: false` answers the header alone: a history or drawable read must not
+    // render every object's property rows to throw them away.
+    let with_objects = request
+        .get("objects")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     if let Some(name) = request.get("document").and_then(Value::as_str) {
         let (name, handle) = payload::named(name).ok_or_else(|| format!("no document {name:?}"))?;
         let document = payload::lock(&handle);
-        return Ok(payload::value(&name, &document));
+        return Ok(if with_objects {
+            payload::value(&name, &document)
+        } else {
+            payload::header(&name, &document)
+        });
     }
     let Some((name, handle)) = payload::active() else {
         return Ok(Value::Null);
     };
     let document = payload::lock(&handle);
-    Ok(payload::value(&name, &document))
+    Ok(if with_objects {
+        payload::value(&name, &document)
+    } else {
+        payload::header(&name, &document)
+    })
 }
 
 /// The document's object names, in dependency order.

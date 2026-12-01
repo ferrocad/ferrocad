@@ -2,7 +2,7 @@
 //!
 //! These are the `"part"` namespace of the script doorway (`ferrocad_doc_api`). A kernel
 //! shape cannot travel as JSON, so the `make*` verbs park the result in
-//! `ferrocad_core::shapes` and answer `{"$": "shape", "id": N}`; every other verb takes
+//! `ferrocad_doc_api::handles` and answer `{"$": "shape", "id": N}`; every other verb takes
 //! that handle back (`volume`, `boundBox`, `tessellate`, `release`).
 //!
 //! The shared Python `Part` class is written against this, so both engines answer one
@@ -12,7 +12,8 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use ferrocad_core::{ExtensionValue, shapes};
+use ferrocad_core::ExtensionValue;
+use ferrocad_doc_api::handles;
 use ferrocad_doc_api::namespace::{NamespaceHandler, Verb};
 use ferrocad_geom::{
     ElementKind, ElementRef, GeomError, GeometryBackend, OpResult, Shape, TessellationOptions,
@@ -461,7 +462,7 @@ pub(crate) fn release_by_id(id: u64) -> bool {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .remove(&id);
-    shapes::remove(id)
+    handles::remove(id)
 }
 
 /// The placement recorded for a handle, as the tagged value `setPlacement` accepts.
@@ -527,7 +528,7 @@ pub(crate) fn placement_of(id: u64) -> Placement {
 /// then costs no second verb call.
 pub(crate) fn handle_of_placed(shape: Shape, placement: Placement) -> Value {
     let kind = crate::registered_backend().and_then(|backend| backend.shape_type(&shape));
-    let id = shapes::insert(ExtensionValue::new(Box::new(ShapeProperty::new(shape))));
+    let id = handles::insert(ExtensionValue::new(Box::new(ShapeProperty::new(shape))));
     placements()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -631,7 +632,7 @@ pub fn chamfer(
 
 /// The shape a handle id parks, cloned out of the table.
 pub(crate) fn shape_by_id(id: u64) -> Result<Shape, String> {
-    shapes::with(id, |value| {
+    handles::with(id, |value| {
         value
             .data()
             .as_any()

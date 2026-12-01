@@ -80,8 +80,8 @@ ferrocad_shell_pywasm ──┘                 expose the two doorways, typed h
   `properties`/`get`/`create`/`set`/`declare`/`delete`/`recompute`, each with an optional
   `"document"` selector, over `DocApi::handle` so a binding sends values instead of text.
 - **`ferrocad_part::geometry`** — the geometry doorway (`Part.call`): shapes as handles
-  from `ferrocad_core::shapes`, so a script builds and measures a shape without a shape
-  crossing JSON.
+  from `ferrocad_doc_api::handles`, so a script builds and measures a shape without a
+  shape crossing JSON.
 - **`ferrocad_python_host`** — the `PythonRuntime` trait and `Contract`: which groups of
   the seam a facade implements. The rest is answered once.
 - **The shared Python facade** — `python/ferrocad_shell` calls `doc.removeObject`,
@@ -129,7 +129,7 @@ the native getters, the payload and the shared class agree.
 **Geometry.** The constructors (`makeBox`, `makeCylinder`, `makeSphere`, `makeCone`,
 `makeCompound`, `makeWire`, `makeFace`, `makePolygon`, `makeVertex`, `makeSolid`,
 `makeShell`, `makeCompSolid`, `makeLoft`, `makeRuledSurface`, `makePipe`,
-`makeFilledFace`) park a shape in `ferrocad_core::shapes` and answer
+`makeFilledFace`) park a shape in `ferrocad_doc_api::handles` and answer
 `{"$": "shape", "id": N}`; `cut`/`fuse`/`common` combine handles,
 `translate`/`rotate`/`setPlacement` move them, `placement` reads the placement a handle
 records, `makeOffset`/`makeThickness`/`sew`/`connectEdgesToWires` edit them,

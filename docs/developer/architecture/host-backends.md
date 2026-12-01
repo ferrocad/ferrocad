@@ -701,7 +701,7 @@ ferrocad_shell_web    -> ferrocad_shell_rust, ferrocad_shell_pywasm,
                          ferrocad_shell_js (wasm), ferrocad_doc_api,
                          wasm-bindgen, js-sys (wasm)
                          must NOT -> gpui, pyo3, ferrocad_py, ferrocad_inventor_py
-ferrocad_doc_api      -> ferrocad_core, ferrocad_shell_api, serde_json
+ferrocad_doc_api      -> ferrocad_core, ferrocad_protocol, serde_json
                          must NOT -> ferrocad_part, ferrocad_occt, gpui, pyo3
                          (Part arrives at run time through the object registry)
 ferrocad_shell_api    -> ferrocad_stage, ferrocad_geom, ferrocad_types

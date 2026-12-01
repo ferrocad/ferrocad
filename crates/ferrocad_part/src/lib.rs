@@ -328,7 +328,7 @@ pub fn release_handle(id: u64) -> bool {
 pub fn shape_and_cache_of_handle(
     id: u64,
 ) -> Option<(ferrocad_geom::Shape, std::sync::Arc<ferrocad_geom::TessellationCache>)> {
-    ferrocad_core::shapes::with(id, |value| {
+    ferrocad_doc_api::handles::with(id, |value| {
         let property = value
             .data()
             .as_any()

@@ -8,5 +8,4 @@ mod documents;
 mod kernel;
 mod properties;
 mod quantities;
-mod shapes;
 mod transactions;

@@ -79,16 +79,19 @@
 use ferrocad_protocol::{DocumentApi, DocumentEvent, DocumentEventSink};
 use serde_json::{Value, json};
 
+pub mod handles;
 pub mod namespace;
 pub mod payload;
 pub mod schema;
+pub mod value;
 mod verbs;
 mod doc_groups;
 /// The document mutations, written once for every runtime that edits the document.
 ///
 /// Re-exported from `ferrocad_core`, which both the JSON doorway and the desktop's PyO3
 /// binding already depend on: the doorway's verbs and the desktop's `Document` methods
-/// call the same functions, so an add/remove/set cannot mean two different things.
+/// call the same functions, so an add/remove/set cannot mean two different things. The
+/// JSON `$`-tag layer above them lives in [`value`].
 pub use ferrocad_core::ops;
 
 /// The protocol version a loader may check (the seam's, so both agree).
@@ -335,7 +338,7 @@ pub(crate) fn get(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String
         json!({
             "object": object,
             "property": property,
-            "value": ops::property_to_handle_value(&value),
+            "value": value::property_to_handle_value(&value),
         }),
         Vec::new(),
     ))
@@ -408,7 +411,7 @@ pub(crate) fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String
         format!("Set {object_name}.{property}")
     };
     document.open_transaction_named(&transaction);
-    let shown = match ops::set_property_value(&mut document, &object_name, &property, value) {
+    let shown = match value::set_property_value(&mut document, &object_name, &property, value) {
         Ok(shown) => shown,
         Err(error) => {
             document.abort_transaction();

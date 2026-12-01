@@ -5,11 +5,10 @@
 //! therefore parks each result here and passes an id — `{"$": "shape", "id": 7}` —
 //! so a script can hold a shape, ask it for measures, and hand it back.
 //!
-//! The entry is an [`ExtensionValue`], the same opaque payload a
-//! `Property::Extension` holds (a Part shape property is one). Keeping the registry
-//! in core is what lets an id become a property value later without core naming the
-//! kernel: core only moves the boxed value around; `ferrocad_part` is the only crate
-//! that knows what is inside.
+//! The entry is a [`ferrocad_core::ExtensionValue`], the same opaque payload a
+//! `Property::Extension` holds (a Part shape property is one). The registry lives
+//! beside the doorway rather than in `ferrocad_core`: core stores the opaque value but
+//! never needs a process-wide table of them, so it stays a pure document engine.
 //!
 //! The registry is process-wide and sits beside the document registry: one host, one
 //! set of handles. Ids start at 1, so `0` can mean "none" anywhere a handle travels.
@@ -17,14 +16,14 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use crate::extension::ExtensionValue;
+use ferrocad_core::ExtensionValue;
 
-/// A handle into the shape registry.
-pub type ShapeId = u64;
+/// A handle into the extension-value registry.
+pub type HandleId = u64;
 
 struct Registry {
-    next: ShapeId,
-    values: HashMap<ShapeId, ExtensionValue>,
+    next: HandleId,
+    values: HashMap<HandleId, ExtensionValue>,
 }
 
 fn registry() -> &'static Mutex<Registry> {
@@ -45,7 +44,7 @@ fn lock() -> std::sync::MutexGuard<'static, Registry> {
 ///
 /// The registry never reuses an id within a process: a script that released a shape
 /// and then asks about the old id gets "no shape", not somebody else's geometry.
-pub fn insert(value: ExtensionValue) -> ShapeId {
+pub fn insert(value: ExtensionValue) -> HandleId {
     let mut registry = lock();
     let id = registry.next;
     registry.next += 1;
@@ -57,7 +56,7 @@ pub fn insert(value: ExtensionValue) -> ShapeId {
 ///
 /// Cloning is cheap for the payloads the registry holds (a Part shape clone shares its
 /// geometry handle), and it is what a property assignment needs.
-pub fn get(id: ShapeId) -> Option<ExtensionValue> {
+pub fn get(id: HandleId) -> Option<ExtensionValue> {
     lock().values.get(&id).cloned()
 }
 
@@ -67,7 +66,7 @@ pub fn get(id: ShapeId) -> Option<ExtensionValue> {
 /// equality is the payload's own (for a Part shape: the handle's identity), so the
 /// clone answers the same id. A shape the kernel rebuilt is a new identity and has no
 /// handle; the reader then answers `null`, as it did before handles existed.
-pub fn id_of(value: &ExtensionValue) -> Option<ShapeId> {
+pub fn id_of(value: &ExtensionValue) -> Option<HandleId> {
     let registry = lock();
     registry
         .values
@@ -82,13 +81,13 @@ pub fn id_of(value: &ExtensionValue) -> Option<ShapeId> {
 /// (a kernel handle need not be thread-safe on its own — the document's lock provides
 /// that), so the value cannot be handed out by reference. The doorway is a
 /// script-facing table, not a hot path, and its queries are kernel work anyway.
-pub fn with<T>(id: ShapeId, f: impl FnOnce(&ExtensionValue) -> T) -> Option<T> {
+pub fn with<T>(id: HandleId, f: impl FnOnce(&ExtensionValue) -> T) -> Option<T> {
     let registry = lock();
     registry.values.get(&id).map(f)
 }
 
 /// Drop the value behind `id`. Returns whether the handle existed.
-pub fn remove(id: ShapeId) -> bool {
+pub fn remove(id: HandleId) -> bool {
     lock().values.remove(&id).is_some()
 }
 

@@ -248,7 +248,7 @@ Python surface only.
 
 | # | Item | State | Where |
 | --- | --- | --- | --- |
-| 1 | Shape-handle registry (`id → ExtensionValue`) | done | `ferrocad_core::shapes` |
+| 1 | Shape-handle registry (`id → ExtensionValue`) | done | `ferrocad_doc_api::handles` |
 | 2 | `makeBox`, `makeCylinder`, `volume`, `boundBox`, `tessellate`, `release` | done | `ferrocad_part::geometry` |
 | 3 | `makeSphere`, `makeCone`, `makeCompound`, `makePolygon`, `Wire`, `Face` | done | `ferrocad_part::geometry` |
 | 4 | Shape reads: `Area`, `CenterOfMass`, `ShapeType`, `Faces`/`Edges`/`Vertexes`/`Solids`/`Shells`/`Wires`, `Surface`, `Curve`, `isValid`, `isNull` | done | same |
@@ -378,7 +378,7 @@ So the distance is one deletion, not more surface, and the order is chosen:
 - **The desktop API is a superset.** Option 3 must not force the desktop down to the
   browser's subset; the shared class owns the *common* subset and the desktop adds the
   rest.
-- **Handle lifetime.** A shape handle lives in `ferrocad_core::shapes` until released.
+- **Handle lifetime.** A shape handle lives in `ferrocad_doc_api::handles` until released.
   A typed read mints a handle of its **own** (`ops::property_to_handle_value`), so
   `Shape.__del__` can release the id it holds without invalidating the document's value
   or another wrapper over it; `Part._release(id)` is the integer hook it calls, captured

@@ -24,8 +24,8 @@ The short version. §5 records what each landed as; §6 keeps the deferrals.
 | **D5** | **The schema is Rust descriptors, dumped to JSON.** Each namespace owns a `NamespaceSpec`; `cargo run -p <crate> --example schema` writes `contracts/script-api/<ns>.json`. | The description is compiled in, so a test can compare it to the dispatch; the dump is checked in, so a language tool can read it without a Rust build. |
 | **D6** | **Generation is `tools/script_api.py`.** It reads the dumps and writes the manifest and the JS facade; CI runs `--check`. Python `.pyi` is deferred. | It matches every other generated-doc gate (`api_docs.py`, `mods_pack.py`) and needs no kernel. |
 | **D7** | **No typed `ApiValue`.** The wire is `serde_json::Value` plus `$` tags (`vector`, `placement`, `object`, `quantity`, `shape`). | A parallel value type is a conversion layer before anything needs it; validation, if it comes, belongs at the boundary. |
-| **D8** | **`ops` stays in `ferrocad_core`.** Only the value coercion is doorway-specific. | `ferrocad_py` shares the typed mutations without pulling the shell/graphics seam. |
-| **D9** | **The handle table stays in core** (`ferrocad_core::shapes`), with opaque `ExtensionValue` entries. | Core stores a shape without naming the kernel. |
+| **D8** | **Typed `ops` stays in `ferrocad_core`; JSON coercion lives in the doorway.** `ferrocad_doc_api::value` owns `value_to_property`/`property_to_value`; core's `set_property_text` stays JSON-free and a string write delegates to it. | `ferrocad_py` shares the typed mutations without pulling the shell/graphics seam, and core stays a pure document engine. |
+| **D9** | **The handle table lives in the doorway** (`ferrocad_doc_api::handles`), with opaque `ExtensionValue` entries. | Core stores the value but needs no process-wide table; the doorway is the only consumer and already names the JSON handle. |
 | **D10** | **`payload` stays in the doorway**, not `ferrocad_shell_doc`. | `payload` is the protocol's response; `shell_doc` is a host backend that depends on the stage. |
 | **D11** | **`Part.call` remains** the geometry alias over the `"part"` namespace. | It reads better in a workbench and forces the namespace, so it cannot reach a guarded document verb. |
 | **D12** | **Keep the crate name `ferrocad_doc_api`.** Rename to `ferrocad_api` only when a second domain routes through it. | Renaming now is churn; the router already makes the name slightly narrow. |
@@ -92,9 +92,9 @@ the interpreter type in `ferrocad_shell_js`'s wasm page:
   the Rust side's `u64`;
 - a value JSON cannot carry is refused in the envelope rather than thrown.
 
-A handle is `{"$": "shape", "id": N}`, parked in `ferrocad_core::shapes` and read back
-by `volume`, `boundBox`, `tessellate` and `release`. A shape the kernel rebuilt is a new
-identity and reads `null`, which is what it answered before handles existed.
+A handle is `{"$": "shape", "id": N}`, parked in `ferrocad_doc_api::handles` and read
+back by `volume`, `boundBox`, `tessellate` and `release`. A shape the kernel rebuilt is a
+new identity and reads `null`, which is what it answered before handles existed.
 
 ## 4. Alternatives considered
 
@@ -156,11 +156,10 @@ identity and reads `null`, which is what it answered before handles existed.
   wants an owned list is the moment to change the signature.
 - **Handle lifetime.** The table has no eviction; `release` exists and the shared
   wrapper should call it. A cap for read-only bundles is a host policy, not a router one.
-- **The shape tag.** `ferrocad_core::shapes` stores an `ExtensionValue` whose
-  `type_name()` is the tag (`Part::PropertyPartShape`), but `ops` checks the tag rather
-  than the table exposing it. Surfacing it (`shapes::type_tag(id) -> Option<&str>`, and
-  an `insert` that returns it with the id) and renaming the table to `handles` is worth
-  doing when a second namespace uses it; until then the table has one user.
+- **The shape tag.** `ferrocad_doc_api::handles` stores an `ExtensionValue` whose
+  `type_name()` is the tag (`Part::PropertyPartShape`), and `ExtensionData::shape_type`
+  supplies the topological kind. The handle now carries `shapeType`, so the facade picks
+  the topology class without a second call; a Mesh namespace can reuse the same table.
 - **QuickJS.** Its page installs the text form only; its `JsValue` converter is the
   remaining work if the desktop JS host grows a real workbench.
 - **Python `.pyi`.** Worth generating when `python/Part/` is a real module over the

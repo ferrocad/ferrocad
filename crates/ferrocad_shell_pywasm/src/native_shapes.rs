@@ -99,7 +99,7 @@ pub(crate) fn shape_of(value: &PyObjectRef, vm: &VirtualMachine) -> Option<Shape
 /// `None` when the interpreter has no shared class (the boot installs it before any
 /// script runs; a bare host gets no `obj.Shape` rather than a value of the wrong type).
 pub(crate) fn shape_py(shape: Shape, vm: &VirtualMachine) -> Option<PyObjectRef> {
-    let id = ferrocad_core::shapes::insert(ferrocad_core::ExtensionValue::new(Box::new(
+    let id = ferrocad_doc_api::handles::insert(ferrocad_core::ExtensionValue::new(Box::new(
         ferrocad_part::ShapeProperty::new(shape),
     )));
     let handle = vm.ctx.new_dict();

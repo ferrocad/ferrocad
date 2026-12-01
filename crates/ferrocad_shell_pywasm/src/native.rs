@@ -450,7 +450,7 @@ mod ferrocad {
         /// The declaration goes through the doorway (`declare`), so the type default and
         /// the unknown-type rule are `ferrocad_core::ops`', the same ones the desktop and
         /// the JSON addons use. A later assignment is interpreted against the declared
-        /// type by the same `ops::value_to_property`.
+        /// type by the same `ferrocad_doc_api::value::value_to_property`.
         #[pymethod]
         fn addProperty(
             zelf: &Py<Self>,
@@ -1506,7 +1506,7 @@ mod ferrocad {
     /// payload's values are seeded into the object's dict instead; a normal attribute
     /// lookup finds them. `Label` is seeded beside them because it has no getter — the
     /// dict is where a rename lands. On a host that owns the registry the values are the
-    /// **typed** ones (`ops::property_to_value`), so `obj.Points` is a list and
+    /// **typed** ones (`value::property_to_value`), so `obj.Points` is a list and
     /// `obj.Closed` a bool; a fixed-payload host keeps the rendered strings.
     fn object_py(row: ObjectRow, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
         let name = row.name.clone();
@@ -1555,11 +1555,11 @@ mod ferrocad {
         value.downcast_ref::<PyPlacement>().map(|placement| placement.inner)
     }
 
-    /// A doorway value (the tagged JSON `ops::property_to_value` produces) as Python.
+    /// A doorway value (the tagged JSON `value::property_to_value` produces) as Python.
     ///
     /// This is the read half of the marshalling: the *rules* (an enumeration reads as its
     /// selected string, a quantity as a `Quantity`, a link as its object) are in
-    /// `ferrocad_core::ops::property_to_value`; this only rebuilds the interpreter's
+    /// `ferrocad_doc_api::value::property_to_value`; this only rebuilds the interpreter's
     /// values from the tags.
     pub(crate) fn json_to_py(
         value: &serde_json::Value,
@@ -1777,7 +1777,7 @@ mod ferrocad {
             document.object(id)?.properties.get(property)?.clone()
         };
         Some(json_to_py(
-            &ferrocad_core::ops::property_to_value(&value),
+            &ferrocad_doc_api::value::property_to_value(&value),
             vm,
             true,
         ))
@@ -1788,7 +1788,7 @@ mod ferrocad {
     /// This is the **only** thing the interpreter half does for a property write: turn its
     /// own values into the shared shape. The rules — a list of strings on an enumeration
     /// sets its choices, four numbers on a colour are one RGBA value, a `(object, subs)`
-    /// pair is a link-sub — live in `ferrocad_core::ops::value_to_property`, so the
+    /// pair is a link-sub — live in `ferrocad_doc_api::value::value_to_property`, so the
     /// CPython binding, the RustPython binding and the JSON addons cannot disagree.
     pub(crate) fn py_to_json(value: &PyObjectRef, vm: &VirtualMachine) -> serde_json::Value {
         use serde_json::json;

@@ -38,7 +38,7 @@ pub enum Kind {
     Handle,
     /// An array.
     Array,
-    /// A typed value of any shape (`ops::value_to_property` reads it).
+    /// A typed value of any shape (`value::value_to_property` reads it).
     Value,
     /// Anything the verb accepts as-is.
     Any,

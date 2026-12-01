@@ -38,9 +38,12 @@ Layer 1  Domain
 Two invariants make the layers hold:
 
 1. **Core names no kernel and no runtime.** It stores `ExtensionValue` opaquely, and its
-   `ops` functions are typed Rust over `&mut Document`. It does not know what a shape is.
+   `ops` functions are typed Rust over `&mut Document` — no `serde_json::Value`, no
+   process-wide handle table. It does not know what a shape is.
 2. **Exactly one place translates.** The doorway turns interpreter values into the
-   protocol and back; the bridges never interpret a verb.
+   protocol and back; the bridges never interpret a verb. The JSON `$`-tag coercion and
+   the handle registry live in the doorway (`ferrocad_doc_api::value`/`::handles`), not
+   in core.
 
 ## 2. The doorway
 
@@ -103,7 +106,7 @@ between the bridge and the verb.
 - Tagged values JSON cannot express travel as `{"$": "vector"}`, `{"$": "placement"}`,
   `{"$": "object"}` and `{"$": "quantity"}`. `ops::value_to_property` interprets them
   against the target property type.
-- A kernel shape cannot travel as a value. `make*` parks it in `ferrocad_core::shapes`
+- A kernel shape cannot travel as a value. `make*` parks it in `ferrocad_doc_api::handles`
   and answers `{"$": "shape", "id": N, "shapeType": "Solid"}`; `volume`, `boundBox`,
   `tessellate` and `release` take that handle back. A handle is also a property value:
   `obj.Shape = shape` stores the payload, and the stored clone reads the same id back.
@@ -204,10 +207,13 @@ what the checks cover.
 
 ## 7. Boundaries
 
-- **`ops` lives in `ferrocad_core`.** It is the typed mutation layer both engines call;
-  only the value coercion is doorway-specific.
-- **The handle table lives in core** (`ferrocad_core::shapes`), with opaque
-  `ExtensionValue` entries, so core stores a shape without naming the kernel.
+- **`ops` lives in `ferrocad_core`.** It is the typed mutation layer both engines call,
+  with no JSON in it. The `$`-tag coercion above it lives in `ferrocad_doc_api::value`,
+  and a JSON string write delegates to core's `set_property_text`, so the two routes
+  cannot drift.
+- **The handle table lives in the doorway** (`ferrocad_doc_api::handles`), with opaque
+  `ExtensionValue` entries. Core stores a shape without naming the kernel; it does not
+  need a process-wide table of them.
 - **`payload` lives in the doorway.** It is the protocol's response; `ferrocad_shell_doc`
   is a host backend that depends on the stage.
 - **No typed `ApiValue`.** The wire is JSON plus tags; a parallel value type would add a

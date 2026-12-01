@@ -346,7 +346,7 @@ ferrocad_shell_web -> ferrocad_shell_rust, ferrocad_shell_pywasm,
                       wasm-bindgen, js-sys (wasm)
                       [the browser's runtime switch; may name both halves]
                       must NOT -> pyo3, ferrocad_py, ferrocad_inventor_py
-ferrocad_doc_api   -> ferrocad_core, ferrocad_shell_api, serde_json
+ferrocad_doc_api   -> ferrocad_core, ferrocad_protocol, serde_json
                       [the JSON API; core-only]
                       must NOT -> ferrocad_part, ferrocad_occt, gpui, pyo3
 ferrocad_shell_js  -> ferrocad_shell_api, ferrocad_inventor,

@@ -478,6 +478,64 @@ mod tests {
     }
 
     #[test]
+    fn revolving_a_profile_on_its_axis_is_refused_instead_of_aborting() {
+        use ferrocad_curves::{EdgeCurve, LineSegment, Vector3};
+
+        let backend = OcctBackend::new();
+        let segment = LineSegment::new(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(10.0, 0.0, 0.0),
+        )
+        .expect("a non-degenerate segment");
+        let edge = backend
+            .make_edge(&EdgeCurve::LineSegment(segment))
+            .expect("the seam builds a line edge");
+
+        // `BRepPrimAPI_MakeRevol` aborts the process (SIGSEGV) when the profile lies
+        // on its own axis instead of leaving `IsDone()` false. The seam pre-checks the
+        // swept radius, so the input is a typed domain failure, not a crash.
+        let error = backend
+            .revolve(
+                &edge,
+                Vector3::new(0.0, 0.0, 0.0),
+                Vector3::new(1.0, 0.0, 0.0),
+                std::f64::consts::TAU,
+            )
+            .expect_err("a profile on its axis has no sweep");
+        assert_eq!(
+            backend.classify(&error),
+            FailureKind::Invalid {
+                reason: InvalidReason::DegenerateProfile,
+                message: error.to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn an_offset_profile_still_revolves() {
+        use ferrocad_curves::{EdgeCurve, LineSegment, Vector3};
+
+        let backend = OcctBackend::new();
+        let segment = LineSegment::new(
+            Vector3::new(0.0, 5.0, 0.0),
+            Vector3::new(10.0, 5.0, 0.0),
+        )
+        .expect("a non-degenerate segment");
+        let edge = backend
+            .make_edge(&EdgeCurve::LineSegment(segment))
+            .expect("the seam builds a line edge");
+        let revolved = backend
+            .revolve(
+                &edge,
+                Vector3::new(0.0, 0.0, 0.0),
+                Vector3::new(1.0, 0.0, 0.0),
+                std::f64::consts::TAU,
+            )
+            .expect("an offset profile sweeps a surface");
+        assert_eq!(backend.elements(&revolved, ElementKind::Face).len(), 1);
+    }
+
+    #[test]
     fn a_failed_fillet_leaves_the_input_shape_unchanged() {
         let backend = OcctBackend::new();
         let cube = backend.make_box(10.0, 10.0, 10.0).unwrap();

@@ -847,6 +847,69 @@ fn is_face(shape: &TopoDS_Shape) -> bool {
     !shape.IsNull() && shape.ShapeType() == TopAbs_ShapeEnum::TopAbs_FACE
 }
 
+/// Whether `shape` has any geometry away from the axis through `center` along `axis`.
+///
+/// `revolve` uses this to refuse a profile that lies on its own axis: OCCT's
+/// `BRepPrimAPI_MakeRevol` aborts the process for that input instead of leaving
+/// `IsDone() == false`, so it must never reach the kernel. Vertices are checked
+/// first, then each edge's curve is sampled, so an arc whose endpoints happen to sit
+/// on the axis is not mistaken for a degenerate profile. `None` when there is no
+/// vertex and no bounded edge to sample; the caller then leaves the decision to OCCT.
+fn profile_leaves_axis(
+    backend: &dyn GeometryBackend,
+    shape: &TopoDS_Shape,
+    center: Vector3,
+    axis: Vector3,
+) -> Option<bool> {
+    let length = axis.length();
+    if length <= 0.0 || !length.is_finite() {
+        return None;
+    }
+    let unit = axis.scale(1.0 / length);
+    let tolerance = ferrocad_curves::TOLERANCE;
+
+    let radial = |point: Vector3| {
+        let offset = point.sub(&center);
+        offset.sub(&unit.scale(offset.dot(&unit))).length()
+    };
+
+    let mut seen = false;
+    let vertices = sub_shape_map(shape, TopAbs_ShapeEnum::TopAbs_VERTEX);
+    for index in 1..=vertices.Extent() {
+        let vertex =
+            ffi::b_rep::BRep_Tool_Pnt(ffi::topo_ds::TopoDS::Vertex(vertices.FindKey(index)));
+        seen = true;
+        if radial(Vector3::new(vertex.X(), vertex.Y(), vertex.Z())) > tolerance {
+            return Some(true);
+        }
+    }
+
+    let edges = sub_shape_map(shape, TopAbs_ShapeEnum::TopAbs_EDGE);
+    for index in 1..=edges.Extent() {
+        let probe = erase(edges.FindKey(index));
+        let Ok(curve) = backend.curve_of(&probe) else {
+            continue;
+        };
+        let Some((first, last)) = curve.parameter_range() else {
+            // An unbounded basis curve (a box edge reports a `Line`); the vertices
+            // above already placed its endpoints.
+            continue;
+        };
+        for step in 0..=8 {
+            let parameter = first + (last - first) * (step as f64 / 8.0);
+            if !parameter.is_finite() {
+                continue;
+            }
+            seen = true;
+            if radial(curve.point_at(parameter)) > tolerance {
+                return Some(true);
+            }
+        }
+    }
+
+    seen.then_some(false)
+}
+
 fn is_shell(shape: &TopoDS_Shape) -> bool {
     !shape.IsNull() && shape.ShapeType() == TopAbs_ShapeEnum::TopAbs_SHELL
 }
@@ -2045,6 +2108,15 @@ impl GeometryBackend for OcctBackend {
         let inner = guard
             .as_ref()
             .ok_or(OcctError::InvalidInput { what: "null shape" })?;
+        // `BRepPrimAPI_MakeRevol` aborts the process when the profile has no extent
+        // around the axis (a curve lying on its own axis); refuse that input here
+        // before the kernel can see it.
+        if profile_leaves_axis(self, inner, center, axis) == Some(false) {
+            return Err(OcctError::InvalidInput {
+                what: "revolving a profile that lies on its axis",
+            }
+            .into());
+        }
         let origin = point(center);
         let direction = ffi::gp::gp_Dir_new(axis.x, axis.y, axis.z);
         let axis = ffi::gp::gp_Ax1_new(&origin, &direction);

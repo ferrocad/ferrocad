@@ -94,6 +94,9 @@ fn invalid_reason(what: &'static str) -> InvalidReason {
         // Fillet/chamfer ownership checks (the only uses of this wording).
         w if w.ends_with("is not part of the shape") => InvalidReason::EdgeNotOnShape,
 
+        // The revolve pre-check: a profile that lies on its own axis has no sweep.
+        w if w.starts_with("revolving a profile") => InvalidReason::DegenerateProfile,
+
         // Numeric domain checks: positivity/finiteness, non-zero lengths and
         // directions, ranges, and the bare `cylinder radius`/`height`/`angle`
         // labels that `surface_ops::finite` takes.
@@ -198,6 +201,10 @@ mod tests {
             (
                 "chamfer edge is not part of the shape",
                 InvalidReason::EdgeNotOnShape,
+            ),
+            (
+                "revolving a profile that lies on its axis",
+                InvalidReason::DegenerateProfile,
             ),
             (
                 "make_wire expects edges",

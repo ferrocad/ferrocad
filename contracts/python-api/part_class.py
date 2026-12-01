@@ -327,6 +327,18 @@ except ValueError as error:
 else:
     print("infinite line built")
 
+# `Part.Point` is a geometry value: `toShape()` is the `Vertex` at its coordinates,
+# and a vertex reads its point back as a `FreeCAD.Vector`.
+point = shared.Point(1.0, 2.0, 3.0)
+vertex = point.toShape()
+print(
+    isinstance(point, shared.Point),
+    isinstance(vertex, shared.Vertex),
+    vertex.ShapeType,
+    rounded(vertex.Point),
+)
+print(rounded(shared.Point(FreeCAD.Vector(4.0, 5.0, 6.0)).toShape().Point))
+
 # The rest of the shared `Shape` surface is one verb per member: producers answer a
 # new handle, reads answer the value the verb reports. `Orientation` and the
 # tolerance band queries are values, not handles.
@@ -375,6 +387,17 @@ print(wires.ShapeType, len(wires.Wires))
 axis_edge = shared.makeLine([0.0, 5.0, 0.0], [10.0, 5.0, 0.0])
 revolved = axis_edge.revolve([0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
 print(revolved.ShapeType, revolved.isValid())
+
+# A profile on its own axis has no sweep. OCCT aborts the process for it, so the seam
+# refuses it as a typed domain error before the kernel call.
+try:
+    shared.makeLine([0.0, 0.0, 0.0], [10.0, 0.0, 0.0]).revolve(
+        [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]
+    )
+except ValueError:
+    print("degenerate revolve refused")
+else:
+    print("degenerate revolve built")
 scaled = box.scale(2.0)
 print(round(scaled.Volume, 3), round(box.Volume, 3))
 print(round(box.mirror([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]).Volume, 3))
@@ -382,3 +405,34 @@ print(round(box.mirror([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]).Volume, 3))
 # `subShapesOfType` lists an aggregate's members of a kind; a closed shell has no
 # free boundary edges.
 print(len(shared.Shell(box.Faces).shellFreeEdges()))
+
+# The non-mutating aliases share one implementation with `translate`/`rotate`/`scale`
+# and leave the source alone.
+alias_moved = box.translated(FreeCAD.Vector(0.0, 0.0, 5.0))
+print(round(alias_moved.BoundBox.ZMin, 3), round(box.BoundBox.ZMin, 3))
+alias_turned = box.rotated(
+    FreeCAD.Vector(0.0, 0.0, 0.0), FreeCAD.Vector(0.0, 0.0, 1.0), 90.0
+)
+print(round(alias_turned.Volume, 1), round(box.Volume, 1))
+alias_scaled = box.scaled(2.0)
+print(round(alias_scaled.Volume, 3))
+
+# `ArcOfCircle(p1, p2, p3)` is the three-point form: the circumcircle is solved here
+# and the range follows the ordering through the middle point.
+three = shared.ArcOfCircle([10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [-10.0, 0.0, 0.0])
+print(
+    three.TypeId,
+    rounded(three.Center),
+    round(three.Radius, 3),
+    rounded(three.Axis),
+    rounded(three.ParameterRange),
+)
+print(round(three.toShape().Length, 3))
+wrapping = shared.ArcOfCircle([10.0, 0.0, 0.0], [0.0, -10.0, 0.0], [0.0, 10.0, 0.0])
+print(rounded(wrapping.Axis), round(wrapping.toShape().Length, 3))
+try:
+    shared.ArcOfCircle([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0])
+except ValueError:
+    print("collinear arc refused")
+else:
+    print("collinear arc built")

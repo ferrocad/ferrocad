@@ -1,10 +1,14 @@
 # Operation failure: a typed, recoverable failure model for Part features
 
 Status: task spec (2026-11-01). Tracks
-[ferrocad/ferrocad#2](https://github.com/ferrocad/ferrocad/issues/2). Companion to
+[ferrocad/ferrocad#2](https://github.com/ferrocad/ferrocad/issues/2); its newest stage,
+**F6** (the degenerate-revolve abort), is the sub-issue
+[#40](https://github.com/ferrocad/ferrocad/issues/40). Companion to
 [`topology-selection.md`](../../developer/interaction/topology-selection.md) (the F0 seam)
 and [`visual-language.md`](../../developer/interaction/visual-language.md) §5 (the state
-model) and §7 (one token source).
+model) and §7 (one token source). `F1` landed 2026-11-01; `F2`–`F5` are open, and `F6`
+(filed 2026-12-01) is the first item here that is a crash rather than a misleading
+message.
 
 The premise is the project's standing bar: **with good UX the user should not have to be
 careful.** A fillet that fails today is reported as a sentence in the action toast, if at
@@ -192,6 +196,7 @@ in §6 before implementing `F3`.
 | **F3** | Fillet/chamfer reasons and recoveries: `NonPositiveValue`, `EmptySelection`, `EdgeNotOnShape`, `RadiusExceedsLocalCurvature`; `max_fillet_radius` for `ReduceRadius` | each bad input produces its reason and, where possible, a working `max`; `AdjustExistingFillet` is produced when the edge is already filleted |
 | **F4** | UI: `SESSION_HOLD(failure)`, `!` glyph, clickable recovery, report path for `Kernel` only | a test asserts a domain failure has no report affordance; a kernel failure does |
 | **F5** | `containers::store` parity (boolean/compound keep the last good shape and a typed failure) | a failed `Cut` keeps the previous body and reports `InvalidGeometry` |
+| **F6** ◐ | A kernel-abort guard at the seam: a degenerate input that OCCT aborts on is refused before the call (or the abort is caught), never presented as a host crash. The pre-check landed 2026-12-01 (`InvalidReason::DegenerateProfile`); the checked C++ wrapper for a case the sampling misses is still on the fork | a test revolves an edge lying on its own axis and gets `InvalidGeometry`, not a `SIGSEGV`; the process survives and an offset edge still revolves |
 
 `F1` and `F2` are cheap and unblock everything. `F3` is where the real domain work is:
 `RadiusExceedsLocalCurvature` and `AdjustExistingFillet` need kernel queries, not string
@@ -218,6 +223,53 @@ matching.
   `Build()`** (it is pre-rejected), so it classifies as `Invalid { EdgeNotOnShape }`.
   The kernel path is covered by a radius the kernel refuses (`NotDone`). Both are
   tested.
+
+## 5.2 What the shared API surface exposed (F6, filed 2026-12-01)
+
+The 2026-12-01 Part-surface round added `Shape.revolve` over the doorway's
+`makeRevolution` verb. The contract first revolved a line segment **lying on its own
+axis** (from `(0,0,0)` to `(10,0,0)`, about `X` through the origin). OCCT aborts the
+process instead of answering `NotDone`:
+
+- the verb reaches `OcctBackend::revolve`, which calls
+  `BRepPrimAPI_MakeRevol(edge, axis, angle, true)`;
+- the call never returns — the harness dies with `SIGSEGV` (signal 11), so no
+  `GeomError` is produced and `classify` is never reached;
+- an edge **offset** from the axis (say `(0,5,0)` → `(10,5,0)`) revolves correctly, so
+  the trigger is a degenerate sweep, not the verb.
+
+This is the `Kernel` class with the worst possible presentation: not a sentence the
+user misreads, but an interpreter/process crash. It belongs in `F6`
+([#40](https://github.com/ferrocad/ferrocad/issues/40)), not in the
+surface code, because the guard has to sit where every kernel call crosses the seam
+(and OCCT is not the only backend that can be handed degenerate input). F6 should:
+
+1. reject an axis-parallel/degenerate revolve before the kernel call, with an
+   `InvalidReason` the UI can steer from; and
+2. audit the other `BRepPrimAPI_*` calls (pipe, loft, thickness, offset) for the same
+   abort-instead-of-error shape, since `F6`'s acceptance is "the process survives",
+   not "this one verb is fixed".
+
+The surface itself is unaffected: `Shape.revolve` stays exposed, and `part_class.py`
+pins both the non-degenerate and the refused case on both engines.
+
+### 5.3 What landed for F6 (2026-12-01)
+
+- **`InvalidReason::DegenerateProfile`** in `ferrocad_geom`, with a Display form
+  ("the profile lies on the revolve axis") and an `invalid_reason` mapping in
+  `ferrocad_occt::error` for the pre-check's wording.
+- **`OcctBackend::revolve` pre-checks the swept radius** (`profile_leaves_axis`): it
+  tests the vertices, then samples each edge's bounded curve, and refuses an input whose
+  geometry never leaves the axis with `OcctError::InvalidInput` before
+  `BRepPrimAPI_MakeRevol` is called. Sampling the edges matters: an arc whose endpoints
+  sit on the axis still leaves it in between, and must revolve.
+- **Two regression tests in `ferrocad_occt`**: the on-axis edge is refused and classifies
+  as `DegenerateProfile`; an offset edge still revolves into one face.
+- **The cross-engine contract gains the refusal**: `part_class.py` prints
+  `degenerate revolve refused`, so both CPython and RustPython pin the typed error.
+
+Still open under F6: the checked C++ wrapper for a degenerate case the sampling misses,
+and the `BRepPrimAPI_*` sweep (pipe/loft/thickness/offset) recorded in #2.
 
 ---
 

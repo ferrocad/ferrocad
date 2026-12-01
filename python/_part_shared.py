@@ -29,6 +29,9 @@ import Part
 #: One turn, for the closed curve kinds that carry no explicit range.
 _TAU = math.tau
 
+#: The linear tolerance, matching ``ferrocad_curves::TOLERANCE``.
+_TOLERANCE = 1e-7
+
 __all__ = [
     "Shape",
     "Vertex",
@@ -42,6 +45,7 @@ __all__ = [
     "Surface",
     "Curve",
     "GeometryCurve",
+    "Point",
     "LineSegment",
     "Circle",
     "ArcOfCircle",
@@ -93,6 +97,7 @@ def install(module):
         "Surface",
         "Curve",
         "GeometryCurve",
+        "Point",
         "LineSegment",
         "Circle",
         "ArcOfCircle",
@@ -202,6 +207,115 @@ def _vector(value):
         raise TypeError(
             "expected a Vector or a 3-sequence, not %r" % (value,)
         ) from None
+
+
+def _point3(x, y, z):
+    """A point as three floats from a `Vector`, a 3-sequence or three numbers.
+
+    `Part.Point(x, y, z)` and `Part.Point(vector)` are both upstream forms; the
+    defaults make the bare `Part.Point()` an origin.
+    """
+    try:
+        return (float(x.x), float(x.y), float(x.z))
+    except AttributeError:
+        pass
+    try:
+        return (float(x), float(y), float(z))
+    except (TypeError, ValueError):
+        pass
+    try:
+        first, second, third = x
+        return (float(first), float(second), float(third))
+    except (TypeError, ValueError):
+        raise TypeError(
+            "expected a point as (x, y, z) or a Vector, not %r" % (x,)
+        ) from None
+
+
+def _sub(a, b):
+    """`a - b` for two three-component vectors."""
+    return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+
+
+def _add(a, b):
+    """`a + b` for two three-component vectors."""
+    return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+
+
+def _scale(a, factor):
+    """`a * factor` for a three-component vector."""
+    return [a[0] * factor, a[1] * factor, a[2] * factor]
+
+
+def _dot(a, b):
+    """The dot product of two three-component vectors."""
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a, b):
+    """The cross product of two three-component vectors."""
+    return [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+
+
+def _length(a):
+    """The length of a three-component vector."""
+    return math.sqrt(_dot(a, a))
+
+
+def _arc_through_points(p1, p2, p3):
+    """The arc descriptor through three points, as the desktop solves it.
+
+    The circumcentre is ``p1 + (|a|² (b × n) + |b|² (n × a)) / (2 |n|²)`` with
+    ``a = p2 - p1``, ``b = p3 - p1`` and ``n = a × b``. The parameter range follows
+    the ordering that passes through `p2`, so a clockwise triple answers a negative
+    sweep rather than the complementary arc.
+    """
+    p1, p2, p3 = _vector(p1), _vector(p2), _vector(p3)
+    a = _sub(p2, p1)
+    b = _sub(p3, p1)
+    normal = _cross(a, b)
+    normal_length = _length(normal)
+    if normal_length <= _TOLERANCE:
+        raise ValueError(
+            "Part.ArcOfCircle needs three non-collinear, distinct points"
+        )
+    offset = _scale(
+        _add(
+            _scale(_cross(b, normal), _dot(a, a)),
+            _scale(_cross(normal, a), _dot(b, b)),
+        ),
+        1.0 / (2.0 * normal_length * normal_length),
+    )
+    center = _add(p1, offset)
+    x_axis = _sub(p1, center)
+    radius = _length(x_axis)
+    if radius <= _TOLERANCE:
+        raise ValueError("Part.ArcOfCircle needs three distinct points")
+    normal_unit = _scale(normal, 1.0 / normal_length)
+    x_unit = _scale(x_axis, 1.0 / radius)
+    y_axis = _cross(normal_unit, x_unit)
+
+    def angle(point):
+        offset = _sub(point, center)
+        return math.atan2(_dot(offset, y_axis), _dot(offset, x_unit))
+
+    first = angle(p1)
+    through = (angle(p2) - first) % _TAU
+    end = (angle(p3) - first) % _TAU
+    last = first + end if through < end else first + end - _TAU
+    return {
+        "type": "Part::GeomArcOfCircle",
+        "center": center,
+        "normal": normal_unit,
+        "xAxis": x_unit,
+        "radius": radius,
+        "first": first,
+        "last": last,
+    }
 
 
 def _placement(value):
@@ -320,6 +434,18 @@ class Shape:
     def CenterOfMass(self):
         """The centre of mass (`massProperties`) as ``FreeCAD.Vector``."""
         return _facade().Vector(*self._mass()["centerOfMass"])
+
+    @property
+    def Point(self):
+        """A vertex's point, as ``FreeCAD.Vector`` (`vertexPoint`).
+
+        Upstream has this on `Part.Vertex`; a shared shape is one class, so it is a
+        property that names the refusal for anything that is not a vertex.
+        """
+        point = _call(call="vertexPoint", shape=self._handle)["point"]
+        if point is None:
+            raise ValueError("only a vertex has a point")
+        return _facade().Vector(*point)
 
     @property
     def BoundBox(self):
@@ -492,6 +618,10 @@ class Shape:
             )["shape"]
         )
 
+    def translated(self, vector):
+        """A copy moved by ``vector`` (`translate`), leaving this shape alone."""
+        return self.translate(vector)
+
     def rotate(self, center, axis, angle):
         """Rotate ``angle`` degrees about ``axis`` through ``center`` (`rotate`).
 
@@ -506,6 +636,14 @@ class Shape:
             "center": _vector(center),
         }
         return _shape_from_handle(_call(**request)["shape"])
+
+    def rotated(self, center, axis, angle):
+        """A copy rotated about the axis (`rotate`), leaving this shape alone.
+
+        Upstream's non-mutating name; it shares the one implementation with
+        `rotate`.
+        """
+        return self.rotate(center, axis, angle)
 
     def tessellate(self, tolerance=0.5, angular=None):
         """Mesh the shape (`tessellate`) as ``(positions, facets)``.
@@ -856,6 +994,10 @@ class Shape:
             request["center"] = _vector(center)
         return _shape_from_handle(_call(**request)["shape"])
 
+    def scaled(self, factor, center=None):
+        """A copy scaled by `factor` (`scale`), leaving this shape alone."""
+        return self.scale(factor, center)
+
 
 class Surface:
     """A face's backing surface, over the ``surface`` payload.
@@ -1097,6 +1239,25 @@ _ARC_OF = {
 }
 
 
+class Point:
+    """A 3-D point (`Part.Point`), whose `toShape()` is a `Vertex`.
+
+    Upstream's `Part.Point` is a geometry value, not a shape: it carries the
+    coordinates and builds the topological vertex on demand, through the same
+    `makeVertex` verb `Part.Vertex` uses.
+    """
+
+    def __init__(self, x=0.0, y=0.0, z=0.0):
+        self.X, self.Y, self.Z = _point3(x, y, z)
+
+    def __repr__(self):
+        return "<Point object>"
+
+    def toShape(self):
+        """The `Vertex` at this point (`makeVertex`)."""
+        return Vertex([self.X, self.Y, self.Z])
+
+
 class GeometryCurve(Curve):
     """A standalone analytic curve (upstream's `Part.GeometryCurve`).
 
@@ -1192,15 +1353,27 @@ class Circle(GeometryCurve):
 
 
 class ArcOfCircle(GeometryCurve):
-    """The arc of a `Circle` between two angles (`Part.ArcOfCircle`).
+    """A circular arc (`Part.ArcOfCircle`), from a circle or three points.
 
-    Upstream's three-point form needs a circumscribed circle the doorway does not
-    build yet; this is the `(circle, first, last)` form Draft's `orientEdge` uses.
+    Two forms, as the desktop accepts: `(circle, first, last)` is the arc of an
+    existing `Circle` between two angles (Draft's `orientEdge` path), and
+    `(p1, p2, p3)` solves the circumcircle itself. The three-point form follows the
+    ordering through `p2`, so both the sweep direction and the plane normal come from
+    the points.
     """
 
-    def __init__(self, circle, first, last):
+    def __init__(self, circle, first=None, last=None):
         if not isinstance(circle, Circle):
-            raise TypeError("Part.ArcOfCircle expects (Part.Circle, first, last)")
+            if first is None or last is None:
+                raise TypeError(
+                    "Part.ArcOfCircle expects (Part.Circle, first, last) or three points"
+                )
+            GeometryCurve.__init__(self, _arc_through_points(circle, first, last))
+            return
+        if first is None or last is None:
+            raise TypeError(
+                "Part.ArcOfCircle(circle, first, last) needs both angles"
+            )
         descriptor = dict(circle._curve)
         descriptor["type"] = "Part::GeomArcOfCircle"
         descriptor["first"] = float(first)

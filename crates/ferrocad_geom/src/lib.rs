@@ -879,6 +879,9 @@ pub enum InvalidReason {
     /// An element reference did not resolve to the kind of sub-shape the
     /// operation needs.
     UnresolvableElement,
+    /// The profile has no extent around the axis it is revolved about, so the
+    /// sweep would be empty (a curve lying on its own revolution axis).
+    DegenerateProfile,
     /// An input this backend rejected that has no more specific variant yet. The
     /// original diagnostic text is kept so it is not lost.
     Other(String),
@@ -892,6 +895,7 @@ impl fmt::Display for InvalidReason {
             InvalidReason::NullShape => write!(f, "a shape is empty"),
             InvalidReason::EdgeNotOnShape => write!(f, "the edge is not part of the shape"),
             InvalidReason::UnresolvableElement => write!(f, "an element could not be resolved"),
+            InvalidReason::DegenerateProfile => write!(f, "the profile lies on the revolve axis"),
             InvalidReason::Other(what) => write!(f, "{what}"),
         }
     }

@@ -57,6 +57,8 @@ empty spline refused
 5.0 12.566
 [-4.0, 4.0]
 infinite line refused
+True True Vertex [1.0, 2.0, 3.0]
+[4.0, 5.0, 6.0]
 Forward 0.0
 30 0
 Wire 0.0
@@ -70,6 +72,14 @@ Face 100.0
 Shell
 Wire 1
 Face True
+degenerate revolve refused
 96000.0 12000.0
 12000.0
 0
+5.0 0.0
+12000.0 12000.0
+96000.0
+Part::GeomArcOfCircle [0.0, 0.0, 0.0] 10.0 [0.0, 0.0, 1.0] [0.0, 3.142]
+31.416
+[0.0, 0.0, -1.0] 47.124
+collinear arc refused

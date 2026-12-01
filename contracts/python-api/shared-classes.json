@@ -11,7 +11,7 @@
             {
               "decorators": [],
               "name": "__init__",
-              "signature": "(circle, first, last)"
+              "signature": "(circle, first=None, last=None)"
             }
           ],
           "name": "ArcOfCircle"
@@ -288,6 +288,22 @@
           "bases": [],
           "members": [
             {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(x=0.0, y=0.0, z=0.0)"
+            },
+            {
+              "decorators": [],
+              "name": "toShape",
+              "signature": "()"
+            }
+          ],
+          "name": "Point"
+        },
+        {
+          "bases": [],
+          "members": [
+            {
               "decorators": [
                 "property"
               ],
@@ -370,6 +386,13 @@
               ],
               "name": "Placement",
               "signature": "(value)"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "Point",
+              "signature": "()"
             },
             {
               "decorators": [
@@ -614,7 +637,17 @@
             },
             {
               "decorators": [],
+              "name": "rotated",
+              "signature": "(center, axis, angle)"
+            },
+            {
+              "decorators": [],
               "name": "scale",
+              "signature": "(factor, center=None)"
+            },
+            {
+              "decorators": [],
+              "name": "scaled",
               "signature": "(factor, center=None)"
             },
             {
@@ -665,6 +698,11 @@
             {
               "decorators": [],
               "name": "translate",
+              "signature": "(vector)"
+            },
+            {
+              "decorators": [],
+              "name": "translated",
               "signature": "(vector)"
             },
             {

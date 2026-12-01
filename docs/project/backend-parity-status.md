@@ -46,7 +46,7 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 | **Undo / transactions** | Grouped `openTransaction` / `commitTransaction` / `abortTransaction`; `undo`/`redo`; undo names | Grouped `openTransaction` / `commitTransaction` / `abortTransaction` over the same core stack; `undo`/`redo`; one undo step per group | 1 undo step per write | 1 undo step per write |
 | **DAG & object helpers** | `InList`, `OutList`, `touch`, `purgeTouched`, `ActiveObject` | `InList`/`OutList` (`links`), `touch()`/`purgeTouched()`; `ActiveObject` is host selection state (`None`) | Not exposed | Not exposed |
 | **Custom recompute (`FeaturePython`)** | Full (`proxy.execute(obj)`) | Full (`proxy.execute(obj)` via `_recompute` hook) | `onRecompute(names)` between doorway passes (`Part::FeaturePython` is a registered script feature; bounded at 64, like the Python halves) | `ferrocad_on_recompute(names)` in the same loop |
-| **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show`, the geometry value classes (`Point`, `LineSegment`, `Circle`, `ArcOfCircle` incl. the three-point form, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`) with `toShape()`, and a `Shape` wrapper for every producer/read verb (`toNurbs`, `sewShape`, `makeWires`, `makeLoft`, `revolve`, `scale`, `mirror`, tolerances, sampling) | `ferrocad.Part.*` (generated: every `part` verb, handles as `{$:"shape",id}`) | Same doorway; no Wasm `Part` SDK yet |
+| **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show`, the geometry value classes (`Point`, `LineSegment`, `Circle`, `ArcOfCircle` incl. the three-point form, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`, `Plane`, `Cylinder`, `Sphere`) with `toShape()`, and a `Shape` wrapper for every producer/read verb (`toNurbs`, `sewShape`, `makeWires`, `makeLoft`, `revolve`, `scale`, `mirror`, tolerances, sampling) | `ferrocad.Part.*` (generated: every `part` verb, handles as `{$:"shape",id}`) | Same doorway; no Wasm `Part` SDK yet |
 | **Fast display tessellation** | `Shape.mesh(binary=True)` + `Part._mesh_binary` (memoised `TessellationCache`) | Same `Part._mesh_binary` over `TessellationCache` | `stageMeshes` / `overlay()` JSON | `stage_meshes` JSON |
 | **`Mesh` & `MeshPart`** | Full mutable `Mesh` (`decimate`, `harmonizeNormals`, segments, I/O) + `MeshPart` | `_mesh_shared`: construction (incl. `(points, facets)`), queries, copy-on-write mutators (`decimate`, `harmonizeNormals`, dedup, `fixDegenerations`), `Placement`, segments, validity flags, `obj.Mesh` handles, `MeshPart.meshFromShape` (shared weld) | `ferrocad.Mesh.*` (generated: every `mesh` verb); `MeshPart.meshFromShape` is the shared Python helper | Same doorway |
 | **View state (`ViewObject`)** | Native `ViewObject` + `python/FreeCAD/_view_style.py` | Native `PyViewObject` owned by `_shared` via weakref + property forwarding (`box.Visibility = False`) + `_view_style.py` | Not exposed as object API | Not exposed |
@@ -144,14 +144,15 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
   Pinned by `contracts/python-api/mesh_class.py` on both engines.
 - **`Part` geometry value classes** — done: `Point`, `LineSegment`, `Circle`,
   `ArcOfCircle` (including the three-point `(p1, p2, p3)` form), `Ellipse`,
-  `ArcOfEllipse` and `BSplineCurve`, each with `toShape()`, plus
-  `makeLine`/`makeCircle`/`makeEllipse`, the module-level `makeFace`/`makeShell`/
+  `ArcOfEllipse`, `BSplineCurve`, and the elementary surfaces `Plane`, `Cylinder`,
+  `Sphere` (whose `toShape(u1, u2, v1, v2)` uses `makeFaceOnBand`), each with `toShape()`,
+  plus `makeLine`/`makeCircle`/`makeEllipse`, the module-level `makeFace`/`makeShell`/
   `makeSolid`, and a `copy()` on every geometry value. They describe a curve with the
   object the `curve` read answers, and the doorway's one new `makeEdge` verb builds the
   edge, so the read and the write are one shape. `Point` builds a `Vertex` through
   `makeVertex`, and a vertex reads it back as `Shape.Point`. The contract pins real
-  `FreeCAD.Vector` answers, trimming, the three-point circumcircle, and the
-  unbounded-line refusal.
+  `FreeCAD.Vector` answers, trimming, the three-point circumcircle, the surface areas,
+  and the unbounded-line refusal.
 - **`Part` shape surface** — done: the shared `Shape` now wraps every remaining verb
 - **`Part` shape surface** — done: the shared `Shape` now wraps every remaining verb
   one-for-one — `toNurbs`, `sewShape`, `makeWires`, `connectEdgesToWires`,
@@ -160,10 +161,9 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
   `splitEdge`, `outerWire`, `shellFreeEdges`, `subShapesOfType`, `isSeam`,
   `isPartner` — plus module-level `makeLoft`, `makeRuledSurface`, `makeFilledFace`,
   `makeShellFromWires`. Pinned on both engines by `part_class.py`.
-- **`Part` remaining long tail**: elementary
-  surface constructors (`Part.Plane`, `Part.Cylinder`, `Part.Sphere`), `makeLoft` /
-  `makeSweep` wrappers, STEP/IGES/BREP I/O (needs a filesystem the browser lacks), and
-  full `ElementMap` queries. Pull each in when a browser or JS workbench needs it.
+- **`Part` remaining long tail**: `makeSweep` wrappers, STEP/IGES/BREP I/O (needs a
+  filesystem the browser lacks), and full `ElementMap` queries. Pull each in when a
+  browser or JS workbench needs it.
 
 ### C. Cross-language gaps (JS & Wasm) — closed
 

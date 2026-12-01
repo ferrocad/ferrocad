@@ -194,6 +194,19 @@
         },
         {
           "bases": [
+            "GeometrySurface"
+          ],
+          "members": [
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(radius=1.0, center=None, axis=None)"
+            }
+          ],
+          "name": "Cylinder"
+        },
+        {
+          "bases": [
             "Shape"
           ],
           "members": [
@@ -277,6 +290,27 @@
           "name": "GeometryCurve"
         },
         {
+          "bases": [],
+          "members": [
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(surface)"
+            },
+            {
+              "decorators": [],
+              "name": "copy",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "toShape",
+              "signature": "(u1, u2, v1, v2)"
+            }
+          ],
+          "name": "GeometrySurface"
+        },
+        {
           "bases": [
             "GeometryCurve"
           ],
@@ -288,6 +322,19 @@
             }
           ],
           "name": "LineSegment"
+        },
+        {
+          "bases": [
+            "GeometrySurface"
+          ],
+          "members": [
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(origin=None, normal=None)"
+            }
+          ],
+          "name": "Plane"
         },
         {
           "bases": [],
@@ -753,6 +800,19 @@
             }
           ],
           "name": "Solid"
+        },
+        {
+          "bases": [
+            "GeometrySurface"
+          ],
+          "members": [
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(radius=1.0, center=None, axis=None)"
+            }
+          ],
+          "name": "Sphere"
         },
         {
           "bases": [],

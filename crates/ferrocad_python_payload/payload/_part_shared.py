@@ -45,6 +45,10 @@ __all__ = [
     "Surface",
     "Curve",
     "GeometryCurve",
+    "GeometrySurface",
+    "Plane",
+    "Cylinder",
+    "Sphere",
     "Point",
     "LineSegment",
     "Circle",
@@ -100,6 +104,10 @@ def install(module):
         "Surface",
         "Curve",
         "GeometryCurve",
+        "GeometrySurface",
+        "Plane",
+        "Cylinder",
+        "Sphere",
         "Point",
         "LineSegment",
         "Circle",
@@ -270,6 +278,26 @@ def _cross(a, b):
 def _length(a):
     """The length of a three-component vector."""
     return math.sqrt(_dot(a, a))
+
+
+def _unit(a):
+    """`a` normalised, refusing a zero-length vector."""
+    length = _length(a)
+    if length <= _TOLERANCE:
+        raise ValueError("a direction cannot be zero-length")
+    return _scale(a, 1.0 / length)
+
+
+def _perpendicular(normal):
+    """A unit vector perpendicular to the unit vector `normal`.
+
+    Picks the coordinate axis least aligned with `normal` and removes its projection,
+    so the result is stable for every normal (the frame `Part.Plane`/`Cylinder`/
+    `Sphere` describe their `u = 0` direction with).
+    """
+    candidates = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0])
+    candidate = min(candidates, key=lambda axis: abs(_dot(axis, normal)))
+    return _unit(_sub(candidate, _scale(normal, _dot(normal, candidate))))
 
 
 def _arc_through_points(p1, p2, p3):
@@ -1501,6 +1529,99 @@ class BSplineCurve(GeometryCurve):
             )["shape"]
         raise ValueError(
             "an empty Part.BSplineCurve has no shape; call interpolate() or buildFromPoles()"
+        )
+
+
+class GeometrySurface:
+    """A standalone elementary surface (`Part.GeometrySurface`).
+
+    `toShape(u1, u2, v1, v2)` builds the face over a parameter rectangle with the
+    doorway's `makeFaceOnBand`; the rectangle is required because a plane, cylinder
+    and sphere are all unbounded.
+    """
+
+    def __init__(self, surface):
+        self._surface = surface
+
+    def __repr__(self):
+        return "<%s object>" % type(self).__name__
+
+    def toShape(self, u1, u2, v1, v2):
+        """The face over `[u1, u2] × [v1, v2]` (`makeFaceOnBand`)."""
+        return _shape_from_handle(
+            _call(
+                call="makeFaceOnBand",
+                surface=self._surface,
+                u1=float(u1),
+                u2=float(u2),
+                v1=float(v1),
+                v2=float(v2),
+            )["shape"]
+        )
+
+    def copy(self):
+        """An independent copy (`Geometry.copy`)."""
+        clone = type(self).__new__(type(self))
+        clone._surface = dict(self._surface)
+        return clone
+
+
+class Plane(GeometrySurface):
+    """An infinite plane (`Part.Plane`) through `origin` with `normal`."""
+
+    def __init__(self, origin=None, normal=None):
+        origin = (0.0, 0.0, 0.0) if origin is None else origin
+        normal = (0.0, 0.0, 1.0) if normal is None else normal
+        direction = _unit(_vector(normal))
+        x_dir = _perpendicular(direction)
+        y_dir = _cross(direction, x_dir)
+        GeometrySurface.__init__(
+            self,
+            {
+                "type": "plane",
+                "origin": _vector(origin),
+                "normal": direction,
+                "xDir": x_dir,
+                "yDir": y_dir,
+            },
+        )
+
+
+class Cylinder(GeometrySurface):
+    """An infinite cylindrical surface (`Part.Cylinder`), not `makeCylinder`."""
+
+    def __init__(self, radius=1.0, center=None, axis=None):
+        center = (0.0, 0.0, 0.0) if center is None else center
+        direction = _unit(_vector((0.0, 0.0, 1.0) if axis is None else axis))
+        GeometrySurface.__init__(
+            self,
+            {
+                "type": "cylinder",
+                "origin": _vector(center),
+                "axis": direction,
+                "xDir": _perpendicular(direction),
+                "radius": float(radius),
+                "direct": True,
+            },
+        )
+
+
+class Sphere(GeometrySurface):
+    """A spherical surface (`Part.Sphere`), not `makeSphere`."""
+
+    def __init__(self, radius=1.0, center=None, axis=None):
+        center = (0.0, 0.0, 0.0) if center is None else center
+        direction = _unit(_vector((0.0, 0.0, 1.0) if axis is None else axis))
+        GeometrySurface.__init__(
+            self,
+            {
+                "type": "sphere",
+                "center": _vector(center),
+                "axis": direction,
+                "xDir": _perpendicular(direction),
+                "radius": float(radius),
+                "direct": True,
+            },
         )
 
 

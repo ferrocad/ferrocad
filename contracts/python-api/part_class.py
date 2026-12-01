@@ -448,3 +448,22 @@ print(
         shared.LineSegment([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]).copy(), shared.LineSegment
     )
 )
+
+# The elementary surfaces describe themselves and build the face over a parameter
+# rectangle (`makeFaceOnBand`), the same verb the desktop classes call.
+plane = shared.Plane([0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+plane_face = plane.toShape(-5.0, 5.0, -5.0, 5.0)
+print(
+    isinstance(plane, shared.GeometrySurface),
+    plane_face.ShapeType,
+    round(plane_face.Area, 3),
+)
+cylinder_surface = shared.Cylinder(10.0, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+wall = cylinder_surface.toShape(0.0, 6.283185307179586, 0.0, 20.0)
+print(wall.ShapeType, round(wall.Area, 1))
+sphere_surface = shared.Sphere(10.0)
+patch = sphere_surface.toShape(
+    0.0, 6.283185307179586, -1.5707963267948966, 1.5707963267948966
+)
+print(patch.ShapeType, patch.isValid(), round(patch.Area, 1))
+print(isinstance(plane.copy(), shared.Plane))

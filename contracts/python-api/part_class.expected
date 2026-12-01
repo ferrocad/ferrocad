@@ -85,3 +85,7 @@ Part::GeomArcOfCircle [0.0, 0.0, 0.0] 10.0 [0.0, 0.0, 1.0] [0.0, 3.142]
 collinear arc refused
 Face Shell Solid
 True
+True Face 100.0
+Face 1256.6
+Face True 1256.6
+True

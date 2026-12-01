@@ -231,7 +231,7 @@ Measured 2026-12-01.
 | Signature manifest | 1, generated index | `contracts/python-api-manifest.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
 | Write policy | 1 | `namespace::is_write` |
-| Python `Part` | **2** — browser 43 methods / 1,344 lines; desktop 131 / 4,912 | `native_shapes.rs`, `ferrocad_part_py/src/lib.rs` |
+| Python `Part` | **2** — browser 43 methods / 1,344 lines; desktop 129 / 4,912 | `native_shapes.rs`, `ferrocad_part_py/src/lib.rs` |
 | Python `Document`/`DocumentObject` | **2** — a shared source not yet handed out, plus the native pair | `FreeCAD._shared` (item 9), `native.rs` (item 11) |
 
 What the doorway already covers:
@@ -242,7 +242,7 @@ What the doorway already covers:
   `StartPoint`/`EndPoint` from `curve`, `isSolid` from `shapeType`, and
   `value`/`ParameterRange` from the evaluation verbs. The browser class can therefore move
   to shared Python with **no new verb**.
-- **Desktop `Part.Shape`: 131 methods**, of which 34 are verb-shaped. The rest is the
+- **Desktop `Part.Shape`: 129 methods**, of which 35 are verb-shaped. The rest is the
   declared superset that stays typed (`exportBrep`, `ElementMap`, `mesh`, `makeFillet`, …).
 - The seam still has headroom — about 68 of `GeometryBackend`'s 113 methods are named by
   the part crate — but that is no longer what blocks adoption.

@@ -152,6 +152,36 @@
       "args": [
         {
           "default": null,
+          "kind": "array",
+          "name": "edges",
+          "required": true,
+          "summary": "edge handles to join"
+        }
+      ],
+      "name": "makeWire",
+      "result": "{shape}",
+      "summary": "Join edges into one wire and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "wires",
+          "required": true,
+          "summary": "boundary wire handles; the first is the outer boundary"
+        }
+      ],
+      "name": "makeFace",
+      "result": "{shape}",
+      "summary": "Build a face from boundary wires and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
           "kind": "handle",
           "name": "shape",
           "required": true,
@@ -321,6 +351,171 @@
       "name": "massProperties",
       "result": "{length, area, volume, centerOfMass}",
       "summary": "Measure a shape's length, area, volume and centre of mass.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "area",
+      "result": "{area}",
+      "summary": "Measure a shape's surface area.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "centerOfMass",
+      "result": "{centerOfMass: [x, y, z]}",
+      "summary": "Measure a shape's centre of mass.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "shapeType",
+      "result": "{shapeType: string}",
+      "summary": "Report a shape's topological kind (Solid, Face, …).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "isValid",
+      "result": "{valid: boolean}",
+      "summary": "Whether the kernel's validity checks pass for every sub-shape.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "isNull",
+      "result": "{null: boolean}",
+      "summary": "Whether the handle holds a null shape.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "faces",
+      "result": "{shapes: [handle]}",
+      "summary": "List a shape's faces as handles.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "edges",
+      "result": "{shapes: [handle]}",
+      "summary": "List a shape's edges as handles.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "vertexes",
+      "result": "{shapes: [handle]}",
+      "summary": "List a shape's vertices as handles.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "solids",
+      "result": "{shapes: [handle]}",
+      "summary": "List a shape's solids as handles.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "shells",
+      "result": "{shapes: [handle]}",
+      "summary": "List a shape's shells as handles.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "wires",
+      "result": "{shapes: [handle]}",
+      "summary": "List a shape's wires as handles.",
       "writes": false
     },
     {

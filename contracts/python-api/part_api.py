@@ -69,6 +69,24 @@ pair = call(call="makeCompound", shapes=[box, moved])["shape"]
 mass = call(call="massProperties", shape=pair)
 print(round(mass["volume"], 1), [round(value, 1) for value in mass["centerOfMass"]])
 
+# Reads are verbs too: type, validity, area and the element lists need no per-engine
+# code either.
+print(call(call="shapeType", shape=box)["shapeType"])
+print(call(call="isValid", shape=box)["valid"], call(call="isNull", shape=box)["null"])
+print(round(call(call="area", shape=box)["area"], 1))
+print([round(value, 1) for value in call(call="centerOfMass", shape=box)["centerOfMass"]])
+print(
+    len(call(call="faces", shape=box)["shapes"]),
+    len(call(call="edges", shape=box)["shapes"]),
+    len(call(call="vertexes", shape=box)["shapes"]),
+)
+
+# A wire and a face are built from handles a read verb handed back.
+face = call(call="makeFace", wires=[call(call="wires", shape=box)["shapes"][0]])["shape"]
+print(call(call="shapeType", shape=face)["shapeType"], call(call="isValid", shape=face)["valid"])
+wire2 = call(call="makeWire", edges=call(call="edges", shape=face)["shapes"])["shape"]
+print(call(call="shapeType", shape=wire2)["shapeType"])
+
 # A handle becomes a property value, and the property reads back the same handle: the
 # document stores a clone that keeps the shape's identity.
 import FreeCAD

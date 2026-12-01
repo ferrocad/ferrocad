@@ -138,7 +138,7 @@ identity and reads `null`, which is what it answered before handles existed.
   dump (`contracts/script-api/<ns>.json`) is stale, and another fails when the schema and
   the dispatch/handler name different verbs. `tools/script_api.py` writes
   `contracts/python-api-manifest.json`, `js/ferrocad/index.js` and `index.d.ts`; CI runs
-  its `--check` beside `api_docs.py --check`. Growing `"part"` from six verbs to fifteen
+  its `--check` beside `api_docs.py --check`. Growing `"part"` from six verbs to twenty-eight
   needed no change to the generator: the JS facade and the manifest gained the new verbs
   on the next run, and a test in `ferrocad_part` asserts a generated facade covers every
   described verb.

@@ -66,6 +66,12 @@ export const Part = {
   makeCompound(shapes) {
     return call("part", "makeCompound", { shapes });
   },
+  makeWire(edges) {
+    return call("part", "makeWire", { edges });
+  },
+  makeFace(wires) {
+    return call("part", "makeFace", { wires });
+  },
   cut(shape, tool, tolerance) {
     return call("part", "cut", { shape, tool, tolerance });
   },
@@ -86,6 +92,39 @@ export const Part = {
   },
   massProperties(shape) {
     return call("part", "massProperties", { shape });
+  },
+  area(shape) {
+    return call("part", "area", { shape });
+  },
+  centerOfMass(shape) {
+    return call("part", "centerOfMass", { shape });
+  },
+  shapeType(shape) {
+    return call("part", "shapeType", { shape });
+  },
+  isValid(shape) {
+    return call("part", "isValid", { shape });
+  },
+  isNull(shape) {
+    return call("part", "isNull", { shape });
+  },
+  faces(shape) {
+    return call("part", "faces", { shape });
+  },
+  edges(shape) {
+    return call("part", "edges", { shape });
+  },
+  vertexes(shape) {
+    return call("part", "vertexes", { shape });
+  },
+  solids(shape) {
+    return call("part", "solids", { shape });
+  },
+  shells(shape) {
+    return call("part", "shells", { shape });
+  },
+  wires(shape) {
+    return call("part", "wires", { shape });
   },
   boundBox(shape) {
     return call("part", "boundBox", { shape });

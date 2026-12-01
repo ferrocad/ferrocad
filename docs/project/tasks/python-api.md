@@ -151,11 +151,13 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   (§2.3–2.5), the document doorway with `call`/`dispatch` and a document selector, the
   geometry doorway with the shape-handle registry, and `obj.Shape = shape` (items 1, 2,
   7);
-- the geometry doorway grown beyond the box/cylinder subset: `makeSphere`,
-  `makeCone`, `makeCompound`, `cut`/`fuse`/`common`, `translate`/`rotate` and
-  `massProperties` (items 3–5, partly). Each is one verb in `ferrocad_part::geometry`
-  and one descriptor in its schema, so the generated JS facade and the manifest gained
-  them with no per-language code, and `part_api.py` exercises them on both engines;
+- the geometry doorway grown well beyond the box/cylinder subset: `makeSphere`,
+  `makeCone`, `makeCompound`, `makeWire`, `makeFace`, `cut`/`fuse`/`common`,
+  `translate`/`rotate`, `massProperties`/`area`/`centerOfMass`, `shapeType`/`isValid`/
+  `isNull`, and the `faces`/`edges`/`vertexes`/`solids`/`shells`/`wires` element lists
+  (items 3–5, partly). Each is one verb in `ferrocad_part::geometry` and one descriptor
+  in its schema, so the generated JS facade and the manifest gained them with no
+  per-language code, and `part_api.py` exercises them on both engines;
 - the first shared class, `FreeCAD._shared` (§2.6);
 - the signature manifest (item 12), generated from the doorway schema by
   `tools/script_api.py` and checked in CI. The schema and generation are the doorway's
@@ -184,9 +186,10 @@ the table below is the Python surface only.
 | 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | missing | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
 | 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json` |
 
-Three items are partial. Item 3 has `makeSphere`/`makeCone`/`makeCompound`;
-`makePolygon`, `Wire` and `Face` remain. Item 4 has `massProperties` (area, volume and
-centre of mass); `ShapeType` and the element lists remain. Item 5 has
+Three items are partial. Item 3 has `makeSphere`/`makeCone`/`makeCompound` and the
+`makeWire`/`makeFace` constructors; `makePolygon` remains. Item 4 has `area`,
+`centerOfMass`, `shapeType`, `isValid`, `isNull` and the `faces`/`edges`/`vertexes`/
+`solids`/`shells`/`wires` element lists; `Surface` and `Curve` remain. Item 5 has
 `cut`/`fuse`/`common` and `translate`/`rotate`; reading and writing `Shape.Placement`
 remains.
 

@@ -51,6 +51,10 @@ export declare const Part: {
   makeCone(radius1: number, radius2: number, height: number, base?: number[], direction?: number[]): Response;
   /** Join shapes into one compound and park it. */
   makeCompound(shapes: unknown[]): Response;
+  /** Join edges into one wire and park it. */
+  makeWire(edges: unknown[]): Response;
+  /** Build a face from boundary wires and park it. */
+  makeFace(wires: unknown[]): Response;
   /** Remove one shape from another and park the result. */
   cut(shape: ShapeHandle, tool: ShapeHandle, tolerance?: number): Response;
   /** Union two shapes and park the result. */
@@ -65,6 +69,28 @@ export declare const Part: {
   volume(shape: ShapeHandle): Response;
   /** Measure a shape's length, area, volume and centre of mass. */
   massProperties(shape: ShapeHandle): Response;
+  /** Measure a shape's surface area. */
+  area(shape: ShapeHandle): Response;
+  /** Measure a shape's centre of mass. */
+  centerOfMass(shape: ShapeHandle): Response;
+  /** Report a shape's topological kind (Solid, Face, …). */
+  shapeType(shape: ShapeHandle): Response;
+  /** Whether the kernel's validity checks pass for every sub-shape. */
+  isValid(shape: ShapeHandle): Response;
+  /** Whether the handle holds a null shape. */
+  isNull(shape: ShapeHandle): Response;
+  /** List a shape's faces as handles. */
+  faces(shape: ShapeHandle): Response;
+  /** List a shape's edges as handles. */
+  edges(shape: ShapeHandle): Response;
+  /** List a shape's vertices as handles. */
+  vertexes(shape: ShapeHandle): Response;
+  /** List a shape's solids as handles. */
+  solids(shape: ShapeHandle): Response;
+  /** List a shape's shells as handles. */
+  shells(shape: ShapeHandle): Response;
+  /** List a shape's wires as handles. */
+  wires(shape: ShapeHandle): Response;
   /** Measure a shape's axis-aligned bounds. */
   boundBox(shape: ShapeHandle): Response;
   /** Count a shape's triangles, segments and points. */

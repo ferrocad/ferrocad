@@ -11,7 +11,9 @@
 
 use ferrocad_core::{ExtensionValue, shapes};
 use ferrocad_doc_api::namespace::{NamespaceHandler, Verb};
-use ferrocad_geom::{GeomError, GeometryBackend, OpResult, Shape, TessellationOptions};
+use ferrocad_geom::{
+    ElementKind, GeomError, GeometryBackend, OpResult, Shape, TessellationOptions,
+};
 use ferrocad_types::{Placement, Rotation, Vector3};
 use serde_json::{Value, json};
 
@@ -25,7 +27,7 @@ pub struct Geometry;
 ///
 /// `release` drops a handle; it does not touch a document. A read-only host may serve
 /// all of them, and the registry's size is a host policy, not a sandbox rule.
-const VERBS: [Verb; 15] = [
+const VERBS: [Verb; 28] = [
     Verb {
         name: "makeBox",
         writes: false,
@@ -44,6 +46,14 @@ const VERBS: [Verb; 15] = [
     },
     Verb {
         name: "makeCompound",
+        writes: false,
+    },
+    Verb {
+        name: "makeWire",
+        writes: false,
+    },
+    Verb {
+        name: "makeFace",
         writes: false,
     },
     Verb {
@@ -72,6 +82,50 @@ const VERBS: [Verb; 15] = [
     },
     Verb {
         name: "massProperties",
+        writes: false,
+    },
+    Verb {
+        name: "area",
+        writes: false,
+    },
+    Verb {
+        name: "centerOfMass",
+        writes: false,
+    },
+    Verb {
+        name: "shapeType",
+        writes: false,
+    },
+    Verb {
+        name: "isValid",
+        writes: false,
+    },
+    Verb {
+        name: "isNull",
+        writes: false,
+    },
+    Verb {
+        name: "faces",
+        writes: false,
+    },
+    Verb {
+        name: "edges",
+        writes: false,
+    },
+    Verb {
+        name: "vertexes",
+        writes: false,
+    },
+    Verb {
+        name: "solids",
+        writes: false,
+    },
+    Verb {
+        name: "shells",
+        writes: false,
+    },
+    Verb {
+        name: "wires",
         writes: false,
     },
     Verb {
@@ -131,6 +185,8 @@ pub fn dispatch(request: &Value) -> Result<Value, String> {
         "makeSphere" => make_sphere(request),
         "makeCone" => make_cone(request),
         "makeCompound" => make_compound(request),
+        "makeWire" => make_wire(request),
+        "makeFace" => make_face(request),
         "cut" => boolean(request, Boolean::Cut),
         "fuse" => boolean(request, Boolean::Fuse),
         "common" => boolean(request, Boolean::Common),
@@ -138,13 +194,25 @@ pub fn dispatch(request: &Value) -> Result<Value, String> {
         "rotate" => rotate(request),
         "volume" => volume(request),
         "massProperties" => mass_properties(request),
+        "area" => area(request),
+        "centerOfMass" => center_of_mass(request),
+        "shapeType" => shape_type(request),
+        "isValid" => is_valid(request),
+        "isNull" => is_null(request),
+        "faces" => element_list(request, ElementKind::Face),
+        "edges" => element_list(request, ElementKind::Edge),
+        "vertexes" => element_list(request, ElementKind::Vertex),
+        "solids" => element_list(request, ElementKind::Solid),
+        "shells" => element_list(request, ElementKind::Shell),
+        "wires" => element_list(request, ElementKind::Wire),
         "boundBox" => bound_box(request),
         "tessellate" => tessellate(request),
         "release" => release(request),
         other => Err(format!(
             "unknown call {other:?}; expected makeBox, makeCylinder, makeSphere, makeCone, \
-             makeCompound, cut, fuse, common, translate, rotate, volume, massProperties, \
-             boundBox, tessellate or release"
+             makeCompound, makeWire, makeFace, cut, fuse, common, translate, rotate, volume, \
+             massProperties, area, centerOfMass, shapeType, isValid, isNull, faces, edges, \
+             vertexes, solids, shells, wires, boundBox, tessellate or release"
         )),
     }
 }
@@ -222,6 +290,22 @@ fn make_compound(request: &Value) -> Result<Value, String> {
     let shape = backend()?
         .make_compound(&parts)
         .map_err(|error| format!("makeCompound failed: {error}"))?;
+    Ok(handle_of_shape(shape))
+}
+
+fn make_wire(request: &Value) -> Result<Value, String> {
+    let edges = shape_list(request, "edges")?;
+    let shape = backend()?
+        .make_wire(&edges)
+        .map_err(|error| format!("makeWire failed: {error}"))?;
+    Ok(handle_of_shape(shape))
+}
+
+fn make_face(request: &Value) -> Result<Value, String> {
+    let wires = shape_list(request, "wires")?;
+    let shape = backend()?
+        .make_face(&wires)
+        .map_err(|error| format!("makeFace failed: {error}"))?;
     Ok(handle_of_shape(shape))
 }
 
@@ -341,6 +425,59 @@ fn mass_properties(request: &Value) -> Result<Value, String> {
     })
 }
 
+fn area(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let mass = backend
+            .mass_properties(shape)
+            .ok_or_else(|| "the shape has no area".to_string())?;
+        Ok(json!({ "area": mass.area }))
+    })
+}
+
+fn center_of_mass(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let mass = backend
+            .mass_properties(shape)
+            .ok_or_else(|| "the shape has no centre of mass".to_string())?;
+        Ok(json!({
+            "centerOfMass": [
+                mass.center_of_mass.x,
+                mass.center_of_mass.y,
+                mass.center_of_mass.z,
+            ],
+        }))
+    })
+}
+
+fn shape_type(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        // The kernel reports the topological kind; a null shape is a compound.
+        Ok(json!({ "shapeType": backend.shape_type(shape).unwrap_or("Compound") }))
+    })
+}
+
+fn is_valid(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| Ok(json!({ "valid": backend.is_valid(shape) })))
+}
+
+fn is_null(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        Ok(json!({ "null": backend.shape_type(shape).is_none() }))
+    })
+}
+
+/// Park every sub-shape of one kind and answer their handles.
+fn element_list(request: &Value, kind: ElementKind) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let handles: Vec<Value> = backend
+            .elements(shape, kind)
+            .into_iter()
+            .map(|element| handle_of(element.shape))
+            .collect();
+        Ok(json!({ "shapes": handles }))
+    })
+}
+
 fn bound_box(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         Ok(match backend.bounds(shape) {
@@ -386,9 +523,13 @@ fn backend() -> Result<std::sync::Arc<dyn GeometryBackend>, String> {
 }
 
 /// Park `shape` and answer its handle.
-fn handle_of_shape(shape: Shape) -> Value {
+fn handle_of(shape: Shape) -> Value {
     let id = shapes::insert(ExtensionValue::new(Box::new(ShapeProperty::new(shape))));
-    json!({ "shape": { "$": "shape", "id": id } })
+    json!({ "$": "shape", "id": id })
+}
+
+fn handle_of_shape(shape: Shape) -> Value {
+    json!({ "shape": handle_of(shape) })
 }
 
 /// Run `f` on the shape a request's handle names.

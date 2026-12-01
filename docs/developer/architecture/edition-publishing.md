@@ -204,13 +204,15 @@ fixes all three. We carry it in
 (tag `v0.3.0-ferrocad.2`): the package is renamed `ferrocad_occt_cxx`, while the
 library and the cxx include prefix stay `opencascade_sys` / `opencascade-sys`.
 `ferrocad_occt` depends on it as `ferrocad_occt_cxx = "0.3"`, so
-publishing that crate requires publishing the fork first. Verified end to end on
+publishing that crate requires publishing the fork first. The fork is now itself on
+crates.io (`ferrocad_occt_cxx` 0.3.0, published from its own repository), so the
+workspace resolves it like any other dependency and no `[patch.crates-io]` entry
+remains. Verified end to end on
 `windows-latest` on 2026-10-25: `cargo build -p ferrocad_occt`,
 `bundle --edition parametric --occt --check-init`, the portable zip and
 `ferrocad.bat --check-init` on the unpacked artifact. `.github/workflows/edition-windows.yml`
-stays as the dispatch-only reproduction; drop the fork and the
-`[patch.crates-io]` entry once upstream `opencascade-sys` carries #234 (or an
-equivalent fix). Tracking:
+stays as the dispatch-only reproduction; drop the fork once upstream
+`opencascade-sys` carries #234 (or an equivalent fix). Tracking:
 [ferrocad#1](https://github.com/ferrocad/ferrocad/issues/1).
 
 The `v0.1.4` first run failed here; the mechanism, the 17-site patch we started

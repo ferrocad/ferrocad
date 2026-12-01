@@ -352,9 +352,9 @@ staging are described in [`edition-publishing.md`](edition-publishing.md) and
 
 **The Windows edition needs a forked OCCT binding.** `opencascade-sys 0.3.0`
 does not compile with MSVC — OCCT's `Handle_T` is a derived class there, not the
-`Handle(T)` alias. The workspace resolves it to
+`Handle(T)` alias. The workspace depends on
 [`ferrocad/ferrocad_occt_cxx`](https://github.com/ferrocad/ferrocad_occt_cxx)
-(tag `v0.3.0-ferrocad.2`), our fork carrying upstream
+published on crates.io (`ferrocad_occt_cxx = "0.3"`), our fork carrying upstream
 [PR #234](https://github.com/bschwind/opencascade-rs/pull/234) (the three fix
 classes plus `advapi32`). Publishing `ferrocad_occt` therefore requires
 `ferrocad_occt_cxx` to be on crates.io first. Verified end to end on

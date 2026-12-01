@@ -247,6 +247,7 @@ linking.
 
 **Decision:** ship on **8.0.1** with
 [`ferrocad/ferrocad_occt_cxx`](https://github.com/ferrocad/ferrocad_occt_cxx)
-(`v0.3.0-ferrocad.29`), pinned from the workspace via `[patch.crates-io]`. The upstream
-tracking issue is
+published on crates.io as **0.3.0** (`ferrocad_occt_cxx = "0.3"`), so the workspace
+resolves it like any other dependency and carries no `[patch.crates-io]` entry. The
+upstream tracking issue is
 [bschwind/opencascade-rs#237](https://github.com/bschwind/opencascade-rs/issues/237).

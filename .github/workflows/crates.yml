@@ -65,12 +65,12 @@ jobs:
 
       - name: Verify the forked OCCT sys crate is on crates.io
         # `ferrocad_occt` depends on `ferrocad_occt_cxx` (the renamed
-        # `opencascade-sys`) and resolves it locally through `[patch.crates-io]`.
-        # `cargo publish` ignores `[patch]` for a published dependency, so a
-        # stable 0.3.x `ferrocad_occt_cxx` must already be on crates.io. That
-        # crate lives in github.com/ferrocad/ferrocad_occt_cxx, not this
-        # workspace, so this job cannot publish it; fail here with the fix
-        # instead of letting the `ferrocad_occt` verify-build fail obscurely.
+        # `opencascade-sys`) as a normal crates.io dependency — the workspace
+        # carries no `[patch.crates-io]` entry, so the published `ferrocad_occt`
+        # must resolve it from the registry. That crate lives in
+        # github.com/ferrocad/ferrocad_occt_cxx, not this workspace, so this job
+        # cannot publish it; fail here with the fix instead of letting the
+        # `ferrocad_occt` verify-build fail obscurely.
         run: |
           versions=$(curl -s -H 'User-Agent: ferrocad-release' \
             https://crates.io/api/v1/crates/ferrocad_occt_cxx \
@@ -78,9 +78,9 @@ jobs:
           echo "stable 0.3.x ferrocad_occt_cxx on crates.io: ${versions:-none}"
           if [ -z "$versions" ]; then
             echo "error: no stable 0.3.x ferrocad_occt_cxx on crates.io." >&2
-            echo "Publish the fork at the tag pinned in Cargo.toml before tagging:" >&2
+            echo "Publish the fork at the revision the workspace requires before tagging:" >&2
             echo "  git clone https://github.com/ferrocad/ferrocad_occt_cxx" >&2
-            echo "  git -C ferrocad_occt_cxx checkout v0.3.0-ferrocad.29" >&2
+            echo "  git -C ferrocad_occt_cxx checkout <the 0.3.0 revision>" >&2
             echo "  cargo publish -p ferrocad_occt_cxx --manifest-path ferrocad_occt_cxx/Cargo.toml" >&2
             echo "(the fork's publish verify-build needs the same OCCT env this job exports)" >&2
             exit 1
@@ -107,8 +107,8 @@ jobs:
           #
           # `ferrocad_occt`, `ferrocad_part_py` and `ferrocad_shell_rust` compile
           # against OCCT. `ferrocad_occt` also depends on the forked
-          # `ferrocad_occt_cxx` (published from its own repository, checked above)
-          # and resolved locally through `[patch.crates-io]`.
+          # `ferrocad_occt_cxx`, a normal crates.io dependency published from its
+          # own repository (checked above).
           export CMAKE_POLICY_VERSION_MINIMUM=3.5
           export OpenCASCADE_DIR="$PWD/.occt/prefix/lib/cmake/opencascade"
           export OCCT_INCLUDE_DIR="$PWD/.occt/prefix/include/opencascade"

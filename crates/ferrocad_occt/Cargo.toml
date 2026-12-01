@@ -24,8 +24,8 @@ name = "ferrocad_occt"
 ferrocad_geom.workspace = true
 ferrocad_curves.workspace = true
 ferrocad_types.workspace = true
-# FerroCAD's hard fork: the package is `ferrocad_occt_cxx`, but its library
-# target keeps the historical name `opencascade_sys`, so `use opencascade_sys`
-# paths in this crate stay unchanged.
+# FerroCAD's hard fork, published on crates.io: the package is
+# `ferrocad_occt_cxx`, but its library target keeps the historical name
+# `opencascade_sys`, so `use opencascade_sys` paths in this crate stay unchanged.
 ferrocad_occt_cxx = "0.3"
 cxx = "1"

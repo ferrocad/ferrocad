@@ -208,7 +208,15 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   `Part._mesh_binary`, which reuses the property's own `TessellationCache` and answers
   the same bytes as the native `Shape.mesh(binary=True)`
   (`ferrocad_part_py/tests/shared_shape_mesh.rs`). No B-Rep copy and no second mesh
-  store.
+  store. Both hosts have the hook: the desktop's is PyO3, the browser's is the same
+  function in `native_shapes.rs` (checked against the doorway's own `tessellate` counts
+  in `ferrocad_shell_pywasm/tests/shared_shape_mesh.rs`).
+- one install hook: `_part_shared.install(module)` sets `module._shared` and fills any
+  class name the module does not define. Today the native `Shape`/`Surface`/`Curve` are
+  there and are left alone (overwriting one would make `isinstance(face.Surface,
+  Part.Surface)` disagree with the native accessors' objects); when they are deleted the
+  names become the shared ones with no script change. The browser never had the
+  `Plane`/`Cylinder`/… subclasses, so nothing else goes with them.
 - handles are owned per read: a typed read mints its own id
   (`ops::property_to_handle_value`), `Shape.__del__` calls the integer `Part._release(id)`
   on both hosts, and the `properties`/`object` payloads mint nothing
@@ -300,11 +308,12 @@ What the doorway already covers:
 So the distance is one deletion, not more surface, and the order is chosen:
 
 1. **Browser first** (item 11, not taken yet): delete `native_shapes.rs`'s
-   `Shape`/`Surface`/`Curve` and point `Part.Shape` at the shared class. Every seam a
-   swap needs is open: `obj.Shape = shape` stores a shared shape's handle
-   (`part_class.py`, both engines), `obj.Shape` reads one back as a `Shape`, and
-   `MeshPart.meshFromShape(Shape=…)` resolves a shared handle (`shared_shape_mesh.rs`).
-   The deletion itself is held until it is asked for.
+   `Shape`/`Surface`/`Curve`. Every seam is open: `obj.Shape = shape` stores a shared
+   shape's handle (`part_class.py`, both engines), `obj.Shape` reads one back as a
+   `Shape`, `MeshPart.meshFromShape(Shape=…)` resolves a shared handle
+   (`shared_shape_mesh.rs`), `install` fills the class names once the natives are gone,
+   and `Part._mesh_binary` gives the shared class the same typed mesh hook as the
+   desktop. The deletion itself is held until it is asked for.
 2. **Desktop later**: `ferrocad_part_py` keeps typed methods with no verb behind them
    (`ElementMap`, `exportBrep`, …) and `Shape.mesh(binary=True)` returns bytes; deleting
    its native `Shape` waits until those interoperate with a shared handle.

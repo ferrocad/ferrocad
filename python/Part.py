@@ -34,8 +34,8 @@ except ImportError as error:  # pragma: no cover - depends on the build
 try:
     import _part_shared
 
-    sys.modules["Part"]._shared = _part_shared
     sys.modules["Part._shared"] = _part_shared
+    _part_shared.install(sys.modules["Part"])
 except ImportError:  # pragma: no cover - a reduced tree
     pass
 

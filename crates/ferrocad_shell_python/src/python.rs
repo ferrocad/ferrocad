@@ -226,7 +226,13 @@ pub fn bootstrap() -> Result<Bootstrap, String> {
                 let shared = py.import("_part_shared").map_err(|error| {
                     format!("Part is built in but `_part_shared` did not import: {error}")
                 })?;
-                part.setattr("_shared", &shared).map_err(|e| e.to_string())?;
+                // One hook for the class set: it sets `Part._shared` and fills any class
+                // name the module does not define (the native ones today, none after the
+                // migration), so the host does not re-state the rule.
+                shared
+                    .getattr("install")
+                    .and_then(|install| install.call1((&part,)))
+                    .map_err(|e| e.to_string())?;
                 sys.getattr("modules")
                     .and_then(|modules| {
                         modules.call_method1("__setitem__", ("Part._shared", &shared))

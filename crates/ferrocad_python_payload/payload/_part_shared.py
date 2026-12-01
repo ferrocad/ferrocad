@@ -15,6 +15,7 @@ until they are replaced (items 9–11 of ``docs/project/tasks/python-api.md``).
 """
 
 import json
+import sys
 
 import Part
 
@@ -30,7 +31,24 @@ __all__ = [
     "makePolygon",
     "Wire",
     "Face",
+    "install",
 ]
+
+
+def install(module):
+    """Attach the shared class set to ``module`` (a host's ``Part``).
+
+    The host registers this module as ``sys.modules['Part._shared']``; this sets
+    ``module._shared``. A name the module already defines is left alone: during the
+    migration the native ``Shape``/``Surface``/``Curve`` are still there, and overwriting
+    one would make ``isinstance(face.Surface, Part.Surface)`` answer about a different
+    class from the objects the native accessors return. When the native classes go, the
+    names fill in from here and no script has to change.
+    """
+    module._shared = sys.modules[__name__]
+    for class_name in ("Shape", "Surface", "Curve"):
+        if not hasattr(module, class_name):
+            setattr(module, class_name, globals()[class_name])
 
 
 def _call(**request):
@@ -322,6 +340,8 @@ class Shape:
         if binary:
             if hook is None:
                 raise RuntimeError("this host has no binary mesh; pass binary=False")
+            if angular is None:
+                return hook(self, deflection)
             return hook(self, deflection, angular)
         return _call(call="tessellate", shape=self._handle, tolerance=deflection)
 

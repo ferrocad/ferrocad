@@ -274,7 +274,7 @@ except ImportError:
     exec(compile(PART_SHARED_SOURCE, 'python/_part_shared.py', 'exec'), _part_shared.__dict__)
     sys.modules['_part_shared'] = _part_shared
 sys.modules['Part._shared'] = _part_shared
-_part._shared = _part_shared
+_part_shared.install(_part)
 ";
 
 /// Registers `pivy` / `pivy.coin`, the modules a Coin workbench imports.

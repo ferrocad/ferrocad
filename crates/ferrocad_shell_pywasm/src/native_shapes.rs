@@ -282,6 +282,112 @@ mod part {
         ferrocad_part::release_handle(id)
     }
 
+    /// A `[f32; 3]` array as little-endian `bytes`.
+    fn points_bytes(points: &[[f32; 3]]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(points.len() * 12);
+        for point in points {
+            for value in point {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out
+    }
+
+    /// A `[u32]` array as little-endian `bytes`.
+    fn indices_bytes(values: &[u32]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(values.len() * 4);
+        for value in values {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out
+    }
+
+    /// The `id` of a shared `Part._shared.Shape`'s handle.
+    fn shared_handle_id(value: &PyObjectRef, vm: &VirtualMachine) -> PyResult<u64> {
+        let handle = value
+            .get_attr(vm.ctx.intern_str("_handle"), vm)
+            .map_err(|_| vm.new_type_error("expected Part.Shape"))?;
+        let dict = handle
+            .downcast_ref::<rustpython_vm::builtins::PyDict>()
+            .ok_or_else(|| vm.new_type_error("expected Part.Shape"))?;
+        for (key, item) in dict.items_vec() {
+            let Ok(name) = key.try_to_value::<String>(vm) else {
+                continue;
+            };
+            if name == "id" {
+                return item.try_to_value::<u64>(vm);
+            }
+        }
+        Err(vm.new_type_error("the shape handle has no id"))
+    }
+
+    /// The binary display mesh of a shape, native or shared.
+    ///
+    /// `_part_shared.Shape.mesh(binary=True)` calls this: a shared shape holds a doorway
+    /// handle, so it cannot reach the kernel itself. A shared handle is resolved with the
+    /// property behind it and meshed through that property's own cache, so an unchanged
+    /// document is a copy rather than a `BRepMesh` pass; the native class meshes
+    /// directly. The keys and the byte layout are the desktop's `Shape.mesh(binary=True)`.
+    #[pyfunction]
+    pub fn _mesh_binary(args: FuncArgs, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+        let value = required(&args, 0, "shape", vm)?;
+        let deflection = match argument(&args, 1, "deflection") {
+            Some(value) => number(value, "deflection", vm)?,
+            None => 0.1,
+        };
+        let angular = match argument(&args, 2, "angular") {
+            Some(value) => number(value, "angular", vm)?,
+            None => ferrocad_geom::default_angular_deflection(deflection),
+        };
+        let options = ferrocad_geom::TessellationOptions {
+            linear_deflection: Some(deflection),
+            angular_deflection: angular,
+            relative: false,
+        };
+
+        let mesh = if let Some(native) = value.downcast_ref::<PyShape>() {
+            let shape = native.shape(vm)?;
+            Arc::new(
+                kernel()
+                    .tessellate(&shape, &options)
+                    .map_err(|error| geometry_error(vm, error))?,
+            )
+        } else {
+            let id = shared_handle_id(value, vm)?;
+            let (shape, cache) = ferrocad_part::shape_and_cache_of_handle(id).ok_or_else(|| {
+                vm.new_value_error(format!("released or unknown shape handle {id}"))
+            })?;
+            cache
+                .get_or_build(&shape, deflection, angular, || {
+                    kernel().tessellate(&shape, &options)
+                })
+                .map_err(|error| geometry_error(vm, error))?;
+            cache.placed()
+        };
+
+        let dict = vm.ctx.new_dict();
+        let arrays = [
+            ("positions", points_bytes(&mesh.positions)),
+            ("normals", points_bytes(&mesh.normals)),
+            ("triangles", indices_bytes(&mesh.triangles)),
+            ("triangle_parts", indices_bytes(&mesh.triangle_parts)),
+            ("edges", indices_bytes(&mesh.edges)),
+            ("segment_parts", indices_bytes(&mesh.segment_parts)),
+            ("vertices", indices_bytes(&mesh.vertices)),
+            ("vertex_parts", indices_bytes(&mesh.vertex_parts)),
+        ];
+        for (key, bytes) in arrays {
+            dict.set_item(key, vm.ctx.new_bytes(bytes).into(), vm)?;
+        }
+        let parts: Vec<PyObjectRef> = mesh
+            .parts
+            .iter()
+            .map(|name| vm.ctx.new_str(name.as_str()).into())
+            .collect();
+        dict.set_item("parts", vm.ctx.new_list(parts).into(), vm)?;
+        Ok(dict.into())
+    }
+
     /// The kernel this binding was composed with (the same id the document half reports).
     #[pyattr]
     const _kernel_id: &str = "occt";

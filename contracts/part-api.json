@@ -1149,14 +1149,17 @@
     "source": "crates/ferrocad_part_py/src",
     "files": 13,
     "functions": {
-      "registered": 39,
-      "defined": 58,
+      "registered": 42,
+      "defined": 61,
       "names": [
         "Part.Precision::angular",
         "Part.Precision::confusion",
         "Part.Precision::infinite",
         "Part.Precision::isInfinite",
         "Part::__sortEdges__",
+        "Part::_mesh_binary",
+        "Part::_release",
+        "Part::call",
         "Part::getFacets",
         "Part::getShape",
         "Part::getSortedClusters",
@@ -1217,7 +1220,7 @@
         "sketch_toggle_construction"
       ],
       "by_module": {
-        "Part": 35,
+        "Part": 38,
         "Part.Precision": 4
       }
     },
@@ -1297,7 +1300,7 @@
         "crates/ferrocad_part/src",
         "crates/ferrocad_part_py/src"
       ],
-      "files": 20,
+      "files": 41,
       "constants": 44,
       "registered": 45,
       "names": [
@@ -3521,37 +3524,37 @@
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1604,
+          "line": 1673,
           "text": "/// raising. A non-shape operand returns `NotImplemented`, letting Python try"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1608,
+          "line": 1677,
           "text": "return Ok(py.NotImplemented());"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1617,
+          "line": 1686,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1626,
+          "line": 1695,
           "text": "return Ok(py.NotImplemented());"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1633,
+          "line": 1702,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
           "kind": "not_implemented_yet",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 4051,
+          "line": 4103,
           "text": "\"{operation}: partial revolutions are not implemented yet\""
         },
         {
@@ -3822,6 +3825,9 @@
       "Part.Precision::confusion",
       "Part.Precision::infinite",
       "Part.Precision::isInfinite",
+      "Part::_mesh_binary",
+      "Part::_release",
+      "Part::call",
       "Part::text"
     ],
     "classes": [

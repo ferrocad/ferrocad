@@ -1107,6 +1107,38 @@
       return send("part", "toleranceOver", { shape: shape, value: value, kind: kind });
     },
     /**
+     * Repair a shape with the kernel fixer and park the result.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} tolerance the fixer's working precision
+     * @param {number} mintol the smallest tolerance the fixer may apply (default 0)
+     * @param {number} maxtol the largest tolerance the fixer may apply (default 0)
+     * @returns {unknown} {shape, valid: boolean}
+     */
+    fix: function (shape, tolerance, mintol, maxtol) {
+      return send("part", "fix", { shape: shape, tolerance: tolerance, mintol: mintol, maxtol: maxtol });
+    },
+    /**
+     * Force the tolerances of the selected sub-shapes, on a copy.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} value the tolerance to set
+     * @param {string} kind Shape, Vertex, Edge, Face, Wire, Shell or Solid (default Shape)
+     * @returns {unknown} {shape}
+     */
+    fixTolerance: function (shape, value, kind) {
+      return send("part", "fixTolerance", { shape: shape, value: value, kind: kind });
+    },
+    /**
+     * Bound the tolerances of the selected sub-shapes, on a copy.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} tmin the minimum tolerance to apply
+     * @param {number} tmax the maximum tolerance; 0 or below tmin ignores it (default 0)
+     * @param {string} kind Shape, Vertex, Edge, Face, Wire, Shell or Solid (default Shape)
+     * @returns {unknown} {shape, changed: boolean}
+     */
+    limitTolerance: function (shape, tmin, tmax, kind) {
+      return send("part", "limitTolerance", { shape: shape, tmin: tmin, tmax: tmax, kind: kind });
+    },
+    /**
      * List a shape's faces as handles.
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @returns {unknown} {shapes: [handle]}

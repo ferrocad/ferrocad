@@ -612,6 +612,21 @@ export interface PartFacade {
    */
   toleranceOver(shape: ShapeHandle, value: number, kind?: string): unknown;
   /**
+   * Repair a shape with the kernel fixer and park the result.
+   * @returns {unknown} {shape, valid: boolean}
+   */
+  fix(shape: ShapeHandle, tolerance: number, mintol?: number, maxtol?: number): unknown;
+  /**
+   * Force the tolerances of the selected sub-shapes, on a copy.
+   * @returns {unknown} {shape}
+   */
+  fixTolerance(shape: ShapeHandle, value: number, kind?: string): unknown;
+  /**
+   * Bound the tolerances of the selected sub-shapes, on a copy.
+   * @returns {unknown} {shape, changed: boolean}
+   */
+  limitTolerance(shape: ShapeHandle, tmin: number, tmax?: number, kind?: string): unknown;
+  /**
    * List a shape's faces as handles.
    * @returns {unknown} {shapes: [handle]}
    */

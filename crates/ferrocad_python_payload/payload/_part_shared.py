@@ -1150,6 +1150,69 @@ class Shape:
             )["shapes"]
         ]
 
+    def check(self, runBopCheck=False):
+        """Raise ``ValueError`` when the shape fails its validity check (`check`).
+
+        Upstream answers ``None`` for a valid shape and raises for a broken one;
+        ``runBopCheck`` selects its optional BOP check, which the seam's
+        `isValid` does not run, so it is accepted and ignored.
+        """
+        del runBopCheck
+        if not self.isValid():
+            raise ValueError("the shape is not valid")
+
+    def fix(self, working_precision, minimum_precision=0.0, maximum_precision=0.0):
+        """Repair the shape (`fix`), answering whether the result is valid.
+
+        Upstream takes the three precisions; the last two default to ``0`` here as
+        they do on the desktop binding. The fixer may rebuild sub-shapes, so the
+        answer replaces this wrapper's handle.
+        """
+        answer = _call(
+            call="fix",
+            shape=self._handle,
+            tolerance=float(working_precision),
+            mintol=float(minimum_precision),
+            maxtol=float(maximum_precision),
+        )
+        self._handle = answer["shape"]
+        self._mass_cache = None
+        return answer["valid"]
+
+    def fixTolerance(self, value, ShapeType="Shape"):
+        """Force the selected sub-shapes' tolerances to ``value`` (`fixTolerance`).
+
+        Copy-on-write: the kernel change lands on a copy that replaces this
+        wrapper's handle, so another handle to the same shape keeps its tolerances.
+        Upstream mutates the shared shape in place instead, which would reach a
+        document property through any handle to it; that is why this stays a read
+        here. ``ShapeType`` selects the sub-shapes (`Shape` covers vertices, edges
+        and faces).
+        """
+        self._handle = _call(
+            call="fixTolerance",
+            shape=self._handle,
+            value=float(value),
+            kind=ShapeType,
+        )["shape"]
+
+    def limitTolerance(self, tmin, tmax=0.0, ShapeType="Shape"):
+        """Bound the selected sub-shapes' tolerances (`limitTolerance`).
+
+        ``tmin == tmax`` forces the value, ``tmin == 0`` caps at ``tmax``, and
+        ``tmax`` at or below ``tmin`` raises the minimum to ``tmin``. Copies the
+        shape like `fixTolerance`; answers whether anything changed.
+        """
+        answer = _call(
+            call="limitTolerance",
+            shape=self._handle,
+            tmin=float(tmin),
+            tmax=float(tmax),
+            kind=ShapeType,
+        )
+        self._handle = answer["shape"]
+        return answer["changed"]
+
     @property
     def Orientation(self):
         """The orientation, `Forward`/`Reversed`/`Internal`/`External` (`orientation`)."""

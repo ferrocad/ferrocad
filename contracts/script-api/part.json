@@ -2203,6 +2203,107 @@
           "name": "shape",
           "required": true,
           "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "tolerance",
+          "required": true,
+          "summary": "the fixer's working precision"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "mintol",
+          "required": false,
+          "summary": "the smallest tolerance the fixer may apply"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "maxtol",
+          "required": false,
+          "summary": "the largest tolerance the fixer may apply"
+        }
+      ],
+      "name": "fix",
+      "result": "{shape, valid: boolean}",
+      "summary": "Repair a shape with the kernel fixer and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "value",
+          "required": true,
+          "summary": "the tolerance to set"
+        },
+        {
+          "default": "Shape",
+          "kind": "string",
+          "name": "kind",
+          "required": false,
+          "summary": "Shape, Vertex, Edge, Face, Wire, Shell or Solid"
+        }
+      ],
+      "name": "fixTolerance",
+      "result": "{shape}",
+      "summary": "Force the tolerances of the selected sub-shapes, on a copy.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "tmin",
+          "required": true,
+          "summary": "the minimum tolerance to apply"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "tmax",
+          "required": false,
+          "summary": "the maximum tolerance; 0 or below tmin ignores it"
+        },
+        {
+          "default": "Shape",
+          "kind": "string",
+          "name": "kind",
+          "required": false,
+          "summary": "Shape, Vertex, Edge, Face, Wire, Shell or Solid"
+        }
+      ],
+      "name": "limitTolerance",
+      "result": "{shape, changed: boolean}",
+      "summary": "Bound the tolerances of the selected sub-shapes, on a copy.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
         }
       ],
       "name": "faces",

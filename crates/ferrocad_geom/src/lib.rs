@@ -1730,6 +1730,23 @@ pub trait GeometryBackend: Send + Sync {
         Err(unsupported("fix_tolerance"))
     }
 
+    /// Repair `shape` with the kernel's shape fixer (`Shape.fix`).
+    ///
+    /// `precision` is the working precision, and `min_tolerance`/`max_tolerance`
+    /// bound the tolerances the fixer may apply. The answer is a **new** shape
+    /// (`ShapeFix_Shape` may rebuild sub-shapes), so this is not an in-place edit.
+    ///
+    /// The default reports the operation as unsupported.
+    fn fix_shape(
+        &self,
+        _shape: &Shape,
+        _precision: f64,
+        _min_tolerance: f64,
+        _max_tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("fix_shape"))
+    }
+
     /// Limit the tolerances of the sub-shapes `kind` selects
     /// (`Shape.limitTolerance`, `ShapeFix_ShapeTolerance::LimitTolerance`).
     ///

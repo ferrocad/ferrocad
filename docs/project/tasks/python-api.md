@@ -265,8 +265,9 @@ Python surface only.
 | 15 | Element reads: `getElement(name, silent=False)`, `shapesByName(kind)` and `getElementHistory(name)` over three doorway verbs | done; upstream's `mapShapes(generated, modified, op)`/`mapSubElement` builders and the `ElementMap` property stay open (they build a map from relation pairs), and a boolean result answers `None` history because the doorway parks the shape, not the operation | `ferrocad_part::elements`, `python/_part_shared.py` |
 | 16 | Topology aggregates and whole-shape edits over existing verbs: `SubShapes` (composed coarsest first), `Compounds`/`CompSolids`, `countElement`, `transformShape`, `reverse`, `clearCache`, and `hashCode` (the one new verb, over `shape_hash`) | done | `ferrocad_part::shapes`, `python/_part_shared.py` |
 | 17 | BREP text round trip: `dumps`/`loads` verbs over the kernel's existing `write_brep`/`read_brep`, and the four upstream spellings (`dumps`, `loads`, `exportBrepToString`, `importBrepFromString`) on the shared class | done; the binary form and `dumpToString` stay open | `ferrocad_geom` (`brep_string`/`from_brep_string`), `ferrocad_occt`, `python/_part_shared.py` |
+| 18 | Repair family: `check` over `isValid`, `fix` over a new `GeometryBackend::fix_shape`, and copy-on-write `fixTolerance`/`limitTolerance` so a Part verb still never edits a document property | done; `isCoplanar`/`isInfinite` stay open (no backend method) | `ferrocad_part::massprops`, `python/_part_shared.py` |
 
-Items 3–6 and 13–17 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
+Items 3–6 and 13–18 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
 `isNull`, `surfaceType`, `surface`, `curveType`, `curve` and the `faces`/`edges`/
 `vertexes`/`solids`/`shells`/`wires`/`outerWire` lists. Item 5 has `cut`/`fuse`/
 `common`, `translate`/`rotate`, and `placement` read with `setPlacement` write. The

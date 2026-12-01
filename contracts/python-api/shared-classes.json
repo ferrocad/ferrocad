@@ -528,6 +528,11 @@
             },
             {
               "decorators": [],
+              "name": "check",
+              "signature": "(runBopCheck=False)"
+            },
+            {
+              "decorators": [],
               "name": "cleaned",
               "signature": "()"
             },
@@ -585,6 +590,16 @@
               "decorators": [],
               "name": "exportBrepToString",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "fix",
+              "signature": "(working_precision, minimum_precision=0.0, maximum_precision=0.0)"
+            },
+            {
+              "decorators": [],
+              "name": "fixTolerance",
+              "signature": "(value, ShapeType='Shape')"
             },
             {
               "decorators": [],
@@ -675,6 +690,11 @@
               "decorators": [],
               "name": "isValid",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "limitTolerance",
+              "signature": "(tmin, tmax=0.0, ShapeType='Shape')"
             },
             {
               "decorators": [],

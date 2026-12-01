@@ -2770,6 +2770,16 @@ impl GeometryBackend for OcctBackend {
             .map_err(GeomError::from)
     }
 
+    fn fix_shape(
+        &self,
+        shape: &Shape,
+        precision: f64,
+        min_tolerance: f64,
+        max_tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        crate::part_ops::fix_shape(shape, precision, min_tolerance, max_tolerance)
+    }
+
     fn tolerance_in(
         &self,
         shape: &Shape,

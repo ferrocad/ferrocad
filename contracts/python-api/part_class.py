@@ -592,3 +592,23 @@ try:
     imported.loads("this is not brep")
 except ValueError:
     print("bad brep refused", round(imported.Volume, 1))
+
+# The repair family: `check` raises on an invalid shape and answers None; `fix`
+# answers whether the result is valid (and may replace the geometry); the
+# tolerance setters mutate the shared sub-shape tolerances in place.
+print(box.check())
+repaired = shared.makeBox(10.0, 10.0, 10.0)
+print(repaired.fix(0.0), round(repaired.Volume, 1))
+print(round(repaired.getTolerance(), 7))
+print(repaired.fixTolerance(1e-5), round(repaired.getTolerance(), 7))
+print(repaired.limitTolerance(1e-3, 1e-2), round(repaired.getTolerance(), 7))
+print(repaired.limitTolerance(1e-6, 1e-4), round(repaired.getTolerance(), 7))
+
+# Copy-on-write: a tolerance change lands on the wrapper's own handle, so the
+# shape it was read from keeps its own tolerances. Upstream mutates the shared
+# TShape in place, which would change the parent too; that is the deliberate
+# difference that keeps a Part verb from editing a document property.
+parent = shared.makeBox(10.0, 10.0, 10.0)
+face = parent.Faces[0]
+face.fixTolerance(1e-5)
+print(round(face.getTolerance(), 7), round(parent.getTolerance(), 7))

@@ -118,3 +118,10 @@ True True
 None 12000.0 Solid
 None 12000.0
 bad brep refused 12000.0
+None
+True 1000.0
+1e-07
+None 1e-05
+True 0.001
+True 0.0001
+1e-05 1e-07

@@ -1,10 +1,18 @@
-//! Mass moments and tolerances: the measures beyond `massProperties`.
+//! Mass moments, tolerances and the repair family: the measures beyond
+//! `massProperties`.
 //!
-//! These are the value answers a shared `Part` class needs from a shape handle:
-//! the inertia tensor, its principal decomposition, the static moments, and the
-//! tolerance band queries. Nothing here mutates the kernel shape — `fixTolerance`
-//! and `limitTolerance` would, and a handle is shared, so they stay out of the
-//! doorway.
+//! These are the value answers a shared `Part` class needs from a shape handle
+//! (the inertia tensor, its principal decomposition, the static moments, the
+//! tolerance band queries) plus the repair calls upstream has: `fix`, `fixTolerance`
+//! and `limitTolerance`.
+//!
+//! Every verb here parks a **new** handle: `fix` because the kernel fixer may
+//! rebuild sub-shapes, and the two tolerance setters because the kernel mutates
+//! tolerances inside the shared TShape. Applying them to a copy keeps the
+//! namespace rule ([`no_geometry_verb_writes_the_document`]) intact: a script sees
+//! the new tolerances through the wrapper whose handle was replaced, while a
+//! document property holding the original shape is untouched — unlike upstream,
+//! whose in-place fixer reaches every handle to the same shape.
 
 use ferrocad_doc_api::schema::{Kind, arg};
 use ferrocad_doc_api::verb_group;
@@ -118,6 +126,59 @@ fn tolerance_over(request: &Value) -> Result<Value, String> {
     })
 }
 
+/// An optional number argument, `0` when absent.
+fn optional_number(request: &Value, key: &str) -> f64 {
+    request.get(key).and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+/// Repair the shape with the kernel fixer (`Shape.fix`), parking the result.
+fn fix(request: &Value) -> Result<Value, String> {
+    let precision = number(request, "tolerance")?;
+    let min_tolerance = optional_number(request, "mintol");
+    let max_tolerance = optional_number(request, "maxtol");
+    with_shape(request, |backend, shape| {
+        let fixed = backend
+            .fix_shape(shape, precision, min_tolerance, max_tolerance)
+            .map_err(|error| format!("fix failed: {error}"))?;
+        let valid = backend.is_valid(&fixed);
+        Ok(serde_json::json!({ "shape": handle_of(fixed), "valid": valid }))
+    })
+}
+
+/// Force the tolerances of the selected sub-shapes, on a copy (`Shape.fixTolerance`).
+///
+/// The kernel mutates tolerances inside the TShape, so the change is applied to a
+/// copy and the copy's handle is parked; the source shape is untouched.
+fn fix_tolerance(request: &Value) -> Result<Value, String> {
+    let value = number(request, "value")?;
+    let kind = tolerance_kind(request)?;
+    with_shape(request, |backend, shape| {
+        let copy = backend
+            .copy_shape(shape)
+            .map_err(|error| format!("fixTolerance failed: {error}"))?;
+        backend
+            .fix_tolerance(&copy, value, kind)
+            .map_err(|error| format!("fixTolerance failed: {error}"))?;
+        Ok(serde_json::json!({ "shape": handle_of(copy) }))
+    })
+}
+
+/// Bound the tolerances of the selected sub-shapes, on a copy (`Shape.limitTolerance`).
+fn limit_tolerance(request: &Value) -> Result<Value, String> {
+    let minimum = number(request, "tmin")?;
+    let maximum = optional_number(request, "tmax");
+    let kind = tolerance_kind(request)?;
+    with_shape(request, |backend, shape| {
+        let copy = backend
+            .copy_shape(shape)
+            .map_err(|error| format!("limitTolerance failed: {error}"))?;
+        let changed = backend
+            .limit_tolerance(&copy, minimum, maximum, kind)
+            .map_err(|error| format!("limitTolerance failed: {error}"))?;
+        Ok(serde_json::json!({ "shape": handle_of(copy), "changed": changed }))
+    })
+}
+
 verb_group! {
     "inertiaMatrix": "Read a shape's 4x4 inertia matrix, row-major.", writes: false,
     args: [ SHAPE ],
@@ -162,6 +223,37 @@ verb_group! {
     ],
     result: "{shapes}",
     handler: tolerance_over,
+
+    "fix": "Repair a shape with the kernel fixer and park the result.", writes: false,
+    args: [
+        SHAPE,
+        arg("tolerance", Kind::Number, true, None, "the fixer's working precision"),
+        arg("mintol", Kind::Number, false, Some("0"), "the smallest tolerance the fixer may apply"),
+        arg("maxtol", Kind::Number, false, Some("0"), "the largest tolerance the fixer may apply"),
+    ],
+    result: "{shape, valid: boolean}",
+    handler: fix,
+
+    "fixTolerance": "Force the tolerances of the selected sub-shapes, on a copy.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("value", Kind::Number, true, None, "the tolerance to set"),
+        arg("kind", Kind::String, false, Some("Shape"), "Shape, Vertex, Edge, Face, Wire, Shell or Solid"),
+    ],
+    result: "{shape}",
+    handler: fix_tolerance,
+
+    "limitTolerance": "Bound the tolerances of the selected sub-shapes, on a copy.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("tmin", Kind::Number, true, None, "the minimum tolerance to apply"),
+        arg("tmax", Kind::Number, false, Some("0"), "the maximum tolerance; 0 or below tmin ignores it"),
+        arg("kind", Kind::String, false, Some("Shape"), "Shape, Vertex, Edge, Face, Wire, Shell or Solid"),
+    ],
+    result: "{shape, changed: boolean}",
+    handler: limit_tolerance,
 }
 
 #[cfg(test)]

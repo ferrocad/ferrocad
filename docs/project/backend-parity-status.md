@@ -40,19 +40,20 @@ was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 109, mesh 30** (157 total, one schema each) |
-| Shared modules | `Part._shared` **23 classes / 19 functions / 151 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
-| Shared `Part.Shape` | **93 members**, **70 of the 107 upstream `Part::Shape` names (65.4%)** |
+| Doorway verbs | **doc 18, part 112, mesh 30** (160 total, one schema each) |
+| Shared modules | `Part._shared` **23 classes / 19 functions / 155 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
+| Shared `Part.Shape` | **97 members**, **74 of the 107 upstream `Part::Shape` names (69.2%)** |
 | Shared `Mesh.Mesh` | **30 members**, **26 of the 28 native names** (missing only `read`/`write`) |
 | Desktop Part audit | **254 / 408 methods (62.3%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
 | Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 93, `ferrocad_doc_api` 28, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 387, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
 
-The `Part.Shape` figure includes the aggregates, whole-shape edits and the BREP text
-round trip of the last rounds: `SubShapes`, `Compounds`, `CompSolids`, `countElement`,
-`transformShape`, `reverse`, `clearCache`, `hashCode` (over the backend's `shape_hash`),
-and `dumps`/`loads`/`exportBrepToString`/`importBrepFromString`.
+The `Part.Shape` figure includes the aggregates, whole-shape edits, the BREP text
+round trip and the repair family of the last rounds: `SubShapes`, `Compounds`,
+`CompSolids`, `countElement`, `transformShape`, `reverse`, `clearCache`, `hashCode`
+(over the backend's `shape_hash`), `dumps`/`loads`/`exportBrepToString`/
+`importBrepFromString`, and `check`/`fix`/`fixTolerance`/`limitTolerance`.
 
 These are **surface sizes, not a quality score**. The shared `Part.Shape` deliberately
 does not carry the desktop's filesystem I/O, `ElementMap`, or the in-place mutation
@@ -176,14 +177,25 @@ The closed detail is in
   answer the same OCCT text, and `loads(text)`/`importBrepFromString(text)` replace a
   shape in place from it (a text the kernel cannot read raises and leaves the shape
   alone). That is what lets a script persist and restore geometry on a host with no
-  filesystem, which is the browser's normal case.
+  filesystem, which is the browser's normal case. The repair family is there too:
+  `check(runBopCheck=False)` raises `ValueError` on an invalid shape and answers
+  `None` otherwise (its `runBopCheck` is accepted and ignored — `isValid` does not
+  run the BOP check); `fix(working_precision, minimum_precision=0.0,
+  maximum_precision=0.0)` answers whether the repaired shape is valid;
+  `fixTolerance(value, ShapeType="Shape")` and `limitTolerance(tmin, tmax=0.0,
+  ShapeType="Shape")` bound or force tolerances. The two setters are **copy-on-write**
+  over the doorway: the kernel mutates tolerances inside the shared TShape, so the
+  verb copies first and parks the copy, and the shared class replaces its own handle.
+  The visible difference from upstream is deliberate — upstream would change every
+  handle to that shape, including a document property, which a `writes: false` Part
+  verb must not do (the crate's `no_geometry_verb_writes_the_document` test pins it).
   Still missing from the shared class: upstream's `mapShapes(generated, modified, op)`
   and `mapSubElement` (both *build* an element map from relation pairs, which the
   doorway does not carry — `shapesByName` is deliberately named differently so no
   script reaches enumeration semantics by accident), the `ElementMap` property itself,
   the analytic builders (`makeEvolved`, `makeOffset2D`, the two projections,
-  `defeaturing`, `makeShapeFromMesh`), the repair/fix family (`fix`, `fixTolerance`,
-  `limitTolerance`, `check`, `isCoplanar`, `isInfinite`), the query family
+  `defeaturing`, `makeShapeFromMesh`), `isCoplanar`/`isInfinite` (no backend method
+  yet), the query family
   (`childShapes`, `ancestorsOfType`, `findSubShape`, `findSubShapesWithSharedVertex`,
   `findPlane`, `proximity`, `reflectLines`, `slices`, `removeShape`/`replaceShape`),
   the string/binary form (`exportBinary`/`importBinary`, `dumpToString`) and the

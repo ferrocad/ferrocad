@@ -4,56 +4,97 @@
 the desktop imports it from `PYTHON_DIR`, RustPython in the browser gets the same
 source embedded. Every value here therefore crosses the one geometry doorway
 (`Part.call`, or `Part.dispatch` when a build has it), so a line that matches on both
-engines is what keeps the shared class honest. Numbers are rounded; the class must be
-right to the digits a script prints, not to OCCT's last bit.
+engines is what keeps the shared class honest. The class returns the facade's own
+types (`FreeCAD.Vector`/`Placement`/`BoundBox`) and accepts them back; `tessellate`
+stays plain lists by design. Numbers are rounded: the class must be right to the
+digits a script prints, not to OCCT's last bit.
 """
 
+import FreeCAD
 import Part
 
 shared = Part._shared
 
 
-def rounded(values):
-    """Round a vector, folding `-0.0` to `0.0` so a zero's sign never leaks."""
-    return [round(value, 3) + 0.0 for value in values]
+def rounded(value):
+    """Round a vector's or a sequence's components, folding `-0.0` to `0.0`."""
+    try:
+        components = (value.x, value.y, value.z)
+    except AttributeError:
+        components = tuple(value)
+    return [round(component, 3) + 0.0 for component in components]
 
 
-# A box is measured from one cached `massProperties` answer, and its element lists are
-# wrapped `Shape`s, not raw handles.
+# A box is measured from one cached `massProperties` answer, and its centre is a
+# `FreeCAD.Vector` whose components read the measured values.
 box = shared.makeBox(60.0, 40.0, 5.0)
+center = box.CenterOfMass
 print(round(box.Volume, 3), round(box.Area, 3))
-print(rounded(box.CenterOfMass))
-print(rounded(box.BoundBox["min"]), rounded(box.BoundBox["max"]))
+print(isinstance(center, FreeCAD.Vector), round(center.x, 3), round(center.y, 3), round(center.z, 3))
+
+# The bounds are an upstream `BoundBox`, read through its `XMin`/`XMax`... names.
+bounds = box.BoundBox
+print(
+    isinstance(bounds, FreeCAD.BoundBox),
+    [round(getattr(bounds, name), 3) for name in ("XMin", "XMax", "YMin", "YMax", "ZMin", "ZMax")],
+)
+print(isinstance(box.optimalBoundingBox(), FreeCAD.BoundBox), round(box.optimalBoundingBox().XMax, 3))
+
+# A placement is a `FreeCAD.Placement` whose `Base` is a `FreeCAD.Vector`.
+placement = box.Placement
+print(isinstance(placement, FreeCAD.Placement), isinstance(placement.Base, FreeCAD.Vector), rounded(placement.Base))
+
+# The topological kind and the wrapped sub-shape lists.
 print(box.ShapeType)
 print(len(box.Faces), len(box.Edges), len(box.Vertexes), len(box.Solids), len(box.Shells), len(box.Wires))
 print(box.isValid(), box.isNull(), all(isinstance(face, shared.Shape) for face in box.Faces))
 
 # A face's surface carries the kind and the frame the kind has: here a plane, so the
-# `Axis` is its normal and `Position` its origin.
+# `Axis` normal and `Position` origin come back as `FreeCAD.Vector`s.
 face = box.Faces[0]
 surface = face.Surface
 print(isinstance(surface, shared.Surface), surface.TypeId)
-print(rounded(surface.Axis), rounded(surface.Position))
+print(
+    isinstance(surface.Axis, FreeCAD.Vector),
+    isinstance(surface.Position, FreeCAD.Vector),
+    isinstance(surface.Location, FreeCAD.Vector),
+    rounded(surface.Axis),
+    rounded(surface.Position),
+)
 
-# A cylinder adds the kind's own fields: its lateral face answers a radius and an axis.
-cylinder = shared.makeCylinder(10.0, 20.0)
-print(round(cylinder.Volume, 1))
+# A cylinder takes a `FreeCAD.Vector` base; the base is the face's centre, so the
+# radius straddles it (the spec's `XMin == 5.0` would need a corner-style base).
+cylinder = shared.makeCylinder(10.0, 20.0, base=FreeCAD.Vector(5.0, 0.0, 0.0))
+print(
+    round(cylinder.Volume, 1),
+    round(cylinder.BoundBox.XMin, 3),
+    round(cylinder.BoundBox.XMax, 3),
+)
 lateral = [candidate for candidate in cylinder.Faces if candidate.Surface.Radius is not None][0]
 print(lateral.Surface.TypeId, round(lateral.Surface.Radius, 3), rounded(lateral.Surface.Axis))
 
 # An edge's analytic curve: OCCT reports a box edge as an unbounded line, so the payload
-# carries an origin and a direction but no `start`/`end`/`first`/`last`; the endpoints
-# come from the edge's own `parameterRange` verb and `value` at its ends.
+# carries an origin and a direction but no `start`/`end`/`first`/`last`; `StartPoint` is
+# `None` as the class documents. The endpoints come from `parameterRange` and `value`,
+# and `value`/`tangent` answer `FreeCAD.Vector`s.
 edge = box.Edges[0]
 curve = edge.Curve
 print(isinstance(curve, shared.Curve), curve.TypeId)
 print(curve.StartPoint is None, curve.EndPoint is None, curve.ParameterRange is None)
 edge_range = edge.parameterRange
+point = curve.value(edge_range[0])
 print(rounded(edge_range))
-print(rounded(curve.value(edge_range[0])), rounded(curve.value(edge_range[1])))
-print(rounded(curve.tangent(edge_range[0])))
+print(isinstance(point, FreeCAD.Vector), rounded(point), rounded(curve.value(edge_range[1])))
+print(isinstance(curve.tangent(edge_range[0]), FreeCAD.Vector), rounded(curve.tangent(edge_range[0])))
+print(
+    isinstance(edge.valueAt(edge_range[0]), FreeCAD.Vector),
+    isinstance(edge.tangentAt(edge_range[0]), FreeCAD.Vector),
+    rounded(edge.valueAt(edge_range[0])),
+)
 
-# A sphere's seam edge is a bounded arc, so its curve does carry `ParameterRange`.
+# A sphere's seam edge is a bounded arc, so its curve carries `ParameterRange`, a
+# `Center` and an `Axis`; only a `LineSegment` carries `StartPoint`/`EndPoint`, so here
+# they are `None` as the class documents.
 sphere = shared.makeSphere(10.0)
 arc = None
 for candidate in sphere.Edges:
@@ -63,29 +104,39 @@ for candidate in sphere.Edges:
         break
 print(arc.TypeId, rounded(arc.ParameterRange))
 arc_range = arc.ParameterRange
+print(
+    arc.StartPoint is None,
+    isinstance(arc.Center, FreeCAD.Vector),
+    isinstance(arc.Axis, FreeCAD.Vector),
+    rounded(arc.Center),
+)
 print(rounded(arc.value(arc_range[0])), rounded(arc.tangent(arc_range[0])))
 
-# Transforms answer new handles and leave the original alone.
-moved = box.translate([0.0, 0.0, 10.0])
-rotated = box.rotate([0.0, 0.0, 1.0], 90.0)
-tool = shared.makeCylinder(5.0, 10.0, base=[30.0, 20.0, -1.0])
+# Transforms take `FreeCAD.Vector`s and answer new handles, leaving the original alone.
+moved = box.translate(FreeCAD.Vector(0.0, 0.0, 10.0))
+rotated = box.rotate(FreeCAD.Vector(0.0, 0.0, 1.0), 90.0)
+tool = shared.makeCylinder(5.0, 10.0, base=FreeCAD.Vector(30.0, 20.0, -1.0))
 cut = box.cut(tool)
-print(round(moved.Volume, 1), round(rotated.Volume, 1), round(cut.Volume, 1), round(box.Volume, 1) == 12000.0)
+print(round(moved.Volume, 1), round(moved.BoundBox.ZMin, 3))
+print(round(rotated.Volume, 1), round(rotated.Volume, 3) == round(box.Volume, 3))
+print(round(cut.Volume, 1), round(box.Volume, 1) == 12000.0)
 
-# The display mesh is `(positions, facets)`: positions are whole points, and every facet
-# indexes one of them as a triangle.
+# The display mesh is the documented exception: `(positions, facets)` stays plain lists.
 positions, facets = box.tessellate(0.5)
 print(
     len(positions),
     len(facets),
+    isinstance(positions, list),
+    isinstance(facets, list),
     all(len(position) == 3 for position in positions),
     all(len(facet) == 3 for facet in facets),
     max(max(facet) for facet in facets) < len(positions),
 )
 
-# Point membership and the gap between two boxes.
-print(box.isInside([30.0, 20.0, 2.5]), box.isInside([-1.0, 0.0, 0.0]))
-print(round(box.distToShape(moved)["distance"], 3))
+# Point membership takes a vector, and the gap's nearest points are vectors too.
+print(box.isInside(FreeCAD.Vector(30.0, 20.0, 2.5)), box.isInside(FreeCAD.Vector(-1.0, 0.0, 0.0)))
+gap = box.distToShape(moved)
+print(isinstance(gap["first"], FreeCAD.Vector), isinstance(gap["second"], FreeCAD.Vector), round(gap["distance"], 3))
 
 # Whole-shape copies keep the geometry through every conversion.
 print(
@@ -95,11 +146,10 @@ print(
     round(box.reversed().Volume, 3),
 )
 
-# A placement round-trips through the one `setPlacement`/`placement` pair.
+# The `Placement` setter takes a `FreeCAD.Placement`; the read-back base is a vector.
 placed = box.copy()
-placed.Placement = {"$": "placement", "base": [10.0, 20.0, 30.0], "rotation": [1.0, 0.0, 0.0, 0.0]}
-read_back = placed.Placement
-print(rounded(read_back["base"]), rounded(read_back["rotation"]))
+placed.Placement = FreeCAD.Placement(FreeCAD.Vector(0.0, 0.0, 5.0), FreeCAD.Rotation())
+print(isinstance(placed.Placement, FreeCAD.Placement), round(placed.Placement.Base.z, 3))
 
 # The other primitives, and the compound/polygon builders, share the same doorway.
 print(round(sphere.Volume, 1), round(shared.makeCone(10.0, 0.0, 20.0).Volume, 1))
@@ -108,6 +158,23 @@ print(round(pair.Volume, 1))
 polygon = shared.makePolygon([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]], closed=True)
 profile = shared.Face([polygon])
 print(polygon.ShapeType, profile.ShapeType, profile.isValid())
+segment = polygon.Edges[0].Curve
+print(segment.TypeId, segment.StartPoint is None, segment.EndPoint is None)
+# The `curve` verb reports OCCT's basis curve, so no edge here supplies `start`/`end`;
+# a payload that does carry them is still wrapped as `FreeCAD.Vector`s.
+carried = shared.Curve(
+    box.Edges[0],
+    {"type": "Part::GeomLineSegment", "start": [1.0, 2.0, 3.0], "end": [4.0, 5.0, 6.0]},
+)
+print(isinstance(carried.StartPoint, FreeCAD.Vector), rounded(carried.StartPoint), rounded(carried.EndPoint))
+
+# A wrong-width input is refused: a `Vector2d` has no `z` and is no 3-sequence.
+try:
+    box.translate(FreeCAD.Vector2d(1.0, 2.0))
+except TypeError:
+    print("TypeError")
+else:
+    print("no error")
 
 # A refusal is a `ValueError`, raised by the doorway and not swallowed by the class.
 bogus = shared.Shape({"$": "shape", "id": 999999})

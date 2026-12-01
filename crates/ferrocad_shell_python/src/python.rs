@@ -216,12 +216,16 @@ pub fn bootstrap() -> Result<Bootstrap, String> {
             .map_err(|e| e.to_string())?;
 
         // The one `Part` class set over the geometry doorway (`python/_part_shared.py`),
-        // installed as `Part._shared` the way the browser runtime installs it. `Part` is
-        // a builtin here and `_part_shared` is Python source in the facade directory a
-        // few lines above; a composition without the Part workbench has no `Part`, so
-        // this stays best effort rather than a boot failure.
-        if let Ok(part) = py.import("Part") {
-            if let Ok(shared) = py.import("_part_shared") {
+        // installed as `Part._shared` the way the browser runtime installs it. A
+        // composition without the Part workbench has no `Part` at all, which is the
+        // only case that skips; once `Part` is built in, a missing `_part_shared` is a
+        // packaging error and must fail the boot rather than leave a script with the
+        // native classes and no way to tell.
+        match py.import("Part") {
+            Ok(part) => {
+                let shared = py.import("_part_shared").map_err(|error| {
+                    format!("Part is built in but `_part_shared` did not import: {error}")
+                })?;
                 part.setattr("_shared", &shared).map_err(|e| e.to_string())?;
                 sys.getattr("modules")
                     .and_then(|modules| {
@@ -229,6 +233,9 @@ pub fn bootstrap() -> Result<Bootstrap, String> {
                     })
                     .map_err(|e| e.to_string())?;
             }
+            Err(error)
+                if error.is_instance_of::<pyo3::exceptions::PyModuleNotFoundError>(py) => {}
+            Err(error) => return Err(error.to_string()),
         }
 
         // Bring the scene layer (`pivy.coin`) up before any script imports it — the

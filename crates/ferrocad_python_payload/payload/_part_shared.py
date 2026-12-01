@@ -5,10 +5,13 @@ convention ``FreeCAD._shared`` uses for documents): CPython on the desktop and
 RustPython in the browser each drive the one geometry doorway,
 ``Part.call(request_json) -> response_json``.
 
-The values here are the protocol's raw ones — lists for vectors, dicts for
-placements — not ``Base.Vector``/``Base.Placement`` wrappers, so the module stays
-dependency-free and can load before the facade. The native ``Part`` classes
-remain until they are replaced (items 9–11 of ``docs/project/tasks/python-api.md``).
+The class wraps vectors, placements and bounding boxes in the facade's
+``FreeCAD.Vector``/``FreeCAD.Placement``/``FreeCAD.BoundBox`` and accepts those
+objects back, so it matches the native ``Part.Shape``. The facade is imported
+lazily on the first wrapped value, never at module import time, so the module
+still loads before it. ``tessellate`` is the one documented exception: it
+answers the display mesh as plain lists. The native ``Part`` classes remain
+until they are replaced (items 9–11 of ``docs/project/tasks/python-api.md``).
 """
 
 import json
@@ -59,6 +62,49 @@ def _handles(values):
     return [_handle_of(value) for value in values]
 
 
+def _facade():
+    """The ``FreeCAD`` module the wrapped values are built from."""
+    import FreeCAD
+
+    return FreeCAD
+
+
+def _vector(value):
+    """A ``FreeCAD.Vector`` or a 3-sequence as the protocol's ``[x, y, z]``."""
+    try:
+        try:
+            x, y, z = value.x, value.y, value.z
+        except AttributeError:
+            x, y, z = value
+        return [float(x), float(y), float(z)]
+    except (TypeError, ValueError):
+        raise TypeError(
+            "expected a Vector or a 3-sequence, not %r" % (value,)
+        ) from None
+
+
+def _placement(value):
+    """A ``FreeCAD.Placement`` or the protocol dict as a placement value."""
+    if isinstance(value, dict):
+        if value.get("$") == "placement":
+            return value
+    else:
+        try:
+            base = _vector(value.Base)
+            x, y, z, w = value.Rotation.Q
+        except (AttributeError, TypeError, ValueError):
+            pass
+        else:
+            return {
+                "$": "placement",
+                "base": base,
+                "rotation": [float(w), float(x), float(y), float(z)],
+            }
+    raise TypeError(
+        "expected a Placement or a {$: placement, ...} dict, not %r" % (value,)
+    )
+
+
 class Shape:
     """A B-Rep shape handle with the geometry verbs as its surface."""
 
@@ -104,13 +150,20 @@ class Shape:
 
     @property
     def CenterOfMass(self):
-        """The centre of mass as ``[x, y, z]`` (`massProperties`)."""
-        return self._mass()["centerOfMass"]
+        """The centre of mass (`massProperties`) as ``FreeCAD.Vector``."""
+        return _facade().Vector(*self._mass()["centerOfMass"])
 
     @property
     def BoundBox(self):
-        """The axis-aligned bounds (`boundBox`), as ``{min, max, valid}``."""
-        return _call(call="boundBox", shape=self._handle)["boundBox"]
+        """The axis-aligned bounds (`boundBox`) as ``FreeCAD.BoundBox``."""
+        payload = _call(call="boundBox", shape=self._handle)["boundBox"]
+        facade = _facade()
+        if not payload.get("valid"):
+            return facade.BoundBox()
+        lower, upper = payload["min"], payload["max"]
+        return facade.BoundBox(
+            lower[0], lower[1], lower[2], upper[0], upper[1], upper[2]
+        )
 
     @property
     def ShapeType(self):
@@ -165,19 +218,21 @@ class Shape:
 
     @property
     def Placement(self):
-        """The recorded placement (`placement`), as the protocol dict.
-
-        Upstream answers a ``Base.Placement``; returning that wrapper is
-        adoption-time work, so this reports
-        ``{"$": "placement", "base": [...], "rotation": [...]}`` instead.
-        """
-        return _call(call="placement", shape=self._handle)["placement"]
+        """The recorded placement (`placement`) as ``FreeCAD.Placement``."""
+        payload = _call(call="placement", shape=self._handle)["placement"]
+        facade = _facade()
+        # The binding takes real values, not sequences: a `Vector` and a `Rotation`
+        # built from the protocol's `[w, x, y, z]` in upstream's `(x, y, z, w)` order.
+        w, x, y, z = payload["rotation"]
+        return facade.Placement(
+            facade.Vector(*payload["base"]), facade.Rotation(x, y, z, w)
+        )
 
     @Placement.setter
     def Placement(self, value):
         """Place the shape (`setPlacement`); the answer's handle replaces this one."""
         self._handle = _call(
-            call="setPlacement", shape=self._handle, placement=value
+            call="setPlacement", shape=self._handle, placement=_placement(value)
         )["shape"]
 
     def isValid(self):
@@ -209,7 +264,9 @@ class Shape:
     def translate(self, vector):
         """Move by ``vector`` (`translate`); answers a new shape."""
         return Shape(
-            _call(call="translate", shape=self._handle, vector=vector)["shape"]
+            _call(
+                call="translate", shape=self._handle, vector=_vector(vector)
+            )["shape"]
         )
 
     def rotate(self, axis, angle, center=None):
@@ -217,15 +274,19 @@ class Shape:
         request = {
             "call": "rotate",
             "shape": self._handle,
-            "axis": axis,
+            "axis": _vector(axis),
             "angle": angle,
         }
         if center is not None:
-            request["center"] = center
+            request["center"] = _vector(center)
         return Shape(_call(**request)["shape"])
 
     def tessellate(self, tolerance=0.5):
-        """Mesh the shape (`tessellate`) as ``(positions, facets)``."""
+        """Mesh the shape (`tessellate`) as ``(positions, facets)``.
+
+        The display mesh stays plain lists: wrapping a large point set in
+        ``FreeCAD.Vector`` objects would cost more than it is worth.
+        """
         answer = _call(
             call="tessellate", shape=self._handle, tolerance=tolerance
         )
@@ -252,26 +313,39 @@ class Shape:
         return _call(
             call="isInside",
             shape=self._handle,
-            point=point,
+            point=_vector(point),
             tolerance=tolerance,
         )["inside"]
 
     def distToShape(self, other):
-        """The shortest distance (`distToShape`), as its raw answer."""
-        return _call(
+        """The shortest distance (`distToShape`); the points are vectors."""
+        answer = _call(
             call="distToShape", shape=self._handle, other=_handle_of(other)
         )
+        facade = _facade()
+        return {
+            "distance": answer["distance"],
+            "first": facade.Vector(*answer["first"]),
+            "second": facade.Vector(*answer["second"]),
+        }
 
     def optimalBoundingBox(self):
-        """The tighter oriented bounds (`optimalBoundBox`)."""
-        return _call(call="optimalBoundBox", shape=self._handle)["boundBox"]
+        """The tighter oriented bounds (`optimalBoundBox`) as ``FreeCAD.BoundBox``."""
+        payload = _call(call="optimalBoundBox", shape=self._handle)["boundBox"]
+        facade = _facade()
+        if not payload.get("valid"):
+            return facade.BoundBox()
+        lower, upper = payload["min"], payload["max"]
+        return facade.BoundBox(
+            lower[0], lower[1], lower[2], upper[0], upper[1], upper[2]
+        )
 
     def slice(self, direction, distance):
         """Where the shape meets a plane (`slice`), as `Shape` wires."""
         answer = _call(
             call="slice",
             shape=self._handle,
-            direction=direction,
+            direction=_vector(direction),
             distance=distance,
         )
         return [Shape(handle) for handle in answer["shapes"]]
@@ -331,16 +405,18 @@ class Shape:
         return Shape(_call(call="complement", shape=self._handle)["shape"])
 
     def valueAt(self, parameter):
-        """The point at ``parameter`` (`valueAt`)."""
-        return _call(
+        """The point at ``parameter`` (`valueAt`) as ``FreeCAD.Vector``."""
+        point = _call(
             call="valueAt", shape=self._handle, parameter=parameter
         )["point"]
+        return _facade().Vector(*point)
 
     def tangentAt(self, parameter):
-        """The unit tangent at ``parameter`` (`tangent`)."""
-        return _call(
+        """The unit tangent at ``parameter`` (`tangent`) as ``FreeCAD.Vector``."""
+        tangent = _call(
             call="tangent", shape=self._handle, parameter=parameter
         )["tangent"]
+        return _facade().Vector(*tangent)
 
     @property
     def parameterRange(self):
@@ -372,22 +448,26 @@ class Surface:
     @property
     def Location(self):
         """The plane origin or curved centre (payload ``origin``/``center``)."""
-        return self._payload.get("origin", self._payload.get("center"))
+        value = self._payload.get("origin", self._payload.get("center"))
+        return None if value is None else _facade().Vector(*value)
 
     @property
     def Position(self):
         """The plane origin (payload ``origin``)."""
-        return self._payload.get("origin")
+        value = self._payload.get("origin")
+        return None if value is None else _facade().Vector(*value)
 
     @property
     def Axis(self):
         """The plane normal or surface axis (payload ``normal``/``axis``)."""
-        return self._payload.get("axis", self._payload.get("normal"))
+        value = self._payload.get("axis", self._payload.get("normal"))
+        return None if value is None else _facade().Vector(*value)
 
     @property
     def Center(self):
         """The cylinder/cone origin or sphere/torus centre (payload)."""
-        return self._payload.get("origin", self._payload.get("center"))
+        value = self._payload.get("origin", self._payload.get("center"))
+        return None if value is None else _facade().Vector(*value)
 
     @property
     def Radius(self):
@@ -429,13 +509,15 @@ class Curve:
 
     @property
     def StartPoint(self):
-        """The start point (payload ``start``)."""
-        return self._payload.get("start")
+        """The start point (payload ``start``) as ``FreeCAD.Vector``."""
+        value = self._payload.get("start")
+        return None if value is None else _facade().Vector(*value)
 
     @property
     def EndPoint(self):
-        """The end point (payload ``end``)."""
-        return self._payload.get("end")
+        """The end point (payload ``end``) as ``FreeCAD.Vector``."""
+        value = self._payload.get("end")
+        return None if value is None else _facade().Vector(*value)
 
     @property
     def ParameterRange(self):
@@ -446,13 +528,15 @@ class Curve:
 
     @property
     def Center(self):
-        """The centre (payload ``center``)."""
-        return self._payload.get("center")
+        """The centre (payload ``center``) as ``FreeCAD.Vector``."""
+        value = self._payload.get("center")
+        return None if value is None else _facade().Vector(*value)
 
     @property
     def Axis(self):
-        """The plane normal (payload ``normal``)."""
-        return self._payload.get("normal")
+        """The plane normal (payload ``normal``) as ``FreeCAD.Vector``."""
+        value = self._payload.get("normal")
+        return None if value is None else _facade().Vector(*value)
 
     @property
     def Radius(self):
@@ -470,16 +554,18 @@ class Curve:
         return self._payload.get("minorRadius")
 
     def value(self, parameter):
-        """The point at ``parameter`` (`valueAt`)."""
-        return _call(
+        """The point at ``parameter`` (`valueAt`) as ``FreeCAD.Vector``."""
+        point = _call(
             call="valueAt", shape=self._edge._handle, parameter=parameter
         )["point"]
+        return _facade().Vector(*point)
 
     def tangent(self, parameter):
-        """The unit tangent at ``parameter`` (`tangent`)."""
-        return _call(
+        """The unit tangent at ``parameter`` (`tangent`) as ``FreeCAD.Vector``."""
+        tangent = _call(
             call="tangent", shape=self._edge._handle, parameter=parameter
         )["tangent"]
+        return _facade().Vector(*tangent)
 
     def isClosed(self):
         """Whether the curve ends where it starts (`isClosed`)."""
@@ -497,9 +583,9 @@ def makeCylinder(radius, height, base=None, direction=None):
     """Build a cylinder (`makeCylinder`)."""
     request = {"call": "makeCylinder", "radius": radius, "height": height}
     if base is not None:
-        request["base"] = base
+        request["base"] = _vector(base)
     if direction is not None:
-        request["direction"] = direction
+        request["direction"] = _vector(direction)
     return Shape(_call(**request)["shape"])
 
 
@@ -507,7 +593,7 @@ def makeSphere(radius, center=None):
     """Build a sphere (`makeSphere`)."""
     request = {"call": "makeSphere", "radius": radius}
     if center is not None:
-        request["center"] = center
+        request["center"] = _vector(center)
     return Shape(_call(**request)["shape"])
 
 
@@ -520,9 +606,9 @@ def makeCone(radius1, radius2, height, base=None, direction=None):
         "height": height,
     }
     if base is not None:
-        request["base"] = base
+        request["base"] = _vector(base)
     if direction is not None:
-        request["direction"] = direction
+        request["direction"] = _vector(direction)
     return Shape(_call(**request)["shape"])
 
 
@@ -536,7 +622,11 @@ def makeCompound(shapes):
 def makePolygon(points, closed=False):
     """Build a wire of straight segments through points (`makePolygon`)."""
     return Shape(
-        _call(call="makePolygon", points=points, closed=closed)["shape"]
+        _call(
+            call="makePolygon",
+            points=[_vector(point) for point in points],
+            closed=closed,
+        )["shape"]
     )
 
 

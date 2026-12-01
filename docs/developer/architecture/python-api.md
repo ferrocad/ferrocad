@@ -152,10 +152,17 @@ parameter workbench needs: `addObject`, `getObject`, `Objects`, `removeObject`,
 `getStatusString`, typed property reads and writes.
 
 `python/_part_shared.py` defines `Shape`, `Surface`, `Curve` and the module functions
-(`makeBox`, `makeCylinder`, …) once, over `Part.call`. Both engines run it in the
-guard — CPython imports the source from disk, RustPython gets the same source
-embedded — and `contracts/python-api/part_class.py` prints one expected answer for
-both.
+(`makeBox`, `makeCylinder`, …) once, over `Part.call`. Its values are the facade's:
+`FreeCAD.Vector`, `FreeCAD.Placement` and `FreeCAD.BoundBox` come out, and the same
+objects are accepted back, so a script that reads `shape.CenterOfMass.x` or assigns
+`shape.Placement = FreeCAD.Placement(…)` behaves as it does over the native class.
+(`tessellate` returns the display mesh's plain lists; wrapping a large mesh into
+`Vector` objects is a real cost.) The `FreeCAD` import is lazy and its failure is an
+error — there is no silent fallback to lists.
+
+Both engines run it in the guard — CPython imports the source from disk, RustPython
+gets the same source embedded — and `contracts/python-api/part_class.py` prints one
+expected answer for both, type assertions included.
 
 Both install it, too. The browser runtime attaches it as `Part._shared` at boot, from
 `python/` when the host has a tree and from the embedded payload otherwise; so does the

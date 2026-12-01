@@ -188,16 +188,27 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   `facets` beside the counts, so a `Shape.tessellate` wrapper is a rename rather than a
   second tessellation;
 - the first shared class, `FreeCAD._shared` (§2.6);
-- the shared `Part` class, `python/_part_shared.py` (550 lines): `Shape`, `Surface`,
+- the shared `Part` class, `python/_part_shared.py` (634 lines): `Shape`, `Surface`,
   `Curve` and the eight module functions over `Part.call`. Both engines run it and
   print the same `contracts/python-api/part_class.expected` — CPython imports the
   source from `PYTHON_DIR`, RustPython gets it embedded — so the class is proved to
   work on both interpreters. **Both install it**: `ferrocad_shell_pywasm` attaches it
   as `Part._shared` at boot (from `python/` when the host has one, from the embedded
   payload otherwise), and the desktop boot (`ferrocad_shell_python`) does the same from
-  `python/`, which `python/Part.py` repeats for a host interpreter. It answers raw
-  protocol values (lists and dicts, not `Base.Vector`), which is the remaining
-  adoption gap;
+  `python/`, which `python/Part.py` repeats for a host interpreter. The desktop boot
+  fails rather than skips when `Part` is present and `_part_shared` is not.
+- the class is **bidirectional in the facade's types**: `CenterOfMass`, `valueAt`,
+  `tangentAt`, `distToShape`'s two points and the `Surface`/`Curve` frames answer
+  `FreeCAD.Vector`, `Placement` answers `FreeCAD.Placement`, `BoundBox` and
+  `optimalBoundingBox` answer `FreeCAD.BoundBox`; every vector and placement input
+  accepts those objects back (`makeCylinder(base=…)`, `translate`, `rotate`, the
+  `Placement` setter). `tessellate` stays lists — it is the display mesh, and wrapping
+  300k points is a real cost. The facade is imported lazily and a missing one raises;
+  there is no silent fallback to lists;
+- the browser binding gained what the wrapping needs and the parity it lacked: `Rotation`
+  takes the four-argument quaternion form and reports `Q`, and its two-argument form is
+  **degrees**, matching `ferrocad_py` and upstream (it was radians, so the same script
+  turned 90° on the desktop and 1.57° in the browser);
 - the signature manifest (item 12), generated from the doorway schema by
   `tools/script_api.py` and checked in CI. The schema and generation are the doorway's
   design record: [`../record/tasks/script-api.md`](../record/tasks/script-api.md) D5–D6.
@@ -219,7 +230,7 @@ Python surface only.
 | 5 | Shape edits: `cut`, `fuse`, `common`, `translate`, `rotate`, `Placement` (read **and** write) | done | same |
 | 6 | The tessellation payload: `positions`/`normals`/`facets`, beside the counts | done | `ferrocad_part::geometry` |
 | 7 | `obj.Shape = shape`: `{"$":"shape","id":N}` in `ops::value_to_property` for `Property::Extension`, and the reverse in `property_to_value` | done | `ferrocad_core::ops` |
-| 8 | The shared `Part` class over `Part.call` — class, both-engine contract and install on both hosts done; deleting the native classes is item 11 | done | `python/_part_shared.py`, `ferrocad_python_payload`, `ferrocad_shell_python` |
+| 8 | The shared `Part` class over `Part.call` — class, facade types, both-engine contract and install on both hosts | done | `python/_part_shared.py`, `ferrocad_python_payload`, `ferrocad_shell_python` |
 | 9 | The facade hands out `_shared.Document`/`DocumentObject` | missing | `python/FreeCAD/__init__.py` |
 | 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo and transactions, `save`/`open`/`FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | missing | `python/FreeCAD/__init__.py` |
 | 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | missing | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
@@ -251,7 +262,7 @@ Measured 2026-12-01.
 | Signature manifest | 1, generated index | `contracts/python-api-manifest.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
 | Write policy | 1 | `namespace::is_write` |
-| Python `Part` | **2 native + 1 shared source** — browser 43 methods / 1,344 lines; desktop 129 / 4,912; shared 550 lines, installed by both engines | `native_shapes.rs`, `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
+| Python `Part` | **2 native + 1 shared source** — browser 43 methods / 1,344 lines; desktop 129 / 4,912; shared 634 lines with facade types, installed by both engines | `native_shapes.rs`, `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
 | Python `Document`/`DocumentObject` | **2** — a shared source not yet handed out, plus the native pair | `FreeCAD._shared` (item 9), `native.rs` (item 11) |
 
 What the doorway already covers:
@@ -269,12 +280,18 @@ What the doorway already covers:
   crate; what is left is binary (`stlBytes`), element-map bookkeeping and in-place
   tolerance mutation.
 
-So the distance is one deletion, not more surface:
+So the distance is one deletion, not more surface, and the order is chosen:
 
-1. Delete the native `Part.Shape`/`Surface`/`Curve` classes (item 11) — 550 shared lines
-   replacing the browser's 1,344 and the shared subset of the desktop's 4,912. Both
-   engines already install the shared class as `Part._shared`.
-2. The facade hands out `_shared.Document` (item 9) and the adoption gaps close (item 10).
+1. **Browser first** (item 11): delete `native_shapes.rs`'s `Shape`/`Surface`/`Curve`
+   and point `Part.Shape` at the shared class. Two gates must pass first, and neither
+   does today: `obj.Shape = shape` must accept a shared `Shape` (`FreeCAD._shared`'s
+   `_shared_value_to_json` accepts a protocol dict and rejects everything else, and a
+   shared `Shape` is an object), and `MeshPart.meshFromShape` must accept a shared
+   handle (the browser's takes its own native `Shape`).
+2. **Desktop later**: `ferrocad_part_py` keeps typed methods with no verb behind them
+   (`ElementMap`, `exportBrep`, …) and `Shape.mesh(binary=True)` returns bytes; deleting
+   its native `Shape` waits until those interoperate with a shared handle.
+3. The facade hands out `_shared.Document` (item 9) and the adoption gaps close (item 10).
 
 ### Phasing
 
@@ -282,7 +299,7 @@ So the distance is one deletion, not more surface:
    `boundBox`/`tessellate`) and a conformance test that the same calls answer identically
    from both engines.~~ Done — `contracts/python-api/part_api.py`.
 2. ~~**Move the `Part` subset the browser ships** into `python/Part/`.~~ Started, as
-   `python/_part_shared.py` (550 lines, `contracts/python-api/part_class.py`): the
+   `python/_part_shared.py` (634 lines, `contracts/python-api/part_class.py`): the
    doorway covers the browser's whole `Shape` surface (items 3–7), and the class runs on
    both engines today. It is named `_part_shared` rather than `python/Part/` because
    `Part` is a builtin module in both hosts, so a package would never be imported;

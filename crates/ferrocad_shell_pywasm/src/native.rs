@@ -2507,9 +2507,26 @@ mod ferrocad {
                         .clone()
                         .try_into_value::<PyRef<PyVector>>(vm)?;
                     let angle = number(&positional[1], vm)?;
-                    Rotation::from_axis_angle(&axis.inner, angle)
+                    // Upstream's two-argument form takes **degrees** (`Part.Rotation(
+                    // Vector(0, 0, 1), 90)`), which is what `ferrocad_py` accepts and what
+                    // `python/ferrocad_simplecad` passes. This binding used radians, so the
+                    // same script turned a quarter turn on one engine and 1.6 degrees on
+                    // the other.
+                    Rotation::from_axis_angle(&axis.inner, angle.to_radians())
                 }
-                _ => return Err(vm.new_type_error("Rotation() takes 0, 1 or 2 arguments")),
+                4 => {
+                    // `Rotation(x, y, z, w)`: upstream's quaternion form, the order
+                    // `ferrocad_py` takes.
+                    let x = number(&positional[0], vm)?;
+                    let y = number(&positional[1], vm)?;
+                    let z = number(&positional[2], vm)?;
+                    let w = number(&positional[3], vm)?;
+                    Rotation {
+                        q: [w, x, y, z],
+                        raw_axis: None,
+                    }
+                }
+                _ => return Err(vm.new_type_error("Rotation() takes 0, 1, 2 or 4 arguments")),
             };
             Ok(Self { inner })
         }
@@ -2527,6 +2544,13 @@ mod ferrocad {
             PyVector {
                 inner: zelf.inner.axis(),
             }
+        }
+
+        /// The quaternion as `(x, y, z, w)`, upstream's order (and `ferrocad_py`'s).
+        #[pygetset]
+        fn Q(zelf: &Py<Self>) -> (f64, f64, f64, f64) {
+            let q = zelf.inner.q;
+            (q[1], q[2], q[3], q[0])
         }
 
         #[pymethod]

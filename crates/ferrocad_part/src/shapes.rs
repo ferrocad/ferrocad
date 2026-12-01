@@ -64,6 +64,11 @@ fn is_closed(request: &Value) -> Result<Value, String> {
     Ok(serde_json::json!({ "closed": closed }))
 }
 
+fn is_infinite(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    Ok(serde_json::json!({ "infinite": backend()?.is_infinite(&shape) }))
+}
+
 fn get_tolerance(request: &Value) -> Result<Value, String> {
     let shape = shape_by_id(handle_id(request, "shape")?)?;
     let tolerance = backend()?
@@ -313,6 +318,12 @@ verb_group! {
     args: [ SHAPE ],
     result: "{closed: boolean}",
     handler: is_closed,
+
+    "isInfinite": "Whether a shape's bounds reach the kernel's infinite value.",
+    writes: false,
+    args: [ SHAPE ],
+    result: "{infinite: boolean}",
+    handler: is_infinite,
 
     "getTolerance": "Read a shape's geometric tolerance.", writes: false,
     args: [ SHAPE ],

@@ -632,6 +632,26 @@ class Shape:
             for name, handle in answer["shapes"].items()
         }
 
+    def findSubShape(self, shape):
+        """The ``(kind, index)`` an element of this shape has (`findSubShape`).
+
+        Walks the six positional kinds in upstream's order (``Vertex``, ``Edge``,
+        ``Wire``, ``Face``, ``Shell``, ``Solid``) and answers the first element
+        ``shape`` is the same as, with a 1-based index, or ``(None, 0)`` when it is
+        not a sub-shape of this one. A list or tuple answers one tuple per element.
+        """
+        if isinstance(shape, (list, tuple)):
+            return [self.findSubShape(element) for element in shape]
+        for kind in ("Vertex", "Edge", "Wire", "Face", "Shell", "Solid"):
+            elements = self.shapesByName(kind)
+            # Names are the kind's prefix plus a 1-based ordinal, so the suffix
+            # sorts numerically (`Face2` before `Face10`).
+            ordered = sorted(elements, key=lambda name: int(name[len(kind):]))
+            for name in ordered:
+                if elements[name].isSame(shape):
+                    return (kind, int(name[len(kind):]))
+        return (None, 0)
+
     def getElementHistory(self, name):
         """The mapped-name history behind ``name`` (`getElementHistory`).
 
@@ -690,6 +710,10 @@ class Shape:
     def isNull(self):
         """Whether the handle is null (`isNull`)."""
         return _call(call="isNull", shape=self._handle)["null"]
+
+    def isInfinite(self):
+        """Whether the shape's expansion is infinite (`isInfinite`)."""
+        return _call(call="isInfinite", shape=self._handle)["infinite"]
 
     def cut(self, tool):
         """Remove ``tool`` from this shape (`cut`)."""
@@ -761,6 +785,18 @@ class Shape:
         self._handle = answer["shape"]
         self._mass_cache = None
         return answer["removed"]
+
+    def defeaturing(self, faces):
+        """Remove ``faces`` and let their neighbours grow to close the gap
+        (`defeaturing`).
+
+        Answers a new shape; the source is never edited.
+        """
+        return _shape_from_handle(
+            _call(
+                call="defeaturing", shape=self._handle, faces=_handles(faces)
+            )["shape"]
+        )
 
     def makeFillet(self, *args):
         """Round edges (`makeFillet`), at one radius or a variable one.
@@ -1000,6 +1036,19 @@ class Shape:
         )
         return [_shape_from_handle(handle) for handle in answer["shapes"]]
 
+    def slices(self, direction, distances):
+        """The cross-sections at ``distances`` along ``direction`` (`slices`).
+
+        Upstream makes one section per distance and answers them as one shape; here
+        each `slice` answers its wires, which are parked together as one compound.
+        """
+        wires = []
+        for distance in distances:
+            wires.extend(self.slice(direction, distance))
+        return _shape_from_handle(
+            _call(call="makeCompound", shapes=_handles(wires))["shape"]
+        )
+
     def section(self, other):
         """The common section with ``other`` (`section`)."""
         return _shape_from_handle(
@@ -1014,6 +1063,38 @@ class Shape:
             _call(call="project", shape=self._handle, tools=_handles(tools))[
                 "shape"
             ]
+        )
+
+    def makeParallelProjection(self, tool, direction):
+        """Project ``tool`` onto this shape along ``direction``
+        (`makeParallelProjection`).
+
+        This shape is the projection target, as upstream's
+        ``shape.makeParallelProjection(tool, direction)`` has it.
+        """
+        return _shape_from_handle(
+            _call(
+                call="makeParallelProjection",
+                shape=self._handle,
+                tool=_handle_of(tool),
+                direction=_vector(direction),
+            )["shape"]
+        )
+
+    def makePerspectiveProjection(self, tool, focus):
+        """Project ``tool`` onto this shape from ``focus``
+        (`makePerspectiveProjection`).
+
+        This shape is the target and ``focus`` is the viewpoint the projection
+        radiates from.
+        """
+        return _shape_from_handle(
+            _call(
+                call="makePerspectiveProjection",
+                shape=self._handle,
+                tool=_handle_of(tool),
+                focus=_vector(focus),
+            )["shape"]
         )
 
     def generalTransform(self, matrix):
@@ -1322,6 +1403,28 @@ class Shape:
                 shape=self._handle,
                 distance=float(offset),
                 join=int(join),
+            )["shape"]
+        )
+
+    def makeOffset2D(
+        self, offset, join=0, fill=False, openResult=False, intersection=False
+    ):
+        """Offset this planar shape by ``offset`` (`makeOffset2D`).
+
+        ``join`` is upstream's join kind (0 arc, 1 tangent, 2 intersection);
+        ``fill`` closes the band between the source and its offset; ``openResult``
+        keeps an open wire's offset open; ``intersection`` offsets a compound's
+        children collectively.
+        """
+        return _shape_from_handle(
+            _call(
+                call="makeOffset2D",
+                shape=self._handle,
+                offset=float(offset),
+                join=int(join),
+                fill=bool(fill),
+                openResult=bool(openResult),
+                intersection=bool(intersection),
             )["shape"]
         )
 

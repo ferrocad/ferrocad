@@ -12,13 +12,18 @@ use ferrocad_types::Matrix4;
 use serde_json::{Value, json};
 
 use crate::geometry::{
-    backend, handle_id, handle_of, handle_of_shape, number, shape_by_id, shape_list,
+    backend, handle_id, handle_of, handle_of_shape, number, shape_by_id, shape_list, vector,
 };
 use crate::schema::SHAPE;
 
 /// An optional number argument.
 fn optional_number(request: &Value, key: &str, default: f64) -> f64 {
     request.get(key).and_then(Value::as_f64).unwrap_or(default)
+}
+
+/// An optional boolean argument.
+fn optional_flag(request: &Value, key: &str) -> bool {
+    request.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// A required array of numbers (`parameters`, `matrix`).
@@ -43,6 +48,58 @@ fn project(request: &Value) -> Result<Value, String> {
         .project(&shape, &tools)
         .map_err(|error| format!("project failed: {error}"))?;
     Ok(handle_of_shape(projected))
+}
+
+/// Project `tool` onto the shape, along `direction` or from the viewpoint `focus`.
+fn make_projection(
+    request: &Value,
+    direction_key: &str,
+    parallel: bool,
+    operation: &str,
+) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let tool = shape_by_id(handle_id(request, "tool")?)?;
+    let direction = request
+        .get(direction_key)
+        .map(vector)
+        .transpose()?
+        .ok_or_else(|| format!("request has no `{direction_key}`"))?;
+    let projected = backend()?
+        .project_shape(&shape, &tool, direction, parallel)
+        .map_err(|error| format!("{operation} failed: {error}"))?;
+    Ok(handle_of_shape(projected))
+}
+
+fn make_parallel_projection(request: &Value) -> Result<Value, String> {
+    make_projection(request, "direction", true, "makeParallelProjection")
+}
+
+fn make_perspective_projection(request: &Value) -> Result<Value, String> {
+    make_projection(request, "focus", false, "makePerspectiveProjection")
+}
+
+fn defeaturing(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let faces = shape_list(request, "faces")?;
+    let healed = backend()?
+        .defeature(&shape, &faces)
+        .map_err(|error| format!("defeaturing failed: {error}"))?;
+    Ok(handle_of_shape(healed))
+}
+
+fn make_offset_2d(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let offset = backend()?
+        .offset_2d(
+            &shape,
+            number(request, "offset")?,
+            optional_number(request, "join", 0.0) as i32,
+            optional_flag(request, "fill"),
+            optional_flag(request, "openResult"),
+            optional_flag(request, "intersection"),
+        )
+        .map_err(|error| format!("makeOffset2D failed: {error}"))?;
+    Ok(handle_of_shape(offset))
 }
 
 fn split_edge(request: &Value) -> Result<Value, String> {
@@ -185,6 +242,48 @@ verb_group! {
     ],
     result: "{shape}",
     handler: project,
+
+    "makeParallelProjection": "Project a tool onto a shape along a direction and park the result.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("tool", Kind::Handle, true, None, "the shape to project"),
+        arg("direction", Kind::Vector, true, None, "the projection direction"),
+    ],
+    result: "{shape}",
+    handler: make_parallel_projection,
+
+    "makePerspectiveProjection": "Project a tool onto a shape from a viewpoint and park the result.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("tool", Kind::Handle, true, None, "the shape to project"),
+        arg("focus", Kind::Vector, true, None, "the viewpoint the projection radiates from"),
+    ],
+    result: "{shape}",
+    handler: make_perspective_projection,
+
+    "defeaturing": "Remove faces from a shape, heal the gap and park the result.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("faces", Kind::Array, true, None, "shape handles of the faces to remove"),
+    ],
+    result: "{shape}",
+    handler: defeaturing,
+
+    "makeOffset2D": "Offset a face or wire in its plane and park the result.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("offset", Kind::Number, true, None, "the distance to offset, positive or negative"),
+        arg("join", Kind::Number, false, Some("0"), "0 = arc, 1 = tangent, 2 = intersection"),
+        arg("fill", Kind::Boolean, false, Some("false"), "close the band between the source and its offset"),
+        arg("openResult", Kind::Boolean, false, Some("false"), "keep the offset of an open wire open"),
+        arg("intersection", Kind::Boolean, false, Some("false"), "offset a compound's children collectively"),
+    ],
+    result: "{shape}",
+    handler: make_offset_2d,
 
     "splitEdge": "Split an edge at curve parameters and park the resulting chain.",
     writes: false,

@@ -1069,8 +1069,8 @@ pub(crate) fn offset2d(
     }
     let offset = ffi::topo_ds::TopoDS_Shape_to_owned(make.pin_mut().Shape());
     if offset.IsNull() {
-        return Err(OcctError::NotDone {
-            operation: "offset2d",
+        return Err(OcctError::InvalidInput {
+            what: "the offset produced a null shape",
         });
     }
 
@@ -1105,6 +1105,45 @@ pub(crate) fn offset2d(
     compound_of(&faces).ok_or(OcctError::NotDone {
         operation: "offset2d",
     })
+}
+
+/// `Shape.makeOffset2D` with upstream's `intersection` switch.
+///
+/// Upstream only uses the flag for compounds: with `intersection == false` each
+/// child is offset independently and the answers are recombined, and with it
+/// `true` the non-compound children share one collective offset (which is what
+/// [`offset2d`] already does). A non-compound is offset the same way either way.
+pub(crate) fn offset2d_with_intersection(
+    shape: &TopoDS_Shape,
+    distance: f64,
+    kind: i32,
+    fill: bool,
+    open_result: bool,
+    intersection: bool,
+) -> Result<UniquePtr<TopoDS_Shape>, OcctError> {
+    if intersection || shape.ShapeType() != TopAbs_ShapeEnum::TopAbs_COMPOUND {
+        return offset2d(shape, distance, kind, fill, open_result);
+    }
+
+    let mut results: Vec<UniquePtr<TopoDS_Shape>> = Vec::new();
+    let mut iterator = ffi::topo_ds::TopoDS_Iterator_new(shape);
+    while iterator.More() {
+        results.push(offset2d_with_intersection(
+            iterator.Value(),
+            distance,
+            kind,
+            fill,
+            open_result,
+            false,
+        )?);
+        iterator.pin_mut().Next();
+    }
+    if results.is_empty() {
+        return Err(OcctError::NotDone {
+            operation: "offset2d",
+        });
+    }
+    Ok(compound_of_shapes(&results))
 }
 
 // ---------------------------------------------------------------------------

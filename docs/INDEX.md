@@ -202,6 +202,7 @@ than deleted.
 - [project/ROADMAP.md](project/ROADMAP.md) — the three horizons and their exit criteria.
 - [project/TODO-15-11-2026.md](project/TODO-15-11-2026.md) — the active backlog: the rotate/elongate cluster, solids/booleans and Draft, surface/subdivision, constraints with a bound solver, the manipulator tail and the platform remainder.
 - [project/labels.md](project/labels.md) — what every `S1`, `P4`, `D0`, `T4` and `G1` means, and which program owns it.
+- [project/backend-parity-status.md](project/backend-parity-status.md) — the measured current status of the four scripting runtimes: the capability matrix, what one implementation guarantees, the remaining surface gaps and the intentional non-goals.
 
 ### Documentation system
 

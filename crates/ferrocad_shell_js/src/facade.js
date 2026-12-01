@@ -744,6 +744,14 @@
       return send("part", "isClosed", { shape: shape });
     },
     /**
+     * Whether a shape's bounds reach the kernel's infinite value.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {infinite: boolean}
+     */
+    isInfinite: function (shape) {
+      return send("part", "isInfinite", { shape: shape });
+    },
+    /**
      * Read a shape's geometric tolerance.
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @returns {unknown} {tolerance: number}
@@ -982,6 +990,48 @@
      */
     project: function (shape, tools) {
       return send("part", "project", { shape: shape, tools: tools });
+    },
+    /**
+     * Project a tool onto a shape along a direction and park the result.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {ShapeHandle} tool the shape to project
+     * @param {number[]} direction the projection direction
+     * @returns {unknown} {shape}
+     */
+    makeParallelProjection: function (shape, tool, direction) {
+      return send("part", "makeParallelProjection", { shape: shape, tool: tool, direction: direction });
+    },
+    /**
+     * Project a tool onto a shape from a viewpoint and park the result.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {ShapeHandle} tool the shape to project
+     * @param {number[]} focus the viewpoint the projection radiates from
+     * @returns {unknown} {shape}
+     */
+    makePerspectiveProjection: function (shape, tool, focus) {
+      return send("part", "makePerspectiveProjection", { shape: shape, tool: tool, focus: focus });
+    },
+    /**
+     * Remove faces from a shape, heal the gap and park the result.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {unknown[]} faces shape handles of the faces to remove
+     * @returns {unknown} {shape}
+     */
+    defeaturing: function (shape, faces) {
+      return send("part", "defeaturing", { shape: shape, faces: faces });
+    },
+    /**
+     * Offset a face or wire in its plane and park the result.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} offset the distance to offset, positive or negative
+     * @param {number} join 0 = arc, 1 = tangent, 2 = intersection (default 0)
+     * @param {boolean} fill close the band between the source and its offset (default false)
+     * @param {boolean} openResult keep the offset of an open wire open (default false)
+     * @param {boolean} intersection offset a compound's children collectively (default false)
+     * @returns {unknown} {shape}
+     */
+    makeOffset2D: function (shape, offset, join, fill, openResult, intersection) {
+      return send("part", "makeOffset2D", { shape: shape, offset: offset, join: join, fill: fill, openResult: openResult, intersection: intersection });
     },
     /**
      * Split an edge at curve parameters and park the resulting chain.

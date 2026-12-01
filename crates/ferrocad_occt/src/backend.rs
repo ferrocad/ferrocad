@@ -2152,6 +2152,14 @@ impl GeometryBackend for OcctBackend {
         ))
     }
 
+    fn is_infinite(&self, shape: &Shape) -> bool {
+        let Some((min, max)) = self.bounds(shape) else {
+            return false;
+        };
+        let infinite = |low: f64, high: f64| ffi::precision::Precision::IsInfinite(high - low);
+        infinite(min.x, max.x) || infinite(min.y, max.y) || infinite(min.z, max.z)
+    }
+
     fn mass_properties(&self, shape: &Shape) -> Option<MassProperties> {
         let occt = downcast(shape).ok()?;
         let guard = occt.borrow();
@@ -2291,6 +2299,20 @@ impl GeometryBackend for OcctBackend {
         }
     }
 
+    fn project_shape(
+        &self,
+        target: &Shape,
+        tool: &Shape,
+        direction: Vector3,
+        parallel: bool,
+    ) -> Result<Shape, GeomError> {
+        crate::part_ops::project(tool, target, direction, parallel)
+    }
+
+    fn defeature(&self, shape: &Shape, faces: &[Shape]) -> Result<Shape, GeomError> {
+        crate::part_ops::defeature(shape, faces)
+    }
+
     fn make_offset(&self, shape: &Shape, distance: f64, join: i32) -> Result<Shape, GeomError> {
         let occt = downcast(shape)?;
         let guard = occt.borrow();
@@ -2305,6 +2327,18 @@ impl GeometryBackend for OcctBackend {
             .into());
         };
         Ok(erase(offset))
+    }
+
+    fn offset_2d(
+        &self,
+        shape: &Shape,
+        offset: f64,
+        join: i32,
+        fill: bool,
+        open_result: bool,
+        intersection: bool,
+    ) -> Result<Shape, GeomError> {
+        crate::part_ops::offset_2d(shape, offset, join, fill, open_result, intersection)
     }
 
     fn make_thickness(

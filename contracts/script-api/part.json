@@ -1304,6 +1304,21 @@
           "summary": "a shape handle from an earlier verb"
         }
       ],
+      "name": "isInfinite",
+      "result": "{infinite: boolean}",
+      "summary": "Whether a shape's bounds reach the kernel's infinite value.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
       "name": "getTolerance",
       "result": "{tolerance: number}",
       "summary": "Read a shape's geometric tolerance.",
@@ -1865,6 +1880,136 @@
       "name": "project",
       "result": "{shape}",
       "summary": "Project tool shapes onto a shape along its normals and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "tool",
+          "required": true,
+          "summary": "the shape to project"
+        },
+        {
+          "default": null,
+          "kind": "vector",
+          "name": "direction",
+          "required": true,
+          "summary": "the projection direction"
+        }
+      ],
+      "name": "makeParallelProjection",
+      "result": "{shape}",
+      "summary": "Project a tool onto a shape along a direction and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "tool",
+          "required": true,
+          "summary": "the shape to project"
+        },
+        {
+          "default": null,
+          "kind": "vector",
+          "name": "focus",
+          "required": true,
+          "summary": "the viewpoint the projection radiates from"
+        }
+      ],
+      "name": "makePerspectiveProjection",
+      "result": "{shape}",
+      "summary": "Project a tool onto a shape from a viewpoint and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "array",
+          "name": "faces",
+          "required": true,
+          "summary": "shape handles of the faces to remove"
+        }
+      ],
+      "name": "defeaturing",
+      "result": "{shape}",
+      "summary": "Remove faces from a shape, heal the gap and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "offset",
+          "required": true,
+          "summary": "the distance to offset, positive or negative"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "join",
+          "required": false,
+          "summary": "0 = arc, 1 = tangent, 2 = intersection"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "fill",
+          "required": false,
+          "summary": "close the band between the source and its offset"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "openResult",
+          "required": false,
+          "summary": "keep the offset of an open wire open"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "intersection",
+          "required": false,
+          "summary": "offset a compound's children collectively"
+        }
+      ],
+      "name": "makeOffset2D",
+      "result": "{shape}",
+      "summary": "Offset a face or wire in its plane and park the result.",
       "writes": false
     },
     {

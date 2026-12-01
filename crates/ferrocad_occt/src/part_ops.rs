@@ -209,6 +209,61 @@ pub fn offset_shape(
     .and_then(|output| result(output, "makeOffsetShape"))
 }
 
+/// `Shape.makeOffset2D(offset, join, fill, openResult, intersection)`: a planar
+/// offset of a face, wire, edge or compound of those.
+///
+/// `join` is upstream's `JoinType` (0 = arc, 1 = tangent, 2 = intersection),
+/// `fill` closes the band between the source and its offset, `open_result`
+/// keeps the offset of an open wire open, and `intersection` selects upstream's
+/// collective compound handling: when it is true the children of a compound
+/// share one offset, and when it is false each child is offset on its own.
+pub fn offset_2d(
+    shape: &Shape,
+    offset: f64,
+    join: i32,
+    fill: bool,
+    open_result: bool,
+    intersection: bool,
+) -> Result<Shape, GeomError> {
+    if !offset.is_finite() {
+        return Err(OcctError::InvalidInput {
+            what: "the offset distance must be finite",
+        }
+        .into());
+    }
+    if !(0..=2).contains(&join) {
+        return Err(OcctError::InvalidInput {
+            what: "the join kind must be 0 (arc), 1 (tangent) or 2 (intersection)",
+        }
+        .into());
+    }
+    if fill && offset.abs() <= ffi::precision::Precision::Confusion() {
+        return Err(OcctError::InvalidInput {
+            what: "a filled offset cannot have a zero distance",
+        }
+        .into());
+    }
+    let output = borrow(shape, |first| {
+        crate::policy::offset2d_with_intersection(
+            first,
+            offset,
+            join,
+            fill,
+            open_result,
+            intersection,
+        )
+    })?;
+    // The kernel can report a completed operation whose shape is still null; that
+    // is not an offset at all, so it is the caller's request that is invalid.
+    if output.is_null() {
+        return Err(OcctError::InvalidInput {
+            what: "the offset produced a null shape",
+        }
+        .into());
+    }
+    Ok(Shape::new(crate::shape::OcctShape(output)))
+}
+
 /// `Wire.OrderedEdges`: the wire's edges in connection order.
 pub fn wire_ordered_edges(wire: &Shape) -> Result<Vec<Shape>, GeomError> {
     let compound = borrow(wire, |first| {

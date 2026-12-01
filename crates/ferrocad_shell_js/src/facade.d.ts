@@ -412,6 +412,11 @@ export interface PartFacade {
    */
   isClosed(shape: ShapeHandle): unknown;
   /**
+   * Whether a shape's bounds reach the kernel's infinite value.
+   * @returns {unknown} {infinite: boolean}
+   */
+  isInfinite(shape: ShapeHandle): unknown;
+  /**
    * Read a shape's geometric tolerance.
    * @returns {unknown} {tolerance: number}
    */
@@ -546,6 +551,26 @@ export interface PartFacade {
    * @returns {unknown} {shape}
    */
   project(shape: ShapeHandle, tools: unknown[]): unknown;
+  /**
+   * Project a tool onto a shape along a direction and park the result.
+   * @returns {unknown} {shape}
+   */
+  makeParallelProjection(shape: ShapeHandle, tool: ShapeHandle, direction: number[]): unknown;
+  /**
+   * Project a tool onto a shape from a viewpoint and park the result.
+   * @returns {unknown} {shape}
+   */
+  makePerspectiveProjection(shape: ShapeHandle, tool: ShapeHandle, focus: number[]): unknown;
+  /**
+   * Remove faces from a shape, heal the gap and park the result.
+   * @returns {unknown} {shape}
+   */
+  defeaturing(shape: ShapeHandle, faces: unknown[]): unknown;
+  /**
+   * Offset a face or wire in its plane and park the result.
+   * @returns {unknown} {shape}
+   */
+  makeOffset2D(shape: ShapeHandle, offset: number, join?: number, fill?: boolean, openResult?: boolean, intersection?: boolean): unknown;
   /**
    * Split an edge at curve parameters and park the resulting chain.
    * @returns {unknown} {shapes} or {shape}

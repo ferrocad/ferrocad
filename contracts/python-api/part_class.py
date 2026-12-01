@@ -612,3 +612,57 @@ parent = shared.makeBox(10.0, 10.0, 10.0)
 face = parent.Faces[0]
 face.fixTolerance(1e-5)
 print(round(face.getTolerance(), 7), round(parent.getTolerance(), 7))
+
+# --- Upstream `Shape` members added for Part compatibility ----------------------
+# `isInfinite` measures the shape's expansion: a solid box is bounded.
+print(box.isInfinite())
+
+# `slices` composes one `slice` per distance and parks the wires together as one
+# compound.
+sections = box.slices(FreeCAD.Vector(0.0, 0.0, 1.0), [1.0, 4.0])
+print(sections.ShapeType, len(sections.Wires))
+
+# `findSubShape` resolves a sub-shape to upstream's `(kind, 1-based index)`; a
+# foreign shape is not a sub-shape and answers `(None, 0)`.
+print(box.findSubShape(box.Faces[0]))
+print(box.findSubShape(shared.makeBox(1.0, 1.0, 1.0).Faces[0]))
+
+# `defeaturing` removes faces and heals the gap. A bore through the block is
+# closed by removing its cylindrical wall, leaving the solid at its original
+# volume.
+block = shared.makeBox(20.0, 20.0, 20.0)
+bore = shared.makeCylinder(4.0, 20.0, base=FreeCAD.Vector(10.0, 10.0, 0.0))
+drilled = block.cut(bore)
+bore_wall = [face for face in drilled.Faces if hasattr(face.Surface, "Radius")]
+healed = drilled.defeaturing(bore_wall)
+print(round(healed.Volume, 1), healed.ShapeType)
+
+# Projection takes the target as the receiver: a wire above a plate is cast onto
+# it, parallel along -Z and from a viewpoint above.
+plate = shared.Face(
+    [
+        shared.makePolygon(
+            [
+                [0.0, 0.0, 0.0],
+                [10.0, 0.0, 0.0],
+                [10.0, 10.0, 0.0],
+                [0.0, 10.0, 0.0],
+                [0.0, 0.0, 0.0],
+            ]
+        )
+    ]
+)
+tool_wire = shared.makePolygon(
+    [[2.0, 2.0, 5.0], [8.0, 2.0, 5.0], [8.0, 8.0, 5.0]]
+)
+parallel = plate.makeParallelProjection(tool_wire, FreeCAD.Vector(0.0, 0.0, -1.0))
+print(parallel.ShapeType, len(parallel.Edges), parallel.isValid())
+perspective = plate.makePerspectiveProjection(
+    tool_wire, FreeCAD.Vector(5.0, 5.0, 20.0)
+)
+print(perspective.ShapeType, len(perspective.Edges) > 0, perspective.isValid())
+
+# `makeOffset2D` offsets a face in its plane; the plate grows by a 5-wide band
+# with rounded corners.
+grown = plate.makeOffset2D(5.0)
+print(grown.ShapeType, grown.isValid(), round(grown.Area, 1))

@@ -125,3 +125,11 @@ None 1e-05
 True 0.001
 True 0.0001
 1e-05 1e-07
+False
+Compound 2
+('Face', 1)
+(None, 0)
+8000.0 Compound
+Compound 2 True
+Compound True True
+Face True 378.5

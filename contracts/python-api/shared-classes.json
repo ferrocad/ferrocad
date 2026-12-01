@@ -573,6 +573,11 @@
             },
             {
               "decorators": [],
+              "name": "defeaturing",
+              "signature": "(faces)"
+            },
+            {
+              "decorators": [],
               "name": "discretize",
               "signature": "(mode, value, curvature=0.1, minimum=2, first=None, last=None)"
             },
@@ -590,6 +595,11 @@
               "decorators": [],
               "name": "exportBrepToString",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "findSubShape",
+              "signature": "(shape)"
             },
             {
               "decorators": [],
@@ -663,6 +673,11 @@
             },
             {
               "decorators": [],
+              "name": "isInfinite",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
               "name": "isInside",
               "signature": "(point, tolerance=0.0)"
             },
@@ -713,8 +728,23 @@
             },
             {
               "decorators": [],
+              "name": "makeOffset2D",
+              "signature": "(offset, join=0, fill=False, openResult=False, intersection=False)"
+            },
+            {
+              "decorators": [],
               "name": "makeOffsetShape",
               "signature": "(offset, tolerance=0.0, inter=False, self_inter=False, offsetMode=0, join=0, fill=False)"
+            },
+            {
+              "decorators": [],
+              "name": "makeParallelProjection",
+              "signature": "(tool, direction)"
+            },
+            {
+              "decorators": [],
+              "name": "makePerspectiveProjection",
+              "signature": "(tool, focus)"
             },
             {
               "decorators": [],
@@ -837,6 +867,11 @@
               "decorators": [],
               "name": "slice",
               "signature": "(direction, distance)"
+            },
+            {
+              "decorators": [],
+              "name": "slices",
+              "signature": "(direction, distances)"
             },
             {
               "decorators": [],

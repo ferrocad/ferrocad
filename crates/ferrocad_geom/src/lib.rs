@@ -1357,6 +1357,17 @@ pub trait GeometryBackend: Send + Sync {
         None
     }
 
+    /// Whether any extent of `shape`'s bounds reaches the kernel's "infinite"
+    /// value (`Shape.isInfinite`).
+    ///
+    /// Upstream measures the shape's axis-aligned bounds and asks
+    /// `Precision::IsInfinite` of each span, so an unbounded plane, cylinder or
+    /// extrusion is infinite. A backend that cannot bound the shape reports
+    /// `false`, as does a null shape.
+    fn is_infinite(&self, _shape: &Shape) -> bool {
+        false
+    }
+
     /// Length, area, volume and centre of mass (`Shape.Length`/`Area`/`Volume`/
     /// `CenterOfMass`). A backend that cannot measure the shape reports `None`.
     fn mass_properties(&self, _shape: &Shape) -> Option<MassProperties> {
@@ -1439,6 +1450,27 @@ pub trait GeometryBackend: Send + Sync {
         Err(unsupported("make_offset"))
     }
 
+    /// Offset `shape` in the plane it lies in, completing the result the way
+    /// upstream's `Shape.makeOffset2D` does.
+    ///
+    /// `join` is upstream's `JoinType` (0 = arc, 1 = tangent, 2 = intersection);
+    /// `fill` closes the band between the source and its offset; `open_result`
+    /// keeps an open wire's offset open; and `intersection` selects upstream's
+    /// collective compound handling (the children of a compound share one offset
+    /// instead of being offset independently). The default reports the operation
+    /// as unsupported.
+    fn offset_2d(
+        &self,
+        _shape: &Shape,
+        _offset: f64,
+        _join: i32,
+        _fill: bool,
+        _open_result: bool,
+        _intersection: bool,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("offset_2d"))
+    }
+
     /// Hollow a solid by `thickness`, leaving `closing_faces` open
     /// (`Shape.makeThickness`).
     fn make_thickness(
@@ -1463,6 +1495,22 @@ pub trait GeometryBackend: Send + Sync {
     /// unsupported.
     fn project(&self, _shape: &Shape, _tools: &[Shape]) -> Result<Shape, GeomError> {
         Err(unsupported("project"))
+    }
+
+    /// Project `tool` onto `target` along `direction` (`Shape.makeParallelProjection`)
+    /// or from the viewpoint `direction` (`Shape.makePerspectiveProjection`).
+    ///
+    /// `self` is the projection target and `tool` is the shape that is projected,
+    /// matching upstream's `shape.makeParallelProjection(tool, direction)`. The
+    /// default reports the operation as unsupported.
+    fn project_shape(
+        &self,
+        _target: &Shape,
+        _tool: &Shape,
+        _direction: Vector3,
+        _parallel: bool,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("project_shape"))
     }
 
     /// The wires where `shape` meets the plane with normal `direction` that is
@@ -1821,6 +1869,15 @@ pub trait GeometryBackend: Send + Sync {
         _minimum_area: f64,
     ) -> Result<(Shape, bool), GeomError> {
         Err(unsupported("remove_internal_wires"))
+    }
+
+    /// Remove `faces` from `shape` and heal the gap their neighbours leave
+    /// (`Shape.defeaturing`, `BRepAlgoAPI_Defeaturing`).
+    ///
+    /// The answer is a **new** shape; the source is never edited. The default
+    /// reports the operation as unsupported.
+    fn defeature(&self, _shape: &Shape, _faces: &[Shape]) -> Result<Shape, GeomError> {
+        Err(unsupported("defeature"))
     }
 
     /// The shape as a **binary STL** (`Shape.exportStl`), meshed with

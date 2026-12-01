@@ -173,8 +173,11 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
   id starts a bundle's tool, and `boot_chain` installs the recompute runner and registers
   the script-feature types. A missing export is "no provider", the same quiet answer the
   page gives.
-- **Mod events & desktop Wasm runner**: `mod-events` is still open across all runtimes,
-  and the desktop `wasmi` host for Wasm addons is planned but not built.
+- **Mod events.** `mod-events`' first slice is built — the two document events reach every
+  script half (`onDocumentEvent` in JS, `ferrocad.on_document_event` in Python) — but
+  `selection.changed` and `transform.committed` are still unbuilt for **every** runtime.
+  That is shell emission plus a `ScriptHost` hook, not a per-runtime gap. The desktop
+  wasmi host is built (`ferrocad_shell_wasm` under the `addons` feature).
 
 ### D. Intentional non-goals (not parity bugs)
 

@@ -494,3 +494,23 @@ ellipse_face = disc.transformGeometry(matrix)
 print(round(disc.Area, 1), round(ellipse_face.Area, 1))
 flat = [2.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 print(round(box.transformGeometry(flat).Volume, 1))
+
+# `multiFuse` is `generalFuse` without the split map: one shape, many inputs.
+many = box.multiFuse([overlap, shared.makeBox(5.0, 5.0, 5.0, pnt=[0.0, 60.0, 0.0])])
+print(round(many.Volume, 1), many.ShapeType)
+
+# `transformed` is the same gp_GTrsf verb under upstream's Base.Matrix spelling.
+print(round(box.transformed(flat).Volume, 1))
+
+# `removeInternalWires` mutates in place and answers the kernel's verdict, as
+# upstream's binding does: a plate with a small round hole loses it.
+outer = shared.Wire([shared.Circle([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 5.0).toShape()])
+inner = shared.Wire([shared.Circle([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0).toShape()])
+plate = shared.Face([outer, inner])
+before = round(plate.Area, 1)
+removed = plate.removeInternalWires(5.0)
+print(before, removed, round(plate.Area, 1))
+
+# A shape with nothing to remove keeps its geometry and answers False.
+plain = shared.makeBox(10.0, 10.0, 10.0)
+print(plain.removeInternalWires(1.0), round(plain.Volume, 1))

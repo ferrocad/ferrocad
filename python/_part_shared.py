@@ -637,6 +637,37 @@ class Shape:
         ]
         return (_shape_from_handle(answer["shape"]), splits)
 
+    def multiFuse(self, tools, glue=False, tol=0.0):
+        """Union this shape with many at once (`multiFuse`).
+
+        Upstream's `glue` hint is accepted and ignored: the kernel fuses the same
+        set either way. Answers one shape holding the fused result (a compound
+        when the inputs do not touch).
+        """
+        del glue
+        inputs = [self]
+        if isinstance(tools, (Shape, dict)):
+            inputs.append(tools)
+        else:
+            inputs.extend(tools)
+        answer = _call(call="generalFuse", shapes=_handles(inputs), tolerance=float(tol))
+        return _shape_from_handle(answer["shape"])
+
+    def removeInternalWires(self, minimalArea=0.0):
+        """Drop holes smaller than ``minimalArea`` **in place**, answering whether
+        the kernel removed one (`removeInternalWires`).
+
+        Upstream mutates the shape and returns the verdict; so does this, which is
+        why the new handle replaces this wrapper's own. The measured mass cache is
+        dropped, since the area changes.
+        """
+        answer = _call(
+            call="removeInternalWires", shape=self._handle, minimumArea=float(minimalArea)
+        )
+        self._handle = answer["shape"]
+        self._mass_cache = None
+        return answer["removed"]
+
     def makeFillet(self, *args):
         """Round edges (`makeFillet`), at one radius or a variable one.
 
@@ -744,6 +775,15 @@ class Shape:
                 matrix=_matrix_values(matrix),
             )["shape"]
         )
+
+    def transformed(self, matrix, copy=False):
+        """A copy transformed by ``matrix`` (`transformed`).
+
+        The same `generalTransform` verb as `transformGeometry`. Upstream's
+        `transformed` takes a placement-like `Base.Matrix` and refuses a
+        non-uniform scale; this accepts one rather than refusing it.
+        """
+        return self.transformGeometry(matrix, copy=copy)
 
     def tessellate(self, tolerance=0.5, angular=None):
         """Mesh the shape (`tessellate`) as ``(positions, facets)``.

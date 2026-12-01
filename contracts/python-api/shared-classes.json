@@ -652,6 +652,11 @@
             },
             {
               "decorators": [],
+              "name": "multiFuse",
+              "signature": "(tools, glue=False, tol=0.0)"
+            },
+            {
+              "decorators": [],
               "name": "optimalBoundingBox",
               "signature": "()"
             },
@@ -676,6 +681,11 @@
               "decorators": [],
               "name": "project",
               "signature": "(tools)"
+            },
+            {
+              "decorators": [],
+              "name": "removeInternalWires",
+              "signature": "(minimalArea=0.0)"
             },
             {
               "decorators": [],
@@ -760,6 +770,11 @@
             {
               "decorators": [],
               "name": "transformGeometry",
+              "signature": "(matrix, copy=False)"
+            },
+            {
+              "decorators": [],
+              "name": "transformed",
               "signature": "(matrix, copy=False)"
             },
             {

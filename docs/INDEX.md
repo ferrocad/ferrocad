@@ -141,9 +141,9 @@ here.
 - [developer/architecture/property-types.md](developer/architecture/property-types.md) — the C++ property registry and what it demands of the document-object SPI.
 - [developer/architecture/property-value-extension.md](developer/architecture/property-value-extension.md) — how a module holds its own property value.
 - [developer/architecture/python-bindings.md](developer/architecture/python-bindings.md) — the PyO3 binding design.
-- [developer/architecture/python-api.md](developer/architecture/python-api.md) — one Python API, two interpreters: what is inherently per-engine, the shared `ferrocad_doc_api::ops`, and the plan to move the native classes into shared Python over a geometry doorway.
+- [developer/architecture/python-api.md](developer/architecture/python-api.md) — one Python API, two interpreters: the shared doorways, the typed property protocol and the shared classes over them. Design record: [project/tasks/python-api.md](project/tasks/python-api.md).
 - [developer/architecture/releasing.md](developer/architecture/releasing.md) — how a release is cut: crates.io, the tag and the artifacts.
-- [developer/architecture/script-api.md](developer/architecture/script-api.md) — one doorway for four runtimes (all four steps landed): the handle table, the namespace router, the JS value path, and the schema/generation. The cross-runtime companion to `python-api.md`.
+- [developer/architecture/script-api.md](developer/architecture/script-api.md) — one doorway for four runtimes: the handle table, the namespace router, the value path, the protocol leaf and the schema/generation. Design record: [project/record/tasks/script-api.md](project/record/tasks/script-api.md).
 - [developer/architecture/repackaging.md](developer/architecture/repackaging.md) — the one-shell/many-editions repackaging strategy.
 - [developer/architecture/transactions.md](developer/architecture/transactions.md) — transactions and undo: which writes are recorded, why a type's derived mirror must be, and how `Label` fits.
 
@@ -283,6 +283,7 @@ The folder landing page is the reading order for the spikes and assessments.
 - [project/record/tasks/transform-session.md](project/record/tasks/transform-session.md) — the cumulative transform session, the pill, the tape and the rotation lock (`A1–A3`, `U1–U3`); A0 is deferred.
 - [project/record/tasks/wasm-shell.md](project/record/tasks/wasm-shell.md) — the browser shell (`M0–M6`): the crate split, the wasm build, the real shell in Chrome, the 3D viewport, a Part document, editing and `.FCStd` open/save.
 - [project/record/tasks/kernel-state-sharing.md](project/record/tasks/kernel-state-sharing.md) — the kernel-state-sharing task and its K0–K2a slices.
+- [project/record/tasks/script-api.md](project/record/tasks/script-api.md) — the `A–D` design record for one script doorway over four runtimes: the namespace router, the `dispatch` value path, the `ferrocad_protocol` leaf and the schema/manifest/JS-facade generation.
 - [project/record/tasks/links.md](project/record/tasks/links.md) — `App::Link`, link arrays and their interlocks.
 - [project/record/tasks/mesh-module.md](project/record/tasks/mesh-module.md) — the `Mesh`/`MeshPart`/`Mesh::Feature` contract.
 - [project/record/tasks/p2-architecture.md](project/record/tasks/p2-architecture.md) — P2: curves, Part/Draft layering, Qt and the SimpleCAD order.
@@ -309,6 +310,7 @@ The folder landing page is the reading order for the spikes and assessments.
 - [project/tasks/simplecad-bringup.md](project/tasks/simplecad-bringup.md) — the closed SC0–SC8 cut of the SimpleCAD bring-up, including `makeWireString` on the Rust text stack; the stable reference is [developer/workbenches/simplecad.md](developer/workbenches/simplecad.md).
 - [project/tasks/text-and-3d-text.md](project/tasks/text-and-3d-text.md) — text boundaries: kernel-free outlines vs Part wires/faces, the wire→shell vs face→solid rule, and why there is no DPI or point size.
 - [project/tasks/mod-events.md](project/tasks/mod-events.md) — the mod-facing event contract (stage E1): a fixed low-frequency event set the host advertises, explicit `FerroCAD.subscribe`, and why a mod-to-mod bus is deferred.
+- [project/tasks/python-api.md](project/tasks/python-api.md) — the design record for one Python API over two bindings: the shared `ops`, the typed property protocol and read half, the shared registry handle, the guard, the remaining surface items and the measurements.
 - [project/research/transform-session-compatibility.md](project/research/transform-session-compatibility.md) — the read-only recon behind the transform plans: what the tree already supports, the five structural changes, and what the plan got wrong.
 - [project/tasks/ux-research.md](project/tasks/ux-research.md) — the interaction questions U1–U7, their evidence sources and the decision log.
 - [project/tasks/creation-tools-ownership.md](project/tasks/creation-tools-ownership.md) — whether creation tools are a core default or an edition/mod choice, and how override precedence works.

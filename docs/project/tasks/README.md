@@ -26,6 +26,12 @@ decision. Completed specs moved to [`../record/tasks/`](../record/tasks/README.m
   emitted; `selection.changed` and `transform.committed` are unbuilt, and a mod-to-mod bus
   (capability graph, ordering, teardown) is deferred with a named trigger. Stage **E1**.
 
+- [python-api.md](python-api.md) — **one Python API over two bindings.** The shared
+  document operations, the typed property protocol and read half, `execute`, the shared
+  `FreeCAD._shared` class, the cross-engine guard and the signature manifest are in;
+  items 3–6 and 8–11 (the shared `Part`, the facade adoption, deleting the native
+  classes) remain. Design: [`../../developer/architecture/python-api.md`](../../developer/architecture/python-api.md).
+
 - [ux-research.md](ux-research.md) — the interaction questions **U1–U7** (draw path, active
   action, snap feedback, plane affordances, wheel verbs, numeric entry, walkthroughs), each
   with a method and an acceptance, and a decision log to fill.

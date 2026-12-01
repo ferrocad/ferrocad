@@ -18,10 +18,12 @@ pub fn part() -> &'static NamespaceSpec {
     const GROUPS: &[&[ferrocad_doc_api::schema::VerbSpec]] = &[
         crate::primitives::SPECS,
         crate::constructors::SPECS,
+        crate::curves::SPECS,
         crate::solids::SPECS,
         crate::booleans::SPECS,
         crate::transforms::SPECS,
         crate::reads::SPECS,
+        crate::shapes::SPECS,
         crate::elements::SPECS,
         crate::handles::SPECS,
     ];

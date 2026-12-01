@@ -165,7 +165,14 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
 - a further builder batch from existing seam methods: `makeVertex`, `makeSolid`,
   `makeShell`, `makeCompSolid`, `makeLoft`, `makeRuledSurface`, `makePipe`,
   `makeFilledFace`, `makeOffset`, `makeThickness`, `sew`, `connectEdgesToWires` and the
-  `vertexPoint` read. The `"part"` namespace is now 49 verbs, every one a declaration;
+  `vertexPoint` read;
+- a curve and whole-shape batch: `makeRevolution`, `makeBSplineEdge`,
+  `makeBSplinePoles`, `copyShape`, `toNurbs`, `clean`, `refine`, `generalFuse`, and the
+  `isClosed`, `getTolerance`, `isInside`, `distToShape`, `optimalBoundBox`, `slice`
+  reads. The `"part"` namespace is now 63 verbs, every one a declaration;
+- the tessellation payload (item 6): `tessellate` answers `positions`, `normals` and
+  `facets` beside the counts, so a `Shape.tessellate` wrapper is a rename rather than a
+  second tessellation;
 - the first shared class, `FreeCAD._shared` (§2.6);
 - the signature manifest (item 12), generated from the doorway schema by
   `tools/script_api.py` and checked in CI. The schema and generation are the doorway's
@@ -186,7 +193,7 @@ the table below is the Python surface only.
 | 3 | `makeSphere`, `makeCone`, `makeCompound`, `makePolygon`, `Wire`, `Face` | done | `ferrocad_part::geometry` |
 | 4 | Shape reads: `Area`, `CenterOfMass`, `ShapeType`, `Faces`/`Edges`/`Vertexes`/`Solids`/`Shells`/`Wires`, `Surface`, `Curve`, `isValid`, `isNull` | done | same |
 | 5 | Shape edits: `cut`, `fuse`, `common`, `translate`, `rotate`, `Placement` (read **and** write) | done | same |
-| 6 | The tessellation payload (`positions`/`normals`/`triangles`), not just counts — for `Shape.tessellate`; the viewport keeps using the typed display hook | missing | same |
+| 6 | The tessellation payload: `positions`/`normals`/`facets`, beside the counts | done | `ferrocad_part::geometry` |
 | 7 | `obj.Shape = shape`: `{"$":"shape","id":N}` in `ops::value_to_property` for `Property::Extension`, and the reverse in `property_to_value` | done | `ferrocad_core::ops` |
 | 8 | The shared `Part` class over `Part.call` | missing | `python/Part/` |
 | 9 | The facade hands out `_shared.Document`/`DocumentObject` | missing | `python/FreeCAD/__init__.py` |
@@ -194,7 +201,7 @@ the table below is the Python surface only.
 | 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | missing | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
 | 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json` |
 
-Items 3–5 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
+Items 3–6 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
 `isNull`, `surfaceType`, `surface`, `curveType`, `curve` and the `faces`/`edges`/
 `vertexes`/`solids`/`shells`/`wires`/`outerWire` lists. Item 5 has `cut`/`fuse`/
 `common`, `translate`/`rotate`, and `placement` read with `setPlacement` write. The
@@ -205,21 +212,20 @@ Two notes on order. **The browser can adopt before the desktop**: its native obj
 already rebuild the document payload on every access, so the shared class is faster there
 (§5), while the desktop's adoption must keep typed object identity for
 `ferrocad_part_py`'s converters. And **a shared `Part` needs the doorway to cover what
-`native_shapes.rs` covers** (items 3–6): a handle can now be measured and assigned, but
-the class cannot be *complete* until the constructors, the element lists and the booleans
-are verbs. Item 6 (the tessellation payload) is only for `Shape.tessellate`; the viewport
-draws through the typed display hook and does not need it.
+`native_shapes.rs` covers** — items 3–6. That coverage is now in the doorway: a handle
+can be built, meshed and measured, and assignment stores it. The remaining gap is the
+document side, not the geometry one: items 9–11.
 
 ### Phasing
 
 1. ~~**Shape registry + a minimal geometry doorway** (`makeBox`/`makeCylinder`/`volume`/
    `boundBox`/`tessellate`) and a conformance test that the same calls answer identically
    from both engines.~~ Done — `contracts/python-api/part_api.py`.
-2. **Move the `Part` subset the browser ships** into `python/Part/`, once the doorway
-   covers it (items 3–7 — `native_shapes.rs` is the list to measure against: six `make*`,
-   six element lists, booleans and transforms). The desktop's fuller `ferrocad_part_py`
-   keeps its extra methods; the shared class is the single source for the overlap, and
-   the desktop module re-exports it for the rest.
+2. **Move the `Part` subset the browser ships** into `python/Part/`: the doorway now
+   covers it (items 3–7). `native_shapes.rs` was the list to measure against — six
+   `make*`, six element lists, booleans, transforms and `tessellate`. The desktop's fuller
+   `ferrocad_part_py` keeps its extra methods; the shared class is the single source for
+   the overlap, and the desktop module re-exports it for the rest.
 3. **Move `Document`/`DocumentObject`** onto the existing document doorway. *(Started:
    `FreeCAD._shared` is that class; the facade has yet to hand it out.)* The gaps in item
    10 come first: a game script reads `Visibility` and saves, and a parameter script
@@ -255,7 +261,7 @@ not a second API. As of 2026-12-01:
 | --- | --- |
 | Browser `native*.rs` (document, GUI, stage, UI, Coin, shapes) | ~10,000 lines, 594 bindings |
 | Browser geometry `native_shapes.rs` | 1,344 lines, 64 bindings |
-| Shared doorway | 49 `part` + 10 `doc` verbs |
+| Shared doorway | 63 `part` + 10 `doc` verbs |
 | Desktop `ferrocad_part_py` | ~28,600 lines |
 
 The numbers are the point: the browser's geometry side is about the size of the shared

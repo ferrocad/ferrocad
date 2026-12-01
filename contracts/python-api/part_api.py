@@ -34,6 +34,15 @@ print(
 mesh = call(call="tessellate", shape=box, tolerance=0.1)
 print(mesh["triangles"] > 0, mesh["points"] > 0, mesh["edges"] > 0)
 
+# The payload is the display mesh itself: positions and facets agree with the counts and
+# every facet indexes a position, so a renderer or a `Shape.tessellate` wrapper reads it.
+print(
+    len(mesh["positions"]) == mesh["points"],
+    len(mesh["normals"]) in (0, mesh["points"]),
+    len(mesh["facets"]) == mesh["triangles"],
+    max(max(facet) for facet in mesh["facets"]) < mesh["points"],
+)
+
 cylinder = call(call="makeCylinder", radius=10.0, height=20.0)["shape"]
 print(round(call(call="volume", shape=cylinder)["volume"], 1))
 
@@ -167,6 +176,67 @@ same = (
 )
 print(via_call["ok"], same)
 print(json.loads(ferrocad.call('{"namespace": "nope", "call": "x"}'))["ok"])
+
+# Whole-shape operations: copies and conversions keep the geometry, and the
+# measurements are plain values a shared class can hand back.
+copy = call(call="copyShape", shape=box)["shape"]
+print(round(call(call="volume", shape=copy)["volume"], 3))
+print(call(call="isClosed", shape=box)["closed"])
+print(call(call="getTolerance", shape=box)["tolerance"] > 0.0)
+print(
+    call(call="isInside", shape=box, point=[30.0, 20.0, 2.5])["inside"],
+    call(call="isInside", shape=box, point=[-1.0, 0.0, 0.0])["inside"],
+)
+
+distance = call(call="distToShape", shape=box, other=moved)
+print(round(distance["distance"], 3), [round(value, 3) for value in distance["second"]])
+
+optimal = call(call="optimalBoundBox", shape=box)["boundBox"]
+print(
+    [round(value, 3) for value in optimal["min"]],
+    [round(value, 3) for value in optimal["max"]],
+)
+
+wires = call(call="slice", shape=box, direction=[0.0, 0.0, 1.0], distance=2.5)["shapes"]
+print(len(wires), call(call="shapeType", shape=wires[0])["shapeType"])
+
+fused = call(call="generalFuse", shapes=[box, moved])["shape"]
+print(round(call(call="volume", shape=fused)["volume"], 1))
+
+nurbs = call(call="toNurbs", shape=box)["shape"]
+print(round(call(call="volume", shape=nurbs)["volume"], 1))
+
+# Curves are shapes too: an interpolated edge and a pole-driven one park handles.
+interpolated = call(
+    call="makeBSplineEdge",
+    points=[[0.0, 0.0, 0.0], [10.0, 10.0, 0.0], [20.0, 0.0, 0.0]],
+)["shape"]
+print(
+    call(call="shapeType", shape=interpolated)["shapeType"],
+    call(call="isValid", shape=interpolated)["valid"],
+)
+
+poles = call(
+    call="makeBSplinePoles",
+    poles=[[0.0, 0.0, 0.0], [10.0, 10.0, 0.0], [20.0, 0.0, 0.0]],
+    degree=2,
+)["shape"]
+print(call(call="shapeType", shape=poles)["shapeType"])
+
+# A profile revolved about the Z axis is the `Part.makeRevolution` workflow.
+profile = call(
+    call="makePolygon",
+    points=[[10.0, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 0.0, 10.0], [10.0, 0.0, 10.0]],
+    closed=True,
+)["shape"]
+profile_face = call(call="makeFace", wires=[profile])["shape"]
+revolved = call(
+    call="makeRevolution", shape=profile_face, axis=[0.0, 0.0, 1.0], angle=90.0
+)["shape"]
+print(
+    call(call="shapeType", shape=revolved)["shapeType"],
+    call(call="isValid", shape=revolved)["valid"],
+)
 
 print(call(call="release", shape=box)["released"])
 

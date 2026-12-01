@@ -77,10 +77,12 @@ pub fn call(request: &str) -> String {
 const GROUPS: &[fn(&str, &Value) -> Option<Result<Value, String>>] = &[
     crate::primitives::handle,
     crate::constructors::handle,
+    crate::curves::handle,
     crate::solids::handle,
     crate::booleans::handle,
     crate::transforms::handle,
     crate::reads::handle,
+    crate::shapes::handle,
     crate::elements::handle,
     crate::handles::handle,
 ];
@@ -394,10 +396,23 @@ pub(crate) fn tessellate(request: &Value) -> Result<Value, String> {
         let mesh = backend
             .tessellate(shape, &options)
             .map_err(|error| format!("tessellate failed: {error}"))?;
+        // The payload is the display mesh: positions are duplicated per face (an edge
+        // two faces share is two points) and `facets` indexes them, which is what a
+        // renderer wants and what upstream's `Shape.tessellate` returns as points and
+        // facets. The three counts stay first so a caller that only measured keeps
+        // working without reading the arrays.
+        let facets: Vec<Value> = mesh
+            .triangles
+            .chunks_exact(3)
+            .map(|triangle| json!([triangle[0], triangle[1], triangle[2]]))
+            .collect();
         Ok(json!({
             "triangles": mesh.triangle_count(),
             "edges": mesh.segment_count(),
             "points": mesh.positions.len(),
+            "positions": mesh.positions,
+            "normals": mesh.normals,
+            "facets": facets,
         }))
     })
 }

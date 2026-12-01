@@ -71,12 +71,15 @@ The document verbs are `document`, `names`, `object`, `properties`, `get`, `crea
 The geometry verbs build (`makeBox`, `makeCylinder`, `makeSphere`, `makeCone`,
 `makeCompound`, `makeWire`, `makeFace`, `makePolygon`, `makeVertex`, `makeSolid`,
 `makeShell`, `makeCompSolid`, `makeLoft`, `makeRuledSurface`, `makePipe`,
-`makeFilledFace`), combine (`cut`, `fuse`, `common`), move (`translate`, `rotate`,
-`setPlacement`, `placement`), edit (`makeOffset`, `makeThickness`, `sew`,
-`connectEdgesToWires`), measure (`volume`, `massProperties`, `area`, `centerOfMass`,
-`shapeType`, `isValid`, `isNull`, `surfaceType`, `surface`, `curveType`, `curve`,
-`vertexPoint`, `boundBox`, `tessellate`), enumerate (`faces`, `edges`, `vertexes`,
-`solids`, `shells`, `wires`, `outerWire`) and release (`release`).
+`makeFilledFace`, `makeRevolution`, `makeBSplineEdge`, `makeBSplinePoles`), combine
+(`cut`, `fuse`, `common`, `generalFuse`), move (`translate`, `rotate`, `setPlacement`,
+`placement`), edit (`makeOffset`, `makeThickness`, `sew`, `connectEdgesToWires`,
+`clean`, `refine`, `toNurbs`, `copyShape`), measure (`volume`, `massProperties`, `area`,
+`centerOfMass`, `shapeType`, `isValid`, `isNull`, `isClosed`, `getTolerance`,
+`isInside`, `distToShape`, `surfaceType`, `surface`, `curveType`, `curve`,
+`vertexPoint`, `boundBox`, `optimalBoundBox`, `slice`, `tessellate`), enumerate
+(`faces`, `edges`, `vertexes`, `solids`, `shells`, `wires`, `outerWire`) and release
+(`release`).
 
 ## 3. Values and handles
 
@@ -93,6 +96,10 @@ between the bridge and the verb.
   and answers `{"$": "shape", "id": N}`; `volume`, `boundBox`, `tessellate` and
   `release` take that handle back. A handle is also a property value: `obj.Shape = shape`
   stores the payload, and the stored clone reads the same id back.
+- `tessellate` answers the display mesh, not a count of it: `positions`, `normals` and
+  `facets` (three indices per triangle) ride beside `triangles`, `edges` and `points`.
+  It is the same mesh the viewport draws, and the arrays are what a `Shape.tessellate`
+  wrapper hands back.
 
 The JS kernel carries the `JsValue <-> serde_json::Value` converter next to the
 interpreter type: booleans before numbers, strings before arrays, arrays before plain
@@ -136,9 +143,9 @@ description with them.
 document events. Each declares a verb's name, arguments and handler once and emits both
 its schema entry and its dispatch arm.
 
-- `"part"` is seven value groups (`primitives`, `constructors`, `booleans`,
-  `transforms`, `reads`, `elements`, `handles`); `schema::part()` concatenates their
-  `SPECS` and `geometry::dispatch` asks their `handle`.
+- `"part"` is ten value groups (`primitives`, `constructors`, `curves`, `solids`,
+  `booleans`, `transforms`, `reads`, `shapes`, `elements`, `handles`); `schema::part()`
+  concatenates their `SPECS` and `geometry::dispatch` asks their `handle`.
 - `"doc"` is one event group (`doc_groups`); `schema::doc()` uses its `SPECS` and
   `dispatch_doc` asks its `handle`, which carries the verb's `DocumentEvent`s.
 

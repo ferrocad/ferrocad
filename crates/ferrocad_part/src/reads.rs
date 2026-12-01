@@ -96,11 +96,11 @@ verb_group! {
     result: "{boundBox: {min, max, valid}}",
     handler: crate::geometry::bound_box,
 
-    "tessellate": "Count a shape's triangles, segments and points.", writes: false,
+    "tessellate": "Mesh a shape and answer its display mesh.", writes: false,
     args: [
         SHAPE,
         arg("tolerance", Kind::Number, false, None, "the linear deflection"),
     ],
-    result: "{triangles, edges, points}",
+    result: "{triangles, edges, points, positions, normals, facets}",
     handler: crate::geometry::tessellate,
 }

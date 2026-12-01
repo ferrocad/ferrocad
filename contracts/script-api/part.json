@@ -204,6 +204,57 @@
       "args": [
         {
           "default": null,
+          "kind": "array",
+          "name": "points",
+          "required": true,
+          "summary": "the points the curve passes through"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "periodic",
+          "required": false,
+          "summary": "close the curve"
+        }
+      ],
+      "name": "makeBSplineEdge",
+      "result": "{shape}",
+      "summary": "Interpolate a B-spline edge through points and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "poles",
+          "required": true,
+          "summary": "the control points"
+        },
+        {
+          "default": "3",
+          "kind": "number",
+          "name": "degree",
+          "required": false,
+          "summary": "the curve degree"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "periodic",
+          "required": false,
+          "summary": "close the curve"
+        }
+      ],
+      "name": "makeBSplinePoles",
+      "result": "{shape}",
+      "summary": "Build a B-spline edge from control poles and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
           "kind": "vector",
           "name": "point",
           "required": true,
@@ -346,6 +397,42 @@
       "name": "makeFilledFace",
       "result": "{shape}",
       "summary": "Fill the boundary edges with a face.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": "[0,0,0]",
+          "kind": "vector",
+          "name": "center",
+          "required": false,
+          "summary": "a point the axis passes through"
+        },
+        {
+          "default": "[0,0,1]",
+          "kind": "vector",
+          "name": "axis",
+          "required": false,
+          "summary": "the rotation axis"
+        },
+        {
+          "default": "360",
+          "kind": "number",
+          "name": "angle",
+          "required": false,
+          "summary": "the sweep angle in degrees"
+        }
+      ],
+      "name": "makeRevolution",
+      "result": "{shape}",
+      "summary": "Revolve a shape about an axis and park the result.",
       "writes": false
     },
     {
@@ -874,8 +961,236 @@
         }
       ],
       "name": "tessellate",
-      "result": "{triangles, edges, points}",
-      "summary": "Count a shape's triangles, segments and points.",
+      "result": "{triangles, edges, points, positions, normals, facets}",
+      "summary": "Mesh a shape and answer its display mesh.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "copyShape",
+      "result": "{shape}",
+      "summary": "Copy a shape and park the copy.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "toNurbs",
+      "result": "{shape}",
+      "summary": "Convert every curve and surface to NURBS and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "clean",
+      "result": "{shape}",
+      "summary": "Unify a shape's redundant edges and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "refine",
+      "result": "{shape}",
+      "summary": "Remove a shape's splitter edges and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "isClosed",
+      "result": "{closed: boolean}",
+      "summary": "Whether a shape is closed in the kernel's sense.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "getTolerance",
+      "result": "{tolerance: number}",
+      "summary": "Read a shape's geometric tolerance.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "vector",
+          "name": "point",
+          "required": true,
+          "summary": "the point to test"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the containment tolerance"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "checkFace",
+          "required": false,
+          "summary": "count the boundary face"
+        }
+      ],
+      "name": "isInside",
+      "result": "{inside: boolean}",
+      "summary": "Whether a point lies inside a shape.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "other",
+          "required": true,
+          "summary": "the other shape handle"
+        }
+      ],
+      "name": "distToShape",
+      "result": "{distance, first: [x, y, z], second: [x, y, z]}",
+      "summary": "Measure the shortest distance between two shapes.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "useTriangulation",
+          "required": false,
+          "summary": "use the mesh's points"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "useTolerance",
+          "required": false,
+          "summary": "grow the box by the tolerance"
+        }
+      ],
+      "name": "optimalBoundBox",
+      "result": "{boundBox: {min, max, valid}}",
+      "summary": "Measure a shape's tighter, oriented bounds.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "vector",
+          "name": "direction",
+          "required": true,
+          "summary": "the plane's normal"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "distance",
+          "required": true,
+          "summary": "how far along the normal the plane sits"
+        }
+      ],
+      "name": "slice",
+      "result": "{shapes}",
+      "summary": "Where a shape meets a plane, as wire handles.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "shapes",
+          "required": true,
+          "summary": "shape handles to fuse"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the fuzzy tolerance"
+        }
+      ],
+      "name": "generalFuse",
+      "result": "{shape}",
+      "summary": "Fuse any number of shapes in one operation and park the result.",
       "writes": false
     },
     {

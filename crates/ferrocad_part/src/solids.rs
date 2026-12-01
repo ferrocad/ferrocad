@@ -2,6 +2,7 @@
 
 use ferrocad_doc_api::schema::{Kind, arg};
 use ferrocad_doc_api::verb_group;
+use ferrocad_types::Vector3;
 use serde_json::Value;
 
 use crate::geometry::{
@@ -77,6 +78,27 @@ fn make_pipe(request: &Value) -> Result<Value, String> {
         .make_pipe(&spine, &profile, tolerance)
         .map_err(|error| format!("makePipe failed: {error}"))?;
     Ok(handle_of_shape(shape))
+}
+
+fn make_revolution(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let center = request
+        .get("center")
+        .map(vector)
+        .transpose()?
+        .unwrap_or(Vector3::new(0.0, 0.0, 0.0));
+    let axis = request
+        .get("axis")
+        .map(vector)
+        .transpose()?
+        .unwrap_or(Vector3::new(0.0, 0.0, 1.0));
+    let angle = request.get("angle").and_then(Value::as_f64).unwrap_or(360.0);
+    // The doorway speaks degrees (as `rotate` does); the kernel's `MakeRevol` wants
+    // radians.
+    let revolved = backend()?
+        .revolve(&shape, center, axis, angle.to_radians())
+        .map_err(|error| format!("makeRevolution failed: {error}"))?;
+    Ok(handle_of_shape(revolved))
 }
 
 fn make_filled_face(request: &Value) -> Result<Value, String> {
@@ -196,6 +218,16 @@ verb_group! {
     args: [ arg("edges", Kind::Array, true, None, "boundary edge handles") ],
     result: "{shape}",
     handler: make_filled_face,
+
+    "makeRevolution": "Revolve a shape about an axis and park the result.", writes: false,
+    args: [
+        SHAPE,
+        arg("center", Kind::Vector, false, Some("[0,0,0]"), "a point the axis passes through"),
+        arg("axis", Kind::Vector, false, Some("[0,0,1]"), "the rotation axis"),
+        arg("angle", Kind::Number, false, Some("360"), "the sweep angle in degrees"),
+    ],
+    result: "{shape}",
+    handler: make_revolution,
 
     "makeOffset": "Offset a shape's faces by a distance and park the result.", writes: false,
     args: [

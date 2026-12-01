@@ -588,6 +588,23 @@ impl Document {
         out
     }
 
+    /// Objects `id` references (FreeCAD `OutList`): the targets of its `Link`,
+    /// `LinkList`, `LinkSub` and `LinkSubList` properties, plus the objects its
+    /// expressions name.
+    ///
+    /// [`dependents`](Self::dependents) is the other direction.
+    pub fn dependencies(&self, id: ObjectId) -> Vec<ObjectId> {
+        let mut out: Vec<ObjectId> = self
+            .dependency_edges()
+            .into_iter()
+            .filter(|(_, referrer)| *referrer == id)
+            .map(|(from, _)| from)
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     /// Objects that no other object depends on (FreeCAD `RootObjects`).
     pub fn root_objects(&self) -> Vec<ObjectId> {
         let referenced: BTreeSet<ObjectId> = self

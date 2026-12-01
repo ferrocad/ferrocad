@@ -367,6 +367,79 @@
       "result": "{redone: boolean}",
       "summary": "Redo the newest undone transaction.",
       "writes": true
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the object's name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "links",
+      "result": "{in: string[], out: string[]}",
+      "summary": "Read an object's DAG neighbours (InList/OutList) by name.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the object's name"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "no_recompute",
+          "required": false,
+          "summary": "mark touched without scheduling a rebuild"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "touch",
+      "result": "{touched: true}",
+      "summary": "Mark an object touched; no_recompute mirrors touch(\"\").",
+      "writes": true
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the object's name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "purgeTouched",
+      "result": "{purged: true}",
+      "summary": "Clear an object's touched/execute flags without recomputing.",
+      "writes": true
     }
   ]
 }

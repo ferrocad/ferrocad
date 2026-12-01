@@ -328,6 +328,11 @@ The browser's `Document` and `DocumentObject` are now `FreeCAD._shared`, and
   `getEnumerationsOfProperty`/`ExpressionEngine` from the `object` row. A fixed-payload
   host answers `document`/`names`/`object`/`properties`/`get` from its payload and keeps
   refusing writes, so `_shared` has no snapshot path of its own.
+- **DAG helpers.** `obj.InList`/`obj.OutList` come from the doorway's `links` verb (the
+  core dependency edges, so a `Link`, `LinkList`, `LinkSub` or an expression counts) and
+  resolve through the identity cache, so `obj.InList[0] is holder`. `touch(prop=None)` and
+  `purgeTouched()` are write verbs; `touch("")` marks without scheduling a rebuild, as on
+  the desktop.
 - **Meta/settings** stay the native process store behind `_meta_get`/`_meta_set`/
   `_document_settings`. **Transactions are real**: `openTransaction` books the core
   transaction, each write joins it (no per-verb commit), and `commitTransaction` yields

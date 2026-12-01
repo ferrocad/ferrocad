@@ -168,4 +168,36 @@ verb_group_events! {
     args: [ DOCUMENT ],
     result: "{redone: boolean}",
     handler: crate::redo,
+
+    "links": "Read an object's DAG neighbours (InList/OutList) by name.", writes: false,
+    args: [
+        arg("object", Kind::String, true, None, "the object's name"),
+        DOCUMENT,
+    ],
+    result: "{in: string[], out: string[]}",
+    handler: crate::links,
+
+    "touch": "Mark an object touched; no_recompute mirrors touch(\"\").", writes: true,
+    args: [
+        arg("object", Kind::String, true, None, "the object's name"),
+        arg(
+            "no_recompute",
+            Kind::Boolean,
+            false,
+            Some("false"),
+            "mark touched without scheduling a rebuild",
+        ),
+        DOCUMENT,
+    ],
+    result: "{touched: true}",
+    handler: crate::touch,
+
+    "purgeTouched": "Clear an object's touched/execute flags without recomputing.",
+    writes: true,
+    args: [
+        arg("object", Kind::String, true, None, "the object's name"),
+        DOCUMENT,
+    ],
+    result: "{purged: true}",
+    handler: crate::purge_touched,
 }

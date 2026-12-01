@@ -271,6 +271,35 @@ print("ok")
 }
 
 #[test]
+fn dag_neighbours_and_touch() {
+    let _guard = serial();
+    clear_registry();
+    with_host(|host| {
+        open_document("Dag");
+
+        let text = output(
+            host,
+            r#"
+from FreeCAD._shared import Document
+
+doc = Document()
+target = doc.addObject("App::FeatureTest", "Target")
+holder = doc.addObject("App::FeatureTest", "Holder")
+holder.addProperty("App::PropertyLink", "Base", "Base", "Link")
+holder.Base = target
+print([o.Name for o in target.InList], [o.Name for o in holder.OutList])
+print(target.InList[0] is holder, holder.OutList[0] is target)
+target.touch()
+print("Touched" in target.State)
+target.purgeTouched()
+print("Touched" in target.State)
+"#,
+        );
+        assert_eq!(text, "['Holder'] ['Target']\nTrue True\nTrue\nFalse", "{text}");
+    });
+}
+
+#[test]
 fn transactions_group_and_undo_on_the_shared_document() {
     let _guard = serial();
     clear_registry();

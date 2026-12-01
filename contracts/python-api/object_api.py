@@ -56,6 +56,16 @@ sobj.Label = "Renamed"
 shared.recompute()
 print(sobj.Label, sobj.TypeId, sobj.getStatusString(), sobj.State)
 
+target = doc.addObject("App::FeatureTest", "Target")
+holder = doc.addObject("App::FeatureTest", "Holder")
+holder.addProperty("App::PropertyLink", "Base", "Base", "Link")
+holder.Base = target
+print([o.Name for o in target.InList], [o.Name for o in holder.OutList])
+target.touch()
+print("Touched" in target.State)
+target.purgeTouched()
+print("Touched" in target.State)
+
 # A grouped transaction is one undo step; undo and redo walk the same stack.
 obj.Float = 11.0
 before = doc.UndoCount

@@ -63,7 +63,15 @@ pub trait DocumentApi: Send + Sync {
 pub fn is_write(call: &str) -> bool {
     matches!(
         call,
-        "create" | "set" | "declare" | "delete" | "recompute" | "undo" | "redo"
+        "create"
+            | "set"
+            | "declare"
+            | "delete"
+            | "recompute"
+            | "undo"
+            | "redo"
+            | "touch"
+            | "purgeTouched"
     )
 }
 
@@ -84,7 +92,17 @@ mod tests {
     fn the_write_verbs_are_the_mutating_ones() {
         // Keep in step with `ferrocad_doc_api`'s dispatch: a new mutating arm belongs
         // here, and a read-only door that missed it would not be read-only.
-        for call in ["create", "set", "declare", "delete", "recompute", "undo", "redo"] {
+        for call in [
+            "create",
+            "set",
+            "declare",
+            "delete",
+            "recompute",
+            "undo",
+            "redo",
+            "touch",
+            "purgeTouched",
+        ] {
             assert!(is_write(call), "{call} writes");
             assert!(!is_read(call), "{call} is not a read");
         }

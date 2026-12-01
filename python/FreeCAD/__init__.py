@@ -1081,6 +1081,36 @@ class _SharedObject:
     def getEnumerationsOfProperty(self, name):
         return list(self._property_row(name).get("choices", []))
 
+    @property
+    def InList(self):
+        """The objects that reference this one (FreeCAD `InList`)."""
+        return self._linked("in")
+
+    @property
+    def OutList(self):
+        """The objects this one references (FreeCAD `OutList`)."""
+        return self._linked("out")
+
+    def _linked(self, direction):
+        names = self._request("links")[direction]
+        return [
+            obj
+            for obj in (self.Document.getObject(name) for name in names)
+            if obj is not None
+        ]
+
+    def touch(self, prop=None):
+        """Mark the object for recompute.
+
+        `touch("")` marks it without scheduling the rebuild, as the CPython binding does;
+        `touch()` and `touch("Prop")` both schedule it.
+        """
+        self._request("touch", no_recompute=prop == "")
+
+    def purgeTouched(self):
+        """Clear the touched/execute flags without recomputing."""
+        self._request("purgeTouched")
+
     def addProperty(
         self,
         type_id,

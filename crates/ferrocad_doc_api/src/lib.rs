@@ -651,6 +651,55 @@ fn rewind(request: &Value, backward: bool) -> Result<(Value, Vec<DocumentEvent>)
     }
 }
 
+/// The object's DAG neighbours (`obj.InList` / `obj.OutList`), as names.
+///
+/// `in` is the objects that reference this one; `out` the ones it references. Both come
+/// from the core's dependency edges, so a `Link`, `LinkList`, `LinkSub` or an expression
+/// counts the same way it does in the recompute order.
+pub(crate) fn links(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let object = text(request, "object")?;
+    let (_, handle) = document_for(request)?;
+    let document = payload::lock(&handle);
+    let id = document
+        .get_by_name(&object)
+        .ok_or_else(|| format!("no object {object:?}"))?;
+    let incoming = ops::names(&document, &document.dependents(id));
+    let outgoing = ops::names(&document, &document.dependencies(id));
+    Ok((json!({ "in": incoming, "out": outgoing }), Vec::new()))
+}
+
+/// Mark one object touched (`obj.touch()`), optionally without scheduling a rebuild.
+///
+/// The flag is document state but not an undoable change, so it opens no transaction;
+/// `no_recompute` mirrors `obj.touch("")` in the CPython binding (`touch(None)` and a
+/// named property both schedule the rebuild).
+pub(crate) fn touch(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let object = text(request, "object")?;
+    let no_recompute = request
+        .get("no_recompute")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let (_, handle) = document_for(request)?;
+    let mut document = payload::lock(&handle);
+    let id = document
+        .get_by_name(&object)
+        .ok_or_else(|| format!("no object {object:?}"))?;
+    document.touch(id, no_recompute);
+    Ok((json!({ "touched": true }), Vec::new()))
+}
+
+/// Clear the touched/execute flags without recomputing (`obj.purgeTouched()`).
+pub(crate) fn purge_touched(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let object = text(request, "object")?;
+    let (_, handle) = document_for(request)?;
+    let mut document = payload::lock(&handle);
+    let id = document
+        .get_by_name(&object)
+        .ok_or_else(|| format!("no object {object:?}"))?;
+    document.purge_touched(id);
+    Ok((json!({ "purged": true }), Vec::new()))
+}
+
 /// The `properties` argument, as `(name, request)` pairs.
 fn text(request: &Value, key: &str) -> Result<String, String> {
     request

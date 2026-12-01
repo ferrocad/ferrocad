@@ -41,7 +41,7 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 | **Document & typed properties** | Native `ferrocad_py`; shares `core::ops` & `present` | `FreeCAD._shared` over `ferrocad.dispatch` (identity cache, typed values, tagged handles) | Raw `ferrocad.call` JSON verbs | Raw `ferrocad.call` JSON verbs (write-gated by manifest) |
 | **Document lifecycle** | `newDocument`, `openDocument`, `closeDocument`, `save`/`saveAs`, `FileName` | Host-owned (`new`/`open`/`close` refused); `Meta`/`settings` via native hooks | Host-owned | Host-owned |
 | **Undo / transactions** | Grouped `openTransaction` / `commitTransaction` / `abortTransaction`; `undo`/`redo`; undo names | Grouped `openTransaction` / `commitTransaction` / `abortTransaction` over the same core stack; `undo`/`redo`; one undo step per group | 1 undo step per write | 1 undo step per write |
-| **DAG & object helpers** | `InList`, `OutList`, `touch`, `purgeTouched`, `ActiveObject` | Not exposed on `_shared` yet | Not exposed | Not exposed |
+| **DAG & object helpers** | `InList`, `OutList`, `touch`, `purgeTouched`, `ActiveObject` | `InList`/`OutList` (`links`), `touch()`/`purgeTouched()`; `ActiveObject` is host selection state (`None`) | Not exposed | Not exposed |
 | **Custom recompute (`FeaturePython`)** | Full (`proxy.execute(obj)`) | Full (`proxy.execute(obj)` via `_recompute` hook) | Not supported | Not supported |
 | **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show` | Doorway verbs defined in schema; no JS `Part` class wired yet | Same doorway; no Wasm `Part` SDK yet |
 | **Fast display tessellation** | `Shape.mesh(binary=True)` + `Part._mesh_binary` (memoised `TessellationCache`) | Same `Part._mesh_binary` over `TessellationCache` | `stageMeshes` / `overlay()` JSON | `stage_meshes` JSON |
@@ -66,9 +66,10 @@ These layers cannot drift across runtimes without failing CI:
 - **Universal value & handle doorway (`ferrocad_doc_api`)**: `DocApi::handle`,
   `value_to_property`/`property_to_handle_value`, the type-checked `HandleId` registry
   (per-read fresh handles so `__del__`/`_release` cannot alias a stored property;
-  mismatched `shape`/`mesh` handle assignments fail with a type error), and the
-  transaction scope (`openTransaction`/`commitTransaction`/`abortTransaction` around the
-  core stack, with events buffered until commit).
+  mismatched `shape`/`mesh` handle assignments fail with a type error), the transaction
+  scope (`openTransaction`/`commitTransaction`/`abortTransaction` around the core stack,
+  with events buffered until commit), and the DAG/touch reads (`links`, `touch`,
+  `purgeTouched`).
 - **Shared geometry helpers**: `ferrocad_part::geometry` (`makeFillet`/`makeChamfer`,
   primitives, booleans, transforms, tessellation) and `ferrocad_mesh::{doorway,
   Mesh::from_tessellation}` are called by both the doorways and the desktop PyO3 crates.
@@ -104,9 +105,11 @@ dropped from ~734 µs to **11.3 µs**, `doc.getObject` to **9.9 µs**, property 
    grouping controls are non-writes, so a read-only host refuses the *edit*, not the
    group. `object_api.py` pins grouping + undo/redo on both engines; `doc_api/tests/
    transactions.rs` covers the doorway.
-2. **DAG & object helpers**: `InList`, `OutList`, `touch()`, and `purgeTouched()` are
-   present on desktop `ferrocad_py` but not yet exposed through `ferrocad_doc_api` /
-   `FreeCAD._shared`.
+2. ~~**DAG & object helpers.**~~ Done: `links` answers `obj.InList`/`obj.OutList`
+   from the core dependency edges (links and expressions both count), and `touch` /
+   `purgeTouched` are write verbs (`touch("")` marks without scheduling a rebuild, as on
+   the desktop). `ActiveObject` stays host selection state (`None` in the doorway), and a
+   fixed payload cannot answer `links` (no dependency graph).
 3. ~~**`UndoCount` / `RedoCount` cost.**~~ Done in `77c55f8`: the `document` verb takes
    `objects: false`, so a history read answers the header alone (11.0 µs, was 188 µs).
 4. **Presence manifest scope**: `shared-classes.json` currently checks `_part_shared`;

@@ -221,6 +221,73 @@ print(round(call(call="volume", shape=fused)["volume"], 1))
 nurbs = call(call="toNurbs", shape=box)["shape"]
 print(round(call(call="volume", shape=nurbs)["volume"], 1))
 
+# Transforms: a uniform scale about a point, and a mirror about a plane.
+scaled = call(call="scale", shape=box, factor=2.0)["shape"]
+scaled_bounds = call(call="boundBox", shape=scaled)["boundBox"]
+print(
+    [round(value, 3) for value in scaled_bounds["max"]],
+    round(call(call="volume", shape=scaled)["volume"], 1),
+)
+
+centered = call(call="scale", shape=box, factor=0.5, center=[30.0, 20.0, 0.0])["shape"]
+centered_bounds = call(call="boundBox", shape=centered)["boundBox"]
+print(
+    [round(value, 3) for value in centered_bounds["min"]],
+    [round(value, 3) for value in centered_bounds["max"]],
+)
+
+mirrored = call(call="mirror", shape=box, normal=[1.0, 0.0, 0.0])["shape"]
+mirrored_bounds = call(call="boundBox", shape=mirrored)["boundBox"]
+print(
+    [round(value, 3) for value in mirrored_bounds["min"]],
+    [round(value, 3) for value in mirrored_bounds["max"]],
+)
+
+# Identity and orientation: three questions the kernel answers differently.
+print(
+    call(call="isSame", shape=box, other=box)["same"],
+    call(call="isEqual", shape=box, other=box)["equal"],
+    call(call="isPartner", shape=box, other=box)["partner"],
+)
+print(
+    call(call="isSame", shape=box, other=copy)["same"],
+    call(call="isEqual", shape=box, other=copy)["equal"],
+)
+print(call(call="orientation", shape=box)["orientation"])
+print(call(call="orientation", shape=call(call="reversed", shape=box)["shape"])["orientation"])
+print(
+    call(
+        call="orientation",
+        shape=call(call="withOrientation", shape=box, orientation="Reversed")["shape"],
+    )["orientation"]
+)
+print(
+    call(call="orientation", shape=call(call="complement", shape=box)["shape"])["orientation"]
+)
+
+face_edge = call(call="edges", shape=face)["shapes"][0]
+print(
+    call(call="isDegenerate", shape=face_edge)["degenerate"],
+    call(call="isSeam", shape=face_edge, face=face)["seam"],
+)
+
+# Aggregates: enumerate a compound's own kind, sort edges into wires, and section two
+# solids that overlap.
+nested = call(
+    call="subShapesOfType", shape=call(call="makeCompound", shapes=[box, moved])["shape"], kind="Compound"
+)["shapes"]
+print(len(nested), call(call="shapeType", shape=nested[0])["shapeType"])
+
+wires = call(
+    call="makeWires",
+    shape=call(call="makeCompound", shapes=call(call="edges", shape=box)["shapes"])["shape"],
+)["shape"]
+print(call(call="shapeType", shape=wires)["shapeType"], len(call(call="wires", shape=wires)["shapes"]))
+
+overlapping = call(call="translate", shape=box, vector=[0.0, 0.0, 2.5])["shape"]
+meeting = call(call="section", shape=box, other=overlapping)["shape"]
+print(call(call="shapeType", shape=meeting)["shapeType"], len(call(call="edges", shape=meeting)["shapes"]))
+
 # Curves are shapes too: an interpolated edge and a pole-driven one park handles.
 interpolated = call(
     call="makeBSplineEdge",

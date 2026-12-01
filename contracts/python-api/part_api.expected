@@ -45,6 +45,19 @@ True False
 1 Wire
 24000.0
 12000.0
+[120.0, 80.0, 10.0] 96000.0
+[15.0, 10.0, 0.0] [45.0, 30.0, 2.5]
+[-60.0, 0.0, 0.0] [0.0, 40.0, 5.0]
+True True True
+False False
+Forward
+Reversed
+Reversed
+Reversed
+False False
+1 Compound
+Wire 1
+Compound 12
 Edge True
 Edge
 Part::GeomBSplineCurve 2 3

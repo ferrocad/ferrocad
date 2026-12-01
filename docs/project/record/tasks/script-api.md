@@ -138,7 +138,7 @@ identity and reads `null`, which is what it answered before handles existed.
   dump (`contracts/script-api/<ns>.json`) is stale, and another fails when the schema and
   the dispatch/handler name different verbs. `tools/script_api.py` writes
   `contracts/python-api-manifest.json` (an index of the dumps) and, on demand with
-  `--facades`, the JS facade; CI runs its `--check` beside `api_docs.py --check`. Growing `"part"` from six verbs to sixty-seven
+  `--facades`, the JS facade; CI runs its `--check` beside `api_docs.py --check`. Growing `"part"` from six verbs to eighty-one
   needed no change to the generator: the JS facade and the manifest gained the new verbs
   on the next run. Every `"part"` verb is now one `verb_group!` declaration
   (`primitives`, `constructors`, `curves`, `solids`, `booleans`, `transforms`, `reads`,

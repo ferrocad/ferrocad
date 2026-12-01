@@ -726,6 +726,64 @@
           "name": "shape",
           "required": true,
           "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "factor",
+          "required": true,
+          "summary": "the uniform scale factor"
+        },
+        {
+          "default": "[0,0,0]",
+          "kind": "vector",
+          "name": "center",
+          "required": false,
+          "summary": "the point held fixed"
+        }
+      ],
+      "name": "scale",
+      "result": "{shape}",
+      "summary": "Scale a shape about a point and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "vector",
+          "name": "normal",
+          "required": true,
+          "summary": "the mirror plane's normal"
+        },
+        {
+          "default": "[0,0,0]",
+          "kind": "vector",
+          "name": "base",
+          "required": false,
+          "summary": "a point in the mirror plane"
+        }
+      ],
+      "name": "mirror",
+      "result": "{shape}",
+      "summary": "Mirror a shape about a plane and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
         }
       ],
       "name": "volume",
@@ -1279,6 +1337,242 @@
       "name": "generalFuse",
       "result": "{shape}",
       "summary": "Fuse any number of shapes in one operation and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "other",
+          "required": true,
+          "summary": "the other shape handle"
+        }
+      ],
+      "name": "isSame",
+      "result": "{same: boolean}",
+      "summary": "Whether two shapes share a kernel shape and location.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "other",
+          "required": true,
+          "summary": "the other shape handle"
+        }
+      ],
+      "name": "isEqual",
+      "result": "{equal: boolean}",
+      "summary": "Whether two shapes are equal, orientation included.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "other",
+          "required": true,
+          "summary": "the other shape handle"
+        }
+      ],
+      "name": "isPartner",
+      "result": "{partner: boolean}",
+      "summary": "Whether two shapes are the same body (partners across a move).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "isDegenerate",
+      "result": "{degenerate: boolean}",
+      "summary": "Whether an edge collapses to a point.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "face",
+          "required": true,
+          "summary": "the face to test the edge against"
+        }
+      ],
+      "name": "isSeam",
+      "result": "{seam: boolean}",
+      "summary": "Whether an edge is a seam of a face.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "orientation",
+      "result": "{orientation: string|null}",
+      "summary": "Read a shape's orientation (Forward, Reversed, Internal, External).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "reversed",
+      "result": "{shape}",
+      "summary": "Park the same geometry with the reversed orientation.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "orientation",
+          "required": true,
+          "summary": "Forward, Reversed, Internal or External"
+        }
+      ],
+      "name": "withOrientation",
+      "result": "{shape}",
+      "summary": "Park the same geometry with a named orientation.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "kind",
+          "required": true,
+          "summary": "the kernel shape type to enumerate"
+        }
+      ],
+      "name": "subShapesOfType",
+      "result": "{shapes}",
+      "summary": "List the sub-shapes of an aggregate kind (Compound, CompSolid).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": "1e-7",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the wire-fixing precision"
+        }
+      ],
+      "name": "makeWires",
+      "result": "{shape}",
+      "summary": "Sort a shape's edges into wires and park the compound.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "complement",
+      "result": "{shape}",
+      "summary": "Park the shape with the complement of its orientation.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "other",
+          "required": true,
+          "summary": "the other shape handle"
+        }
+      ],
+      "name": "section",
+      "result": "{shape}",
+      "summary": "The edges where two shapes meet, as a parked compound.",
       "writes": false
     },
     {

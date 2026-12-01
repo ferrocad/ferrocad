@@ -72,15 +72,17 @@ The geometry verbs build (`makeBox`, `makeCylinder`, `makeSphere`, `makeCone`,
 `makeCompound`, `makeWire`, `makeFace`, `makePolygon`, `makeVertex`, `makeSolid`,
 `makeShell`, `makeCompSolid`, `makeLoft`, `makeRuledSurface`, `makePipe`,
 `makeFilledFace`, `makeRevolution`, `makeBSplineEdge`, `makeBSplinePoles`), combine
-(`cut`, `fuse`, `common`, `generalFuse`), move (`translate`, `rotate`, `setPlacement`,
-`placement`), edit (`makeOffset`, `makeThickness`, `sew`, `connectEdgesToWires`,
-`clean`, `refine`, `toNurbs`, `copyShape`), measure (`volume`, `massProperties`, `area`,
-`centerOfMass`, `shapeType`, `isValid`, `isNull`, `isClosed`, `getTolerance`,
+(`cut`, `fuse`, `common`, `generalFuse`, `section`), move (`translate`, `rotate`,
+`scale`, `mirror`, `setPlacement`, `placement`), edit (`makeOffset`, `makeThickness`,
+`sew`, `connectEdgesToWires`, `clean`, `refine`, `toNurbs`, `copyShape`, `reversed`,
+`withOrientation`, `complement`, `makeWires`), measure (`volume`, `massProperties`,
+`area`, `centerOfMass`, `shapeType`, `isValid`, `isNull`, `isClosed`, `isSame`,
+`isEqual`, `isPartner`, `isDegenerate`, `isSeam`, `orientation`, `getTolerance`,
 `isInside`, `distToShape`, `surfaceType`, `surface`, `curveType`, `curve`,
 `vertexPoint`, `boundBox`, `optimalBoundBox`, `slice`, `tessellate`), evaluate
 (`parameterRange`, `valueAt`, `faceValueAt`, `tangent`), enumerate
-(`faces`, `edges`, `vertexes`, `solids`, `shells`, `wires`, `outerWire`) and release
-(`release`).
+(`faces`, `edges`, `vertexes`, `solids`, `shells`, `wires`, `outerWire`,
+`subShapesOfType`) and release (`release`).
 
 ## 3. Values and handles
 

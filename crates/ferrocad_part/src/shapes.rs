@@ -146,6 +146,112 @@ fn general_fuse(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(fused))
 }
 
+fn is_same(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let other = shape_by_id(handle_id(request, "other")?)?;
+    Ok(serde_json::json!({ "same": backend()?.same_shape(&shape, &other) }))
+}
+
+fn is_equal(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let other = shape_by_id(handle_id(request, "other")?)?;
+    let equal = backend()?
+        .is_equal(&shape, &other)
+        .map_err(|error| format!("isEqual failed: {error}"))?;
+    Ok(serde_json::json!({ "equal": equal }))
+}
+
+fn is_partner(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let other = shape_by_id(handle_id(request, "other")?)?;
+    let partner = backend()?
+        .is_partner(&shape, &other)
+        .map_err(|error| format!("isPartner failed: {error}"))?;
+    Ok(serde_json::json!({ "partner": partner }))
+}
+
+fn is_degenerate(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let degenerate = backend()?
+        .is_degenerate(&shape)
+        .map_err(|error| format!("isDegenerate failed: {error}"))?;
+    Ok(serde_json::json!({ "degenerate": degenerate }))
+}
+
+fn is_seam(request: &Value) -> Result<Value, String> {
+    let edge = shape_by_id(handle_id(request, "shape")?)?;
+    let face = shape_by_id(handle_id(request, "face")?)?;
+    let seam = backend()?
+        .is_seam(&edge, &face)
+        .map_err(|error| format!("isSeam failed: {error}"))?;
+    Ok(serde_json::json!({ "seam": seam }))
+}
+
+fn orientation(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    Ok(serde_json::json!({ "orientation": backend()?.orientation(&shape) }))
+}
+
+fn reversed(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let result = backend()?
+        .reversed(&shape)
+        .map_err(|error| format!("reversed failed: {error}"))?;
+    Ok(handle_of_shape(result))
+}
+
+fn with_orientation(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let name = request
+        .get("orientation")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "request has no `orientation` string".to_string())?;
+    let result = backend()?
+        .with_orientation(&shape, name)
+        .map_err(|error| format!("withOrientation failed: {error}"))?;
+    Ok(handle_of_shape(result))
+}
+
+fn sub_shapes_of_type(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let kind = request
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "request has no `kind` string".to_string())?;
+    let handles: Vec<Value> = backend()?
+        .sub_shapes_of_type(&shape, kind)
+        .into_iter()
+        .map(handle_of)
+        .collect();
+    Ok(serde_json::json!({ "shapes": handles }))
+}
+
+fn make_wires(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let tolerance = optional_number(request, "tolerance", 1e-7);
+    let wires = backend()?
+        .make_wires(&shape, "default", tolerance)
+        .map_err(|error| format!("makeWires failed: {error}"))?;
+    Ok(handle_of_shape(wires))
+}
+
+fn complement(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let result = backend()?
+        .complement(&shape)
+        .map_err(|error| format!("complement failed: {error}"))?;
+    Ok(handle_of_shape(result))
+}
+
+fn section(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let other = shape_by_id(handle_id(request, "other")?)?;
+    let result = backend()?
+        .section(&shape, &other)
+        .map_err(|error| format!("section failed: {error}"))?;
+    Ok(handle_of_shape(result))
+}
+
 verb_group! {
     "copyShape": "Copy a shape and park the copy.", writes: false,
     args: [ SHAPE ],
@@ -222,4 +328,79 @@ verb_group! {
     ],
     result: "{shape}",
     handler: general_fuse,
+
+    "isSame": "Whether two shapes share a kernel shape and location.", writes: false,
+    args: [ SHAPE, arg("other", Kind::Handle, true, None, "the other shape handle") ],
+    result: "{same: boolean}",
+    handler: is_same,
+
+    "isEqual": "Whether two shapes are equal, orientation included.", writes: false,
+    args: [ SHAPE, arg("other", Kind::Handle, true, None, "the other shape handle") ],
+    result: "{equal: boolean}",
+    handler: is_equal,
+
+    "isPartner": "Whether two shapes are the same body (partners across a move).",
+    writes: false,
+    args: [ SHAPE, arg("other", Kind::Handle, true, None, "the other shape handle") ],
+    result: "{partner: boolean}",
+    handler: is_partner,
+
+    "isDegenerate": "Whether an edge collapses to a point.", writes: false,
+    args: [ SHAPE ],
+    result: "{degenerate: boolean}",
+    handler: is_degenerate,
+
+    "isSeam": "Whether an edge is a seam of a face.", writes: false,
+    args: [
+        SHAPE,
+        arg("face", Kind::Handle, true, None, "the face to test the edge against"),
+    ],
+    result: "{seam: boolean}",
+    handler: is_seam,
+
+    "orientation": "Read a shape's orientation (Forward, Reversed, Internal, External).",
+    writes: false,
+    args: [ SHAPE ],
+    result: "{orientation: string|null}",
+    handler: orientation,
+
+    "reversed": "Park the same geometry with the reversed orientation.", writes: false,
+    args: [ SHAPE ],
+    result: "{shape}",
+    handler: reversed,
+
+    "withOrientation": "Park the same geometry with a named orientation.", writes: false,
+    args: [
+        SHAPE,
+        arg("orientation", Kind::String, true, None, "Forward, Reversed, Internal or External"),
+    ],
+    result: "{shape}",
+    handler: with_orientation,
+
+    "subShapesOfType": "List the sub-shapes of an aggregate kind (Compound, CompSolid).",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("kind", Kind::String, true, None, "the kernel shape type to enumerate"),
+    ],
+    result: "{shapes}",
+    handler: sub_shapes_of_type,
+
+    "makeWires": "Sort a shape's edges into wires and park the compound.", writes: false,
+    args: [
+        SHAPE,
+        arg("tolerance", Kind::Number, false, Some("1e-7"), "the wire-fixing precision"),
+    ],
+    result: "{shape}",
+    handler: make_wires,
+
+    "complement": "Park the shape with the complement of its orientation.", writes: false,
+    args: [ SHAPE ],
+    result: "{shape}",
+    handler: complement,
+
+    "section": "The edges where two shapes meet, as a parked compound.", writes: false,
+    args: [ SHAPE, arg("other", Kind::Handle, true, None, "the other shape handle") ],
+    result: "{shape}",
+    handler: section,
 }

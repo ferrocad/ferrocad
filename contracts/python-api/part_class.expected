@@ -11,7 +11,7 @@ True True True [1.0, 0.0, 0.0] [0.0, 0.0, 0.0]
 6283.2 -5.0 15.0
 Part::GeomCylinder 10.0 [0.0, 0.0, 1.0]
 True Part::GeomLine
-True True True
+False False False
 [0.0, 5.0]
 True [0.0, 0.0, 0.0] [0.0, 0.0, 5.0]
 True [0.0, 0.0, 1.0]
@@ -30,7 +30,7 @@ True 5.0
 4188.8 2094.4
 24000.0
 Wire Face True
-Part::GeomLine True True
+Part::GeomLine False False
 True [1.0, 2.0, 3.0] [4.0, 5.0, 6.0]
 TypeError
 ValueError

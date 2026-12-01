@@ -258,7 +258,7 @@ Python surface only.
 | 8 | The shared `Part` class over `Part.call` — class, facade types, both-engine contract and install on both hosts | done | `python/_part_shared.py`, `ferrocad_python_payload`, `ferrocad_shell_python` |
 | 9 | The facade hands out `_shared.Document`/`DocumentObject` | missing | `python/FreeCAD/__init__.py` |
 | 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo and transactions, `save`/`open`/`FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | missing | `python/FreeCAD/__init__.py` |
-| 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | missing | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
+| 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | browser `Part` done; browser `Document` and desktop `Part` pending | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
 | 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json` |
 
 Items 3–6 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
@@ -273,8 +273,14 @@ already rebuild the document payload on every access, so the shared class is fas
 (§5), while the desktop's adoption must keep typed object identity for
 `ferrocad_part_py`'s converters. And **a shared `Part` needs the doorway to cover what
 `native_shapes.rs` covers** — items 3–6. That coverage is now in the doorway: a handle
-can be built, meshed and measured, and assignment stores it. The remaining gap is the
-document side, not the geometry one: items 9–11.
+can be built, meshed and measured, and assignment stores it.
+
+The browser's half of item 11 is done: `native_shapes.rs` no longer defines
+`Shape`/`Surface`/`Curve` or the `make*` constructors, and `install` fills those names
+from `python/_part_shared.py`. The host registers the `"part"` namespace at boot (the
+native constructors used to do it on the first call). The remaining class deletion is the
+browser's `Document`/`DocumentObject` and the desktop's `Part`, which waits on the
+typed-only methods the doorway does not carry.
 
 ### How far from one implementation
 
@@ -287,7 +293,7 @@ Measured 2026-12-01.
 | Signature manifest | 1, generated index | `contracts/python-api-manifest.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
 | Write policy | 1 | `namespace::is_write` |
-| Python `Part` | **2 native + 1 shared source** — browser 43 methods / 1,344 lines; desktop 129 / 4,912; shared 634 lines with facade types, installed by both engines | `native_shapes.rs`, `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
+| Python `Part` | **1 native + 1 shared source** — the browser's native classes are deleted; desktop 129 methods / 4,912 lines; shared ~700 lines with facade types, installed by both engines | `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
 | Python `Document`/`DocumentObject` | **2** — a shared source not yet handed out, plus the native pair | `FreeCAD._shared` (item 9), `native.rs` (item 11) |
 
 What the doorway already covers:
@@ -307,13 +313,12 @@ What the doorway already covers:
 
 So the distance is one deletion, not more surface, and the order is chosen:
 
-1. **Browser first** (item 11, not taken yet): delete `native_shapes.rs`'s
-   `Shape`/`Surface`/`Curve`. Every seam is open: `obj.Shape = shape` stores a shared
-   shape's handle (`part_class.py`, both engines), `obj.Shape` reads one back as a
-   `Shape`, `MeshPart.meshFromShape(Shape=…)` resolves a shared handle
-   (`shared_shape_mesh.rs`), `install` fills the class names once the natives are gone,
-   and `Part._mesh_binary` gives the shared class the same typed mesh hook as the
-   desktop. The deletion itself is held until it is asked for.
+1. **Browser done** (item 11, first half): `native_shapes.rs`'s `Shape`/`Surface`/`Curve`
+   and the `make*` constructors are deleted. `obj.Shape = shape` stores a shared shape's
+   handle (`part_class.py`, both engines), `obj.Shape` reads one back as a `Shape`,
+   `MeshPart.meshFromShape(Shape=…)` resolves a shared handle (`shared_shape_mesh.rs`),
+   `install` fills the class and constructor names, `Part._mesh_binary` gives the shared
+   class the same typed mesh hook as the desktop, and the boot registers the namespace.
 2. **Desktop later**: `ferrocad_part_py` keeps typed methods with no verb behind them
    (`ElementMap`, `exportBrep`, …) and `Shape.mesh(binary=True)` returns bytes; deleting
    its native `Shape` waits until those interoperate with a shared handle.
@@ -329,9 +334,9 @@ So the distance is one deletion, not more surface, and the order is chosen:
    doorway covers the browser's whole `Shape` surface (items 3–7), and the class runs on
    both engines today. It is named `_part_shared` rather than `python/Part/` because
    `Part` is a builtin module in both hosts, so a package would never be imported;
-   installing the module as `Part._shared` is the remaining step, then the native
-   classes go. The desktop's fuller `ferrocad_part_py` keeps its extra methods; the
-   shared class is the single source for the overlap.
+   installing the module as `Part._shared` is done, and the browser's native classes are
+   gone. The desktop's fuller `ferrocad_part_py` keeps its extra methods; the shared class
+   is the single source for the overlap.
 3. **Move `Document`/`DocumentObject`** onto the existing document doorway. *(Started:
    `FreeCAD._shared` is that class; the facade has yet to hand it out.)* The gaps in item
    10 come first: a game script reads `Visibility` and saves, and a parameter script

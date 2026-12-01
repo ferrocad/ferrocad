@@ -10,6 +10,8 @@ verb_group! {
         arg("length", Kind::Number, true, None, "the length along x"),
         arg("width", Kind::Number, true, None, "the width along y"),
         arg("height", Kind::Number, true, None, "the height along z"),
+        arg("base", Kind::Vector, false, Some("[0,0,0]"), "the corner point"),
+        arg("direction", Kind::Vector, false, Some("[0,0,1]"), "the height direction"),
     ],
     result: "{shape}",
     handler: crate::geometry::make_box,

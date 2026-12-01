@@ -70,17 +70,22 @@ print(
     round(cylinder.BoundBox.XMin, 3),
     round(cylinder.BoundBox.XMax, 3),
 )
-lateral = [candidate for candidate in cylinder.Faces if candidate.Surface.Radius is not None][0]
+lateral = [candidate for candidate in cylinder.Faces if hasattr(candidate.Surface, "Radius")][0]
 print(lateral.Surface.TypeId, round(lateral.Surface.Radius, 3), rounded(lateral.Surface.Axis))
 
 # An edge's analytic curve: OCCT reports a box edge as an unbounded line, so the payload
-# carries an origin and a direction but no `start`/`end`/`first`/`last`; `StartPoint` is
-# `None` as the class documents. The endpoints come from `parameterRange` and `value`,
-# and `value`/`tangent` answer `FreeCAD.Vector`s.
+# carries an origin and a direction but no `start`/`end`/`first`/`last`. The members a
+# kind does not have are absent, as upstream's per-kind classes have them: `hasattr` says
+# so, rather than a `None` a script would have to special-case. The endpoints come from
+# `parameterRange` and `value`, and `value`/`tangent` answer `FreeCAD.Vector`s.
 edge = box.Edges[0]
 curve = edge.Curve
 print(isinstance(curve, shared.Curve), curve.TypeId)
-print(curve.StartPoint is None, curve.EndPoint is None, curve.ParameterRange is None)
+print(
+    hasattr(curve, "StartPoint"),
+    hasattr(curve, "EndPoint"),
+    hasattr(curve, "ParameterRange"),
+)
 edge_range = edge.parameterRange
 point = curve.value(edge_range[0])
 print(rounded(edge_range))
@@ -93,19 +98,18 @@ print(
 )
 
 # A sphere's seam edge is a bounded arc, so its curve carries `ParameterRange`, a
-# `Center` and an `Axis`; only a `LineSegment` carries `StartPoint`/`EndPoint`, so here
-# they are `None` as the class documents.
+# `Center`, an `Axis` and both endpoints.
 sphere = shared.makeSphere(10.0)
 arc = None
 for candidate in sphere.Edges:
     candidate_curve = candidate.Curve
-    if candidate_curve is not None and candidate_curve.ParameterRange is not None:
+    if candidate_curve is not None and hasattr(candidate_curve, "ParameterRange"):
         arc = candidate_curve
         break
 print(arc.TypeId, rounded(arc.ParameterRange))
 arc_range = arc.ParameterRange
 print(
-    arc.StartPoint is None,
+    isinstance(arc.StartPoint, FreeCAD.Vector),
     isinstance(arc.Center, FreeCAD.Vector),
     isinstance(arc.Axis, FreeCAD.Vector),
     rounded(arc.Center),
@@ -159,9 +163,10 @@ polygon = shared.makePolygon([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.
 profile = shared.Face([polygon])
 print(polygon.ShapeType, profile.ShapeType, profile.isValid())
 segment = polygon.Edges[0].Curve
-print(segment.TypeId, segment.StartPoint is None, segment.EndPoint is None)
-# The `curve` verb reports OCCT's basis curve, so no edge here supplies `start`/`end`;
-# a payload that does carry them is still wrapped as `FreeCAD.Vector`s.
+print(segment.TypeId, hasattr(segment, "StartPoint"), hasattr(segment, "EndPoint"))
+# The `curve` verb reports OCCT's basis curve, so no edge here supplies `start`/`end`,
+# and both members are absent. A payload that does carry them is still wrapped as
+# `FreeCAD.Vector`s.
 carried = shared.Curve(
     box.Edges[0],
     {"type": "Part::GeomLineSegment", "start": [1.0, 2.0, 3.0], "end": [4.0, 5.0, 6.0]},

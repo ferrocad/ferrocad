@@ -171,8 +171,11 @@ interpreter that imports the extension from disk.
 
 `Document`, `DocumentObject` and `Part` are shared Python source over the doorways; each
 engine installs the same classes, and its bridge keeps only the typed hooks a class
-cannot express. Deleting the native `Part.Shape` classes (item 11) is the step that
-makes the shared one the only one.
+cannot express. The browser's `Part` is now the shared class alone: `native_shapes.rs`
+keeps only the typed hooks (`Part.call`/`dispatch`, `_mesh_binary`, `_release`, `show`)
+and `install` fills the class and constructor names. The desktop's `ferrocad_part_py`
+still hands out its native `PyShape` until its typed-only methods (`ElementMap`,
+`exportBrep`, `Shape.mesh(binary=True)`) are verified against a shared handle.
 
 ## 7. The guard
 

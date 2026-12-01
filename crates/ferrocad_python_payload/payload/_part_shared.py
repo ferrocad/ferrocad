@@ -10,14 +10,24 @@ The class wraps vectors, placements and bounding boxes in the facade's
 objects back, so it matches the native ``Part.Shape``. The facade is imported
 lazily on the first wrapped value, never at module import time, so the module
 still loads before it. ``tessellate`` is the one documented exception: it
-answers the display mesh as plain lists. The native ``Part`` classes remain
-until they are replaced (items 9–11 of ``docs/project/tasks/python-api.md``).
+answers the display mesh as plain lists.
+
+On the browser host this shared class is the only ``Part``: the native
+``Shape``/``Surface``/``Curve`` and the ``make*`` constructors are deleted there.
+The desktop's ``ferrocad_part_py`` still hands out its native ``Part.Shape``
+until its typed-only methods (``ElementMap``, ``exportBrep``, ``Shape.mesh``)
+are verified against a shared handle (items 9–11 of
+``docs/project/tasks/python-api.md``).
 """
 
 import json
+import math
 import sys
 
 import Part
+
+#: One turn, for the closed curve kinds that carry no explicit range.
+_TAU = math.tau
 
 __all__ = [
     "Shape",
@@ -36,19 +46,31 @@ __all__ = [
 
 
 def install(module):
-    """Attach the shared class set to ``module`` (a host's ``Part``).
+    """Attach the shared class set and constructors to ``module`` (a host's ``Part``).
 
     The host registers this module as ``sys.modules['Part._shared']``; this sets
-    ``module._shared``. A name the module already defines is left alone: during the
-    migration the native ``Shape``/``Surface``/``Curve`` are still there, and overwriting
-    one would make ``isinstance(face.Surface, Part.Surface)`` answer about a different
-    class from the objects the native accessors return. When the native classes go, the
-    names fill in from here and no script has to change.
+    ``module._shared``. A name the module already defines is left alone, so the desktop's
+    native classes and constructors win while they exist (overwriting ``Surface`` there
+    would make ``isinstance(face.Surface, Part.Surface)`` answer about a different class
+    from the objects the native accessors return). The browser defines none, so its
+    ``Part`` fills in from here and no script has to change.
     """
     module._shared = sys.modules[__name__]
-    for class_name in ("Shape", "Surface", "Curve"):
-        if not hasattr(module, class_name):
-            setattr(module, class_name, globals()[class_name])
+    for name in (
+        "Shape",
+        "Surface",
+        "Curve",
+        "makeBox",
+        "makeCylinder",
+        "makeSphere",
+        "makeCone",
+        "makeCompound",
+        "makePolygon",
+        "Wire",
+        "Face",
+    ):
+        if not hasattr(module, name):
+            setattr(module, name, globals()[name])
 
 
 def _call(**request):
@@ -482,16 +504,35 @@ class Shape:
 
 
 class Surface:
-    """A face's backing surface, over the ``surface`` payload."""
+    """A face's backing surface, over the ``surface`` payload.
+
+    One class for every elementary kind, with the members only the kinds that have them
+    carry: ``surface.Radius`` raises ``AttributeError`` on a plane, so ``hasattr`` matches
+    upstream's per-kind classes (`Part.Plane` has no `Radius`).
+    """
 
     def __init__(self, face, payload):
         """Wrap ``payload``; ``face`` answers the lazy `TypeId`."""
         self._face = face
         self._payload = payload
 
+    def _kind(self):
+        return self._payload.get("type", "surface")
+
+    def _no_member(self, member):
+        return AttributeError("a %s has no %s" % (self._kind(), member))
+
     def __repr__(self):
-        """Show the kind, or a plain surface when the type is unknown."""
-        return "<%s object>" % (self.TypeId or "Surface")
+        """Show the upstream per-kind class name (`<Plane object>`).
+
+        The registered id is `Part::GeomPlane`; upstream's class is `Part.Plane`, and
+        its `repr` is the bare kind, so the module and `Geom` prefix are dropped.
+        """
+        name = self.TypeId or ""
+        name = name.rpartition("::")[2]
+        if name.startswith("Geom"):
+            name = name[len("Geom"):]
+        return "<%s object>" % (name or self._kind().capitalize())
 
     @property
     def TypeId(self):
@@ -500,169 +541,267 @@ class Surface:
 
     @property
     def Location(self):
-        """The plane origin or curved centre (payload ``origin``/``center``)."""
-        value = self._payload.get("origin", self._payload.get("center"))
-        return None if value is None else _facade().Vector(*value)
+        """The plane/cylinder/cone origin or the sphere/torus centre."""
+        kind = self._kind()
+        if kind in ("plane", "cylinder", "cone"):
+            return _facade().Vector(*self._payload["origin"])
+        if kind in ("sphere", "torus"):
+            return _facade().Vector(*self._payload["center"])
+        raise self._no_member("Location")
 
     @property
     def Position(self):
-        """The plane origin (payload ``origin``)."""
-        value = self._payload.get("origin")
-        return None if value is None else _facade().Vector(*value)
+        """A plane's origin."""
+        if self._kind() != "plane":
+            raise self._no_member("Position")
+        return _facade().Vector(*self._payload["origin"])
 
     @property
     def Axis(self):
-        """The plane normal or surface axis (payload ``normal``/``axis``)."""
-        value = self._payload.get("axis", self._payload.get("normal"))
-        return None if value is None else _facade().Vector(*value)
+        """A plane's normal, or a surface of revolution's axis."""
+        kind = self._kind()
+        if kind == "plane":
+            return _facade().Vector(*self._payload["normal"])
+        if kind in ("cylinder", "sphere", "cone", "torus"):
+            return _facade().Vector(*self._payload["axis"])
+        raise self._no_member("Axis")
 
     @property
     def Center(self):
-        """The cylinder/cone origin or sphere/torus centre (payload)."""
-        value = self._payload.get("origin", self._payload.get("center"))
-        return None if value is None else _facade().Vector(*value)
+        """A cylinder/cone axis point, or a sphere/torus centre."""
+        kind = self._kind()
+        if kind in ("cylinder", "cone"):
+            return _facade().Vector(*self._payload["origin"])
+        if kind in ("sphere", "torus"):
+            return _facade().Vector(*self._payload["center"])
+        raise self._no_member("Center")
 
     @property
     def Radius(self):
-        """The radius (payload ``radius``), or ``None`` for a kind without one."""
-        return self._payload.get("radius")
+        """A cylinder, sphere or cone radius."""
+        if self._kind() not in ("cylinder", "sphere", "cone"):
+            raise self._no_member("Radius")
+        return self._payload["radius"]
 
     @property
     def SemiAngle(self):
-        """A cone's semi-angle (payload ``semiAngle``)."""
-        return self._payload.get("semiAngle")
+        """A cone's semi-angle, in radians."""
+        if self._kind() != "cone":
+            raise self._no_member("SemiAngle")
+        return self._payload["semiAngle"]
 
     @property
     def MajorRadius(self):
-        """A torus's major radius (payload ``majorRadius``)."""
-        return self._payload.get("majorRadius")
+        """A torus's major radius."""
+        if self._kind() != "torus":
+            raise self._no_member("MajorRadius")
+        return self._payload["majorRadius"]
 
     @property
     def MinorRadius(self):
-        """A torus's minor radius (payload ``minorRadius``)."""
-        return self._payload.get("minorRadius")
+        """A torus's minor radius."""
+        if self._kind() != "torus":
+            raise self._no_member("MinorRadius")
+        return self._payload["minorRadius"]
 
 
 class Curve:
-    """An edge's analytic curve, over the ``curve`` payload."""
+    """An edge's analytic curve, over the ``curve`` payload.
 
-    def __init__(self, edge, payload):
-        """Wrap ``payload``; ``edge`` answers the evaluator verbs."""
-        self._edge = edge
+    The members exist only on the kinds that carry them, as upstream's class split does:
+    a line has no `StartPoint`, a circle has no `MajorRadius`.
+    """
+
+    def __init__(self, shape, payload):
+        """Wrap ``payload``; ``shape`` answers `value`/`tangent`/`isClosed`."""
+        self._shape = shape
         self._payload = payload
 
+    def _kind(self):
+        return self._payload.get("type", "curve")
+
+    def _no_member(self, member):
+        return AttributeError("a %s has no %s" % (self._kind(), member))
+
+    def _short_name(self):
+        return self._kind().rpartition("::")[2] or self._kind()
+
     def __repr__(self):
-        """Show the kind, or a plain curve when the type is unknown."""
-        return "<%s object>" % (self.TypeId or "Curve")
+        """Show the upstream per-kind class name (`<Line object>`)."""
+        name = self._short_name()
+        if name.startswith("Geom"):
+            name = name[len("Geom"):]
+        return "<%s object>" % (name or "Curve")
 
     @property
     def TypeId(self):
-        """The registered curve type (payload ``type``)."""
-        return self._payload.get("type")
+        """The registered type name (`curveType`)."""
+        return _call(call="curveType", shape=self._shape._handle)["curveType"]
+
+    def _range(self):
+        """The bounded parameter range, when the curve is bounded."""
+        if "first" in self._payload and "last" in self._payload:
+            return (self._payload["first"], self._payload["last"])
+        # A full circle or ellipse has no `first`/`last` in the payload; it is one
+        # period, which is what upstream's `ParameterRange` reports.
+        if self._short_name() in ("GeomCircle", "GeomEllipse"):
+            return (0.0, _TAU)
+        return None
 
     @property
     def StartPoint(self):
-        """The start point (payload ``start``) as ``FreeCAD.Vector``."""
-        value = self._payload.get("start")
-        return None if value is None else _facade().Vector(*value)
+        """The point at the start of a bounded curve."""
+        start = self._payload.get("start")
+        if start is not None:
+            return _facade().Vector(*start)
+        bounds = self._range()
+        if bounds is None:
+            raise self._no_member("StartPoint")
+        return self.value(bounds[0])
 
     @property
     def EndPoint(self):
-        """The end point (payload ``end``) as ``FreeCAD.Vector``."""
-        value = self._payload.get("end")
-        return None if value is None else _facade().Vector(*value)
+        """The point at the end of a bounded curve."""
+        end = self._payload.get("end")
+        if end is not None:
+            return _facade().Vector(*end)
+        bounds = self._range()
+        if bounds is None:
+            raise self._no_member("EndPoint")
+        return self.value(bounds[1])
 
     @property
     def ParameterRange(self):
-        """The bounded ``(first, last)`` range (payload ``first``/``last``)."""
-        if "first" not in self._payload or "last" not in self._payload:
-            return None
-        return [self._payload["first"], self._payload["last"]]
+        """The bounded parameter range, `(first, last)`."""
+        bounds = self._range()
+        if bounds is None:
+            raise self._no_member("ParameterRange")
+        return bounds
 
     @property
     def Center(self):
-        """The centre (payload ``center``) as ``FreeCAD.Vector``."""
-        value = self._payload.get("center")
-        return None if value is None else _facade().Vector(*value)
+        """A circle's or an ellipse's centre."""
+        if self._short_name() not in (
+            "GeomCircle",
+            "GeomArcOfCircle",
+            "GeomEllipse",
+            "GeomArcOfEllipse",
+        ):
+            raise self._no_member("Center")
+        return _facade().Vector(*self._payload["center"])
 
     @property
     def Axis(self):
-        """The plane normal (payload ``normal``) as ``FreeCAD.Vector``."""
-        value = self._payload.get("normal")
-        return None if value is None else _facade().Vector(*value)
+        """A circle's or an ellipse's plane normal."""
+        if self._short_name() not in (
+            "GeomCircle",
+            "GeomArcOfCircle",
+            "GeomEllipse",
+            "GeomArcOfEllipse",
+        ):
+            raise self._no_member("Axis")
+        return _facade().Vector(*self._payload["normal"])
 
     @property
     def Radius(self):
-        """A circle's radius (payload ``radius``)."""
-        return self._payload.get("radius")
+        """A circle's radius."""
+        if self._short_name() not in ("GeomCircle", "GeomArcOfCircle"):
+            raise self._no_member("Radius")
+        return self._payload["radius"]
 
     @property
     def MajorRadius(self):
-        """An ellipse's major radius (payload ``majorRadius``)."""
-        return self._payload.get("majorRadius")
+        """An ellipse's major radius."""
+        if self._short_name() not in ("GeomEllipse", "GeomArcOfEllipse"):
+            raise self._no_member("MajorRadius")
+        return self._payload["majorRadius"]
 
     @property
     def MinorRadius(self):
-        """An ellipse's minor radius (payload ``minorRadius``)."""
-        return self._payload.get("minorRadius")
+        """An ellipse's minor radius."""
+        if self._short_name() not in ("GeomEllipse", "GeomArcOfEllipse"):
+            raise self._no_member("MinorRadius")
+        return self._payload["minorRadius"]
 
     def value(self, parameter):
-        """The point at ``parameter`` (`valueAt`) as ``FreeCAD.Vector``."""
-        point = _call(
-            call="valueAt", shape=self._edge._handle, parameter=parameter
-        )["point"]
-        return _facade().Vector(*point)
+        """The point at ``parameter`` (`valueAt`)."""
+        return self._shape.valueAt(parameter)
 
     def tangent(self, parameter):
-        """The unit tangent at ``parameter`` (`tangent`) as ``FreeCAD.Vector``."""
-        tangent = _call(
-            call="tangent", shape=self._edge._handle, parameter=parameter
-        )["tangent"]
-        return _facade().Vector(*tangent)
+        """The unit tangent at ``parameter`` (`tangent`)."""
+        return self._shape.tangentAt(parameter)
 
     def isClosed(self):
-        """Whether the curve ends where it starts (`isClosed`)."""
-        return _call(call="isClosed", shape=self._edge._handle)["closed"]
+        """Whether the curve is closed (`isClosed`)."""
+        return self._shape.isClosed()
 
 
-def makeBox(length, width, height):
-    """Build a box (`makeBox`)."""
-    return Shape(
-        _call(call="makeBox", length=length, width=width, height=height)["shape"]
-    )
+def _placed(request, pnt, dir, base, direction):
+    """Add `base`/`direction` to ``request`` from `pnt`/`dir` or their long aliases.
+
+    Upstream spells the primitive placement `pnt`/`dir`; the doorway spells it
+    `base`/`direction`, and a few in-tree callers use the long names. Both work.
+    """
+    if pnt is None:
+        pnt = base
+    if dir is None:
+        dir = direction
+    if pnt is not None:
+        request["base"] = _vector(pnt)
+    if dir is not None:
+        request["direction"] = _vector(dir)
+    return request
 
 
-def makeCylinder(radius, height, base=None, direction=None):
-    """Build a cylinder (`makeCylinder`)."""
+def makeBox(length, width, height, pnt=None, dir=None, base=None, direction=None):
+    """Build a box (`makeBox`); `pnt`/`dir` place it, as upstream."""
+    request = {"call": "makeBox", "length": length, "width": width, "height": height}
+    return Shape(_call(**_placed(request, pnt, dir, base, direction))["shape"])
+
+
+def makeCylinder(
+    radius, height, pnt=None, dir=None, angle=360, base=None, direction=None
+):
+    """Build a cylinder (`makeCylinder`); only a full 360° one is bound."""
+    if abs(float(angle) - 360.0) > 1e-9:
+        raise ValueError(
+            "Part.makeCylinder: only a full 360° cylinder is bound in this build"
+        )
     request = {"call": "makeCylinder", "radius": radius, "height": height}
-    if base is not None:
-        request["base"] = _vector(base)
-    if direction is not None:
-        request["direction"] = _vector(direction)
-    return Shape(_call(**request)["shape"])
+    return Shape(_call(**_placed(request, pnt, dir, base, direction))["shape"])
 
 
-def makeSphere(radius, center=None):
-    """Build a sphere (`makeSphere`)."""
+def makeSphere(radius, center=None, dir=None, angle1=-90.0, angle2=90.0, angle3=360.0):
+    """Build a sphere (`makeSphere`); only a full sphere is bound.
+
+    `dir` orients a *partial* sphere; a full one is orientation-free, so it is
+    accepted and ignored.
+    """
+    if (
+        abs(float(angle1) + 90.0) > 1e-9
+        or abs(float(angle2) - 90.0) > 1e-9
+        or abs(float(angle3) - 360.0) > 1e-9
+    ):
+        raise ValueError("Part.makeSphere: only a full sphere is bound in this build")
     request = {"call": "makeSphere", "radius": radius}
     if center is not None:
         request["center"] = _vector(center)
     return Shape(_call(**request)["shape"])
 
 
-def makeCone(radius1, radius2, height, base=None, direction=None):
-    """Build a (truncated) cone (`makeCone`)."""
+def makeCone(
+    radius1, radius2, height, pnt=None, dir=None, angle=360, base=None, direction=None
+):
+    """Build a (truncated) cone (`makeCone`); only a full 360° one is bound."""
+    if abs(float(angle) - 360.0) > 1e-9:
+        raise ValueError("Part.makeCone: only a full 360° cone is bound in this build")
     request = {
         "call": "makeCone",
         "radius1": radius1,
         "radius2": radius2,
         "height": height,
     }
-    if base is not None:
-        request["base"] = _vector(base)
-    if direction is not None:
-        request["direction"] = _vector(direction)
-    return Shape(_call(**request)["shape"])
+    return Shape(_call(**_placed(request, pnt, dir, base, direction))["shape"])
 
 
 def makeCompound(shapes):

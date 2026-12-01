@@ -25,6 +25,20 @@
           "name": "height",
           "required": true,
           "summary": "the height along z"
+        },
+        {
+          "default": "[0,0,0]",
+          "kind": "vector",
+          "name": "base",
+          "required": false,
+          "summary": "the corner point"
+        },
+        {
+          "default": "[0,0,1]",
+          "kind": "vector",
+          "name": "direction",
+          "required": false,
+          "summary": "the height direction"
         }
       ],
       "name": "makeBox",

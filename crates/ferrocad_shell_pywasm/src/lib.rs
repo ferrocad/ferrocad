@@ -622,6 +622,11 @@ impl RustPythonRuntime {
             ParameterStore::Memory => None,
         };
 
+        // `Part` is builtin and its shared class reaches the kernel through the doorway's
+        // `"part"` namespace, so register the kernel before any script runs. (The deleted
+        // native constructors did this lazily on the first `Part.*` call.)
+        native_shapes::ensure_kernel();
+
         let interpreter = Interpreter::builder(Settings::default())
             .add_native_modules(
                 // `rustpython-stdlib`: `json`, `sys` and the rest. On a native build

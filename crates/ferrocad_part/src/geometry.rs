@@ -105,13 +105,37 @@ pub fn dispatch(request: &Value) -> Result<Value, String> {
 }
 
 pub(crate) fn make_box(request: &Value) -> Result<Value, String> {
-    let shape = backend()?
+    let base = request
+        .get("base")
+        .map(vector)
+        .transpose()?
+        .unwrap_or(Vector3::new(0.0, 0.0, 0.0));
+    let direction = request
+        .get("direction")
+        .map(vector)
+        .transpose()?
+        .unwrap_or(Vector3::new(0.0, 0.0, 1.0));
+    let backend = backend()?;
+    let mut shape = backend
         .make_box(
             number(request, "length")?,
             number(request, "width")?,
             number(request, "height")?,
         )
         .map_err(|error| format!("makeBox failed: {error}"))?;
+    // A box is built at the origin along `+Z`; `pnt`/`dir` (the same `base`/`direction`
+    // every primitive takes) place it. A zero direction means "do not turn it".
+    let turned = direction.x != 0.0 || direction.y != 0.0 || direction.z != 1.0;
+    if base.x != 0.0 || base.y != 0.0 || base.z != 0.0 || turned {
+        let rotation = if direction.x == 0.0 && direction.y == 0.0 && direction.z == 0.0 {
+            Rotation::identity()
+        } else {
+            Rotation::from_vectors(Vector3::new(0.0, 0.0, 1.0), direction)
+        };
+        shape = backend
+            .place(&shape, &Placement::new(base, rotation))
+            .map_err(|error| format!("makeBox failed: {error}"))?;
+    }
     Ok(handle_of_shape(shape))
 }
 
@@ -256,10 +280,11 @@ pub(crate) fn translate(request: &Value) -> Result<Value, String> {
     let moved = backend()?
         .relocate(&shape, &delta)
         .map_err(|error| format!("translate failed: {error}"))?;
-    Ok(handle_of_shape_placed(
-        moved,
-        delta.compose(&placement_of(id)),
-    ))
+    // The move is baked into the geometry, so the answer reports the identity placement:
+    // its location *is* where it is, and it carries no transform history for a later read
+    // to compose onto. This is the browser class's semantics (`translate` answers a moved
+    // shape whose placement reads identity), and the shared class relies on it.
+    Ok(handle_of_shape(moved))
 }
 
 pub(crate) fn rotate(request: &Value) -> Result<Value, String> {
@@ -288,10 +313,9 @@ pub(crate) fn rotate(request: &Value) -> Result<Value, String> {
     let moved = backend()?
         .relocate(&shape, &delta)
         .map_err(|error| format!("rotate failed: {error}"))?;
-    Ok(handle_of_shape_placed(
-        moved,
-        delta.compose(&placement_of(id)),
-    ))
+    // As with `translate`, the turn is baked into the geometry and the answer reports the
+    // identity placement rather than the rotation that produced it.
+    Ok(handle_of_shape(moved))
 }
 
 pub(crate) fn volume(request: &Value) -> Result<Value, String> {

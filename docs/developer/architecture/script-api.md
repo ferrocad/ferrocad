@@ -178,7 +178,12 @@ what the checks cover.
 - **CPython** (`ferrocad_py`) holds the doorway trait object and the typed hooks. The
   Python classes are shared source over the doorway (`python-api.md`).
 - **RustPython** (`ferrocad_shell_pywasm`) holds the same doorway, marshals `PyObjectRef`
-  and installs the shared Python classes. It is the browser's interpreter.
+  and installs the shared Python classes. It is the browser's interpreter. Its native
+  `Part` classes and constructors are deleted: the binding keeps only the typed hooks a
+  shared class cannot express (`Part.call`/`dispatch`, `_mesh_binary`, `_release`,
+  `show`) and `_part_shared.install` fills `Shape`/`Surface`/`Curve` and the `make*`
+  names. The environment registers the `"part"` namespace at boot, because nothing calls
+  a native shape constructor lazily any more.
 - **Browser JS** (`ferrocad_shell_js`, `ferrocad_shell_web`) installs
   `window.ferrocad.call` and `.dispatch`, plus the overlay, view and dialog requests. An
   addon uses `dispatch` when the page installs it and falls back to `call`; a host that

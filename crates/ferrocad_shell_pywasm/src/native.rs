@@ -33,7 +33,7 @@
 //! and the shell delivers document events to `FerroCADGui` instead.
 
 pub(crate) use ferrocad::{
-    bound_box_py, module_def, object_named_py, placement_of, placement_py, vector_of, vector_py,
+    bound_box_py, module_def, object_named_py, vector_of, vector_py,
 };
 
 /// The fetched mod files this host can serve, keyed by the path a mod computes.
@@ -534,7 +534,7 @@ mod ferrocad {
             // A B-Rep is not editor text: `Part.Shape` values are written as the
             // typed property, the way the CPython binding writes them (B18b item 2).
             if property == "Shape" {
-                if let Some(shape) = crate::native_shapes::shape_of(&value) {
+                if let Some(shape) = crate::native_shapes::shape_of(&value, vm) {
                     let object = zelf.row.name.clone();
                     crate::native_shapes::set_object_shape(&object, shape)
                         .map_err(|error| vm.new_value_error(error))?;

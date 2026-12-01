@@ -539,3 +539,41 @@ print(box.getElementHistory("Face1"))
 # handle keeps the shape, not the operands' created/modified/deleted relations,
 # so the verb answers upstream's `None` rather than inventing one.
 print(cut.getElementHistory("Face1"))
+
+# --- Topology aggregates and whole-shape edits --------------------------------
+# `SubShapes` composes the per-kind reads coarsest first (the set is upstream's;
+# the order is the kernel's within each kind), and `countElement` takes the same
+# kind prefixes. A box has one solid, one shell, six faces, twelve edges and
+# eight vertices, and no containers.
+print(len(box.SubShapes), sorted({sub.ShapeType for sub in box.SubShapes}))
+print(
+    box.countElement("Solid"),
+    box.countElement("Shell"),
+    box.countElement("Face"),
+    box.countElement("Edge"),
+    box.countElement("Vertex"),
+    box.countElement("Compound"),
+    box.countElement("CompSolid"),
+)
+print(len(box.Compounds), len(box.CompSolids))
+
+# `transformShape` mutates in place and answers the shape (this wrapper) unless
+# `copy=True`, which leaves the source alone.
+moving = shared.makeBox(10.0, 10.0, 10.0)
+moved = moving.transformShape(matrix)
+print(moved is moving, round(moving.Volume, 1))
+kept = shared.makeBox(10.0, 10.0, 10.0)
+moved_copy = kept.transformShape(matrix, True)
+print(round(kept.Volume, 1), round(moved_copy.Volume, 1))
+
+# `reverse` mutates in place and answers `None`. The volume is signed from the
+# shape's orientation, as upstream's `BRepGProp::VolumeProperties` mass is, so a
+# reversed solid reports the opposite sign.
+reversible = shared.makeBox(10.0, 10.0, 10.0)
+print(reversible.reverse(), reversible.Orientation, round(reversible.Volume, 1))
+
+# `clearCache` answers the shape; `hashCode` is equal for `isSame` shapes and
+# ignores the `upper` bound, as upstream's binding does.
+print(box.clearCache() is box, round(box.Volume, 1))
+edge1 = box.Edges[0]
+print(edge1.hashCode() == box.Edges[0].hashCode(), box.hashCode(100) == box.hashCode())

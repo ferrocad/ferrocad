@@ -1499,6 +1499,21 @@
           "name": "shape",
           "required": true,
           "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "hashCode",
+      "result": "{hash}",
+      "summary": "The kernel's shape hash; `isSame` shapes hash alike.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
         },
         {
           "default": null,

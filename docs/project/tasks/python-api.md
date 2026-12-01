@@ -263,8 +263,9 @@ Python surface only.
 | 13 | Geometry value classes over one `makeEdge` verb (`Point`, `LineSegment`, `Circle`, `ArcOfCircle` incl. the three-point form, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`, `Plane`/`Cylinder`/`Sphere` surfaces, plus `makeLine`/`makeCircle`/`makeEllipse`/`makeFace`/`makeShell`/`makeSolid`/`makeSweepSurface`), a shared `Shape` wrapper for every producer/read verb (`toNurbs`, `sewShape`, `makeWires`, `makeLoft`, `revolve`, `scale`, `mirror`, tolerances, sampling), and the fused/matrix forms (`generalFuse` with its split map, `transformGeometry(matrix)`) | done | `ferrocad_part::edge`, `python/_part_shared.py` |
 | 14 | `Mesh` copy-on-write mutators, `Placement`, segments, topology/component queries (`Topology`, `countComponents`, `separateComponents`, `planarSegments`, `getSelfIntersections`) and the `(points, facets)` constructor | done | `ferrocad_mesh::doorway`, `python/_mesh_shared.py` |
 | 15 | Element reads: `getElement(name, silent=False)`, `shapesByName(kind)` and `getElementHistory(name)` over three doorway verbs | done; upstream's `mapShapes(generated, modified, op)`/`mapSubElement` builders and the `ElementMap` property stay open (they build a map from relation pairs), and a boolean result answers `None` history because the doorway parks the shape, not the operation | `ferrocad_part::elements`, `python/_part_shared.py` |
+| 16 | Topology aggregates and whole-shape edits over existing verbs: `SubShapes` (composed coarsest first), `Compounds`/`CompSolids`, `countElement`, `transformShape`, `reverse`, `clearCache`, and `hashCode` (the one new verb, over `shape_hash`) | done | `ferrocad_part::shapes`, `python/_part_shared.py` |
 
-Items 3–6 and 13–15 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
+Items 3–6 and 13–16 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
 `isNull`, `surfaceType`, `surface`, `curveType`, `curve` and the `faces`/`edges`/
 `vertexes`/`solids`/`shells`/`wires`/`outerWire` lists. Item 5 has `cut`/`fuse`/
 `common`, `translate`/`rotate`, and `placement` read with `setPlacement` write. The

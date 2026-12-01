@@ -819,6 +819,14 @@
       return send("part", "isEqual", { shape: shape, other: other });
     },
     /**
+     * The kernel's shape hash; `isSame` shapes hash alike.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {hash}
+     */
+    hashCode: function (shape) {
+      return send("part", "hashCode", { shape: shape });
+    },
+    /**
      * Whether two shapes are the same body (partners across a move).
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @param {ShapeHandle} other the other shape handle

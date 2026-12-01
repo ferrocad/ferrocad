@@ -160,6 +160,14 @@ fn is_same(request: &Value) -> Result<Value, String> {
     Ok(serde_json::json!({ "same": backend()?.same_shape(&shape, &other) }))
 }
 
+fn hash_code(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let hash = backend()?
+        .shape_hash(&shape)
+        .map_err(|error| format!("hashCode failed: {error}"))?;
+    Ok(serde_json::json!({ "hash": hash }))
+}
+
 fn is_equal(request: &Value) -> Result<Value, String> {
     let shape = shape_by_id(handle_id(request, "shape")?)?;
     let other = shape_by_id(handle_id(request, "other")?)?;
@@ -346,6 +354,11 @@ verb_group! {
     args: [ SHAPE, arg("other", Kind::Handle, true, None, "the other shape handle") ],
     result: "{equal: boolean}",
     handler: is_equal,
+
+    "hashCode": "The kernel's shape hash; `isSame` shapes hash alike.", writes: false,
+    args: [ SHAPE ],
+    result: "{hash}",
+    handler: hash_code,
 
     "isPartner": "Whether two shapes are the same body (partners across a move).",
     writes: false,

@@ -452,6 +452,11 @@ export interface PartFacade {
    */
   isEqual(shape: ShapeHandle, other: ShapeHandle): unknown;
   /**
+   * The kernel's shape hash; `isSame` shapes hash alike.
+   * @returns {unknown} {hash}
+   */
+  hashCode(shape: ShapeHandle): unknown;
+  /**
    * Whether two shapes are the same body (partners across a move).
    * @returns {unknown} {partner: boolean}
    */

@@ -554,6 +554,51 @@ class Shape:
         """The wire sub-shapes (`wires`)."""
         return self._sub_shapes("wires")
 
+    @property
+    def Compounds(self):
+        """The compound sub-shapes (`subShapesOfType`)."""
+        return self.subShapesOfType("Compound")
+
+    @property
+    def CompSolids(self):
+        """The compound-solid sub-shapes (`subShapesOfType`)."""
+        return self.subShapesOfType("CompSolid")
+
+    @property
+    def SubShapes(self):
+        """Every sub-shape, coarsest first (`SubShapes`).
+
+        Upstream's property walks the whole topology in one kernel pass; this
+        composes the per-kind reads in the same order, so the *set* is upstream's
+        and the order is the kernel's within each kind.
+        """
+        return (
+            self.Compounds
+            + self.CompSolids
+            + self.Solids
+            + self.Shells
+            + self.Wires
+            + self.Faces
+            + self.Edges
+            + self.Vertexes
+        )
+
+    def countElement(self, kind):
+        """How many sub-elements of ``kind`` the shape has (`countElement`).
+
+        ``kind`` is the element prefix upstream takes: the six positional kinds
+        (`Solid`, `Shell`, `Wire`, `Face`, `Edge`, `Vertex`) or the two container
+        kinds (`Compound`, `CompSolid`).
+        """
+        if kind in ("Compound", "CompSolid"):
+            return len(self.subShapesOfType(kind))
+        if kind not in ("Solid", "Shell", "Wire", "Face", "Edge", "Vertex"):
+            raise ValueError(
+                "unknown element kind %r; expected Compound, CompSolid, Solid, "
+                "Shell, Wire, Face, Edge or Vertex" % (kind,)
+            )
+        return len(_call(call="shapesByName", shape=self._handle, kind=kind)["shapes"])
+
     def getElement(self, name, silent=False):
         """The sub-shape named ``name``, such as ``Face1`` (`getElement`).
 
@@ -834,6 +879,26 @@ class Shape:
         """
         return self.transformGeometry(matrix, copy=copy)
 
+    def transformShape(self, matrix, copy=False, checkScale=False):
+        """Transform the shape by ``matrix`` (`transformShape`).
+
+        Upstream mutates in place unless ``copy`` is true, and answers the shape
+        (this wrapper when it mutated). The same `generalTransform` verb backs it
+        as `transformed`; ``checkScale`` is accepted and ignored because this
+        kernel applies the scale rather than refusing a non-uniform one.
+        """
+        del checkScale
+        handle = _call(
+            call="generalTransform",
+            shape=self._handle,
+            matrix=_matrix_values(matrix),
+        )["shape"]
+        if copy:
+            return _shape_from_handle(handle)
+        self._handle = handle
+        self._mass_cache = None
+        return self
+
     def tessellate(self, tolerance=0.5, angular=None):
         """Mesh the shape (`tessellate`) as ``(positions, facets)``.
 
@@ -882,6 +947,16 @@ class Shape:
         return _call(
             call="isEqual", shape=self._handle, other=_handle_of(other)
         )["equal"]
+
+    def hashCode(self, upper=0):
+        """The kernel's hash of this shape (`hashCode`).
+
+        `IsSame` shapes hash alike, which is the property upstream promises. The
+        ``upper`` bound is accepted and ignored: upstream's binding parses it and
+        then returns the hasher's value unchanged.
+        """
+        del upper
+        return _call(call="hashCode", shape=self._handle)["hash"]
 
     def isInside(self, point, tolerance=0.0):
         """Whether ``point`` lies inside (`isInside`)."""
@@ -953,6 +1028,16 @@ class Shape:
         """A copy of the shape (`copyShape`)."""
         return _shape_from_handle(_call(call="copyShape", shape=self._handle)["shape"])
 
+    def clearCache(self):
+        """Drop the measured-mass cache and answer this shape (`clearCache`).
+
+        Upstream clears the kernel's sub-shape cache and returns the shape. Here
+        the only cache the wrapper keeps is the measured mass payload, so a later
+        `Volume`/`Area` asks the kernel again.
+        """
+        self._mass_cache = None
+        return self
+
     def cleaned(self):
         """Unify redundant edges (`clean`)."""
         return _shape_from_handle(_call(call="clean", shape=self._handle)["shape"])
@@ -964,6 +1049,16 @@ class Shape:
     def reversed(self):
         """The same geometry, reversed (`reversed`)."""
         return _shape_from_handle(_call(call="reversed", shape=self._handle)["shape"])
+
+    def reverse(self):
+        """Reverse this shape's orientation in place (`reverse`).
+
+        Upstream mutates the shape and answers ``None``; the new handle replaces
+        this wrapper's own, and the measured mass is dropped because orientation
+        takes part in how the kernel accumulates it.
+        """
+        self._handle = _call(call="reversed", shape=self._handle)["shape"]
+        self._mass_cache = None
 
     def withOrientation(self, orientation):
         """The same geometry with ``orientation`` (`withOrientation`)."""

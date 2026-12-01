@@ -40,14 +40,18 @@ was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 106, mesh 30** (154 total, one schema each) |
-| Shared modules | `Part._shared` **23 classes / 19 functions / 139 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
-| Shared `Part.Shape` | **81 members**, **58 of the 107 upstream `Part::Shape` names (54.2%)** |
+| Doorway verbs | **doc 18, part 107, mesh 30** (155 total, one schema each) |
+| Shared modules | `Part._shared` **23 classes / 19 functions / 147 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
+| Shared `Part.Shape` | **89 members**, **66 of the 107 upstream `Part::Shape` names (61.7%)** |
 | Shared `Mesh.Mesh` | **30 members**, **26 of the 28 native names** (missing only `read`/`write`) |
 | Desktop Part audit | **254 / 408 methods (62.3%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
 | Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 93, `ferrocad_doc_api` 28, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 387, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
+
+The `Part.Shape` figure includes the aggregates and whole-shape edits of the last two
+rounds: `SubShapes`, `Compounds`, `CompSolids`, `countElement`, `transformShape`,
+`reverse`, `clearCache` and `hashCode` (the last over the backend's `shape_hash`).
 
 These are **surface sizes, not a quality score**. The shared `Part.Shape` deliberately
 does not carry the desktop's filesystem I/O, `ElementMap`, or the in-place mutation
@@ -160,12 +164,26 @@ The closed detail is in
   kernel's verdict, matching upstream's binding. The element reads landed as well:
   `getElement(name, silent=False)` resolves a positional name, `shapesByName(kind)`
   enumerates one kind as `{name: shape}`, and `getElementHistory(name)` answers
-  upstream's `(tag, original, [intermediates])`.
+  upstream's `(tag, original, [intermediates])`. The topology aggregates and
+  whole-shape edits landed last: `SubShapes` (the per-kind reads composed coarsest
+  first), `Compounds`/`CompSolids`, `countElement(kind)` for all eight kinds,
+  `transformShape(matrix[, copy, checkScale])` (in place unless `copy`, answering the
+  shape), `reverse()` (in place, answering `None`; `Volume` is signed from the
+  orientation, as upstream's `BRepGProp` mass is), `clearCache()` and `hashCode(upper)`
+  over the backend's `shape_hash` — the bound is accepted and ignored, as upstream's
+  binding does.
   Still missing from the shared class: upstream's `mapShapes(generated, modified, op)`
   and `mapSubElement` (both *build* an element map from relation pairs, which the
   doorway does not carry — `shapesByName` is deliberately named differently so no
   script reaches enumeration semantics by accident), the `ElementMap` property itself,
-  and the filesystem I/O.
+  the analytic builders (`makeEvolved`, `makeOffset2D`, the two projections,
+  `defeaturing`, `makeShapeFromMesh`), the repair/fix family (`fix`, `fixTolerance`,
+  `limitTolerance`, `check`, `isCoplanar`, `isInfinite`), the query family
+  (`childShapes`, `ancestorsOfType`, `findSubShape`, `findSubShapesWithSharedVertex`,
+  `findPlane`, `proximity`, `reflectLines`, `slices`, `removeShape`/`replaceShape`),
+  the string/binary form (`dumps`/`loads`, `exportBrepToString`,
+  `importBrepFromString`, `exportBinary`/`importBinary`, `dumpToString`), and the
+  filesystem I/O.
 - **Operation history across the doorway** — `getElementHistory` answers `None` for a
   boolean result on *every* runtime, because the doorway's boolean verbs park the fused
   shape and drop `OpResult.history`; the desktop keeps the lineage on `Part::Feature`.

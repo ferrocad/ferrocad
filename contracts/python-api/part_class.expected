@@ -106,3 +106,11 @@ missing element named True
 True
 None
 None
+34 ['Edge', 'Face', 'Shell', 'Solid', 'Vertex', 'Wire']
+1 1 6 12 8 0 0
+0 0
+True 2000.0
+1000.0 2000.0
+None Reversed -1000.0
+True 12000.0
+True True

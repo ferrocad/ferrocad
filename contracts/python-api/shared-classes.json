@@ -385,6 +385,20 @@
               "decorators": [
                 "property"
               ],
+              "name": "CompSolids",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "Compounds",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
               "name": "Curve",
               "signature": "()"
             },
@@ -476,6 +490,13 @@
               "decorators": [
                 "property"
               ],
+              "name": "SubShapes",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
               "name": "Surface",
               "signature": "()"
             },
@@ -512,6 +533,11 @@
             },
             {
               "decorators": [],
+              "name": "clearCache",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
               "name": "common",
               "signature": "(tool)"
             },
@@ -529,6 +555,11 @@
               "decorators": [],
               "name": "copy",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "countElement",
+              "signature": "(kind)"
             },
             {
               "decorators": [],
@@ -579,6 +610,11 @@
               "decorators": [],
               "name": "globalTolerance",
               "signature": "(mode=0)"
+            },
+            {
+              "decorators": [],
+              "name": "hashCode",
+              "signature": "(upper=0)"
             },
             {
               "decorators": [],
@@ -704,6 +740,11 @@
             },
             {
               "decorators": [],
+              "name": "reverse",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
               "name": "reversed",
               "signature": "()"
             },
@@ -786,6 +827,11 @@
               "decorators": [],
               "name": "transformGeometry",
               "signature": "(matrix, copy=False)"
+            },
+            {
+              "decorators": [],
+              "name": "transformShape",
+              "signature": "(matrix, copy=False, checkScale=False)"
             },
             {
               "decorators": [],

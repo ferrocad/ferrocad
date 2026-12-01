@@ -1,0 +1,567 @@
+{
+  "classes": [
+    {
+      "bases": [
+        "Shape"
+      ],
+      "members": [
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(value)"
+        }
+      ],
+      "name": "CompSolid"
+    },
+    {
+      "bases": [
+        "Shape"
+      ],
+      "members": [
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(value=None)"
+        }
+      ],
+      "name": "Compound"
+    },
+    {
+      "bases": [],
+      "members": [
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Axis",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Center",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "EndPoint",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "MajorRadius",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "MinorRadius",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "ParameterRange",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Radius",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "StartPoint",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "TypeId",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(shape, payload)"
+        },
+        {
+          "decorators": [],
+          "name": "isClosed",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "tangent",
+          "signature": "(parameter)"
+        },
+        {
+          "decorators": [],
+          "name": "value",
+          "signature": "(parameter)"
+        }
+      ],
+      "name": "Curve"
+    },
+    {
+      "bases": [
+        "Shape"
+      ],
+      "members": [
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(value)"
+        }
+      ],
+      "name": "Edge"
+    },
+    {
+      "bases": [
+        "Shape"
+      ],
+      "members": [
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(value)"
+        }
+      ],
+      "name": "Face"
+    },
+    {
+      "bases": [],
+      "members": [
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Area",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "BoundBox",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "CenterOfMass",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Curve",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Edges",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Faces",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Placement",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "Placement.setter"
+          ],
+          "name": "Placement",
+          "signature": "(value)"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "ShapeType",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Shells",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Solids",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Surface",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Vertexes",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Volume",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Wires",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(handle)"
+        },
+        {
+          "decorators": [],
+          "name": "cleaned",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "common",
+          "signature": "(tool)"
+        },
+        {
+          "decorators": [],
+          "name": "complement",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "copy",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "cut",
+          "signature": "(tool)"
+        },
+        {
+          "decorators": [],
+          "name": "distToShape",
+          "signature": "(other)"
+        },
+        {
+          "decorators": [],
+          "name": "fuse",
+          "signature": "(tool)"
+        },
+        {
+          "decorators": [],
+          "name": "generalTransform",
+          "signature": "(matrix)"
+        },
+        {
+          "decorators": [],
+          "name": "getTolerance",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "isClosed",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "isEqual",
+          "signature": "(other)"
+        },
+        {
+          "decorators": [],
+          "name": "isInside",
+          "signature": "(point, tolerance=0.0)"
+        },
+        {
+          "decorators": [],
+          "name": "isNull",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "isSame",
+          "signature": "(other)"
+        },
+        {
+          "decorators": [],
+          "name": "isValid",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "mesh",
+          "signature": "(deflection=0.1, angular=None, binary=False)"
+        },
+        {
+          "decorators": [],
+          "name": "optimalBoundingBox",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "parameterRange",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "project",
+          "signature": "(tools)"
+        },
+        {
+          "decorators": [],
+          "name": "removeSplitter",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "reversed",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "rotate",
+          "signature": "(center, axis, angle)"
+        },
+        {
+          "decorators": [],
+          "name": "section",
+          "signature": "(other)"
+        },
+        {
+          "decorators": [],
+          "name": "slice",
+          "signature": "(direction, distance)"
+        },
+        {
+          "decorators": [],
+          "name": "tangentAt",
+          "signature": "(parameter)"
+        },
+        {
+          "decorators": [],
+          "name": "tessellate",
+          "signature": "(tolerance=0.5)"
+        },
+        {
+          "decorators": [],
+          "name": "translate",
+          "signature": "(vector)"
+        },
+        {
+          "decorators": [],
+          "name": "valueAt",
+          "signature": "(parameter)"
+        },
+        {
+          "decorators": [],
+          "name": "withOrientation",
+          "signature": "(orientation)"
+        }
+      ],
+      "name": "Shape"
+    },
+    {
+      "bases": [
+        "Shape"
+      ],
+      "members": [
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(value)"
+        }
+      ],
+      "name": "Shell"
+    },
+    {
+      "bases": [
+        "Shape"
+      ],
+      "members": [
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(value)"
+        }
+      ],
+      "name": "Solid"
+    },
+    {
+      "bases": [],
+      "members": [
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Axis",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Center",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Location",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "MajorRadius",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "MinorRadius",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Position",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "Radius",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "SemiAngle",
+          "signature": "()"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "name": "TypeId",
+          "signature": "()"
+        },
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(face, payload)"
+        }
+      ],
+      "name": "Surface"
+    },
+    {
+      "bases": [
+        "Shape"
+      ],
+      "members": [
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(point)"
+        }
+      ],
+      "name": "Vertex"
+    },
+    {
+      "bases": [
+        "Shape"
+      ],
+      "members": [
+        {
+          "decorators": [],
+          "name": "__init__",
+          "signature": "(value)"
+        }
+      ],
+      "name": "Wire"
+    }
+  ],
+  "functions": [
+    {
+      "name": "install",
+      "signature": "(module)"
+    },
+    {
+      "name": "makeBox",
+      "signature": "(length, width, height, pnt=None, dir=None, base=None, direction=None)"
+    },
+    {
+      "name": "makeCompound",
+      "signature": "(shapes)"
+    },
+    {
+      "name": "makeCone",
+      "signature": "(radius1, radius2, height, pnt=None, dir=None, angle=360, base=None, direction=None)"
+    },
+    {
+      "name": "makeCylinder",
+      "signature": "(radius, height, pnt=None, dir=None, angle=360, base=None, direction=None)"
+    },
+    {
+      "name": "makePolygon",
+      "signature": "(points, closed=False)"
+    },
+    {
+      "name": "makeSphere",
+      "signature": "(radius, center=None, dir=None, angle1=-90.0, angle2=90.0, angle3=360.0)"
+    }
+  ],
+  "generated_by": "tools/script_api.py",
+  "schema": 1,
+  "source": "python/_part_shared.py"
+}

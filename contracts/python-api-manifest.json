@@ -10,5 +10,6 @@
       "schema": "script-api/part.json"
     }
   ],
-  "schema": 1
+  "schema": 1,
+  "shared": "python-api/shared-classes.json"
 }

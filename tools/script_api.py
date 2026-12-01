@@ -12,6 +12,10 @@ are the schema. This tool reads them and writes:
 * ``contracts/python-api-manifest.json`` — a small **index**: the namespace names and
   where each dump lives. It does not embed the schemas, so it changes only when a
   namespace is added, not with every verb.
+* ``contracts/python-api/shared-classes.json`` — the members and signatures of the
+  shared Python ``Part`` surface (``python/_part_shared.py``). Both engines consume that
+  one source, so this is the *presence* gate a behavioural script cannot provide: a
+  removed or renamed member fails the check even if the script never exercised it.
 * the JS facade (``js/ferrocad``) — generated on demand with ``--facades`` and **not
   committed**; it is a convenience over ``ferrocad.dispatch`` for addon authors.
 
@@ -29,6 +33,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import sys
 from pathlib import Path
@@ -36,6 +41,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SCHEMA = REPO / "contracts" / "script-api"
 MANIFEST = REPO / "contracts" / "python-api-manifest.json"
+SHARED_SOURCE = REPO / "python" / "_part_shared.py"
+SHARED_MANIFEST = REPO / "contracts" / "python-api" / "shared-classes.json"
 JS = REPO / "js" / "ferrocad"
 
 #: The namespaces, in the order the manifest lists them. Each is a file in
@@ -106,6 +113,78 @@ def manifest(names: list[str]) -> str:
             "namespaces": [
                 {"name": name, "schema": f"script-api/{name}.json"} for name in names
             ],
+            "shared": "python-api/shared-classes.json",
+        }
+    )
+
+
+def _signature(args: ast.arguments) -> str:
+    """A function's parameter list, without the method receiver."""
+    text = ast.unparse(args)
+    if text == "self":
+        return "()"
+    if text.startswith("self, "):
+        text = text[len("self, ") :]
+    return f"({text})"
+
+
+def _decorators(node: ast.FunctionDef) -> list[str]:
+    """The decorator expressions, as source (``property``, ``X.setter``, …)."""
+    return [ast.unparse(decorator) for decorator in node.decorator_list]
+
+
+def shared_manifest() -> str:
+    """The shared ``Part`` surface: every exported class and function.
+
+    Parsed, not imported: the module imports the host's ``Part``, which this tool has
+    no interpreter for. Only the members a class *declares* are listed, so the file is
+    stable across interpreters and does not include inherited builtins.
+    """
+    tree = ast.parse(SHARED_SOURCE.read_text(encoding="utf-8"))
+    exported: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
+                if isinstance(node.value, (ast.List, ast.Tuple)):
+                    exported = {
+                        element.value
+                        for element in node.value.elts
+                        if isinstance(element, ast.Constant)
+                        and isinstance(element.value, str)
+                    }
+
+    classes: list[dict] = []
+    functions: list[dict] = []
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name in exported:
+            members = [
+                {
+                    "name": item.name,
+                    "decorators": _decorators(item),
+                    "signature": _signature(item.args),
+                }
+                for item in node.body
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and (item.name == "__init__" or not item.name.startswith("_"))
+            ]
+            classes.append(
+                {
+                    "name": node.name,
+                    "bases": [ast.unparse(base) for base in node.bases],
+                    "members": sorted(members, key=lambda member: member["name"]),
+                }
+            )
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in exported:
+            functions.append({"name": node.name, "signature": _signature(node.args)})
+
+    return _encode(
+        {
+            "schema": 1,
+            "generated_by": "tools/script_api.py",
+            "source": "python/_part_shared.py",
+            "classes": sorted(classes, key=lambda cls: cls["name"]),
+            "functions": sorted(functions, key=lambda function: function["name"]),
         }
     )
 
@@ -197,14 +276,18 @@ def ts_declarations(schemas: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build() -> tuple[str, dict[Path, str]]:
-    """The committed index, and the JS facade to write on demand."""
+def build() -> tuple[dict[Path, str], dict[Path, str]]:
+    """The committed files, and the JS facade to write on demand."""
     schemas = [load(name) for name in NAMESPACES]
+    committed = {
+        MANIFEST: manifest(NAMESPACES),
+        SHARED_MANIFEST: shared_manifest(),
+    }
     facades = {
         JS / "index.js": js_module(schemas),
         JS / "index.d.ts": ts_declarations(schemas),
     }
-    return manifest(NAMESPACES), facades
+    return committed, facades
 
 
 def main(argv: list[str]) -> int:
@@ -221,8 +304,8 @@ def main(argv: list[str]) -> int:
     )
     args = parser.parse_args(argv)
 
-    manifest_text, facades = build()
-    outputs: dict[Path, str] = {MANIFEST: manifest_text}
+    committed, facades = build()
+    outputs: dict[Path, str] = dict(committed)
     if args.facades:
         outputs.update(facades)
 

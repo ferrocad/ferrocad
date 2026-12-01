@@ -150,6 +150,11 @@ description with them.
   a small **index** of the namespaces and their dumps. It does not embed the schemas, so
   it changes only when a namespace is added. CI runs its `--check` beside
   `api_docs.py --check`.
+- The same run writes `contracts/python-api/shared-classes.json`, the members and
+  signatures the shared Python `Part` surface (`python/_part_shared.py`) declares. Both
+  engines consume that one source, and the *presence* gate catches a removed or renamed
+  member a behavioural script may not exercise. It is parsed with `ast`, not imported,
+  so the tool needs no host interpreter.
 - `python3 tools/script_api.py --facades` generates the JS facade (`js/ferrocad`), a thin
   wrapper over `ferrocad.dispatch`. It is **not committed**: it is a convenience for
   addon authors, produced on demand from the dumps.

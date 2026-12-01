@@ -259,7 +259,7 @@ Python surface only.
 | 9 | The facade hands out `_shared.Document`/`DocumentObject` | missing | `python/FreeCAD/__init__.py` |
 | 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo and transactions, `save`/`open`/`FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | missing | `python/FreeCAD/__init__.py` |
 | 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | browser `Part` done; browser `Document` and desktop `Part` pending | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
-| 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json` |
+| 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` |
 
 Items 3–6 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
 `isNull`, `surfaceType`, `surface`, `curveType`, `curve` and the `faces`/`edges`/
@@ -309,7 +309,7 @@ Measured 2026-12-01.
 | --- | --- | --- |
 | Verb behaviour | **1** — 100 `part` + 10 `doc`, one `verb_group!` each | `ferrocad_part`, `ferrocad_doc_api` |
 | Schema | 1, generated | `contracts/script-api/*.json`, freshness test per crate |
-| Signature manifest | 1, generated index | `contracts/python-api-manifest.json` |
+| Signature manifest | 1, generated index + the shared-surface members | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
 | Write policy | 1 | `namespace::is_write` |
 | Python `Part` | **1 native + 1 shared hierarchy** — the browser's native classes are deleted; desktop 129 methods / 4,912 lines; the shared `Shape` + 8 topology subclasses (~820 lines) with facade types, installed by both engines | `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |

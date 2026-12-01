@@ -45,8 +45,26 @@ export declare const Part: {
   makeBox(length: number, width: number, height: number): Response;
   /** Build a cylinder and park it as a shape handle. */
   makeCylinder(radius: number, height: number, base?: number[], direction?: number[]): Response;
+  /** Build a sphere and park it as a shape handle. */
+  makeSphere(radius: number, center?: number[]): Response;
+  /** Build a (truncated) cone and park it as a shape handle. */
+  makeCone(radius1: number, radius2: number, height: number, base?: number[], direction?: number[]): Response;
+  /** Join shapes into one compound and park it. */
+  makeCompound(shapes: unknown[]): Response;
+  /** Remove one shape from another and park the result. */
+  cut(shape: ShapeHandle, tool: ShapeHandle, tolerance?: number): Response;
+  /** Union two shapes and park the result. */
+  fuse(shape: ShapeHandle, tool: ShapeHandle, tolerance?: number): Response;
+  /** Intersect two shapes and park the result. */
+  common(shape: ShapeHandle, tool: ShapeHandle, tolerance?: number): Response;
+  /** Move a shape by a vector and park the result. */
+  translate(shape: ShapeHandle, vector: number[]): Response;
+  /** Rotate a shape about an axis and park the result. */
+  rotate(shape: ShapeHandle, axis: number[], angle: number, center?: number[]): Response;
   /** Measure a shape's volume and surface area. */
   volume(shape: ShapeHandle): Response;
+  /** Measure a shape's length, area, volume and centre of mass. */
+  massProperties(shape: ShapeHandle): Response;
   /** Measure a shape's axis-aligned bounds. */
   boundBox(shape: ShapeHandle): Response;
   /** Count a shape's triangles, segments and points. */

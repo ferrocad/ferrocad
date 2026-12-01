@@ -11,8 +11,8 @@
 
 use ferrocad_core::{ExtensionValue, shapes};
 use ferrocad_doc_api::namespace::{NamespaceHandler, Verb};
-use ferrocad_geom::{GeometryBackend, Shape, TessellationOptions};
-use ferrocad_types::Vector3;
+use ferrocad_geom::{GeomError, GeometryBackend, OpResult, Shape, TessellationOptions};
+use ferrocad_types::{Placement, Rotation, Vector3};
 use serde_json::{Value, json};
 
 use crate::registered_backend;
@@ -25,7 +25,7 @@ pub struct Geometry;
 ///
 /// `release` drops a handle; it does not touch a document. A read-only host may serve
 /// all of them, and the registry's size is a host policy, not a sandbox rule.
-const VERBS: [Verb; 6] = [
+const VERBS: [Verb; 15] = [
     Verb {
         name: "makeBox",
         writes: false,
@@ -35,7 +35,43 @@ const VERBS: [Verb; 6] = [
         writes: false,
     },
     Verb {
+        name: "makeSphere",
+        writes: false,
+    },
+    Verb {
+        name: "makeCone",
+        writes: false,
+    },
+    Verb {
+        name: "makeCompound",
+        writes: false,
+    },
+    Verb {
+        name: "cut",
+        writes: false,
+    },
+    Verb {
+        name: "fuse",
+        writes: false,
+    },
+    Verb {
+        name: "common",
+        writes: false,
+    },
+    Verb {
+        name: "translate",
+        writes: false,
+    },
+    Verb {
+        name: "rotate",
+        writes: false,
+    },
+    Verb {
         name: "volume",
+        writes: false,
+    },
+    Verb {
+        name: "massProperties",
         writes: false,
     },
     Verb {
@@ -92,12 +128,23 @@ pub fn dispatch(request: &Value) -> Result<Value, String> {
     match call {
         "makeBox" => make_box(request),
         "makeCylinder" => make_cylinder(request),
+        "makeSphere" => make_sphere(request),
+        "makeCone" => make_cone(request),
+        "makeCompound" => make_compound(request),
+        "cut" => boolean(request, Boolean::Cut),
+        "fuse" => boolean(request, Boolean::Fuse),
+        "common" => boolean(request, Boolean::Common),
+        "translate" => translate(request),
+        "rotate" => rotate(request),
         "volume" => volume(request),
+        "massProperties" => mass_properties(request),
         "boundBox" => bound_box(request),
         "tessellate" => tessellate(request),
         "release" => release(request),
         other => Err(format!(
-            "unknown call {other:?}; expected makeBox, makeCylinder, volume, boundBox, tessellate or release"
+            "unknown call {other:?}; expected makeBox, makeCylinder, makeSphere, makeCone, \
+             makeCompound, cut, fuse, common, translate, rotate, volume, massProperties, \
+             boundBox, tessellate or release"
         )),
     }
 }
@@ -135,12 +182,162 @@ fn make_cylinder(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(shape))
 }
 
+fn make_sphere(request: &Value) -> Result<Value, String> {
+    let center = request
+        .get("center")
+        .map(vector)
+        .transpose()?
+        .unwrap_or(Vector3::new(0.0, 0.0, 0.0));
+    let shape = backend()?
+        .make_sphere(number(request, "radius")?, center)
+        .map_err(|error| format!("makeSphere failed: {error}"))?;
+    Ok(handle_of_shape(shape))
+}
+
+fn make_cone(request: &Value) -> Result<Value, String> {
+    let base = request
+        .get("base")
+        .map(vector)
+        .transpose()?
+        .unwrap_or(Vector3::new(0.0, 0.0, 0.0));
+    let direction = request
+        .get("direction")
+        .map(vector)
+        .transpose()?
+        .unwrap_or(Vector3::new(0.0, 0.0, 1.0));
+    let shape = backend()?
+        .make_cone(
+            number(request, "radius1")?,
+            number(request, "radius2")?,
+            number(request, "height")?,
+            base,
+            direction,
+        )
+        .map_err(|error| format!("makeCone failed: {error}"))?;
+    Ok(handle_of_shape(shape))
+}
+
+fn make_compound(request: &Value) -> Result<Value, String> {
+    let parts = shape_list(request, "shapes")?;
+    let shape = backend()?
+        .make_compound(&parts)
+        .map_err(|error| format!("makeCompound failed: {error}"))?;
+    Ok(handle_of_shape(shape))
+}
+
+/// The three two-shape booleans, so one function serves all of them.
+#[derive(Clone, Copy)]
+enum Boolean {
+    Cut,
+    Fuse,
+    Common,
+}
+
+impl Boolean {
+    fn name(self) -> &'static str {
+        match self {
+            Boolean::Cut => "cut",
+            Boolean::Fuse => "fuse",
+            Boolean::Common => "common",
+        }
+    }
+
+    fn apply(
+        self,
+        backend: &dyn GeometryBackend,
+        a: &Shape,
+        b: &Shape,
+        tolerance: f64,
+    ) -> Result<OpResult, GeomError> {
+        match self {
+            Boolean::Cut => backend.cut(a, b, tolerance),
+            Boolean::Fuse => backend.fuse(a, b, tolerance),
+            Boolean::Common => backend.common(a, b, tolerance),
+        }
+    }
+}
+
+fn boolean(request: &Value, kind: Boolean) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let tool = shape_by_id(handle_id(request, "tool")?)?;
+    // `Shape.cut`/`fuse`/`common` default to an exact (zero) tolerance; a caller that
+    // needs the automatic fuzzy value passes one.
+    let tolerance = request
+        .get("tolerance")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let backend = backend()?;
+    let result = kind
+        .apply(backend.as_ref(), &shape, &tool, tolerance)
+        .map_err(|error| format!("{} failed: {error}", kind.name()))?;
+    Ok(handle_of_shape(result.shape))
+}
+
+fn translate(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let offset = request
+        .get("vector")
+        .map(vector)
+        .transpose()?
+        .ok_or_else(|| "request has no `vector`".to_string())?;
+    let moved = backend()?
+        .relocate(&shape, &Placement::new(offset, Rotation::identity()))
+        .map_err(|error| format!("translate failed: {error}"))?;
+    Ok(handle_of_shape(moved))
+}
+
+fn rotate(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let axis = request
+        .get("axis")
+        .map(vector)
+        .transpose()?
+        .ok_or_else(|| "request has no `axis`".to_string())?;
+    if axis.is_null() {
+        return Err("rotate needs a non-zero axis".to_string());
+    }
+    let center = request
+        .get("center")
+        .map(vector)
+        .transpose()?
+        .unwrap_or(Vector3::new(0.0, 0.0, 0.0));
+    let degrees = number(request, "angle")?;
+    // The rigid placement of a rotation by `degrees` about the axis through `center`.
+    let rotation = Rotation::from_axis_angle(&axis, degrees.to_radians());
+    let placement = Placement::new(
+        center.sub(&rotation.to_matrix().transform(&center)),
+        rotation,
+    );
+    let moved = backend()?
+        .relocate(&shape, &placement)
+        .map_err(|error| format!("rotate failed: {error}"))?;
+    Ok(handle_of_shape(moved))
+}
+
 fn volume(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         backend
             .mass_properties(shape)
             .map(|mass| json!({ "volume": mass.volume, "area": mass.area }))
             .ok_or_else(|| "the shape has no mass properties".to_string())
+    })
+}
+
+fn mass_properties(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let mass = backend
+            .mass_properties(shape)
+            .ok_or_else(|| "the shape has no mass properties".to_string())?;
+        Ok(json!({
+            "length": mass.length,
+            "area": mass.area,
+            "volume": mass.volume,
+            "centerOfMass": [
+                mass.center_of_mass.x,
+                mass.center_of_mass.y,
+                mass.center_of_mass.z,
+            ],
+        }))
     })
 }
 
@@ -199,20 +396,43 @@ fn with_shape<T>(
     request: &Value,
     f: impl FnOnce(&dyn GeometryBackend, &Shape) -> Result<T, String>,
 ) -> Result<T, String> {
-    let id = handle_id(request, "shape")?;
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
     let backend = backend()?;
+    f(backend.as_ref(), &shape)
+}
+
+/// The shape a handle id parks, cloned out of the table.
+fn shape_by_id(id: u64) -> Result<Shape, String> {
     shapes::with(id, |value| {
-        let property = value
+        value
             .data()
             .as_any()
             .downcast_ref::<ShapeProperty>()
-            .ok_or_else(|| format!("handle {id} is not a shape"))?;
-        let shape = property
-            .shape()
-            .ok_or_else(|| format!("shape {id} is empty"))?;
-        f(backend.as_ref(), &shape)
+            .and_then(ShapeProperty::shape)
+            .ok_or_else(|| format!("handle {id} is not a shape"))
     })
     .unwrap_or_else(|| Err(format!("no shape {id}")))
+}
+
+/// Resolve a request's array of shape handles (`makeCompound`).
+fn shape_list(request: &Value, key: &str) -> Result<Vec<Shape>, String> {
+    let items = request
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("request has no `{key}` array"))?;
+    items
+        .iter()
+        .map(|item| {
+            if item.get("$").and_then(Value::as_str) != Some("shape") {
+                return Err(format!("`{key}` must hold shape handles"));
+            }
+            let id = item
+                .get("id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| format!("`{key}` has a handle with no id"))?;
+            shape_by_id(id)
+        })
+        .collect()
 }
 
 /// The `{"$": "shape", "id": N}` handle a request carries.

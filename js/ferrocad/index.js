@@ -57,8 +57,35 @@ export const Part = {
   makeCylinder(radius, height, base, direction) {
     return call("part", "makeCylinder", { radius, height, base, direction });
   },
+  makeSphere(radius, center) {
+    return call("part", "makeSphere", { radius, center });
+  },
+  makeCone(radius1, radius2, height, base, direction) {
+    return call("part", "makeCone", { radius1, radius2, height, base, direction });
+  },
+  makeCompound(shapes) {
+    return call("part", "makeCompound", { shapes });
+  },
+  cut(shape, tool, tolerance) {
+    return call("part", "cut", { shape, tool, tolerance });
+  },
+  fuse(shape, tool, tolerance) {
+    return call("part", "fuse", { shape, tool, tolerance });
+  },
+  common(shape, tool, tolerance) {
+    return call("part", "common", { shape, tool, tolerance });
+  },
+  translate(shape, vector) {
+    return call("part", "translate", { shape, vector });
+  },
+  rotate(shape, axis, angle, center) {
+    return call("part", "rotate", { shape, axis, angle, center });
+  },
   volume(shape) {
     return call("part", "volume", { shape });
+  },
+  massProperties(shape) {
+    return call("part", "massProperties", { shape });
   },
   boundBox(shape) {
     return call("part", "boundBox", { shape });

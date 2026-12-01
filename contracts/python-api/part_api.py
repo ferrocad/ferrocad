@@ -1,9 +1,10 @@
 """The geometry doorway, run under both engines with the same expected output.
 
 A box is built, measured, meshed, assigned to a document object's `Shape`, and read
-back as the same handle; then a cylinder, a release, and two refusals. The answers
-come from `ferrocad_part::geometry` and `ferrocad_core::ops` on both sides, so a
-shared Python `Part` class can rely on them.
+back as the same handle; then spheres, cones, booleans, transforms and a compound, a
+release, and two refusals. The answers come from `ferrocad_part::geometry` and
+`ferrocad_core::ops` on both sides, so a shared Python `Part` class can rely on them
+and a new verb needs no per-engine code.
 """
 
 import json
@@ -35,6 +36,38 @@ print(mesh["triangles"] > 0, mesh["points"] > 0, mesh["edges"] > 0)
 
 cylinder = call(call="makeCylinder", radius=10.0, height=20.0)["shape"]
 print(round(call(call="volume", shape=cylinder)["volume"], 1))
+
+# Growing the surface is one edit: these verbs are the same `Part.call` path, so both
+# engines reach them with no per-engine code.
+sphere = call(call="makeSphere", radius=10.0)["shape"]
+print(round(call(call="volume", shape=sphere)["volume"], 1))
+
+cone = call(call="makeCone", radius1=10.0, radius2=0.0, height=20.0)["shape"]
+print(round(call(call="volume", shape=cone)["volume"], 1))
+
+pin = call(
+    call="makeCylinder",
+    radius=5.0,
+    height=10.0,
+    base=[30.0, 20.0, -1.0],
+    direction=[0.0, 0.0, 1.0],
+)["shape"]
+cut = call(call="cut", shape=box, tool=pin)["shape"]
+print(call(call="volume", shape=cut)["volume"] < 12000.0)
+
+moved = call(call="translate", shape=box, vector=[0.0, 0.0, 10.0])["shape"]
+moved_bounds = call(call="boundBox", shape=moved)["boundBox"]
+print(
+    [round(value, 3) for value in moved_bounds["min"]],
+    [round(value, 3) for value in moved_bounds["max"]],
+)
+
+rotated = call(call="rotate", shape=box, axis=[0.0, 0.0, 1.0], angle=90.0)["shape"]
+print(round(call(call="volume", shape=rotated)["volume"], 1))
+
+pair = call(call="makeCompound", shapes=[box, moved])["shape"]
+mass = call(call="massProperties", shape=pair)
+print(round(mass["volume"], 1), [round(value, 1) for value in mass["centerOfMass"]])
 
 # A handle becomes a property value, and the property reads back the same handle: the
 # document stores a clone that keeps the shape's identity.

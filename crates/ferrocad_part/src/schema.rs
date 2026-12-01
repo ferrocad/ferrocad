@@ -64,11 +64,139 @@ static PART: NamespaceSpec = NamespaceSpec {
             "{shape}",
         ),
         verb(
+            "makeSphere",
+            "Build a sphere and park it as a shape handle.",
+            false,
+            &[
+                arg("radius", Kind::Number, true, None, "the radius"),
+                arg("center", Kind::Vector, false, Some("[0,0,0]"), "the centre"),
+            ],
+            "{shape}",
+        ),
+        verb(
+            "makeCone",
+            "Build a (truncated) cone and park it as a shape handle.",
+            false,
+            &[
+                arg("radius1", Kind::Number, true, None, "the radius at the base"),
+                arg("radius2", Kind::Number, true, None, "the radius at the top"),
+                arg("height", Kind::Number, true, None, "the height"),
+                arg("base", Kind::Vector, false, Some("[0,0,0]"), "the base point"),
+                arg(
+                    "direction",
+                    Kind::Vector,
+                    false,
+                    Some("[0,0,1]"),
+                    "the axis direction",
+                ),
+            ],
+            "{shape}",
+        ),
+        verb(
+            "makeCompound",
+            "Join shapes into one compound and park it.",
+            false,
+            &[arg(
+                "shapes",
+                Kind::Array,
+                true,
+                None,
+                "shape handles to join",
+            )],
+            "{shape}",
+        ),
+        verb(
+            "cut",
+            "Remove one shape from another and park the result.",
+            false,
+            &[
+                arg("shape", Kind::Handle, true, None, "the base shape"),
+                arg("tool", Kind::Handle, true, None, "the shape to remove"),
+                arg(
+                    "tolerance",
+                    Kind::Number,
+                    false,
+                    Some("0"),
+                    "the fuzzy tolerance",
+                ),
+            ],
+            "{shape}",
+        ),
+        verb(
+            "fuse",
+            "Union two shapes and park the result.",
+            false,
+            &[
+                arg("shape", Kind::Handle, true, None, "the first shape"),
+                arg("tool", Kind::Handle, true, None, "the second shape"),
+                arg(
+                    "tolerance",
+                    Kind::Number,
+                    false,
+                    Some("0"),
+                    "the fuzzy tolerance",
+                ),
+            ],
+            "{shape}",
+        ),
+        verb(
+            "common",
+            "Intersect two shapes and park the result.",
+            false,
+            &[
+                arg("shape", Kind::Handle, true, None, "the first shape"),
+                arg("tool", Kind::Handle, true, None, "the second shape"),
+                arg(
+                    "tolerance",
+                    Kind::Number,
+                    false,
+                    Some("0"),
+                    "the fuzzy tolerance",
+                ),
+            ],
+            "{shape}",
+        ),
+        verb(
+            "translate",
+            "Move a shape by a vector and park the result.",
+            false,
+            &[
+                arg("shape", Kind::Handle, true, None, "the shape to move"),
+                arg("vector", Kind::Vector, true, None, "the offset"),
+            ],
+            "{shape}",
+        ),
+        verb(
+            "rotate",
+            "Rotate a shape about an axis and park the result.",
+            false,
+            &[
+                arg("shape", Kind::Handle, true, None, "the shape to rotate"),
+                arg("axis", Kind::Vector, true, None, "the rotation axis"),
+                arg("angle", Kind::Number, true, None, "the angle in degrees"),
+                arg(
+                    "center",
+                    Kind::Vector,
+                    false,
+                    Some("[0,0,0]"),
+                    "the point the axis passes through",
+                ),
+            ],
+            "{shape}",
+        ),
+        verb(
             "volume",
             "Measure a shape's volume and surface area.",
             false,
             &[SHAPE],
             "{volume, area}",
+        ),
+        verb(
+            "massProperties",
+            "Measure a shape's length, area, volume and centre of mass.",
+            false,
+            &[SHAPE],
+            "{length, area, volume, centerOfMass}",
         ),
         verb(
             "boundBox",
@@ -166,5 +294,27 @@ mod tests {
              `cargo run -p ferrocad_part --example schema > {}`",
             path.display()
         );
+    }
+
+    /// The generated JS facade carries every described verb.
+    ///
+    /// The facade is generated from this schema, so a new verb reaches the JS surface
+    /// with no hand-written wrapper. This fails if a generated file stops covering a
+    /// described verb (a stale file, or a generator that skipped one).
+    #[test]
+    fn the_generated_facade_covers_every_verb() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for file in ["../../js/ferrocad/index.js", "../../js/ferrocad/index.d.ts"] {
+            let Ok(text) = std::fs::read_to_string(root.join(file)) else {
+                continue;
+            };
+            for verb in part().verbs {
+                assert!(
+                    text.contains(&format!("  {}(", verb.name)),
+                    "{file} is missing `{}`: run `python3 tools/script_api.py`",
+                    verb.name
+                );
+            }
+        }
     }
 }

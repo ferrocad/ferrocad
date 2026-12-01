@@ -104,10 +104,12 @@ selector answers `null` when none is active (a browser script legitimately runs 
 document exists). `State` and `getStatusString` are `ferrocad_core::present`'s rules, so
 the native getters, the payload and the shared class agree.
 
-**Geometry.** `makeBox`/`makeCylinder` park a shape in `ferrocad_core::shapes` and answer
-`{"$": "shape", "id": N}`; `volume`, `boundBox`, `tessellate` and `release` take the
-handle back. `Part.call(request)` is the alias, and the same verbs are the `"part"`
-namespace of the router. A handle **is** a property value: `ops::tagged_to_property`
+**Geometry.** `makeBox`, `makeCylinder`, `makeSphere`, `makeCone` and `makeCompound`
+park a shape in `ferrocad_core::shapes` and answer `{"$": "shape", "id": N}`;
+`cut`/`fuse`/`common` combine handles, `translate`/`rotate` move them, and `volume`,
+`massProperties`, `boundBox`, `tessellate` and `release` measure or drop them.
+`Part.call(request)` is the alias, and the same verbs are the `"part"` namespace of the
+router. A handle **is** a property value: `ops::tagged_to_property`
 accepts it for a `Property::Extension` and checks the payload types, so a shape cannot be
 assigned to a shape list or a mesh. The document stores a clone, which keeps the shape's
 identity, so `property_to_value` reads the same id back; a shape the kernel rebuilt is a

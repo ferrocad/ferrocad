@@ -68,8 +68,9 @@ namespace:
 
 The document verbs are `document`, `names`, `object`, `properties`, `get`, `create`,
 `set`, `declare`, `delete` and `recompute`, each with an optional `document` selector.
-The geometry verbs are `makeBox`, `makeCylinder`, `volume`, `boundBox`, `tessellate` and
-`release`.
+The geometry verbs are `makeBox`, `makeCylinder`, `makeSphere`, `makeCone`,
+`makeCompound`, `cut`, `fuse`, `common`, `translate`, `rotate`, `volume`,
+`massProperties`, `boundBox`, `tessellate` and `release`.
 
 ## 3. Values and handles
 
@@ -121,6 +122,10 @@ description with them.
   `api_docs.py --check`.
 - The JS facade is a thin wrapper over `ferrocad.dispatch`, so an addon writes
   `Part.makeBox(10, 10, 10)` instead of spelling the request object.
+
+Because the generator enumerates the descriptors, a new verb reaches `js/ferrocad`
+with no per-verb wrapper; a test in `ferrocad_part` fails if a generated file stops
+covering a described verb.
 
 A schema describes signatures, not behaviour: the verbs stay behind the doorway, so a
 generated facade cannot drift from the implementation — only from the schema, which is

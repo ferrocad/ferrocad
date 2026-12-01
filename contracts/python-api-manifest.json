@@ -358,6 +358,231 @@
           "args": [
             {
               "default": null,
+              "kind": "number",
+              "name": "radius",
+              "required": true,
+              "summary": "the radius"
+            },
+            {
+              "default": "[0,0,0]",
+              "kind": "vector",
+              "name": "center",
+              "required": false,
+              "summary": "the centre"
+            }
+          ],
+          "name": "makeSphere",
+          "result": "{shape}",
+          "summary": "Build a sphere and park it as a shape handle.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "number",
+              "name": "radius1",
+              "required": true,
+              "summary": "the radius at the base"
+            },
+            {
+              "default": null,
+              "kind": "number",
+              "name": "radius2",
+              "required": true,
+              "summary": "the radius at the top"
+            },
+            {
+              "default": null,
+              "kind": "number",
+              "name": "height",
+              "required": true,
+              "summary": "the height"
+            },
+            {
+              "default": "[0,0,0]",
+              "kind": "vector",
+              "name": "base",
+              "required": false,
+              "summary": "the base point"
+            },
+            {
+              "default": "[0,0,1]",
+              "kind": "vector",
+              "name": "direction",
+              "required": false,
+              "summary": "the axis direction"
+            }
+          ],
+          "name": "makeCone",
+          "result": "{shape}",
+          "summary": "Build a (truncated) cone and park it as a shape handle.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "array",
+              "name": "shapes",
+              "required": true,
+              "summary": "shape handles to join"
+            }
+          ],
+          "name": "makeCompound",
+          "result": "{shape}",
+          "summary": "Join shapes into one compound and park it.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "shape",
+              "required": true,
+              "summary": "the base shape"
+            },
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "tool",
+              "required": true,
+              "summary": "the shape to remove"
+            },
+            {
+              "default": "0",
+              "kind": "number",
+              "name": "tolerance",
+              "required": false,
+              "summary": "the fuzzy tolerance"
+            }
+          ],
+          "name": "cut",
+          "result": "{shape}",
+          "summary": "Remove one shape from another and park the result.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "shape",
+              "required": true,
+              "summary": "the first shape"
+            },
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "tool",
+              "required": true,
+              "summary": "the second shape"
+            },
+            {
+              "default": "0",
+              "kind": "number",
+              "name": "tolerance",
+              "required": false,
+              "summary": "the fuzzy tolerance"
+            }
+          ],
+          "name": "fuse",
+          "result": "{shape}",
+          "summary": "Union two shapes and park the result.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "shape",
+              "required": true,
+              "summary": "the first shape"
+            },
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "tool",
+              "required": true,
+              "summary": "the second shape"
+            },
+            {
+              "default": "0",
+              "kind": "number",
+              "name": "tolerance",
+              "required": false,
+              "summary": "the fuzzy tolerance"
+            }
+          ],
+          "name": "common",
+          "result": "{shape}",
+          "summary": "Intersect two shapes and park the result.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "shape",
+              "required": true,
+              "summary": "the shape to move"
+            },
+            {
+              "default": null,
+              "kind": "vector",
+              "name": "vector",
+              "required": true,
+              "summary": "the offset"
+            }
+          ],
+          "name": "translate",
+          "result": "{shape}",
+          "summary": "Move a shape by a vector and park the result.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "shape",
+              "required": true,
+              "summary": "the shape to rotate"
+            },
+            {
+              "default": null,
+              "kind": "vector",
+              "name": "axis",
+              "required": true,
+              "summary": "the rotation axis"
+            },
+            {
+              "default": null,
+              "kind": "number",
+              "name": "angle",
+              "required": true,
+              "summary": "the angle in degrees"
+            },
+            {
+              "default": "[0,0,0]",
+              "kind": "vector",
+              "name": "center",
+              "required": false,
+              "summary": "the point the axis passes through"
+            }
+          ],
+          "name": "rotate",
+          "result": "{shape}",
+          "summary": "Rotate a shape about an axis and park the result.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
               "kind": "handle",
               "name": "shape",
               "required": true,
@@ -367,6 +592,21 @@
           "name": "volume",
           "result": "{volume, area}",
           "summary": "Measure a shape's volume and surface area.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "shape",
+              "required": true,
+              "summary": "a shape handle from an earlier verb"
+            }
+          ],
+          "name": "massProperties",
+          "result": "{length, area, volume, centerOfMass}",
+          "summary": "Measure a shape's length, area, volume and centre of mass.",
           "writes": false
         },
         {

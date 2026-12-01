@@ -109,9 +109,22 @@ class Shape:
     """A B-Rep shape handle with the geometry verbs as its surface."""
 
     def __init__(self, handle):
-        """Wrap one ``{"$": "shape", "id": N}`` handle."""
         self._handle = handle
         self._mass_cache = None
+
+    def __del__(self, _release=getattr(Part, "_release", None)):
+        """Release the handle.
+
+        The binding's integer hook is captured as a default argument when the class is
+        created: a finalizer runs during interpreter teardown too, when this module's
+        globals may already be cleared, and a JSON `Part.call` in that moment is both
+        slow and fragile. A host without the hook keeps the handle (the registry has no
+        eviction, so it lives until the process does).
+        """
+        handle = self.__dict__.get("_handle")
+        if _release is not None and handle:
+            self._handle = None
+            _release(handle["id"])
 
     def __repr__(self):
         """Show the parked handle, without asking the kernel for anything."""
@@ -269,16 +282,19 @@ class Shape:
             )["shape"]
         )
 
-    def rotate(self, axis, angle, center=None):
-        """Rotate ``angle`` degrees about ``axis`` (`rotate`)."""
+    def rotate(self, center, axis, angle):
+        """Rotate ``angle`` degrees about ``axis`` through ``center`` (`rotate`).
+
+        Upstream's order (`Shape.rotate(base, dir, degree)`), the same one both
+        native classes take.
+        """
         request = {
             "call": "rotate",
             "shape": self._handle,
             "axis": _vector(axis),
             "angle": angle,
+            "center": _vector(center),
         }
-        if center is not None:
-            request["center"] = _vector(center)
         return Shape(_call(**request)["shape"])
 
     def tessellate(self, tolerance=0.5):

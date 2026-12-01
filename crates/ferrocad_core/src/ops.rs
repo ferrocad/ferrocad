@@ -509,6 +509,28 @@ pub fn property_to_value(value: &Property) -> Value {
     }
 }
 
+/// The value a **script-facing** typed read answers.
+///
+/// The same as [`property_to_value`] except for an extension: a shape is handed out as
+/// a handle of its **own**, minted here. The document keeps the value it stored (and
+/// the id that value was assigned under), so a script that releases one wrapper cannot
+/// invalidate a later `obj.Shape` — which is what makes `Shape.__del__` safe.
+///
+/// A host that builds its own objects from the value (the bindings' native `Shape`)
+/// keeps [`property_to_value`]: its answer costs no registry entry, and nothing would
+/// release one.
+pub fn property_to_handle_value(property: &Property) -> Value {
+    use serde_json::json;
+
+    match property {
+        Property::Extension(value) => {
+            let id = crate::shapes::insert(value.clone());
+            json!({ "$": "shape", "id": id })
+        }
+        other => property_to_value(other),
+    }
+}
+
 /// Add a property to an existing object (`obj.addProperty(...)`).
 pub fn declare_property(
     document: &mut Document,

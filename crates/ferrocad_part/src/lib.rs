@@ -308,6 +308,15 @@ pub fn shape_of_handle(id: u64) -> Option<ferrocad_geom::Shape> {
     geometry::shape_by_id(id).ok()
 }
 
+/// Drop a handle by id.
+///
+/// The script-facing `release` verb and a host's `Part._release` (called from the shared
+/// `Shape.__del__`) both land here, so the placement record and the registry entry go
+/// together.
+pub fn release_handle(id: u64) -> bool {
+    geometry::release_by_id(id)
+}
+
 /// The shape a parked handle names, with the display memo the property shares.
 ///
 /// A host that receives a shared `Part.Shape` (`python/_part_shared.py`) resolves its

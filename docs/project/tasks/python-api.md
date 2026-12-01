@@ -209,6 +209,11 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   the same bytes as the native `Shape.mesh(binary=True)`
   (`ferrocad_part_py/tests/shared_shape_mesh.rs`). No B-Rep copy and no second mesh
   store.
+- handles are owned per read: a typed read mints its own id
+  (`ops::property_to_handle_value`), `Shape.__del__` calls the integer `Part._release(id)`
+  on both hosts, and the `properties`/`object` payloads mint nothing
+  (`shape_handle_lifecycle.rs`). `Shape.rotate` takes upstream's
+  `(base, axis, angle)`, which both native classes already did.
 - the class is **bidirectional in the facade's types**: `CenterOfMass`, `valueAt`,
   `tangentAt`, `distToShape`'s two points and the `Surface`/`Curve` frames answer
   `FreeCAD.Vector`, `Placement` answers `FreeCAD.Placement`, `BoundBox` and
@@ -336,12 +341,19 @@ So the distance is one deletion, not more surface, and the order is chosen:
 - **The desktop API is a superset.** Option 3 must not force the desktop down to the
   browser's subset; the shared class owns the *common* subset and the desktop adds the
   rest.
-- **Handle lifetime.** A shape handle lives in `ferrocad_core::shapes` until `release`.
-  Releasing from `Shape.__del__` is **not** safe yet: `property_to_value` answers the id
-  the document stored, so a finalizer that dropped it would make `obj.Shape` read `null`
-  while the document still holds the value. The read path has to hand out a fresh id
-  first; until then a script releases explicitly. The registry has no eviction, so a
-  script that builds thousands of shapes without releasing grows it.
+- **Handle lifetime.** A shape handle lives in `ferrocad_core::shapes` until released.
+  A typed read mints a handle of its **own** (`ops::property_to_handle_value`), so
+  `Shape.__del__` can release the id it holds without invalidating the document's value
+  or another wrapper over it; `Part._release(id)` is the integer hook it calls, captured
+  as a default argument so interpreter teardown cannot fail on cleared globals. Nothing
+  else mints: the `properties`/`object` payloads are display text
+  (`shape_handle_lifecycle.rs`). The registry still has no eviction beyond that, so a
+  script that keeps thousands of shapes alive grows it.
+- **Per-test binaries.** Every `tests/*.rs` is its own binary and carried full DWARF for
+  OCCT and RustPython (~670–990 MB each, enough to fill the disk during a test run).
+  `[profile.dev] debug = "line-tables-only"`, with `debug = 0` for `rustpython-vm`,
+  `rustpython-stdlib` and `opencascade-sys`, keeps `file:line` backtraces and shrinks
+  each one.
 - **Migration size.** A multi-release change, not a bug fix. Each phase must keep the
   desktop's typed behaviour and the browser's boot green.
 

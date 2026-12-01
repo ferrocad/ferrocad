@@ -273,6 +273,15 @@ mod part {
         ferrocad_part::geometry::call(&request)
     }
 
+    /// Drop a shape handle by id (`_part_shared.Shape.__del__`).
+    ///
+    /// The integer form: a finalizer must not build a JSON request, and during
+    /// interpreter teardown the module globals it would touch may already be gone.
+    #[pyfunction]
+    fn _release(id: u64) -> bool {
+        ferrocad_part::release_handle(id)
+    }
+
     /// The kernel this binding was composed with (the same id the document half reports).
     #[pyattr]
     const _kernel_id: &str = "occt";

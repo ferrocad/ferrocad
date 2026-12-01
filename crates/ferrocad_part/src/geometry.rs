@@ -423,11 +423,20 @@ pub(crate) fn tessellate(request: &Value) -> Result<Value, String> {
 
 pub(crate) fn release(request: &Value) -> Result<Value, String> {
     let id = handle_id(request, "shape")?;
+    Ok(json!({ "released": release_by_id(id) }))
+}
+
+/// Drop a handle: its placement record and the registry entry.
+///
+/// The script-facing `release` verb and a host's `Part._release(id)` (called from
+/// `Shape.__del__`) both come through here, so a released id can never leave a stale
+/// placement behind.
+pub(crate) fn release_by_id(id: u64) -> bool {
     placements()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .remove(&id);
-    Ok(json!({ "released": shapes::remove(id) }))
+    shapes::remove(id)
 }
 
 /// The placement recorded for a handle, as the tagged value `setPlacement` accepts.

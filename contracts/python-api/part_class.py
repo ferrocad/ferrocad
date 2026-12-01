@@ -114,7 +114,7 @@ print(rounded(arc.value(arc_range[0])), rounded(arc.tangent(arc_range[0])))
 
 # Transforms take `FreeCAD.Vector`s and answer new handles, leaving the original alone.
 moved = box.translate(FreeCAD.Vector(0.0, 0.0, 10.0))
-rotated = box.rotate(FreeCAD.Vector(0.0, 0.0, 1.0), 90.0)
+rotated = box.rotate(FreeCAD.Vector(0.0, 0.0, 0.0), FreeCAD.Vector(0.0, 0.0, 1.0), 90.0)
 tool = shared.makeCylinder(5.0, 10.0, base=FreeCAD.Vector(30.0, 20.0, -1.0))
 cut = box.cut(tool)
 print(round(moved.Volume, 1), round(moved.BoundBox.ZMin, 3))
@@ -199,7 +199,8 @@ if body is None:
     body = objects.addObject("Part::Feature", "SharedBody")
 body.Shape = box
 stored = body.Shape
-print(type(stored).__name__, stored._handle == box._handle)
+# A read mints its own handle, so this compares identity, not the id.
+print(type(stored).__name__, stored.isSame(box))
 
 # `repr` reads the parked handle only: the format is fixed even though the id is this
 # run's; the live shape follows the same format.

@@ -335,7 +335,7 @@ pub(crate) fn get(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String
         json!({
             "object": object,
             "property": property,
-            "value": ops::property_to_value(&value),
+            "value": ops::property_to_handle_value(&value),
         }),
         Vec::new(),
     ))

@@ -222,6 +222,23 @@ opt-level = 2
 [profile.dev.package.bite-gp-authoring]
 opt-level = 2
 
+# Every `tests/*.rs` is its own binary, and each links the whole tree: full DWARF for
+# OCCT and RustPython was ~670–990 MB per binary, which filled the disk during a normal
+# `cargo test`. Line tables keep backtraces readable (`file:line`) and drop the type
+# graph; the two big binding dependencies carry none at all. Builds are not slower —
+# there is simply less to write and link.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package.rustpython-vm]
+debug = 0
+
+[profile.dev.package.rustpython-stdlib]
+debug = 0
+
+[profile.dev.package.opencascade-sys]
+debug = 0
+
 # `opencascade-sys` 0.3.0 does not compile with MSVC: OCCT's `Handle_T` is a
 # derived class there, not the `Handle(T)` alias. This resolves it to FerroCAD's
 # fork, which carries upstream PR #234. The fork keeps the library name

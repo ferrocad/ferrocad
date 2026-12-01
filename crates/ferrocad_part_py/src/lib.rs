@@ -4806,6 +4806,16 @@ fn call(request: &str) -> String {
     ferrocad_part::geometry::call(request)
 }
 
+/// Drop a shape handle by id.
+///
+/// `_part_shared.Shape.__del__` calls this with the id it holds: no JSON, no request
+/// building, so a finalizer stays cheap during a tight geometry loop and at interpreter
+/// shutdown. Answers whether the handle existed.
+#[pyfunction]
+fn _release(id: u64) -> bool {
+    ferrocad_part::release_handle(id)
+}
+
 /// The binary display mesh of a shape, native or shared.
 ///
 /// `Part._shared.Shape` (`python/_part_shared.py`) holds a doorway handle rather than a
@@ -4867,6 +4877,7 @@ fn _mesh_binary(
 pub fn Part(m: &Bound<'_, PyModule>) -> PyResult<()> {
     register_kernel();
     m.add_function(wrap_pyfunction!(call, m)?)?;
+    m.add_function(wrap_pyfunction!(_release, m)?)?;
     m.add_function(wrap_pyfunction!(_mesh_binary, m)?)?;
     ferrocad_py::register_extension_converter(TYPE_NAME, shape_to_py, shape_to_extension);
     ferrocad_py::register_sub_element_resolver(TYPE_NAME, shape_sub_element_to_py);

@@ -170,8 +170,7 @@ if body is None:
     body = shared.addObject("Part::Feature", "Body")
 body.Shape = box
 read_back = body.Shape
-print(read_back["$"], read_back["id"] == box["id"])
-print(round(call(call="volume", shape=read_back)["volume"], 3))
+print(type(read_back).__name__, round(read_back.Volume, 3))
 
 # The doorway is one router: `Part.call` is the `"part"` namespace, and the document
 # entry points reach the same verbs.

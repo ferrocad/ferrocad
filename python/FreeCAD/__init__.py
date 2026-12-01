@@ -897,8 +897,21 @@ def _shared_json_to_py(value, document=None):
         if tag == "object":
             return _SharedObject(document or _active_shared(), value["name"])
         if tag == "shape":
-            # Until the shared `Part` class lands, a shape is the handle it came from.
-            return dict(value)
+            # The shared `Part` class wraps the handle, so a script reads `obj.Shape` as a
+            # `Shape` instead of the protocol dict. `Part` is imported here, not at module
+            # import, so the facade never depends on the workbench; a host with no Part
+            # keeps the handle the file carried, and a host that has Part but no shared
+            # class is a packaging error (the same rule the boot follows).
+            try:
+                import Part as _part_module
+            except ImportError:
+                return dict(value)
+            shared = getattr(_part_module, "_shared", None)
+            if shared is None:
+                raise RuntimeError(
+                    "Part is built in but `Part._shared` was not installed"
+                )
+            return shared.Shape(value)
         if tag == "quantity":
             return _fc.Quantity(value["text"])
         raise TypeError(f"unknown value tag {tag!r}")

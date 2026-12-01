@@ -43,6 +43,11 @@ fn the_geometry_api_matches_the_browser() {
             r#"
 import sys
 sys.path.insert(0, PYTHON_DIR)
+# A desktop host installs the shared `Part` class at boot
+# (`ferrocad_shell_python::bootstrap`); this harness models that, so `body.Shape`
+# answers a `Shape` here exactly as it does in the app.
+import Part, _part_shared
+Part._shared = _part_shared
 import io, contextlib
 _buf = io.StringIO()
 with contextlib.redirect_stdout(_buf):

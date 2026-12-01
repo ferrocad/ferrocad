@@ -199,7 +199,7 @@ if body is None:
     body = objects.addObject("Part::Feature", "SharedBody")
 body.Shape = box
 stored = body.Shape
-print(stored["$"], stored["id"] == box._handle["id"])
+print(type(stored).__name__, stored._handle == box._handle)
 
 # `repr` reads the parked handle only: the format is fixed even though the id is this
 # run's; the live shape follows the same format.

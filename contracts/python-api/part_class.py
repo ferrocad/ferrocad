@@ -326,3 +326,59 @@ except ValueError as error:
     print("infinite line refused" if "infinite line" in str(error) else "wrong refusal")
 else:
     print("infinite line built")
+
+# The rest of the shared `Shape` surface is one verb per member: producers answer a
+# new handle, reads answer the value the verb reports. `Orientation` and the
+# tolerance band queries are values, not handles.
+print(box.Orientation, round(box.globalTolerance(), 6))
+print(len(box.inTolerance(0.0, 1e-3)), len(box.overTolerance(1e-3)))
+face_wire = box.Faces[0].outerWire()
+print(face_wire.ShapeType, round(face_wire.Area, 3))
+nurbs = box.toNurbs()
+print(round(nurbs.Volume, 3), nurbs.isValid())
+
+# An edge samples, splits and reports its seam and partner relationships.
+edge = box.Edges[0]
+samples = edge.discretize(0, 5)
+print(
+    len(samples),
+    all(isinstance(point, FreeCAD.Vector) for point in samples),
+    rounded(samples[0]) == rounded(edge.valueAt(edge.FirstParameter)),
+    rounded(samples[-1]) == rounded(edge.valueAt(edge.LastParameter)),
+)
+low, high = edge.parameterRange
+pieces = edge.splitEdge([(low + high) / 2.0])
+print(len(pieces), all(isinstance(piece, shared.Edge) for piece in pieces))
+lateral_seams = [candidate for candidate in cylinder.Edges if candidate.isSeam(lateral)]
+print(len(lateral_seams), box.isPartner(moved))
+
+# Producers: a loft between two wires, a ruled surface between two edges, a filled
+# face from a boundary, and a shell from two boundary wires.
+lower = shared.makePolygon([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0]], closed=True)
+upper = shared.makePolygon([[0.0, 0.0, 10.0], [10.0, 0.0, 10.0], [10.0, 10.0, 10.0], [0.0, 10.0, 10.0]], closed=True)
+loft = shared.makeLoft([lower, upper])
+print(loft.ShapeType, loft.isValid())
+ruled = shared.makeRuledSurface(lower.Edges[0], upper.Edges[0])
+print(ruled.ShapeType, ruled.isValid())
+filled = shared.makeFilledFace(lower.Edges)
+print(filled.ShapeType, round(filled.Area, 3))
+print(shared.makeShellFromWires([lower, upper]).ShapeType)
+
+# `makeWires` sorts connected edges into one wire.
+joined = shared.makeCompound(
+    [shared.makeLine([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]), shared.makeLine([1.0, 0.0, 0.0], [2.0, 0.0, 0.0])]
+)
+wires = joined.makeWires()
+print(wires.ShapeType, len(wires.Wires))
+
+# `revolve`, `scale` and `mirror` answer new handles and leave the source alone.
+axis_edge = shared.makeLine([0.0, 5.0, 0.0], [10.0, 5.0, 0.0])
+revolved = axis_edge.revolve([0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+print(revolved.ShapeType, revolved.isValid())
+scaled = box.scale(2.0)
+print(round(scaled.Volume, 3), round(box.Volume, 3))
+print(round(box.mirror([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]).Volume, 3))
+
+# `subShapesOfType` lists an aggregate's members of a kind; a closed shell has no
+# free boundary edges.
+print(len(shared.Shell(box.Faces).shellFreeEdges()))

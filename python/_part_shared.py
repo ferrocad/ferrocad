@@ -57,6 +57,10 @@ __all__ = [
     "makeLine",
     "makeCircle",
     "makeEllipse",
+    "makeLoft",
+    "makeRuledSurface",
+    "makeFilledFace",
+    "makeShellFromWires",
     "show",
     "install",
 ]
@@ -104,6 +108,10 @@ def install(module):
         "makeLine",
         "makeCircle",
         "makeEllipse",
+        "makeLoft",
+        "makeRuledSurface",
+        "makeFilledFace",
+        "makeShellFromWires",
         "show",
     ):
         if not hasattr(module, name):
@@ -667,6 +675,187 @@ class Shape:
         """The geometric tolerance (`getTolerance`)."""
         return _call(call="getTolerance", shape=self._handle)["tolerance"]
 
+    def globalTolerance(self, mode=0):
+        """The average (0), maximum (>0) or minimum (<0) tolerance (`globalTolerance`)."""
+        return _call(
+            call="globalTolerance", shape=self._handle, mode=int(mode)
+        )["tolerance"]
+
+    def inTolerance(self, minimum, maximum):
+        """The sub-shapes whose tolerance lies in the band (`toleranceIn`)."""
+        return [
+            _shape_from_handle(handle)
+            for handle in _call(
+                call="toleranceIn",
+                shape=self._handle,
+                minimum=float(minimum),
+                maximum=float(maximum),
+            )["shapes"]
+        ]
+
+    def overTolerance(self, value):
+        """The sub-shapes whose tolerance exceeds `value` (`toleranceOver`)."""
+        return [
+            _shape_from_handle(handle)
+            for handle in _call(
+                call="toleranceOver", shape=self._handle, value=float(value)
+            )["shapes"]
+        ]
+
+    @property
+    def Orientation(self):
+        """The orientation, `Forward`/`Reversed`/`Internal`/`External` (`orientation`)."""
+        return _call(call="orientation", shape=self._handle)["orientation"]
+
+    def isPartner(self, other):
+        """Whether `other` is the same body across a move (`isPartner`)."""
+        return _call(
+            call="isPartner", shape=self._handle, other=_handle_of(other)
+        )["partner"]
+
+    def isSeam(self, face):
+        """Whether this edge is a seam of `face` (`isSeam`)."""
+        return _call(call="isSeam", shape=self._handle, face=_handle_of(face))["seam"]
+
+    def outerWire(self):
+        """The outer boundary wire (`outerWire`), or ``None``."""
+        wire = _call(call="outerWire", shape=self._handle)["wire"]
+        return None if wire is None else _shape_from_handle(wire)
+
+    def subShapesOfType(self, kind):
+        """The aggregate's members of `kind` (`subShapesOfType`)."""
+        return [
+            _shape_from_handle(handle)
+            for handle in _call(
+                call="subShapesOfType", shape=self._handle, kind=str(kind)
+            )["shapes"]
+        ]
+
+    def shellFreeEdges(self):
+        """A shell's boundary edges (`shellFreeEdges`)."""
+        return [
+            _shape_from_handle(handle)
+            for handle in _call(call="shellFreeEdges", shape=self._handle)["shapes"]
+        ]
+
+    def splitEdge(self, parameters):
+        """Split this edge at curve `parameters` (`splitEdge`)."""
+        answer = _call(
+            call="splitEdge",
+            shape=self._handle,
+            parameters=[float(parameter) for parameter in parameters],
+        )
+        shapes = answer.get("shapes")
+        return [
+            _shape_from_handle(handle) for handle in (shapes or [answer["shape"]])
+        ]
+
+    def discretize(self, mode, value, curvature=0.1, minimum=2, first=None, last=None):
+        """Sample this edge into points (`edgeDiscretize`) as ``FreeCAD.Vector``."""
+        request = {
+            "call": "edgeDiscretize",
+            "shape": self._handle,
+            "mode": int(mode),
+            "value": float(value),
+            "curvature": float(curvature),
+            "minimum": int(minimum),
+        }
+        if first is not None:
+            request["first"] = float(first)
+        if last is not None:
+            request["last"] = float(last)
+        points = _call(**request)["points"]
+        return [_facade().Vector(*point) for point in points]
+
+    def toNurbs(self):
+        """A copy with every curve and surface as NURBS (`toNurbs`)."""
+        return _shape_from_handle(_call(call="toNurbs", shape=self._handle)["shape"])
+
+    def sewShape(self, tolerance=1e-7):
+        """Sew the faces together within `tolerance` (`sew`)."""
+        return _shape_from_handle(
+            _call(call="sew", shape=self._handle, tolerance=float(tolerance))["shape"]
+        )
+
+    def makeWires(self, tolerance=1e-7):
+        """Sort the edges into wires (`makeWires`)."""
+        return _shape_from_handle(
+            _call(
+                call="makeWires", shape=self._handle, tolerance=float(tolerance)
+            )["shape"]
+        )
+
+    def connectEdgesToWires(self, shared=True, tolerance=1e-7):
+        """Connect the edges into wires (`connectEdgesToWires`)."""
+        return _shape_from_handle(
+            _call(
+                call="connectEdgesToWires",
+                shape=self._handle,
+                shared=bool(shared),
+                tolerance=float(tolerance),
+            )["shape"]
+        )
+
+    def makeOffsetShape(
+        self, offset, tolerance=0.0, inter=False, self_inter=False, offsetMode=0, join=0, fill=False
+    ):
+        """Offset the faces by `offset` (`makeOffset`).
+
+        Upstream's `tolerance`, `inter`, `self_inter`, `offsetMode` and `fill` are
+        accepted for signature compatibility; the doorway runs the plain face offset.
+        """
+        del tolerance, inter, self_inter, offsetMode, fill
+        return _shape_from_handle(
+            _call(
+                call="makeOffset",
+                shape=self._handle,
+                distance=float(offset),
+                join=int(join),
+            )["shape"]
+        )
+
+    def makeThickness(
+        self, faces, offset, tolerance=0.0, inter=False, self_inter=False, offset_mode=0, join=0
+    ):
+        """Hollow the solid by `offset`, leaving `faces` open (`makeThickness`)."""
+        del inter, self_inter, offset_mode, join
+        return _shape_from_handle(
+            _call(
+                call="makeThickness",
+                shape=self._handle,
+                thickness=float(offset),
+                closingFaces=_handles(faces),
+                tolerance=float(tolerance),
+            )["shape"]
+        )
+
+    def revolve(self, center=None, axis=None, angle=360.0):
+        """Revolve about the axis through `center` (`makeRevolution`)."""
+        request = {"call": "makeRevolution", "shape": self._handle, "angle": float(angle)}
+        if center is not None:
+            request["center"] = _vector(center)
+        if axis is not None:
+            request["axis"] = _vector(axis)
+        return _shape_from_handle(_call(**request)["shape"])
+
+    def mirror(self, point, normal):
+        """The mirror image across the plane through `point` (`mirror`)."""
+        return _shape_from_handle(
+            _call(
+                call="mirror",
+                shape=self._handle,
+                base=_vector(point),
+                normal=_vector(normal),
+            )["shape"]
+        )
+
+    def scale(self, factor, center=None):
+        """The copy scaled by `factor` about `center` (`scale`)."""
+        request = {"call": "scale", "shape": self._handle, "factor": float(factor)}
+        if center is not None:
+            request["center"] = _vector(center)
+        return _shape_from_handle(_call(**request)["shape"])
+
 
 class Surface:
     """A face's backing surface, over the ``surface`` payload.
@@ -1137,6 +1326,43 @@ def makeCircle(radius, center=None, normal=None):
 def makeEllipse(center, majorRadius, minorRadius, normal=None):
     """Build a full elliptical edge (`Part.makeEllipse`)."""
     return Ellipse(center, majorRadius, minorRadius, normal).toShape()
+
+
+def makeLoft(wires, solid=False, ruled=False, closed=False, max_degree=5, op=None):
+    """Loft through section wires (`makeLoft`).
+
+    `ruled`, `closed`, `max_degree` and `op` are accepted for upstream signature
+    compatibility; the doorway builds the default smoothed, open loft.
+    """
+    del ruled, closed, max_degree, op
+    return _shape_from_handle(
+        _call(call="makeLoft", wires=_handles(wires), solid=bool(solid))["shape"]
+    )
+
+
+def makeRuledSurface(first, second):
+    """Build a ruled surface between two curves (`makeRuledSurface`)."""
+    return _shape_from_handle(
+        _call(
+            call="makeRuledSurface",
+            first=_handle_of(first),
+            second=_handle_of(second),
+        )["shape"]
+    )
+
+
+def makeFilledFace(edges):
+    """Fill the boundary edges with a face (`makeFilledFace`)."""
+    return _shape_from_handle(
+        _call(call="makeFilledFace", edges=_handles(edges))["shape"]
+    )
+
+
+def makeShellFromWires(wires):
+    """One face per wire, sewn into a shell (`makeShellFromWires`)."""
+    return _shape_from_handle(
+        _call(call="makeShellFromWires", wires=_handles(wires))["shape"]
+    )
 
 
 def _placed(request, pnt, dir, base, direction):

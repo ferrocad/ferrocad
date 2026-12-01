@@ -46,7 +46,7 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 | **Undo / transactions** | Grouped `openTransaction` / `commitTransaction` / `abortTransaction`; `undo`/`redo`; undo names | Grouped `openTransaction` / `commitTransaction` / `abortTransaction` over the same core stack; `undo`/`redo`; one undo step per group | 1 undo step per write | 1 undo step per write |
 | **DAG & object helpers** | `InList`, `OutList`, `touch`, `purgeTouched`, `ActiveObject` | `InList`/`OutList` (`links`), `touch()`/`purgeTouched()`; `ActiveObject` is host selection state (`None`) | Not exposed | Not exposed |
 | **Custom recompute (`FeaturePython`)** | Full (`proxy.execute(obj)`) | Full (`proxy.execute(obj)` via `_recompute` hook) | `onRecompute(names)` between doorway passes (`Part::FeaturePython` is a registered script feature; bounded at 64, like the Python halves) | `ferrocad_on_recompute(names)` in the same loop |
-| **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show`, and the geometry value classes (`LineSegment`, `Circle`, `ArcOfCircle`, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`) with `toShape()` | `ferrocad.Part.*` (generated: every `part` verb, handles as `{$:"shape",id}`) | Same doorway; no Wasm `Part` SDK yet |
+| **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show`, the geometry value classes (`LineSegment`, `Circle`, `ArcOfCircle`, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`) with `toShape()`, and a `Shape` wrapper for every producer/read verb (`toNurbs`, `sewShape`, `makeWires`, `makeLoft`, `revolve`, `scale`, `mirror`, tolerances, sampling) | `ferrocad.Part.*` (generated: every `part` verb, handles as `{$:"shape",id}`) | Same doorway; no Wasm `Part` SDK yet |
 | **Fast display tessellation** | `Shape.mesh(binary=True)` + `Part._mesh_binary` (memoised `TessellationCache`) | Same `Part._mesh_binary` over `TessellationCache` | `stageMeshes` / `overlay()` JSON | `stage_meshes` JSON |
 | **`Mesh` & `MeshPart`** | Full mutable `Mesh` (`decimate`, `harmonizeNormals`, segments, I/O) + `MeshPart` | `_mesh_shared`: construction (incl. `(points, facets)`), queries, copy-on-write mutators (`decimate`, `harmonizeNormals`, dedup, `fixDegenerations`), `Placement`, segments, validity flags, `obj.Mesh` handles, `MeshPart.meshFromShape` (shared weld) | `ferrocad.Mesh.*` (generated: every `mesh` verb); `MeshPart.meshFromShape` is the shared Python helper | Same doorway |
 | **View state (`ViewObject`)** | Native `ViewObject` + `python/FreeCAD/_view_style.py` | Native `PyViewObject` owned by `_shared` via weakref + property forwarding (`box.Visibility = False`) + `_view_style.py` | Not exposed as object API | Not exposed |
@@ -147,6 +147,13 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
   `curve` read answers, and the doorway's one new `makeEdge` verb builds the edge, so
   the read and the write are one shape. The contract pins real `FreeCAD.Vector`
   answers, trimming, and the unbounded-line refusal.
+- **`Part` shape surface** — done: the shared `Shape` now wraps every remaining verb
+  one-for-one — `toNurbs`, `sewShape`, `makeWires`, `connectEdgesToWires`,
+  `makeOffsetShape`, `makeThickness`, `revolve`, `scale`, `mirror`,
+  `globalTolerance`, `inTolerance`/`overTolerance`, `Orientation`, `discretize`,
+  `splitEdge`, `outerWire`, `shellFreeEdges`, `subShapesOfType`, `isSeam`,
+  `isPartner` — plus module-level `makeLoft`, `makeRuledSurface`, `makeFilledFace`,
+  `makeShellFromWires`. Pinned on both engines by `part_class.py`.
 - **`Part` remaining long tail**: the three-point `ArcOfCircle` form, elementary
   surface constructors (`Part.Plane`, `Part.Cylinder`, `Part.Sphere`), `makeLoft` /
   `makeSweep` wrappers, STEP/IGES/BREP I/O (needs a filesystem the browser lacks), and

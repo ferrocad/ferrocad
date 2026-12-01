@@ -57,3 +57,19 @@ empty spline refused
 5.0 12.566
 [-4.0, 4.0]
 infinite line refused
+Forward 0.0
+30 0
+Wire 0.0
+12000.0 True
+5 True True True
+2 True
+1 True
+Shell True
+Face True
+Face 100.0
+Shell
+Wire 1
+Face True
+96000.0 12000.0
+12000.0
+0

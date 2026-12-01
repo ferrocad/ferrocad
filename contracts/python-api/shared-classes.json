@@ -354,6 +354,13 @@
               "decorators": [
                 "property"
               ],
+              "name": "Orientation",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
               "name": "Placement",
               "signature": "()"
             },
@@ -435,6 +442,11 @@
             },
             {
               "decorators": [],
+              "name": "connectEdgesToWires",
+              "signature": "(shared=True, tolerance=1e-07)"
+            },
+            {
+              "decorators": [],
               "name": "copy",
               "signature": "()"
             },
@@ -442,6 +454,11 @@
               "decorators": [],
               "name": "cut",
               "signature": "(tool)"
+            },
+            {
+              "decorators": [],
+              "name": "discretize",
+              "signature": "(mode, value, curvature=0.1, minimum=2, first=None, last=None)"
             },
             {
               "decorators": [],
@@ -465,6 +482,16 @@
             },
             {
               "decorators": [],
+              "name": "globalTolerance",
+              "signature": "(mode=0)"
+            },
+            {
+              "decorators": [],
+              "name": "inTolerance",
+              "signature": "(minimum, maximum)"
+            },
+            {
+              "decorators": [],
               "name": "isClosed",
               "signature": "()"
             },
@@ -485,8 +512,18 @@
             },
             {
               "decorators": [],
+              "name": "isPartner",
+              "signature": "(other)"
+            },
+            {
+              "decorators": [],
               "name": "isSame",
               "signature": "(other)"
+            },
+            {
+              "decorators": [],
+              "name": "isSeam",
+              "signature": "(face)"
             },
             {
               "decorators": [],
@@ -505,13 +542,43 @@
             },
             {
               "decorators": [],
+              "name": "makeOffsetShape",
+              "signature": "(offset, tolerance=0.0, inter=False, self_inter=False, offsetMode=0, join=0, fill=False)"
+            },
+            {
+              "decorators": [],
+              "name": "makeThickness",
+              "signature": "(faces, offset, tolerance=0.0, inter=False, self_inter=False, offset_mode=0, join=0)"
+            },
+            {
+              "decorators": [],
+              "name": "makeWires",
+              "signature": "(tolerance=1e-07)"
+            },
+            {
+              "decorators": [],
               "name": "mesh",
               "signature": "(deflection=0.1, angular=None, binary=False)"
             },
             {
               "decorators": [],
+              "name": "mirror",
+              "signature": "(point, normal)"
+            },
+            {
+              "decorators": [],
               "name": "optimalBoundingBox",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "outerWire",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "overTolerance",
+              "signature": "(value)"
             },
             {
               "decorators": [
@@ -537,8 +604,18 @@
             },
             {
               "decorators": [],
+              "name": "revolve",
+              "signature": "(center=None, axis=None, angle=360.0)"
+            },
+            {
+              "decorators": [],
               "name": "rotate",
               "signature": "(center, axis, angle)"
+            },
+            {
+              "decorators": [],
+              "name": "scale",
+              "signature": "(factor, center=None)"
             },
             {
               "decorators": [],
@@ -547,8 +624,28 @@
             },
             {
               "decorators": [],
+              "name": "sewShape",
+              "signature": "(tolerance=1e-07)"
+            },
+            {
+              "decorators": [],
+              "name": "shellFreeEdges",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
               "name": "slice",
               "signature": "(direction, distance)"
+            },
+            {
+              "decorators": [],
+              "name": "splitEdge",
+              "signature": "(parameters)"
+            },
+            {
+              "decorators": [],
+              "name": "subShapesOfType",
+              "signature": "(kind)"
             },
             {
               "decorators": [],
@@ -559,6 +656,11 @@
               "decorators": [],
               "name": "tessellate",
               "signature": "(tolerance=0.5, angular=None)"
+            },
+            {
+              "decorators": [],
+              "name": "toNurbs",
+              "signature": "()"
             },
             {
               "decorators": [],
@@ -735,12 +837,28 @@
           "signature": "(center, majorRadius, minorRadius, normal=None)"
         },
         {
+          "name": "makeFilledFace",
+          "signature": "(edges)"
+        },
+        {
           "name": "makeLine",
           "signature": "(start, end)"
         },
         {
+          "name": "makeLoft",
+          "signature": "(wires, solid=False, ruled=False, closed=False, max_degree=5, op=None)"
+        },
+        {
           "name": "makePolygon",
           "signature": "(points, closed=False)"
+        },
+        {
+          "name": "makeRuledSurface",
+          "signature": "(first, second)"
+        },
+        {
+          "name": "makeShellFromWires",
+          "signature": "(wires)"
         },
         {
           "name": "makeSphere",

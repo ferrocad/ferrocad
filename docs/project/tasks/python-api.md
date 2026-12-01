@@ -162,6 +162,10 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   them on both engines, and `makePolygon`, `surface`/`surfaceType`/`outerWire` and
   `setPlacement` were built in parallel in their own modules (`polygon.rs`, `surface.rs`,
   `placement.rs`);
+- a further builder batch from existing seam methods: `makeVertex`, `makeSolid`,
+  `makeShell`, `makeCompSolid`, `makeLoft`, `makeRuledSurface`, `makePipe`,
+  `makeFilledFace`, `makeOffset`, `makeThickness`, `sew`, `connectEdgesToWires` and the
+  `vertexPoint` read. The `"part"` namespace is now 49 verbs, every one a declaration;
 - the first shared class, `FreeCAD._shared` (§2.6);
 - the signature manifest (item 12), generated from the doorway schema by
   `tools/script_api.py` and checked in CI. The schema and generation are the doorway's

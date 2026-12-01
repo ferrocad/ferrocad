@@ -41,6 +41,7 @@ mod placement;
 mod polygon;
 mod primitives;
 mod reads;
+mod solids;
 mod surface;
 mod transforms;
 mod shape_property;

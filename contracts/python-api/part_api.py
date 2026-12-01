@@ -109,6 +109,10 @@ print(call(call="curve", shape=edge)["curve"]["type"])
 pl = call(call="placement", shape=moved)["placement"]
 print([round(v, 3) for v in pl["base"]], [round(v, 1) for v in pl["rotation"]])
 
+# The solid builders share the same doorway: a vertex round-trips its point.
+vertex = call(call="makeVertex", point=[1.0, 2.0, 3.0])["shape"]
+print(call(call="vertexPoint", shape=vertex)["point"])
+
 placed = call(
     call="setPlacement",
     shape=box,

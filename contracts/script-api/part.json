@@ -204,6 +204,270 @@
       "args": [
         {
           "default": null,
+          "kind": "vector",
+          "name": "point",
+          "required": true,
+          "summary": "the point"
+        }
+      ],
+      "name": "makeVertex",
+      "result": "{shape}",
+      "summary": "Build a vertex at a point and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shell",
+          "required": true,
+          "summary": "the shell handle"
+        }
+      ],
+      "name": "makeSolid",
+      "result": "{shape}",
+      "summary": "Turn one closed shell into a solid and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "faces",
+          "required": true,
+          "summary": "face handles to sew"
+        }
+      ],
+      "name": "makeShell",
+      "result": "{shape}",
+      "summary": "Sew faces into a shell and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "solids",
+          "required": true,
+          "summary": "solid handles to join"
+        }
+      ],
+      "name": "makeCompSolid",
+      "result": "{shape}",
+      "summary": "Join solids into one compound solid and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "wires",
+          "required": true,
+          "summary": "section wire handles, in order"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "solid",
+          "required": false,
+          "summary": "close the ends into a solid"
+        }
+      ],
+      "name": "makeLoft",
+      "result": "{shape}",
+      "summary": "Loft through wires and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "first",
+          "required": true,
+          "summary": "the first curve or wire"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "second",
+          "required": true,
+          "summary": "the second curve or wire"
+        }
+      ],
+      "name": "makeRuledSurface",
+      "result": "{shape}",
+      "summary": "Build a ruled surface between two shapes.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "spine",
+          "required": true,
+          "summary": "the spine wire"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "profile",
+          "required": true,
+          "summary": "the profile shape"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the sweep tolerance"
+        }
+      ],
+      "name": "makePipe",
+      "result": "{shape}",
+      "summary": "Sweep a profile along a spine and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "edges",
+          "required": true,
+          "summary": "boundary edge handles"
+        }
+      ],
+      "name": "makeFilledFace",
+      "result": "{shape}",
+      "summary": "Fill the boundary edges with a face.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "distance",
+          "required": true,
+          "summary": "the offset distance"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "join",
+          "required": false,
+          "summary": "the join kind (0 arc, 1 intersection, 2 boundary)"
+        }
+      ],
+      "name": "makeOffset",
+      "result": "{shape}",
+      "summary": "Offset a shape's faces by a distance and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "thickness",
+          "required": true,
+          "summary": "the wall thickness"
+        },
+        {
+          "default": "[]",
+          "kind": "array",
+          "name": "closingFaces",
+          "required": false,
+          "summary": "faces to leave open"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the tolerance"
+        }
+      ],
+      "name": "makeThickness",
+      "result": "{shape}",
+      "summary": "Hollow a solid to a wall thickness and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": "1e-7",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the sewing tolerance"
+        }
+      ],
+      "name": "sew",
+      "result": "{shape}",
+      "summary": "Sew a shape's faces together within a tolerance.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "shared",
+          "required": false,
+          "summary": "let adjacent wires share vertices"
+        },
+        {
+          "default": "1e-7",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the connection tolerance"
+        }
+      ],
+      "name": "connectEdgesToWires",
+      "result": "{shape}",
+      "summary": "Connect a shape's edges into wires.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
           "kind": "handle",
           "name": "shape",
           "required": true,
@@ -545,6 +809,21 @@
       "name": "curve",
       "result": "{curve: object}",
       "summary": "Describe the analytic curve behind an edge.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "vertexPoint",
+      "result": "{point: [x, y, z]|null}",
+      "summary": "Report the point of a vertex shape.",
       "writes": false
     },
     {

@@ -1,9 +1,20 @@
 //! Measuring a shape: volume and mass properties, type and validity, surfaces.
 
 use ferrocad_doc_api::schema::{Kind, arg};
+use serde_json::Value;
 
 use crate::schema::SHAPE;
 use ferrocad_doc_api::verb_group;
+
+fn vertex_point(request: &Value) -> Result<Value, String> {
+    crate::geometry::with_shape(request, |backend, shape| {
+        Ok(serde_json::json!({
+            "point": backend
+                .vertex_point(shape)
+                .map(|point| serde_json::json!([point.x, point.y, point.z])),
+        }))
+    })
+}
 
 verb_group! {
     "volume": "Measure a shape's volume and surface area.", writes: false,
@@ -69,6 +80,11 @@ verb_group! {
     args: [ SHAPE ],
     result: "{curve: object}",
     handler: crate::surface::curve,
+
+    "vertexPoint": "Report the point of a vertex shape.", writes: false,
+    args: [ SHAPE ],
+    result: "{point: [x, y, z]|null}",
+    handler: vertex_point,
 
     "placement": "Report the placement recorded for a handle.", writes: false,
     args: [ SHAPE ],

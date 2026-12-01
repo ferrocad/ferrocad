@@ -77,6 +77,7 @@ pub fn call(request: &str) -> String {
 const GROUPS: &[fn(&str, &Value) -> Option<Result<Value, String>>] = &[
     crate::primitives::handle,
     crate::constructors::handle,
+    crate::solids::handle,
     crate::booleans::handle,
     crate::transforms::handle,
     crate::reads::handle,

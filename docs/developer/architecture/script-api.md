@@ -69,12 +69,14 @@ namespace:
 The document verbs are `document`, `names`, `object`, `properties`, `get`, `create`,
 `set`, `declare`, `delete` and `recompute`, each with an optional `document` selector.
 The geometry verbs build (`makeBox`, `makeCylinder`, `makeSphere`, `makeCone`,
-`makeCompound`, `makeWire`, `makeFace`, `makePolygon`), combine (`cut`, `fuse`,
-`common`), move (`translate`, `rotate`, `setPlacement`, `placement`), measure (`volume`,
-`massProperties`, `area`, `centerOfMass`, `shapeType`, `isValid`, `isNull`,
-`surfaceType`, `surface`, `curveType`, `curve`, `boundBox`, `tessellate`), enumerate
-(`faces`, `edges`, `vertexes`, `solids`, `shells`, `wires`, `outerWire`) and release
-(`release`).
+`makeCompound`, `makeWire`, `makeFace`, `makePolygon`, `makeVertex`, `makeSolid`,
+`makeShell`, `makeCompSolid`, `makeLoft`, `makeRuledSurface`, `makePipe`,
+`makeFilledFace`), combine (`cut`, `fuse`, `common`), move (`translate`, `rotate`,
+`setPlacement`, `placement`), edit (`makeOffset`, `makeThickness`, `sew`,
+`connectEdgesToWires`), measure (`volume`, `massProperties`, `area`, `centerOfMass`,
+`shapeType`, `isValid`, `isNull`, `surfaceType`, `surface`, `curveType`, `curve`,
+`vertexPoint`, `boundBox`, `tessellate`), enumerate (`faces`, `edges`, `vertexes`,
+`solids`, `shells`, `wires`, `outerWire`) and release (`release`).
 
 ## 3. Values and handles
 

@@ -15,8 +15,11 @@ landed is **architectural alignment and single-contract parity on the shared spi
   (−1,134 lines) in favour of `FreeCAD._shared` over `ferrocad.dispatch`.
 - **CPython vs. RustPython** is now a demand-driven surface-area gap (the desktop's
   long tail of upstream FreeCAD methods), not two diverging implementations.
-- **Python vs. JS / Wasm** remains a facade and capability gap (generated JS/TS wrappers,
-  interactive tools, manipulators, and custom recompute hooks).
+- **Python vs. JS / Wasm** is now a runtime-capability gap, not a facade one: the
+  generated JS facade (`ferrocad.doc` / `.Part` / `.Mesh`, one function per schema verb)
+  is installed by both JS hosts, so an addon no longer spells request objects. What JS
+  and Wasm still lack is interactive tools, manipulators, custom recompute hooks and
+  event subscriptions.
 
 ---
 
@@ -26,7 +29,7 @@ landed is **architectural alignment and single-contract parity on the shared spi
 | --- | --- | --- | --- |
 | **CPython** (`ferrocad_shell_python`) | Desktop (default primary) | Direct Rust (`ferrocad_py`) + `ferrocad.call`/`dispatch`, `Part.call`, `Mesh.call` | Shared `python/FreeCAD` facade + native desktop superset (`ferrocad_py`, `ferrocad_part_py`, `ferrocad_mesh_py`) |
 | **RustPython** (`ferrocad_shell_pywasm`) | Browser (default primary), Desktop (`--script-host=pywasm`) | `ferrocad.call`/`dispatch`, `Part.call`/`_mesh_binary`/`_release`, `Mesh.call`/`_release` | Shared `python/FreeCAD` (`FreeCAD._shared`), `python/_part_shared.py`, `python/_mesh_shared.py` |
-| **JavaScript** (`ferrocad_shell_js`) | Browser (`WebPage`), Desktop (`EnginePage`/QuickJS, subordinate) | JSON `window.ferrocad.call` + `overlay()` / `view()` / `dialog()` | Raw JSON doorway today; schemas published in `contracts/script-api/*.json` |
+| **JavaScript** (`ferrocad_shell_js`) | Browser (`WebPage`), Desktop (`EnginePage`/QuickJS, subordinate) | JSON `window.ferrocad.call` + `overlay()` / `view()` / `dialog()` | Generated facade `ferrocad.doc` / `.Part` / `.Mesh` (one function per verb) over the raw doorway |
 | **Wasm addons** (`ferrocad_addon_*`) | Browser (`loader.js`); Desktop (`wasmi`, planned) | Packed `(ptr, len)` JSON import `ferrocad.call` (read-only unless manifest grants writes) | Raw JSON doorway; sandboxed with fuel metering |
 
 *(The fifth configuration, `?runtime=plain` / `--script-host=plain`, embeds no script
@@ -38,14 +41,14 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 
 | Capability | CPython (Desktop) | RustPython (Browser / `pywasm`) | JS (`WebPage` / QuickJS) | Wasm Addons |
 | --- | --- | --- | --- | --- |
-| **Document & typed properties** | Native `ferrocad_py`; shares `core::ops` & `present` | `FreeCAD._shared` over `ferrocad.dispatch` (identity cache, typed values, tagged handles) | Raw `ferrocad.call` JSON verbs | Raw `ferrocad.call` JSON verbs (write-gated by manifest) |
+| **Document & typed properties** | Native `ferrocad_py`; shares `core::ops` & `present` | `FreeCAD._shared` over `ferrocad.dispatch` (identity cache, typed values, tagged handles) | `ferrocad.doc.*` (generated facade; `.call`/`.dispatch` still available) | Raw `ferrocad.call` JSON verbs (write-gated by manifest) |
 | **Document lifecycle** | `newDocument`, `openDocument`, `closeDocument`, `save`/`saveAs`, `FileName` | Host-owned (`new`/`open`/`close` refused); `Meta`/`settings` via native hooks | Host-owned | Host-owned |
 | **Undo / transactions** | Grouped `openTransaction` / `commitTransaction` / `abortTransaction`; `undo`/`redo`; undo names | Grouped `openTransaction` / `commitTransaction` / `abortTransaction` over the same core stack; `undo`/`redo`; one undo step per group | 1 undo step per write | 1 undo step per write |
 | **DAG & object helpers** | `InList`, `OutList`, `touch`, `purgeTouched`, `ActiveObject` | `InList`/`OutList` (`links`), `touch()`/`purgeTouched()`; `ActiveObject` is host selection state (`None`) | Not exposed | Not exposed |
 | **Custom recompute (`FeaturePython`)** | Full (`proxy.execute(obj)`) | Full (`proxy.execute(obj)` via `_recompute` hook) | Not supported | Not supported |
-| **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show` | Doorway verbs defined in schema; no JS `Part` class wired yet | Same doorway; no Wasm `Part` SDK yet |
+| **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show` | `ferrocad.Part.*` (generated: every `part` verb, handles as `{$:"shape",id}`) | Same doorway; no Wasm `Part` SDK yet |
 | **Fast display tessellation** | `Shape.mesh(binary=True)` + `Part._mesh_binary` (memoised `TessellationCache`) | Same `Part._mesh_binary` over `TessellationCache` | `stageMeshes` / `overlay()` JSON | `stage_meshes` JSON |
-| **`Mesh` & `MeshPart`** | Full mutable `Mesh` (`decimate`, `harmonizeNormals`, segments, I/O) + `MeshPart` | `_mesh_shared`: construction, queries, `obj.Mesh` handles, `MeshPart.meshFromShape` (shared weld) | Doorway verbs defined in schema; no JS `Mesh` class wired yet | Same doorway |
+| **`Mesh` & `MeshPart`** | Full mutable `Mesh` (`decimate`, `harmonizeNormals`, segments, I/O) + `MeshPart` | `_mesh_shared`: construction, queries, `obj.Mesh` handles, `MeshPart.meshFromShape` (shared weld) | `ferrocad.Mesh.*` (generated: every `mesh` verb); `MeshPart.meshFromShape` is the shared Python helper | Same doorway |
 | **View state (`ViewObject`)** | Native `ViewObject` + `python/FreeCAD/_view_style.py` | Native `PyViewObject` owned by `_shared` via weakref + property forwarding (`box.Visibility = False`) + `_view_style.py` | Not exposed as object API | Not exposed |
 | **Viewport `Tool`s & snapping** | Full (`ferrocad_stage_py` + `FreeCADGui.Snapper`) | Full (`native_stage.rs` + shared `draft.py` + `RemoteTool`) | Not supported | Not supported |
 | **Manipulator commits (`apply_interaction`)** | Full via `FerroCAD.register_interaction_provider` | Full via same shared `FerroCAD` hooks | Not supported | Not supported |
@@ -77,6 +80,10 @@ These layers cannot drift across runtimes without failing CI:
   `ScriptHost` methods), `python/ferrocad_shell`, `python/FreeCAD`, `python/FreeCADGui`,
   `python/FerroCAD`, `python/_part_shared.py`, `python/_mesh_shared.py`, and
   `ferrocad_ui::state`.
+- **The generated JS facade**: `crates/ferrocad_shell_js/src/facade.js` (plus
+  `facade.d.ts`), one function per schema verb, installed by both JS hosts after the
+  kernel; `tools/script_api.py --check` fails when a verb reaches
+  `contracts/script-api/*.json` without reaching it.
 - **Cross-engine CI contracts**:
   - `contracts/python-api/object_api.py` (document doorway + `call`/`dispatch` equivalence)
   - `contracts/python-api/part_api.py` and `part_class.py` (`Part` verbs, 8 topology
@@ -139,9 +146,12 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
 
 ### C. Cross-language gaps (JS & Wasm)
 
-- **Generated JS/TS facades**: `contracts/script-api/*.json` already describes the `doc`,
-  `part`, and `mesh` namespaces, but ergonomic JS/TS wrapper classes over `ferrocad.call`
-  are not wired into browser/QuickJS workbenches yet.
+- ~~**Generated JS/TS facades.**~~ Done: `tools/script_api.py` writes
+  `crates/ferrocad_shell_js/src/{facade.js,facade.d.ts}` from the namespace schemas and
+  `--check` gates them. Both JS hosts evaluate the script right after installing the
+  kernel, so an addon writes `ferrocad.Part.makeCylinder(4, 10)` (a call answers the
+  verb's `result` and a refusal throws). `ferrocad.call`/`.dispatch` remain for bundled
+  clients and Wasm addons.
 - **Interactive & parametric hooks**: JS and Wasm addons cannot implement viewport
   `Tool`s, respond to `InteractionCommit` (`apply_interaction`), or register custom
   recompute callbacks.

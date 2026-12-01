@@ -64,6 +64,18 @@ pub mod overlay;
 
 pub use overlay::Spec;
 
+/// The generated language facade: `ferrocad.doc`, `ferrocad.Part` and
+/// `ferrocad.Mesh`, one function per doorway verb.
+///
+/// `tools/script_api.py` writes it from the checked-in namespace schemas and its
+/// `--check` fails when the file is stale, so a verb that grows a schema entry gains a
+/// JS function with no hand-written wrapper. Both hosts evaluate it from here right
+/// after `Page::install_kernel` installs `ferrocad.call`/`.dispatch`: the browser's
+/// `WebPage` and the desktop's `EnginePage`. It lives beside this crate because the
+/// crate is what evaluates it, and it is published, so the `include_str!` must stay
+/// inside the package.
+pub const FACADE: &str = include_str!("facade.js");
+
 /// The callables a page keeps for the session.
 ///
 /// `call` is the document API. `overlay`, `view` and `dialog` are the three
@@ -1136,7 +1148,13 @@ mod web {
                 &dialog.into_js_value(),
                 &dispatch.into_js_value(),
             )
-            .map_err(js_error)
+            .map_err(js_error)?;
+            // The generated facade attaches to the object the page just installed.
+            // A page without a kernel has nothing to attach to, and its refusal is
+            // the one to report, so the eval comes after that check.
+            js_sys::eval(super::FACADE)
+                .map(|_| ())
+                .map_err(|error| format!("the JS facade: {error:?}"))
         }
     }
 }

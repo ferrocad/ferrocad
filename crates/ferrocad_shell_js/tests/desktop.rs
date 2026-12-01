@@ -207,3 +207,89 @@ fn a_workbench_directory_is_the_selection() {
     let page = EnginePage::new(selected).expect("the selected module boots");
     assert_eq!(page.modules().len(), 1);
 }
+
+/// A workbench whose `evaluate` is the console: the tests type JS, the page runs it.
+const CONSOLE: &str = r#"
+export function install() {
+  window.__ferrocadJs = {
+    active: () => true,
+    commands: () => "[]",
+    evaluate: (code) => String(eval(code)),
+    runCommand: () => false,
+  };
+}
+"#;
+
+/// A document that answers every call with its own request, so what the facade sent is
+/// what the page gets back.
+#[derive(Default)]
+struct Echo {
+    requests: Mutex<Vec<serde_json::Value>>,
+}
+
+impl DocumentApi for Echo {
+    fn call(&self, request: &str) -> String {
+        let request: serde_json::Value = serde_json::from_str(request).expect("JSON in");
+        self.requests
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push(request.clone());
+        serde_json::json!({ "ok": true, "result": request }).to_string()
+    }
+}
+
+#[test]
+fn the_facade_turns_a_page_call_into_one_doorway_request() {
+    let (_temp, entry) = workbench("Toy", CONSOLE);
+    let document = Arc::new(Echo::default());
+    let host = JsScriptHost::with_kernel(
+        page(entry),
+        Arc::clone(&document) as Arc<dyn DocumentApi>,
+    );
+
+    let answer = host
+        .evaluate(r#"JSON.stringify(ferrocad.Part.makeBox(2, 3, 4))"#)
+        .expect("the console runs");
+    assert!(answer.ok, "{}", answer.output);
+
+    let sent: serde_json::Value = serde_json::from_str(&answer.output).expect("JSON out");
+    assert_eq!(sent["namespace"], "part");
+    assert_eq!(sent["call"], "makeBox");
+    assert_eq!(sent["length"], 2);
+    assert_eq!(sent["width"], 3);
+    assert_eq!(sent["height"], 4);
+
+    // One call, one request: the facade adds no round trip of its own.
+    let requests = document
+        .requests
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert_eq!(requests[0], sent);
+}
+
+#[test]
+fn the_facade_throws_the_hosts_refusal() {
+    /// A document that refuses every write, as a read-only host does.
+    struct Refusing;
+
+    impl DocumentApi for Refusing {
+        fn call(&self, _request: &str) -> String {
+            r#"{"ok":false,"error":"this host is read-only"}"#.to_string()
+        }
+    }
+
+    let (_temp, entry) = workbench("Toy", CONSOLE);
+    let host = JsScriptHost::with_kernel(page(entry), Arc::new(Refusing) as Arc<dyn DocumentApi>);
+
+    let answer = host
+        .evaluate(
+            r#"(function () {
+                 try { ferrocad.doc.set("Box", "Length", 40); return "no throw"; }
+                 catch (error) { return error.message; }
+               })()"#,
+        )
+        .expect("the console runs");
+    assert!(answer.ok, "{}", answer.output);
+    assert_eq!(answer.output, "this host is read-only");
+}

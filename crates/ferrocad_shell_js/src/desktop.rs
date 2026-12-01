@@ -495,7 +495,12 @@ fn run(modules: Vec<PathBuf>, inbox: Receiver<Job>, ready: Sender<Result<(), Str
                     }
                     ctx.globals()
                         .set("ferrocad", object)
-                        .map_err(|error| describe(&ctx, "the kernel", error))
+                        .map_err(|error| describe(&ctx, "the kernel", error))?;
+                    // The generated facade hangs off that object; the page's addons
+                    // reach it as `ferrocad.doc` / `.Part` / `.Mesh`. QuickJS has no
+                    // value path, so the facade goes over `call` + JSON here.
+                    ctx.eval::<(), _>(crate::FACADE)
+                        .map_err(|error| describe(&ctx, "the JS facade", error))
                 });
                 if let Err(error) = installed {
                     log::error!("ferrocad js: {error}");
@@ -598,5 +603,80 @@ fn describe(ctx: &rquickjs::Ctx<'_>, what: &str, error: rquickjs::Error) -> Stri
             }
         }
         None => format!("{what}: {caught:?}"),
+    }
+}
+
+#[cfg(test)]
+mod facade {
+    //! The generated facade on its own: a page that has the value form, and one whose
+    //! document refuses. The end-to-end path (a real `EnginePage` plus a kernel) is
+    //! `tests/desktop.rs`; these drive the script with a `ferrocad` object the test
+    //! writes, so the `dispatch` branch — which QuickJS's kernel does not install — is
+    //! covered too.
+
+    use rquickjs::{Context, Runtime};
+
+    /// Evaluate `script` in a fresh context after the facade is installed, and answer
+    /// the string the script's own last expression converts to.
+    fn run(setup: &str, script: &str) -> String {
+        let runtime = Runtime::new().expect("QuickJS starts");
+        let context = Context::full(&runtime).expect("a context");
+        context.with(|ctx| {
+            ctx.eval::<(), _>(setup).expect("the page's ferrocad");
+            ctx.eval::<(), _>(crate::FACADE).expect("the facade installs");
+            ctx.eval::<String, _>(script).expect("the probe runs")
+        })
+    }
+
+    #[test]
+    fn a_value_host_gets_the_request_as_a_value() {
+        let seen = run(
+            r#"
+            globalThis.seen = [];
+            globalThis.ferrocad = {
+              call: function () { throw new Error("the facade used the text form"); },
+              dispatch: function (request) {
+                seen.push(request);
+                return { ok: true, result: { shape: { $: "shape", id: 7 } } };
+              },
+            };
+            "#,
+            r#"JSON.stringify(ferrocad.Part.makeBox(1, 2, 3).shape) + "|" +
+               JSON.stringify(seen[0])"#,
+        );
+        let (answer, request) = seen.split_once('|').expect("two halves");
+        assert_eq!(answer, r#"{"$":"shape","id":7}"#);
+        let request: serde_json::Value = serde_json::from_str(request).unwrap();
+        assert_eq!(request["namespace"], "part");
+        assert_eq!(request["call"], "makeBox");
+        assert_eq!(request["length"], 1);
+        assert_eq!(request["height"], 3);
+        // An argument the caller left out is omitted, so the verb's default applies.
+        assert!(request.get("base").is_none(), "{request}");
+    }
+
+    #[test]
+    fn a_refusal_is_the_hosts_error() {
+        let message = run(
+            r#"
+            globalThis.ferrocad = {
+              call: function (request) { return JSON.stringify({ ok: false, error: "read-only host" }); },
+            };
+            "#,
+            r#"(function () {
+                 try { ferrocad.doc.set("Box", "Length", 40); return "no throw"; }
+                 catch (error) { return error.message; }
+               })()"#,
+        );
+        assert_eq!(message, "read-only host");
+    }
+
+    #[test]
+    fn a_page_without_the_kernel_gets_no_facade() {
+        let kind = run(
+            "globalThis.ferrocad = { dispatch: function () { return { ok: true }; } };",
+            "typeof ferrocad.Part",
+        );
+        assert_eq!(kind, "undefined");
     }
 }

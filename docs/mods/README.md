@@ -70,11 +70,16 @@ The reference mods in this tree are:
 | `python/ferrocad_toy/__init__.py` | a complete small mod in one file: two commands, a display provider, an interaction provider |
 
 A **JS workbench** is `mods/<Name>/InitGui.js`, an ES module exporting `install()`.
-It merges its commands into `window.__ferrocadJs`, writes the document through
-`window.ferrocad.dispatch(request)` (a value in and out; `.call(request)` is the same API
-in JSON text for a host that has only the text form), and may use the three presentation
-channels the JS kernel installs: `.overlay(spec)` for a program overlay, `.view(request)`
-for a `{"view": …}` request, and `.dialog(spec)` for a declarative dialog. It may also register a feature
+It merges its commands into `window.__ferrocadJs`, reaches the document through the
+generated facade the host installs on the same object — `ferrocad.doc.create(…)`,
+`ferrocad.Part.makeCylinder(…)`, `ferrocad.Mesh.*` — where a call answers the verb's
+`result` and a refusal throws, and may use the three presentation channels the JS
+kernel installs: `ferrocad.overlay(spec)` for a program overlay, `.view(request)`
+for a `{"view": …}` request, and `.dialog(spec)` for a declarative dialog. The facade is
+one function per doorway verb, generated from `contracts/script-api/*.json`
+(`docs/developer/architecture/script-api.md` §5); `ferrocad.call(request)` (JSON text) and
+`.dispatch(request)` (a value) stay available for a bundle or a generated client. It may
+also register a feature
 provider by exposing `providers`, `setProvider`, `releaseProvider`, `refreshProvider`,
 `providerSummary` and `providerSkin` on the page object; `JsScriptHost` forwards the
 provider verbs to them, so the JS backend appears in `Mods_Settings`, Dev Tools and the

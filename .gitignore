@@ -45,7 +45,3 @@ __pycache__/
 # after publishing; never committed. See docs/distribution.md.
 /crates/ferrocad/python/
 /crates/ferrocad/mods/
-
-# The script-API JS facade is generated (`python3 tools/script_api.py --facades`), not
-# a source file: the schema dumps under contracts/script-api/ are the committed input.
-/js/ferrocad/

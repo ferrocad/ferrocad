@@ -358,7 +358,7 @@ Measured 2026-12-01.
 | Verb behaviour | **1** — 102 `part` + 13 `mesh` + 10 `doc`, one `verb_group!` each | `ferrocad_part`, `ferrocad_mesh`, `ferrocad_doc_api` |
 | Schema | 1, generated | `contracts/script-api/*.json`, freshness test per crate |
 | Signature manifest | 1, generated index + every shared module's members | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` |
-| JS facade | 1, generated on demand | `js/ferrocad` |
+| JS facade | 1, generated and installed by both JS hosts | `crates/ferrocad_shell_js/src/facade.js` |
 | Write policy | 1 | `namespace::is_write` |
 | Python `Part` | **1 native + 1 shared hierarchy** — the browser's native classes are deleted; desktop 129 methods / 4,912 lines; the shared `Shape` + 8 topology subclasses (~820 lines) with facade types, installed by both engines | `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
 | Python `Mesh` | **1 shared + 1 native** — the shared `Mesh`/`MeshPart` (~220 lines) runs on both engines and is the browser's whole surface; the desktop keeps its native `Mesh.Mesh` and calls the same `ferrocad_mesh` weld | `python/_mesh_shared.py`, `ferrocad_mesh_py/src/lib.rs` |

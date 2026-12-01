@@ -17,14 +17,14 @@ Four runtimes cross one boundary:
 | --- | --- | --- | --- |
 | CPython | `ferrocad_py` | `Bound<'_, PyAny>` | `ferrocad.call` / `dispatch`, `Part.call` |
 | RustPython | `ferrocad_shell_pywasm` | `PyObjectRef` | the same |
-| Browser JS | `ferrocad_shell_js`, `ferrocad_shell_web` | `JsValue` | `ferrocad.call`, `ferrocad.dispatch` |
+| Browser JS | `ferrocad_shell_js`, `ferrocad_shell_web` | `JsValue` | `ferrocad.call`, `ferrocad.dispatch`, and the generated `ferrocad.doc` / `.Part` / `.Mesh` facade |
 | Wasm addon | `ferrocad_shell_wasm` | JSON bytes | `DocumentApi`, wrapped read-only |
 
 ```text
 Layer 4  Language facades
          python/FreeCAD                    shared source, both Pythons
          python/Part                       shared source, both Pythons
-         js/ferrocad                       generated from the schema
+         facade.js in ferrocad_shell_js    generated from the schema, both JS hosts
 Layer 3  Runtime bridges (per engine)
          ferrocad_py | shell_pywasm | shell_js | shell_wasm
          one job: interpreter value  <->  the protocol value, plus the typed hooks
@@ -165,9 +165,17 @@ and a module can name; a module builds its own description with them.
   `contracts/python-api/mesh_class.py` for behaviour. It is parsed with `ast`, not
   imported, so the tool needs no host interpreter; a source whose declared extra class
   has disappeared is a refusal, not a quietly smaller manifest.
-- `python3 tools/script_api.py --facades` generates the JS facade (`js/ferrocad`), a thin
-  wrapper over `ferrocad.dispatch`. It is **not committed**: it is a convenience for
-  addon authors, produced on demand from the dumps.
+- The same run writes the JS language facade, `ferrocad_shell_js/src/facade.js` and its
+  `facade.d.ts`, from those schemas: `ferrocad.doc`, `.Part` and `.Mesh`, one function
+  per verb with the schema's argument names, optionality and kinds. It is **committed**
+  and evaluated by both JS hosts right after they install the kernel — `WebPage` in the
+  browser, `EnginePage` over QuickJS — so an addon writes `ferrocad.Part.makeCylinder(4,
+  10)` with no hand-written wrapper and no import resolver. A call goes over `dispatch`
+  when the page has the value form and over `call` + JSON when it has only the text form;
+  a refusal throws the host's message and a call answers the verb's `result`, the same
+  contract `Part.call` has in Python. `--check` gates the file, so a verb cannot reach
+  the schema without reaching JS. The file lives in the host crate because that crate
+  evaluates it and is published, so the `include_str!` stays inside the package.
 
 **How it grows.** A verb is one declaration. The macros live in `ferrocad_doc_api`:
 `verb_group!` for a value namespace and `verb_group_events!` for one that announces
@@ -193,7 +201,8 @@ one entry in a group; adding a group is one module plus one line in the schema a
 dispatcher.
 
 The committed schema is the per-namespace dump under `contracts/script-api/`. The
-manifest is an index of those dumps, and the JS facade is generated on demand.
+manifest is an index of those dumps, and the JS facade is generated from them too, so
+all three language surfaces are outputs of the one description.
 
 A schema describes signatures, not behaviour: the verbs stay behind the doorway, so a
 generated facade cannot drift from the implementation — only from the schema, which is
@@ -211,9 +220,11 @@ what the checks cover.
   names. The environment registers the `"part"` namespace at boot, because nothing calls
   a native shape constructor lazily any more.
 - **Browser JS** (`ferrocad_shell_js`, `ferrocad_shell_web`) installs
-  `window.ferrocad.call` and `.dispatch`, plus the overlay, view and dialog requests. An
-  addon uses `dispatch` when the page installs it and falls back to `call`; a host that
-  installs only the text form answers `call`.
+  `window.ferrocad.call` and `.dispatch`, plus the overlay, view and dialog requests, and
+  then evaluates the generated facade onto the same object (`ferrocad.doc`, `.Part`,
+  `.Mesh`). An addon uses the facade, and the facade uses `dispatch` when the page has it
+  and falls back to `call`; a host that installs only the text form answers `call`. The
+  raw request forms stay supported for bundled or generated clients.
 - **Wasm addons** (`ferrocad_shell_wasm`) reach a `DocumentApi` through the imported
   `ferrocad.call`; a read-only bundle is the same object with `is_write` refused before
   the request reaches the document.

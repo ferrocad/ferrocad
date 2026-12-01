@@ -204,6 +204,11 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   with `Part` but no `_shared` raises), and the browser's `MeshPart.meshFromShape`
   resolves a shared handle through `ferrocad_part::shape_of_handle`
   (`shared_shape_mesh.rs`).
+- the shared class can draw: `Shape.mesh(binary=True)` goes through the typed
+  `Part._mesh_binary`, which reuses the property's own `TessellationCache` and answers
+  the same bytes as the native `Shape.mesh(binary=True)`
+  (`ferrocad_part_py/tests/shared_shape_mesh.rs`). No B-Rep copy and no second mesh
+  store.
 - the class is **bidirectional in the facade's types**: `CenterOfMass`, `valueAt`,
   `tangentAt`, `distToShape`'s two points and the `Surface`/`Curve` frames answer
   `FreeCAD.Vector`, `Placement` answers `FreeCAD.Placement`, `BoundBox` and
@@ -331,13 +336,34 @@ So the distance is one deletion, not more surface, and the order is chosen:
 - **The desktop API is a superset.** Option 3 must not force the desktop down to the
   browser's subset; the shared class owns the *common* subset and the desktop adds the
   rest.
-- **Handle lifetime.** A shape handle lives in `ferrocad_core::shapes` until `release`;
-  the shared wrapper should release on `__del__`, and the registry has no eviction, so a
-  script that builds thousands of shapes without dropping them grows it. The document
-  still holds its own copy once a shape is assigned, so releasing after assignment is
-  safe.
+- **Handle lifetime.** A shape handle lives in `ferrocad_core::shapes` until `release`.
+  Releasing from `Shape.__del__` is **not** safe yet: `property_to_value` answers the id
+  the document stored, so a finalizer that dropped it would make `obj.Shape` read `null`
+  while the document still holds the value. The read path has to hand out a fresh id
+  first; until then a script releases explicitly. The registry has no eviction, so a
+  script that builds thousands of shapes without releasing grows it.
 - **Migration size.** A multi-release change, not a bug fix. Each phase must keep the
   desktop's typed behaviour and the browser's boot green.
+
+### The display path
+
+The memo that keeps a large document's display cheap already sits where a handle can
+reach it: `ShapeProperty` owns an `Arc<ferrocad_geom::TessellationCache>`, its
+`clone_box` shares that `Arc` with every clone, and `shapes::id_of` matches a stored
+clone by the shape's identity. So the handle, the document property and the native
+wrapper are one cache: `obj.Shape = box` copies a handle, not B-Rep, and reading it back
+does not re-mesh.
+
+A shared `Part.Shape` holds only the handle, so it cannot call `Shape.mesh`. The typed
+bypass is `Part._mesh_binary(shape, deflection, angular)`: it resolves the handle to the
+property, meshes through that same cache, and answers the packed `PyBytes` arrays —
+byte-for-byte what `Shape.mesh(binary=True)` answers for the same deflection
+(`ferrocad_part_py/tests/shared_shape_mesh.rs`). `_part_shared.Shape.mesh(binary=True)`
+uses it, and raises on a host without it rather than silently answering a different
+shape.
+
+The doorway's `tessellate` verb stays the text path: fine for counts and small meshes,
+and what the browser answers when no typed hook exists.
 
 ### Surface: the subset, measured
 

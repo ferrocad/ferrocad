@@ -917,6 +917,56 @@ fn indices_bytes<'py>(py: Python<'py>, values: &[u32]) -> PyResult<Bound<'py, Py
     })
 }
 
+/// A display mesh as the dict `Shape.mesh` answers.
+///
+/// Shared by the native method and the typed `_mesh_binary` hook, so a host cannot tell
+/// which one produced the arrays: `binary` packs them as little-endian `bytes`, and the
+/// text form builds the same keys as lists.
+fn mesh_to_py(
+    py: Python<'_>,
+    mesh: &ferrocad_geom::Tessellation,
+    binary: bool,
+) -> PyResult<Py<PyAny>> {
+    let dict = PyDict::new(py);
+    if binary {
+        dict.set_item("positions", points_bytes(py, &mesh.positions)?)?;
+        dict.set_item("normals", points_bytes(py, &mesh.normals)?)?;
+        dict.set_item("triangles", indices_bytes(py, &mesh.triangles)?)?;
+        dict.set_item("triangle_parts", indices_bytes(py, &mesh.triangle_parts)?)?;
+        dict.set_item("edges", indices_bytes(py, &mesh.edges)?)?;
+        dict.set_item("segment_parts", indices_bytes(py, &mesh.segment_parts)?)?;
+        dict.set_item("vertices", indices_bytes(py, &mesh.vertices)?)?;
+        dict.set_item("vertex_parts", indices_bytes(py, &mesh.vertex_parts)?)?;
+        dict.set_item("parts", mesh.parts.as_slice())?;
+        return Ok(dict.into_any().unbind());
+    }
+    dict.set_item(
+        "positions",
+        PyList::new(py, mesh.positions.iter().map(|p| (p[0], p[1], p[2])))?,
+    )?;
+    dict.set_item(
+        "normals",
+        PyList::new(py, mesh.normals.iter().map(|n| (n[0], n[1], n[2])))?,
+    )?;
+    dict.set_item("triangles", PyList::new(py, mesh.triangles.iter().copied())?)?;
+    dict.set_item(
+        "triangle_parts",
+        PyList::new(py, mesh.triangle_parts.iter().copied())?,
+    )?;
+    dict.set_item("edges", PyList::new(py, mesh.edges.iter().copied())?)?;
+    dict.set_item(
+        "segment_parts",
+        PyList::new(py, mesh.segment_parts.iter().copied())?,
+    )?;
+    dict.set_item("vertices", PyList::new(py, mesh.vertices.iter().copied())?)?;
+    dict.set_item(
+        "vertex_parts",
+        PyList::new(py, mesh.vertex_parts.iter().copied())?,
+    )?;
+    dict.set_item("parts", mesh.parts.as_slice())?;
+    Ok(dict.into_any().unbind())
+}
+
 /// Parse a positional element name (`Face2`) the way upstream's
 /// `shapeTypeAndIndex` does: a known kind prefix followed by a plain integer.
 ///
@@ -1749,43 +1799,7 @@ impl PartShape {
             .shape()
             .ok_or_else(|| PyValueError::new_err("cannot tessellate a null shape"))?;
         let mesh = self.tessellation(&shape, deflection, angular)?;
-
-        let dict = PyDict::new(py);
-        if binary {
-            dict.set_item("positions", points_bytes(py, &mesh.positions)?)?;
-            dict.set_item("triangles", indices_bytes(py, &mesh.triangles)?)?;
-            dict.set_item("triangle_parts", indices_bytes(py, &mesh.triangle_parts)?)?;
-            dict.set_item("edges", indices_bytes(py, &mesh.edges)?)?;
-            dict.set_item("segment_parts", indices_bytes(py, &mesh.segment_parts)?)?;
-            dict.set_item("vertices", indices_bytes(py, &mesh.vertices)?)?;
-            dict.set_item("vertex_parts", indices_bytes(py, &mesh.vertex_parts)?)?;
-            dict.set_item("parts", mesh.parts.as_slice())?;
-            return Ok(dict.into_any().unbind());
-        }
-        dict.set_item(
-            "positions",
-            PyList::new(py, mesh.positions.iter().map(|p| (p[0], p[1], p[2])))?,
-        )?;
-        dict.set_item(
-            "triangles",
-            PyList::new(py, mesh.triangles.iter().copied())?,
-        )?;
-        dict.set_item(
-            "triangle_parts",
-            PyList::new(py, mesh.triangle_parts.iter().copied())?,
-        )?;
-        dict.set_item("edges", PyList::new(py, mesh.edges.iter().copied())?)?;
-        dict.set_item(
-            "segment_parts",
-            PyList::new(py, mesh.segment_parts.iter().copied())?,
-        )?;
-        dict.set_item("vertices", PyList::new(py, mesh.vertices.iter().copied())?)?;
-        dict.set_item(
-            "vertex_parts",
-            PyList::new(py, mesh.vertex_parts.iter().copied())?,
-        )?;
-        dict.set_item("parts", mesh.parts.as_slice())?;
-        Ok(dict.into_any().unbind())
+        mesh_to_py(py, &mesh, binary)
     }
 
     /// Upstream FreeCAD's `Shape.tessellate`: `(points, facets)`.
@@ -4792,10 +4806,68 @@ fn call(request: &str) -> String {
     ferrocad_part::geometry::call(request)
 }
 
+/// The binary display mesh of a shape, native or shared.
+///
+/// `Part._shared.Shape` (`python/_part_shared.py`) holds a doorway handle rather than a
+/// kernel shape, so the shared class cannot call `Shape.mesh` directly. This is the
+/// typed bypass the display path uses: one handle lookup, the property's own
+/// `TessellationCache` (so an unchanged shape is a copy, not a `BRepMesh` pass), and
+/// `PyBytes` arrays instead of the doorway's JSON lists.
+///
+/// It answers exactly what `Shape.mesh(binary=True)` answers for the same deflection, so
+/// a caller cannot tell which class produced it.
+#[pyfunction]
+#[pyo3(signature = (shape, deflection = 0.1, angular = None))]
+fn _mesh_binary(
+    py: Python<'_>,
+    shape: &Bound<'_, PyAny>,
+    deflection: f64,
+    angular: Option<f64>,
+) -> PyResult<Py<PyAny>> {
+    let angular = angular.unwrap_or_else(|| ferrocad_geom::default_angular_deflection(deflection));
+
+    // The native class during the migration, unchanged.
+    if let Ok(native) = shape.extract::<PyRef<'_, PartShape>>() {
+        let value = native
+            .shape()
+            .ok_or_else(|| PyValueError::new_err("cannot tessellate a null shape"))?;
+        let mesh = native.tessellation(&value, deflection, angular)?;
+        return mesh_to_py(py, &mesh, true);
+    }
+
+    // The shared class: `_handle` is `{"$": "shape", "id": N}`.
+    let handle = shape
+        .getattr("_handle")
+        .map_err(|_| PyTypeError::new_err("expected Part.Shape"))?;
+    let handle = handle
+        .downcast_into::<PyDict>()
+        .map_err(|_| PyTypeError::new_err("expected Part.Shape"))?;
+    let id: u64 = handle
+        .get_item("id")?
+        .ok_or_else(|| PyTypeError::new_err("the shape handle has no id"))?
+        .extract()?;
+    let (value, cache) = ferrocad_part::shape_and_cache_of_handle(id).ok_or_else(|| {
+        PyValueError::new_err(format!("released or unknown shape handle {id}"))
+    })?;
+    cache
+        .get_or_build(&value, deflection, angular, || {
+            let options = TessellationOptions {
+                linear_deflection: Some(deflection),
+                angular_deflection: angular,
+                relative: false,
+            };
+            ferrocad_part::backend().tessellate(&value, &options)
+        })
+        .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+    let mesh = cache.placed();
+    mesh_to_py(py, &mesh, true)
+}
+
 #[pymodule]
 pub fn Part(m: &Bound<'_, PyModule>) -> PyResult<()> {
     register_kernel();
     m.add_function(wrap_pyfunction!(call, m)?)?;
+    m.add_function(wrap_pyfunction!(_mesh_binary, m)?)?;
     ferrocad_py::register_extension_converter(TYPE_NAME, shape_to_py, shape_to_extension);
     ferrocad_py::register_sub_element_resolver(TYPE_NAME, shape_sub_element_to_py);
     ferrocad_py::register_extension_converter(

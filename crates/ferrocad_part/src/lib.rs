@@ -308,6 +308,25 @@ pub fn shape_of_handle(id: u64) -> Option<ferrocad_geom::Shape> {
     geometry::shape_by_id(id).ok()
 }
 
+/// The shape a parked handle names, with the display memo the property shares.
+///
+/// A host that receives a shared `Part.Shape` (`python/_part_shared.py`) resolves its
+/// handle with this. The cache is the property's own `Arc`, so a display sync that
+/// follows `obj.Shape` hits the same memo instead of re-meshing: the handle, the
+/// property and the wrapper share one cache, which is what keeps a large document's
+/// display cost at a copy rather than a `BRepMesh` pass.
+pub fn shape_and_cache_of_handle(
+    id: u64,
+) -> Option<(ferrocad_geom::Shape, std::sync::Arc<ferrocad_geom::TessellationCache>)> {
+    ferrocad_core::shapes::with(id, |value| {
+        let property = value
+            .data()
+            .as_any()
+            .downcast_ref::<ShapeProperty>()?;
+        Some((property.shape()?, property.tessellation_cache()))
+    })?
+}
+
 /// Compose Part with a geometry backend and register its types. Idempotent; an
 /// application calls this once at startup with the kernel it wants.
 pub fn register(backend: Arc<dyn GeometryBackend>) {

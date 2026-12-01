@@ -292,6 +292,23 @@ class Shape:
         )
         return answer["positions"], answer["facets"]
 
+    def mesh(self, deflection=0.1, angular=None, binary=False):
+        """The display mesh, with per-primitive ids (native ``Shape.mesh``).
+
+        ``binary=True`` asks the host's typed hook: one handle lookup and the arrays
+        as ``bytes``, sharing the document property's tessellation memo, which is what
+        the display path needs. The doorway's text form is the fallback and carries
+        ``positions``/``normals``/``facets`` instead of the packed arrays. Asking for
+        ``binary`` on a host without the hook is an error rather than a silent change
+        of shape.
+        """
+        hook = getattr(Part, "_mesh_binary", None)
+        if binary:
+            if hook is None:
+                raise RuntimeError("this host has no binary mesh; pass binary=False")
+            return hook(self, deflection, angular)
+        return _call(call="tessellate", shape=self._handle, tolerance=deflection)
+
     def isClosed(self):
         """Whether the shape is closed (`isClosed`)."""
         return _call(call="isClosed", shape=self._handle)["closed"]

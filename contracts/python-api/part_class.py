@@ -238,3 +238,91 @@ print(type(stored).__name__, stored.isSame(box))
 # run's; the live shape follows the same format.
 print(repr(shared.Shape({"$": "shape", "id": 7})))
 print(repr(box).startswith("<Shape id="), repr(box) == repr(box))
+
+# A geometry value class describes a curve with the same object the `curve` read
+# answers, so `toShape()` is the one `makeEdge` verb and the edge shows it back.
+line = shared.LineSegment([0.0, 0.0, 0.0], [10.0, 0.0, 0.0])
+line_edge = line.toShape()
+print(
+    isinstance(line, shared.GeometryCurve),
+    isinstance(line_edge, shared.Edge),
+    line.TypeId,
+    repr(line),
+)
+print(round(line_edge.Length, 3), rounded(line.StartPoint), rounded(line.EndPoint))
+print(rounded(line.value(5.0)), rounded(line.tangent(0.0)))
+print(isinstance(line.toShape(), shared.Edge) and line.toShape() is not line_edge)
+
+# The circle keeps its frame, and `toShape(first, last)` trims the full kind to the
+# matching arc kind. `isClosed` is the full-turn predicate upstream has.
+circle = shared.Circle([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 2.0)
+circle_edge = circle.toShape()
+print(circle.TypeId, circle.isClosed(), isinstance(circle, shared.Curve))
+print(round(circle_edge.Length, 3), rounded(circle.Center), rounded(circle.Axis), round(circle.Radius, 3))
+arc_edge = circle.toShape(0.0, 3.141592653589793)
+print(arc_edge.Curve.TypeId, round(arc_edge.Length, 3))
+
+# The arc value is the same geometry as trimming the full circle.
+arc = shared.ArcOfCircle(circle, 0.0, 3.141592653589793)
+print(arc.TypeId, rounded(arc.ParameterRange), round(arc.toShape().Length, 3))
+
+# An ellipse is bounded in XY; the bounds are the exact fingerprint of its radii.
+ellipse = shared.Ellipse([0.0, 0.0, 0.0], 3.0, 1.0)
+ellipse_edge = ellipse.toShape()
+print(
+    ellipse.TypeId,
+    ellipse.isClosed(),
+    [
+        round(getattr(ellipse_edge.BoundBox, name), 3)
+        for name in ("XMin", "XMax", "YMin", "YMax")
+    ],
+)
+ellipse_arc = shared.ArcOfEllipse(ellipse, 0.0, 1.5707963267948966)
+print(ellipse_arc.TypeId, ellipse_arc.toShape().Curve.TypeId)
+
+# A B-spline is built through points or from poles, each mapping onto an existing
+# verb; `toShape` cannot be trimmed, and refuses rather than guessing.
+spline = shared.BSplineCurve().interpolate(
+    [
+        [0.0, 0.0, 0.0],
+        [5.0, 5.0, 0.0],
+        [10.0, 0.0, 0.0],
+    ]
+)
+spline_edge = spline.toShape()
+print(
+    spline.TypeId,
+    spline_edge.Curve.TypeId,
+    rounded(spline_edge.valueAt(spline_edge.FirstParameter)),
+    rounded(spline_edge.valueAt(spline_edge.LastParameter)),
+)
+poles = shared.BSplineCurve().buildFromPoles(
+    [
+        [0.0, 0.0, 0.0],
+        [5.0, 10.0, 0.0],
+        [10.0, 0.0, 0.0],
+    ],
+    degree=2,
+)
+print(poles.Degree, poles.toShape().Curve.TypeId)
+try:
+    shared.BSplineCurve().toShape()
+except ValueError:
+    print("empty spline refused")
+else:
+    print("empty spline built")
+
+# The module-level factories are the upstream convenience over the same classes.
+print(
+    round(shared.makeLine([0.0, 0.0, 0.0], [0.0, 0.0, 5.0]).Length, 3),
+    round(shared.makeCircle(2.0).Length, 3),
+)
+print([round(getattr(shared.makeEllipse([0.0, 0.0, 0.0], 4.0, 2.0).BoundBox, name), 3) for name in ("XMin", "XMax")])
+
+# An infinite line has no edge, and the refusal names the reason.
+try:
+    shared.GeometryCurve({"type": "Part::GeomLine", "origin": [0.0, 0.0, 0.0], "direction": [0.0, 0.0, 1.0]}).toShape()
+except ValueError as error:
+    print("infinite line refused" if "infinite line" in str(error) else "wrong refusal")
+else:
+    print("infinite line built")

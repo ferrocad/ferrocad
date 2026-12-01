@@ -79,6 +79,7 @@ const GROUPS: &[fn(&str, &Value) -> Option<Result<Value, String>>] = &[
     crate::primitives::handle,
     crate::constructors::handle,
     crate::curves::handle,
+    crate::edge::handle,
     crate::solids::handle,
     crate::booleans::handle,
     crate::dress::handle,

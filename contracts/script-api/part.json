@@ -269,6 +269,21 @@
       "args": [
         {
           "default": null,
+          "kind": "any",
+          "name": "curve",
+          "required": true,
+          "summary": "a curve object as `curve` reports it: `type` plus that kind's frame"
+        }
+      ],
+      "name": "makeEdge",
+      "result": "{shape}",
+      "summary": "Build an edge from an analytic curve description and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
           "kind": "vector",
           "name": "point",
           "required": true,
@@ -1102,6 +1117,13 @@
           "name": "tolerance",
           "required": false,
           "summary": "the linear deflection"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "angular",
+          "required": false,
+          "summary": "the angular deflection, in radians"
         }
       ],
       "name": "tessellate",

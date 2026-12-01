@@ -310,6 +310,14 @@
       return send("part", "makeBSplinePoles", { poles: poles, degree: degree, periodic: periodic });
     },
     /**
+     * Build an edge from an analytic curve description and park it.
+     * @param {unknown} curve a curve object as `curve` reports it: `type` plus that kind's frame
+     * @returns {unknown} {shape}
+     */
+    makeEdge: function (curve) {
+      return send("part", "makeEdge", { curve: curve });
+    },
+    /**
      * Build a vertex at a point and park it.
      * @param {number[]} point the point
      * @returns {unknown} {shape}
@@ -653,10 +661,11 @@
      * Mesh a shape and answer its display mesh.
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @param {number} tolerance the linear deflection
+     * @param {number} angular the angular deflection, in radians
      * @returns {unknown} {triangles, edges, points, positions, normals, facets}
      */
-    tessellate: function (shape, tolerance) {
-      return send("part", "tessellate", { shape: shape, tolerance: tolerance });
+    tessellate: function (shape, tolerance, angular) {
+      return send("part", "tessellate", { shape: shape, tolerance: tolerance, angular: angular });
     },
     /**
      * An edge's (first, last) or a face's (u0, u1, v0, v1) parameter range.

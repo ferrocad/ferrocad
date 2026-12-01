@@ -41,12 +41,22 @@ __all__ = [
     "Compound",
     "Surface",
     "Curve",
+    "GeometryCurve",
+    "LineSegment",
+    "Circle",
+    "ArcOfCircle",
+    "Ellipse",
+    "ArcOfEllipse",
+    "BSplineCurve",
     "makeBox",
     "makeCylinder",
     "makeSphere",
     "makeCone",
     "makeCompound",
     "makePolygon",
+    "makeLine",
+    "makeCircle",
+    "makeEllipse",
     "show",
     "install",
 ]
@@ -78,12 +88,22 @@ def install(module):
         "Compound",
         "Surface",
         "Curve",
+        "GeometryCurve",
+        "LineSegment",
+        "Circle",
+        "ArcOfCircle",
+        "Ellipse",
+        "ArcOfEllipse",
+        "BSplineCurve",
         "makeBox",
         "makeCylinder",
         "makeSphere",
         "makeCone",
         "makeCompound",
         "makePolygon",
+        "makeLine",
+        "makeCircle",
+        "makeEllipse",
         "show",
     ):
         if not hasattr(module, name):
@@ -268,6 +288,25 @@ class Shape:
     def Area(self):
         """The surface area (`massProperties`)."""
         return self._mass()["area"]
+
+    @property
+    def Length(self):
+        """The total edge length (`massProperties`).
+
+        A solid reports the length of its edges, as upstream's `Shape.Length`
+        does; a face or wire reports the summed length of its boundary too.
+        """
+        return self._mass()["length"]
+
+    @property
+    def FirstParameter(self):
+        """The lower bound of the parameter range (`parameterRange`)."""
+        return self.parameterRange[0]
+
+    @property
+    def LastParameter(self):
+        """The upper bound of the parameter range (`parameterRange`)."""
+        return self.parameterRange[1]
 
     @property
     def CenterOfMass(self):
@@ -860,6 +899,244 @@ class Curve:
     def isClosed(self):
         """Whether the curve is closed (`isClosed`)."""
         return self._shape.isClosed()
+
+
+#: A full curve kind → the arc kind `toShape(first, last)` trims it to.
+_ARC_OF = {
+    "Part::GeomCircle": "Part::GeomArcOfCircle",
+    "Part::GeomEllipse": "Part::GeomArcOfEllipse",
+}
+
+
+class GeometryCurve(Curve):
+    """A standalone analytic curve (upstream's `Part.GeometryCurve`).
+
+    Unlike the `Curve` an edge reports, this describes geometry no edge owns yet: it
+    carries the same object the `curve` read answers (a `type` plus its frame), so
+    `toShape()` parks the edge with the doorway's `makeEdge` and `value`/`tangent`
+    read that edge. The read and the write are therefore one shape: an edge's curve
+    can be taken apart, changed and rebuilt without a second vocabulary.
+
+    Only the kinds the seam can bound are constructible: an infinite line, hyperbola
+    or parabola has no edge, and `makeEdge` refuses it by name.
+    """
+
+    def __init__(self, curve):
+        self._curve = curve
+        Curve.__init__(self, None, curve)
+
+    def _handle(self, first=None, last=None):
+        """The edge handle this curve bounds (`makeEdge`)."""
+        descriptor = self._curve
+        if first is not None or last is not None:
+            descriptor = dict(descriptor)
+            descriptor["type"] = _ARC_OF.get(
+                descriptor.get("type"), descriptor.get("type")
+            )
+            descriptor["first"] = float(first)
+            descriptor["last"] = float(last)
+        return _call(call="makeEdge", curve=descriptor)["shape"]
+
+    def _shape_for_read(self):
+        """The edge `value`/`tangent` read, built once and kept."""
+        if self._shape is None:
+            self._shape = Edge(self._handle())
+        return self._shape
+
+    @property
+    def TypeId(self):
+        """The registered type name the description carries."""
+        return self._curve.get("type")
+
+    def toShape(self, first=None, last=None):
+        """The edge this curve bounds; `first`/`last` trim a full kind to an arc."""
+        return Edge(self._handle(first, last))
+
+    def value(self, parameter):
+        """The point at ``parameter`` (`valueAt` on the built edge)."""
+        return self._shape_for_read().valueAt(parameter)
+
+    def tangent(self, parameter):
+        """The unit tangent at ``parameter`` (`tangent` on the built edge)."""
+        return self._shape_for_read().tangentAt(parameter)
+
+    def isClosed(self):
+        """Whether the curve is a full turn (a circle or an ellipse)."""
+        return self._short_name() in ("GeomCircle", "GeomEllipse")
+
+
+class LineSegment(GeometryCurve):
+    """A straight segment between two points (`Part.LineSegment`)."""
+
+    def __init__(self, start=None, end=None):
+        if start is None:
+            start = (0.0, 0.0, 0.0)
+        if end is None:
+            end = (0.0, 0.0, 0.0)
+        GeometryCurve.__init__(
+            self,
+            {
+                "type": "Part::GeomLineSegment",
+                "start": _vector(start),
+                "end": _vector(end),
+            },
+        )
+
+
+class Circle(GeometryCurve):
+    """A full circle (`Part.Circle`), by centre, plane normal and radius."""
+
+    def __init__(self, center=None, normal=None, radius=1.0):
+        if center is None:
+            center = (0.0, 0.0, 0.0)
+        if normal is None:
+            normal = (0.0, 0.0, 1.0)
+        GeometryCurve.__init__(
+            self,
+            {
+                "type": "Part::GeomCircle",
+                "center": _vector(center),
+                "normal": _vector(normal),
+                "radius": float(radius),
+            },
+        )
+
+
+class ArcOfCircle(GeometryCurve):
+    """The arc of a `Circle` between two angles (`Part.ArcOfCircle`).
+
+    Upstream's three-point form needs a circumscribed circle the doorway does not
+    build yet; this is the `(circle, first, last)` form Draft's `orientEdge` uses.
+    """
+
+    def __init__(self, circle, first, last):
+        if not isinstance(circle, Circle):
+            raise TypeError("Part.ArcOfCircle expects (Part.Circle, first, last)")
+        descriptor = dict(circle._curve)
+        descriptor["type"] = "Part::GeomArcOfCircle"
+        descriptor["first"] = float(first)
+        descriptor["last"] = float(last)
+        GeometryCurve.__init__(self, descriptor)
+
+
+class Ellipse(GeometryCurve):
+    """A full ellipse in the XY plane (`Part.Ellipse`), by centre and radii."""
+
+    def __init__(self, center=None, majorRadius=1.0, minorRadius=1.0, normal=None):
+        if center is None:
+            center = (0.0, 0.0, 0.0)
+        if normal is None:
+            normal = (0.0, 0.0, 1.0)
+        GeometryCurve.__init__(
+            self,
+            {
+                "type": "Part::GeomEllipse",
+                "center": _vector(center),
+                "normal": _vector(normal),
+                "majorRadius": float(majorRadius),
+                "minorRadius": float(minorRadius),
+            },
+        )
+
+
+class ArcOfEllipse(GeometryCurve):
+    """The arc of an `Ellipse` between two parameters (`Part.ArcOfEllipse`)."""
+
+    def __init__(self, ellipse, first, last):
+        if not isinstance(ellipse, Ellipse):
+            raise TypeError("Part.ArcOfEllipse expects (Part.Ellipse, first, last)")
+        descriptor = dict(ellipse._curve)
+        descriptor["type"] = "Part::GeomArcOfEllipse"
+        descriptor["first"] = float(first)
+        descriptor["last"] = float(last)
+        GeometryCurve.__init__(self, descriptor)
+
+
+class BSplineCurve(GeometryCurve):
+    """A B-spline curve (`Part.BSplineCurve`) built through points or poles.
+
+    It keeps a description rather than a kernel curve, and `toShape()` runs the one
+    of `makeBSplineEdge`/`makeBSplinePoles` that description names, so the browser
+    and the desktop build the same edge.
+    """
+
+    def __init__(self, points=None):
+        GeometryCurve.__init__(
+            self, {"type": "Part::GeomBSplineCurve", "mode": "empty", "points": []}
+        )
+        if points:
+            self.interpolate(points)
+
+    def _refresh(self, mode, **fields):
+        self._curve = {"type": "Part::GeomBSplineCurve", "mode": mode}
+        self._curve.update(fields)
+        self._payload = self._curve
+        self._shape = None
+
+    def interpolate(self, points, periodic=False):
+        """Interpolate the curve through ``points`` (`makeBSplineEdge`)."""
+        self._refresh(
+            "interpolate",
+            points=[_vector(point) for point in points],
+            periodic=bool(periodic),
+        )
+        return self
+
+    def buildFromPoles(self, poles, degree=3, periodic=False):
+        """Build the curve from control ``poles`` (`makeBSplinePoles`)."""
+        self._refresh(
+            "poles",
+            poles=[_vector(pole) for pole in poles],
+            degree=int(degree),
+            periodic=bool(periodic),
+        )
+        return self
+
+    @property
+    def Degree(self):
+        """The curve degree, when it was built from poles."""
+        return self._curve.get("degree", 3)
+
+    def isPeriodic(self):
+        """Whether the curve closes on itself."""
+        return bool(self._curve.get("periodic", False))
+
+    def _handle(self, first=None, last=None):
+        """The edge this B-spline bounds; a range is not expressible yet."""
+        if first is not None or last is not None:
+            raise ValueError("Part.BSplineCurve.toShape: trimming is not bound in this build")
+        mode = self._curve.get("mode")
+        if mode == "interpolate":
+            return _call(
+                call="makeBSplineEdge",
+                points=self._curve["points"],
+                periodic=self._curve.get("periodic", False),
+            )["shape"]
+        if mode == "poles":
+            return _call(
+                call="makeBSplinePoles",
+                poles=self._curve["poles"],
+                degree=self._curve.get("degree", 3),
+                periodic=self._curve.get("periodic", False),
+            )["shape"]
+        raise ValueError(
+            "an empty Part.BSplineCurve has no shape; call interpolate() or buildFromPoles()"
+        )
+
+
+def makeLine(start, end):
+    """Build a straight edge between two points (`Part.makeLine`)."""
+    return LineSegment(start, end).toShape()
+
+
+def makeCircle(radius, center=None, normal=None):
+    """Build a full circular edge (`Part.makeCircle`)."""
+    return Circle(center, normal, radius).toShape()
+
+
+def makeEllipse(center, majorRadius, minorRadius, normal=None):
+    """Build a full elliptical edge (`Part.makeEllipse`)."""
+    return Ellipse(center, majorRadius, minorRadius, normal).toShape()
 
 
 def _placed(request, pnt, dir, base, direction):

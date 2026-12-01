@@ -167,6 +167,11 @@ export interface PartFacade {
    */
   makeBSplinePoles(poles: unknown[], degree?: number, periodic?: boolean): unknown;
   /**
+   * Build an edge from an analytic curve description and park it.
+   * @returns {unknown} {shape}
+   */
+  makeEdge(curve: unknown): unknown;
+  /**
    * Build a vertex at a point and park it.
    * @returns {unknown} {shape}
    */
@@ -360,7 +365,7 @@ export interface PartFacade {
    * Mesh a shape and answer its display mesh.
    * @returns {unknown} {triangles, edges, points, positions, normals, facets}
    */
-  tessellate(shape: ShapeHandle, tolerance?: number): unknown;
+  tessellate(shape: ShapeHandle, tolerance?: number, angular?: number): unknown;
   /**
    * An edge's (first, last) or a face's (u0, u1, v0, v1) parameter range.
    * @returns {unknown} {range: [..]}

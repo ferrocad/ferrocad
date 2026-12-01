@@ -41,3 +41,19 @@ ValueError
 Shape True
 <Shape id=7>
 True True
+True True Part::GeomLineSegment <LineSegment object>
+10.0 [0.0, 0.0, 0.0] [10.0, 0.0, 0.0]
+[5.0, 0.0, 0.0] [1.0, 0.0, 0.0]
+True
+Part::GeomCircle True True
+12.566 [0.0, 0.0, 0.0] [0.0, 0.0, 1.0] 2.0
+Part::GeomArcOfCircle 6.283
+Part::GeomArcOfCircle [0.0, 3.142] 6.283
+Part::GeomEllipse True [-3.0, 3.0, -1.0, 1.0]
+Part::GeomArcOfEllipse Part::GeomArcOfEllipse
+Part::GeomBSplineCurve Part::GeomBSplineCurve [0.0, 0.0, 0.0] [10.0, 0.0, 0.0]
+2 Part::GeomBSplineCurve
+empty spline refused
+5.0 12.566
+[-4.0, 4.0]
+infinite line refused

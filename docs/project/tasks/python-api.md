@@ -260,8 +260,10 @@ Python surface only.
 | 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo, transactions, `FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | done (browser): identity cache, `ViewObject` forwarding, proxies/`recompute`, undo/redo and `Meta`/`settings`; `FileName` is process state, `save`/`open` stay the shell's | `python/FreeCAD/__init__.py` |
 | 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | browser `Document`/`DocumentObject`/`Part` done; desktop `Part` pending | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
 | 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` (all three shared modules) |
+| 13 | Geometry value classes over one `makeEdge` verb (`LineSegment`, `Circle`, `ArcOfCircle`, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`, plus `makeLine`/`makeCircle`/`makeEllipse`) | done | `ferrocad_part::edge`, `python/_part_shared.py` |
+| 14 | `Mesh` copy-on-write mutators, `Placement`, segments and the `(points, facets)` constructor | done | `ferrocad_mesh::doorway`, `python/_mesh_shared.py` |
 
-Items 3–6 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
+Items 3–6 and 13–14 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
 `isNull`, `surfaceType`, `surface`, `curveType`, `curve` and the `faces`/`edges`/
 `vertexes`/`solids`/`shells`/`wires`/`outerWire` lists. Item 5 has `cut`/`fuse`/
 `common`, `translate`/`rotate`, and `placement` read with `setPlacement` write. The

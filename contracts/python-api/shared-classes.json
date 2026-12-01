@@ -5,6 +5,80 @@
       "classes": [
         {
           "bases": [
+            "GeometryCurve"
+          ],
+          "members": [
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(circle, first, last)"
+            }
+          ],
+          "name": "ArcOfCircle"
+        },
+        {
+          "bases": [
+            "GeometryCurve"
+          ],
+          "members": [
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(ellipse, first, last)"
+            }
+          ],
+          "name": "ArcOfEllipse"
+        },
+        {
+          "bases": [
+            "GeometryCurve"
+          ],
+          "members": [
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "Degree",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(points=None)"
+            },
+            {
+              "decorators": [],
+              "name": "buildFromPoles",
+              "signature": "(poles, degree=3, periodic=False)"
+            },
+            {
+              "decorators": [],
+              "name": "interpolate",
+              "signature": "(points, periodic=False)"
+            },
+            {
+              "decorators": [],
+              "name": "isPeriodic",
+              "signature": "()"
+            }
+          ],
+          "name": "BSplineCurve"
+        },
+        {
+          "bases": [
+            "GeometryCurve"
+          ],
+          "members": [
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(center=None, normal=None, radius=1.0)"
+            }
+          ],
+          "name": "Circle"
+        },
+        {
+          "bases": [
             "Shape"
           ],
           "members": [
@@ -133,6 +207,19 @@
         },
         {
           "bases": [
+            "GeometryCurve"
+          ],
+          "members": [
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(center=None, majorRadius=1.0, minorRadius=1.0, normal=None)"
+            }
+          ],
+          "name": "Ellipse"
+        },
+        {
+          "bases": [
             "Shape"
           ],
           "members": [
@@ -143,6 +230,59 @@
             }
           ],
           "name": "Face"
+        },
+        {
+          "bases": [
+            "Curve"
+          ],
+          "members": [
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "TypeId",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(curve)"
+            },
+            {
+              "decorators": [],
+              "name": "isClosed",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "tangent",
+              "signature": "(parameter)"
+            },
+            {
+              "decorators": [],
+              "name": "toShape",
+              "signature": "(first=None, last=None)"
+            },
+            {
+              "decorators": [],
+              "name": "value",
+              "signature": "(parameter)"
+            }
+          ],
+          "name": "GeometryCurve"
+        },
+        {
+          "bases": [
+            "GeometryCurve"
+          ],
+          "members": [
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(start=None, end=None)"
+            }
+          ],
+          "name": "LineSegment"
         },
         {
           "bases": [],
@@ -187,6 +327,27 @@
                 "property"
               ],
               "name": "Faces",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "FirstParameter",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "LastParameter",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "Length",
               "signature": "()"
             },
             {
@@ -554,6 +715,10 @@
           "signature": "(length, width, height, pnt=None, dir=None, base=None, direction=None)"
         },
         {
+          "name": "makeCircle",
+          "signature": "(radius, center=None, normal=None)"
+        },
+        {
           "name": "makeCompound",
           "signature": "(shapes)"
         },
@@ -564,6 +729,14 @@
         {
           "name": "makeCylinder",
           "signature": "(radius, height, pnt=None, dir=None, angle=360, base=None, direction=None)"
+        },
+        {
+          "name": "makeEllipse",
+          "signature": "(center, majorRadius, minorRadius, normal=None)"
+        },
+        {
+          "name": "makeLine",
+          "signature": "(start, end)"
         },
         {
           "name": "makePolygon",

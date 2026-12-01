@@ -336,6 +336,15 @@ pub fn shape_and_cache_of_handle(
     })?
 }
 
+/// The placement the geometry verbs recorded beside a handle, or the identity.
+///
+/// A handle's geometry is already baked at this placement, so a host converting the
+/// handle back to a property stores the pair verbatim (as `shape_to_py` does for a
+/// document property). Absent means no verb placed it and the identity applies.
+pub fn placement_of_handle(id: u64) -> ferrocad_types::Placement {
+    geometry::placement_of(id)
+}
+
 /// Compose Part with a geometry backend and register its types. Idempotent; an
 /// application calls this once at startup with the kernel it wants.
 pub fn register(backend: Arc<dyn GeometryBackend>) {

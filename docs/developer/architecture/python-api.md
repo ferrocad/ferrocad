@@ -174,8 +174,13 @@ engine installs the same classes, and its bridge keeps only the typed hooks a cl
 cannot express. The browser's `Part` is now the shared class alone: `native_shapes.rs`
 keeps only the typed hooks (`Part.call`/`dispatch`, `_mesh_binary`, `_release`, `show`)
 and `install` fills the class and constructor names. The desktop's `ferrocad_part_py`
-still hands out its native `PyShape` until its typed-only methods (`ElementMap`,
-`exportBrep`, `Shape.mesh(binary=True)`) are verified against a shared handle.
+still hands out its native `PyShape`, but every shape entry point now accepts a shared
+handle: `Part.Shape(shared)` lifts it to a native wrapper, the free functions and
+shape lists resolve it, and `obj.Shape = shared` stores the handle's geometry (the
+property keeps the recorded placement and the display memo). `Shape.mesh(binary=True)`
+on the lifted shape is the handle's typed mesh, so the display path is unchanged
+(`shared_shape_input.rs`). The class stays native until the typed-only methods have a
+shared home and the native subclass hierarchy has a shared equivalent.
 
 ## 7. The guard
 

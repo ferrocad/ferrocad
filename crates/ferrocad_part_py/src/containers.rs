@@ -245,12 +245,8 @@ pub(crate) fn shapes_argument(value: &Bound<'_, PyAny>) -> PyResult<Vec<Shape>> 
         let compound = compound.borrow();
         return Ok(compound.children(compound.as_super()));
     }
-    if let Ok(shape) = value.downcast::<PartShape>() {
-        let inner = shape
-            .borrow()
-            .shape()
-            .ok_or_else(|| OCCError::new_err("a null shape cannot be compounded"))?;
-        return Ok(vec![inner]);
+    if crate::is_shape_object(value) {
+        return Ok(vec![crate::shape_argument(value)?]);
     }
     if value.downcast::<pyo3::types::PyString>().is_ok() {
         return Err(PyTypeError::new_err("expected a shape or a sequence of shapes"));

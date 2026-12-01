@@ -282,6 +282,16 @@ native constructors used to do it on the first call). The remaining class deleti
 browser's `Document`/`DocumentObject` and the desktop's `Part`, which waits on the
 typed-only methods the doorway does not carry.
 
+The desktop's **input bridge** is in: `ferrocad_part_py` now recognises a shared
+`Part._shared.Shape` handle everywhere it takes a `Part.Shape`. `Part.Shape(shared)` lifts
+it to the native class, the shape-taking free functions (`Part.show`, `Part.getFacets`,
+`Part.makeCompound`/`makeShell`/`makeSolid`, …) resolve the handle through
+`shape_argument`/`shape_sequence`/`shapes_argument`, and `obj.Shape = shared` stores the
+geometry instead of leaving the property unset. The lift shares the property's display
+memo, so `Shape.mesh(binary=True)` is byte-identical to `Part._mesh_binary(shared)`
+(`shared_shape_input.rs`). This is the half that lets the typed-only methods run on a
+shape the shared class produced.
+
 ### How far from one implementation
 
 Measured 2026-12-01.

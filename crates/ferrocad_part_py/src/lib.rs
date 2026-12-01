@@ -533,6 +533,23 @@ impl PartShape {
         Self::with_parts(Some(shape), lineage)
     }
 
+    /// Wrap the geometry a shared `Part._shared.Shape` handle parks.
+    ///
+    /// The shared class keeps a doorway handle (`{"$": "shape", "id": N}`), so a
+    /// native entry point that receives one resolves the id here and adopts the
+    /// property's placement and display memo. This is the input half of the migration:
+    /// native code keeps its typed `PartShape` while a shared shape crosses in.
+    fn from_shared_handle(id: u64) -> PyResult<Self> {
+        let (shape, cache) = ferrocad_part::shape_and_cache_of_handle(id)
+            .ok_or_else(|| curves::OCCError::new_err(format!(
+                "released or unknown shape handle {id}"
+            )))?;
+        let placement = ferrocad_part::placement_of_handle(id);
+        let mut wrapper = Self::with_parts_and_placement(Some(shape), placement, None);
+        wrapper.share_tessellations(cache);
+        Ok(wrapper)
+    }
+
     /// Replace the wrapped shape (a subclass rebuilds its base shape in place).
     ///
     /// The placement resets to identity and the lineage is cleared: the new
@@ -1004,6 +1021,9 @@ impl PartShape {
                 return Err(curves::OCCError::new_err("a null shape cannot be combined"));
             }
             return Ok(other.copy_handle());
+        }
+        if let Some(id) = shared_handle_id(value) {
+            return Self::from_shared_handle(id);
         }
         if value.downcast::<pyo3::types::PyString>().is_ok() {
             return Err(pyo3::exceptions::PyTypeError::new_err(
@@ -3763,21 +3783,47 @@ fn truthy(value: Option<&Bound<'_, PyAny>>) -> bool {
         .unwrap_or(false)
 }
 
-/// The shape wrapped by a Python `Part.Shape` (or one of its subclasses).
-pub(crate) fn shape_argument(value: &Bound<'_, PyAny>) -> PyResult<Shape> {
-    let shape = value.downcast::<PartShape>().map_err(|_| {
-        pyo3::exceptions::PyTypeError::new_err("expected a Part.Shape")
-    })?;
-    shape
-        .borrow()
-        .shape()
-        .ok_or_else(|| curves::OCCError::new_err("a null shape cannot be combined"))
+/// The id a shared `Part._shared.Shape` keeps (`{"$": "shape", "id": N}`).
+///
+/// The shared class is the one `Part` implementation on the browser; on the desktop it
+/// coexists with the native classes during the migration, and this is how a native entry
+/// point recognises it.
+pub(crate) fn shared_handle_id(value: &Bound<'_, PyAny>) -> Option<u64> {
+    let handle = value.getattr("_handle").ok()?;
+    let handle = handle.downcast_into::<PyDict>().ok()?;
+    let id = handle.get_item("id").ok()??;
+    id.extract::<u64>().ok()
 }
 
-/// The shapes in `value`: a single `Part.Shape` (or subclass) or an iterable of
-/// them, as upstream's `getPyShapes` accepts both.
+/// Whether `value` is a native `Part.Shape` (or subclass) or a shared shape handle.
+pub(crate) fn is_shape_object(value: &Bound<'_, PyAny>) -> bool {
+    value.downcast::<PartShape>().is_ok() || shared_handle_id(value).is_some()
+}
+
+/// The shape wrapped by a Python `Part.Shape` — native or shared.
+///
+/// A native class answers its own geometry; a shared `Part._shared.Shape` answers the
+/// parked handle's. Both are the same `ferrocad_geom::Shape`, so every native function
+/// that takes a shape accepts either.
+pub(crate) fn shape_argument(value: &Bound<'_, PyAny>) -> PyResult<Shape> {
+    if let Ok(shape) = value.downcast::<PartShape>() {
+        return shape
+            .borrow()
+            .shape()
+            .ok_or_else(|| curves::OCCError::new_err("a null shape cannot be combined"));
+    }
+    if let Some(id) = shared_handle_id(value) {
+        return ferrocad_part::shape_of_handle(id).ok_or_else(|| {
+            curves::OCCError::new_err("a null shape cannot be combined")
+        });
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err("expected a Part.Shape"))
+}
+
+/// The shapes in `value`: a single `Part.Shape` (or subclass, native or shared) or an
+/// iterable of them, as upstream's `getPyShapes` accepts both.
 fn shape_sequence(value: &Bound<'_, PyAny>) -> PyResult<Vec<Shape>> {
-    if value.downcast::<PartShape>().is_ok() {
+    if is_shape_object(value) {
         return Ok(vec![shape_argument(value)?]);
     }
     let mut shapes = Vec::new();
@@ -4690,17 +4736,30 @@ fn shape_list_to_py(py: Python<'_>, data: &dyn ExtensionData) -> Option<PyObject
 /// result, so assigning `obj.Shape = boolean_result` does not silently discard the
 /// map (and a legacy/primitive shape still stores none).
 fn shape_to_extension(value: &Bound<'_, PyAny>) -> Option<ExtensionValue> {
-    let shape = value.downcast::<PartShape>().ok()?;
-    let shape = shape.borrow();
-    let placement = shape.placement();
-    let property = match shape.shape() {
-        Some(inner) => match shape.lineage() {
-            Some(lineage) => ShapeProperty::with_lineage_and_placement(inner, placement, lineage),
-            None => ShapeProperty::with_placement(inner, placement),
-        },
-        None => ShapeProperty::empty(),
-    };
-    Some(ExtensionValue::new(Box::new(property)))
+    if let Ok(shape) = value.downcast::<PartShape>() {
+        let shape = shape.borrow();
+        let placement = shape.placement();
+        let property = match shape.shape() {
+            Some(inner) => match shape.lineage() {
+                Some(lineage) => {
+                    ShapeProperty::with_lineage_and_placement(inner, placement, lineage)
+                }
+                None => ShapeProperty::with_placement(inner, placement),
+            },
+            None => ShapeProperty::empty(),
+        };
+        return Some(ExtensionValue::new(Box::new(property)));
+    }
+    // A shared handle stores the geometry it already baked, plus the placement the verbs
+    // recorded beside it and the same display memo: `obj.Shape = shared_shape` keeps the
+    // handle's geometry rather than degrading to `None` (which would silently leave the
+    // property unset).
+    let id = shared_handle_id(value)?;
+    let (inner, cache) = ferrocad_part::shape_and_cache_of_handle(id)?;
+    let placement = ferrocad_part::placement_of_handle(id);
+    Some(ExtensionValue::new(Box::new(
+        ShapeProperty::with_placement_and_memo(inner, placement, cache),
+    )))
 }
 
 /// A list of `Part.Shape` → `Part::PropertyTopoShapeList`.
@@ -4709,10 +4768,12 @@ fn shape_to_extension(value: &Bound<'_, PyAny>) -> Option<ExtensionValue> {
 /// holding a null `Part.Shape()`: the seam has no null shape, so such an entry
 /// cannot be stored (assigning it fails rather than dropping or reordering it).
 fn shape_list_to_extension(value: &Bound<'_, PyAny>) -> Option<ExtensionValue> {
-    let items = value.extract::<Vec<PyRef<'_, PartShape>>>().ok()?;
-    let mut shapes = Vec::with_capacity(items.len());
+    // Iterate rather than extract a `Vec<PartShape>` so a shared handle in the list is
+    // accepted too; `shape_argument` refuses a null shape for either class.
+    let items = value.try_iter().ok()?;
+    let mut shapes = Vec::new();
     for item in items {
-        shapes.push(item.shape()?);
+        shapes.push(shape_argument(&item.ok()?).ok()?);
     }
     Some(ExtensionValue::new(Box::new(ShapeListProperty::new(shapes))))
 }

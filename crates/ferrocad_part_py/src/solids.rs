@@ -48,7 +48,7 @@ fn shape_list(value: &Bound<'_, PyAny>) -> PyResult<Vec<Shape>> {
         let compound = compound.borrow();
         return Ok(compound.children(compound.as_super()));
     }
-    if value.downcast::<PartShape>().is_ok() {
+    if crate::is_shape_object(value) {
         return Ok(vec![shape_argument(value)?]);
     }
     if value.downcast::<pyo3::types::PyString>().is_ok() {
@@ -3377,7 +3377,7 @@ fn sketch_get_construction(object: &Bound<'_, PyAny>, index: usize) -> PyResult<
 /// The geometry edges named by one `addGeometry` argument: one geometry object,
 /// a `Part.Shape`, or a sequence of either.
 fn sketch_geometry_edges(value: &Bound<'_, PyAny>) -> PyResult<Vec<Shape>> {
-    if value.downcast::<PartShape>().is_ok() {
+    if crate::is_shape_object(value) {
         return Ok(vec![shape_argument(value)?]);
     }
     if value.downcast::<pyo3::types::PyString>().is_ok() {

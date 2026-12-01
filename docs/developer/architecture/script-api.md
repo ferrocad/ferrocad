@@ -16,7 +16,7 @@ Four runtimes cross the same boundary, and each one has its own way of crossing 
 | --- | --- | --- | --- |
 | CPython | `ferrocad_py` | `Bound<'_, PyAny>` | `ferrocad.call` / `dispatch`, plus hand-written `Document`/`DocumentObject` |
 | RustPython | `ferrocad_shell_pywasm` | `PyObjectRef` | the same doorways, plus its own hand-written classes |
-| Browser JS | `ferrocad_shell_js`, `ferrocad_shell_web` | `JsValue` | `ferrocad.call(json) -> json` only |
+| Browser JS | `ferrocad_shell_js`, `ferrocad_shell_web` | `JsValue` | `ferrocad.call(json)` and `ferrocad.dispatch(value)` |
 | Wasm addon | `ferrocad_shell_wasm` | JSON bytes | `DocumentApi`, wrapped read-only |
 
 The duplication is therefore three-axis, not one:
@@ -24,7 +24,8 @@ The duplication is therefore three-axis, not one:
 - **classes** — `Document`, `DocumentObject` and `Part.Shape` are written once per
   interpreter in Rust (`native.rs`, `native_shapes.rs`, `ferrocad_part_py`);
 - **plumbing** — Python had `json.dumps`/`json.loads` on every call until
-  `ferrocad.dispatch`; JS still does, and `mods/Explode.js` parses placement *text*;
+  `ferrocad.dispatch`; JS kept the string form as its only path until step B, and the
+  shipped addons now prefer `dispatch` where the page installs it;
 - **policy** — the read-only rule lives in `is_write`, which knows only the document
   verbs, so `Part.call` has no equivalent.
 
@@ -37,11 +38,12 @@ generation from one schema.
 
 ```text
 Layer 4  Language facades
-         python/FreeCAD + python/Part      shared source, both Pythons
-         js/ferrocad                       generated from the schema (plan)
+         python/FreeCAD                    shared source, both Pythons (exists)
+         python/Part                       shared source, to come (python-api.md item 8)
+         js/ferrocad                       generated from the schema (exists, 4.4)
 Layer 3  Runtime bridges (per engine)
          ferrocad_py | shell_pywasm | shell_js | shell_wasm
-         one job: interpreter value  <->  ApiValue, plus the measured typed hooks
+         one job: interpreter value  <->  the protocol value, plus the typed hooks
 Layer 2  The doorway (one crate: ferrocad_doc_api, later ferrocad_api)
          document verbs, handle table, namespace router, schema, coercion policy
 Layer 1  Domain
@@ -71,7 +73,7 @@ Two invariants make the layers hold:
   optional `document` selector; `call` (text) and `dispatch`/`handle` (values) share one
   implementation; `payload` is the protocol's response shape. It also *routes*: a module
   registers a namespace (`ferrocad_part` registers `"part"`) and a request's `namespace`
-  selects it (< 4.2).
+  selects it (§4.2).
 - **`ferrocad_part::geometry`** — the geometry doorway: `makeBox`, `makeCylinder`,
   `volume`, `boundBox`, `tessellate`, `release`, reached as `Part.call` from both
   Python bindings. A handle is `{"$": "shape", "id": N}`, and `ops` accepts it as a
@@ -79,7 +81,7 @@ Two invariants make the layers hold:
 - **Python** — `FreeCAD._shared` (Document/DocumentObject over the doorway) and two
   cross-engine contracts (`object_api.py`, `part_api.py`) run on both interpreters.
 - **JS** — `ferrocad.call(json)` and `ferrocad.dispatch(value)`; the page installs both,
-  and the shipped addons use `dispatch` when it is there (< 4.3).
+  and the shipped addons use `dispatch` when it is there (§4.3).
 - **Wasm** — `ferrocad_shell_wasm::read_only` wraps a `DocumentApi`; the refusal list is
   `is_write`.
 

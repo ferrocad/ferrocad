@@ -143,7 +143,7 @@ here.
 - [developer/architecture/python-bindings.md](developer/architecture/python-bindings.md) — the PyO3 binding design.
 - [developer/architecture/python-api.md](developer/architecture/python-api.md) — one Python API, two interpreters: what is inherently per-engine, the shared `ferrocad_doc_api::ops`, and the plan to move the native classes into shared Python over a geometry doorway.
 - [developer/architecture/releasing.md](developer/architecture/releasing.md) — how a release is cut: crates.io, the tag and the artifacts.
-- [developer/architecture/script-api.md](developer/architecture/script-api.md) — one doorway for four runtimes: the handle table, the namespace router, the JS value path, the schema and the order to build them in.
+- [developer/architecture/script-api.md](developer/architecture/script-api.md) — one doorway for four runtimes (all four steps landed): the handle table, the namespace router, the JS value path, and the schema/generation. The cross-runtime companion to `python-api.md`.
 - [developer/architecture/repackaging.md](developer/architecture/repackaging.md) — the one-shell/many-editions repackaging strategy.
 - [developer/architecture/transactions.md](developer/architecture/transactions.md) — transactions and undo: which writes are recorded, why a type's derived mirror must be, and how `Label` fits.
 

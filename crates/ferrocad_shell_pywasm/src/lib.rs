@@ -192,6 +192,14 @@ const CATALOG: &str = ferrocad_python_payload::CATALOG;
 /// honest on both engines.
 const PART_SHARED: &str = ferrocad_python_payload::PART_SHARED;
 
+/// The **shared** `Mesh` / `MeshPart` classes over the mesh doorway
+/// (`python/_mesh_shared.py`).
+///
+/// Installed as `Mesh._shared` in [`NAMESPACE`], so both the desktop and the browser
+/// run the one implementation; `MeshPart.meshFromShape` tessellates a Python shape and
+/// welds it through the doorway, so this crate names neither `Part` nor the kernel.
+const MESH_SHARED: &str = ferrocad_python_payload::MESH_SHARED;
+
 /// The `FreeCAD` surface over the bridge, and the modules `wasm32-unknown-unknown`
 /// cannot import (see `bootstrap.py`).
 const BOOTSTRAP: &str = include_str!("bootstrap.py");
@@ -275,6 +283,18 @@ except ImportError:
     sys.modules['_part_shared'] = _part_shared
 sys.modules['Part._shared'] = _part_shared
 _part_shared.install(_part)
+# The one `Mesh`/`MeshPart` set over the mesh doorway. Same convention as `Part._shared`:
+# the desktop imports this file from `python/`; the browser compiles the embedded copy.
+try:
+    import _mesh_shared as _mesh_shared
+except ImportError:
+    import types as _types
+    _mesh_shared = _types.ModuleType('_mesh_shared')
+    _mesh_shared.__dict__['__file__'] = 'python/_mesh_shared.py'
+    exec(compile(MESH_SHARED_SOURCE, 'python/_mesh_shared.py', 'exec'), _mesh_shared.__dict__)
+    sys.modules['_mesh_shared'] = _mesh_shared
+sys.modules['Mesh._shared'] = _mesh_shared
+_mesh_shared.install(_mesh)
 ";
 
 /// Registers `pivy` / `pivy.coin`, the modules a Coin workbench imports.
@@ -741,7 +761,10 @@ impl RustPythonRuntime {
                     ],
                 )?;
                 run_source(vm, "<pivy>", PIVY, &[])?;
-                run_source(vm, "<namespace>", NAMESPACE, &[("PART_SHARED_SOURCE", PART_SHARED)])
+                run_source(vm, "<namespace>", NAMESPACE, &[
+                    ("PART_SHARED_SOURCE", PART_SHARED),
+                    ("MESH_SHARED_SOURCE", MESH_SHARED),
+                ])
             })();
             boot
         })?;

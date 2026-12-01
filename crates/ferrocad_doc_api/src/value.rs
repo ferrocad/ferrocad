@@ -138,29 +138,6 @@ fn tagged_to_property(
                 },
             }))
         }
-        Some("shape") => {
-            let id = map
-                .get("id")
-                .and_then(Value::as_u64)
-                .ok_or_else(|| "a shape handle needs an id".to_string())?;
-            let registered =
-                handles::get(id).ok_or_else(|| format!("no shape handle {id}"))?;
-            match current {
-                Property::Extension(existing) => {
-                    // A handle is typed: a shape is not a shape-list, and a mesh is not a
-                    // shape. Compare the payload types, not the ids.
-                    if existing.type_name() != registered.type_name() {
-                        return Err(format!(
-                            "handle {id} holds {}, but this property holds {}",
-                            registered.type_name(),
-                            existing.type_name()
-                        ));
-                    }
-                    Ok(Property::Extension(registered))
-                }
-                other => Err(format!("{} does not hold a shape", other.type_name())),
-            }
-        }
         Some("object") => {
             let name = map
                 .get("name")
@@ -177,8 +154,50 @@ fn tagged_to_property(
                 _ => Property::LinkSub(name, subs),
             })
         }
-        other => Err(format!("unknown value tag {other:?}")),
+        Some(tag) => handle_to_property(current, tag, map),
+        None => Err("a value object needs a `$` tag".to_string()),
     }
+}
+
+/// A typed handle: the property's extension declares its wire tag.
+///
+/// Two checks, both required: the envelope's `$` tag must be the tag the stored
+/// extension declares, and the parked value's `type_name` must match the property's.
+/// So a mesh handle on a `Part::PropertyPartShape` (or a shape handle on a Mesh
+/// property) is a clear error, not a silent type change.
+fn handle_to_property(
+    current: &Property,
+    tag: &str,
+    map: &serde_json::Map<String, Value>,
+) -> Result<Property, String> {
+    let Property::Extension(existing) = current else {
+        return Err(format!(
+            "{} does not hold a {tag} handle",
+            current.type_name()
+        ));
+    };
+    let id = map
+        .get("id")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("a {tag} handle needs an id"))?;
+    if existing.data().tag() != Some(tag) {
+        return Err(format!(
+            "handle {id} is tagged {tag:?}, but this property holds {:?}",
+            existing
+                .data()
+                .tag()
+                .unwrap_or("an extension with no handle tag")
+        ));
+    }
+    let registered = handles::get(id).ok_or_else(|| format!("no {tag} handle {id}"))?;
+    if existing.type_name() != registered.type_name() {
+        return Err(format!(
+            "handle {id} holds {}, but this property holds {}",
+            registered.type_name(),
+            existing.type_name()
+        ));
+    }
+    Ok(Property::Extension(registered))
 }
 
 fn numbers(items: &[Value]) -> Result<Vec<f64>, String> {
@@ -371,7 +390,7 @@ pub fn property_to_value(value: &Property) -> Value {
         // reading it back answers the same id; a shape the kernel built is a new
         // identity and answers `null`.
         Property::Extension(value) => match handles::id_of(value) {
-            Some(id) => shape_handle(id, value.data().shape_type()),
+            Some(id) => handle_value(id, value.data().tag(), value.data().meta()),
             None => Value::Null,
         },
         other => json!(present::format(other)),
@@ -391,25 +410,29 @@ pub fn property_to_value(value: &Property) -> Value {
 pub fn property_to_handle_value(property: &Property) -> Value {
     match property {
         Property::Extension(value) => {
-            let kind = value.data().shape_type();
             let id = handles::insert(value.clone());
-            shape_handle(id, kind)
+            handle_value(id, value.data().tag(), value.data().meta())
         }
         other => property_to_value(other),
     }
 }
 
-/// A shape handle value, carrying the topological kind when the extension knows it.
+/// A handle value, tagged by the extension and carrying its metadata.
 ///
-/// `shapeType` lets a facade choose `Part.Face`/`Part.Wire`/… from the handle itself,
-/// so wrapping a sub-shape costs no extra doorway call. An extension that is not a
-/// shape (or a host with no kernel) omits it and the facade falls back to `Shape`.
-fn shape_handle(id: u64, shape_type: Option<&str>) -> Value {
-    use serde_json::json;
-    match shape_type {
-        Some(kind) => json!({ "$": "shape", "id": id, "shapeType": kind }),
-        None => json!({ "$": "shape", "id": id }),
+/// A Part shape is `{"$": "shape", "id": N, "shapeType": "Solid"}`; a Mesh is
+/// `{"$": "mesh", "id": N}`. An extension with no tag cannot be named as a handle
+/// and reads as `null` (the same answer a kernel-built value gives).
+fn handle_value(id: u64, tag: Option<&str>, meta: Vec<(&'static str, String)>) -> Value {
+    let Some(tag) = tag else {
+        return Value::Null;
+    };
+    let mut object = serde_json::Map::new();
+    object.insert("$".to_string(), Value::String(tag.to_string()));
+    object.insert("id".to_string(), Value::from(id));
+    for (key, value) in meta {
+        object.insert(key.to_string(), Value::String(value));
     }
+    Value::Object(object)
 }
 
 #[cfg(test)]
@@ -440,6 +463,9 @@ mod tests {
         fn type_name(&self) -> &str {
             "Test::PropertyShape"
         }
+        fn tag(&self) -> Option<&'static str> {
+            Some("shape")
+        }
         fn clone_box(&self) -> Box<dyn ExtensionData> {
             Box::new(self.clone())
         }
@@ -467,6 +493,9 @@ mod tests {
     impl ExtensionData for Mesh {
         fn type_name(&self) -> &str {
             "Test::PropertyMesh"
+        }
+        fn tag(&self) -> Option<&'static str> {
+            Some("mesh")
         }
         fn clone_box(&self) -> Box<dyn ExtensionData> {
             Box::new(self.clone())
@@ -576,13 +605,71 @@ mod tests {
         let wrong = value_to_property(&mesh, &json!({ "$": "shape", "id": id }))
             .expect_err("a mesh property does not take a shape");
         assert!(
-            wrong.contains("Test::PropertyMesh") && wrong.contains("Test::PropertyShape"),
+            wrong.contains("shape") && wrong.contains("mesh"),
             "{wrong}"
         );
 
         let number = value_to_property(&Property::Float(1.0), &json!({ "$": "shape", "id": id }))
             .expect_err("a float property does not take a shape");
         assert!(number.contains("does not hold a shape"), "{number}");
+        handles::clear();
+    }
+
+    #[test]
+    fn a_mesh_handle_is_tagged_and_assigned() {
+        let _guard = serial();
+        handles::clear();
+        let id = handles::insert(ExtensionValue::new(Box::new(Mesh)));
+        let property = Property::Extension(ExtensionValue::new(Box::new(Mesh)));
+
+        let assigned = value_to_property(&property, &json!({ "$": "mesh", "id": id }))
+            .expect("the mesh handle is assigned");
+        assert_eq!(
+            property_to_value(&assigned),
+            json!({ "$": "mesh", "id": id }),
+            "a mesh property answers a mesh handle, not a shape one"
+        );
+        handles::clear();
+    }
+
+    #[test]
+    fn a_handle_type_must_match_under_the_same_tag() {
+        let _guard = serial();
+        handles::clear();
+
+        #[derive(Clone, Debug)]
+        struct Other;
+        impl ExtensionData for Other {
+            fn type_name(&self) -> &str {
+                "Test::OtherShape"
+            }
+            fn tag(&self) -> Option<&'static str> {
+                Some("shape")
+            }
+            fn clone_box(&self) -> Box<dyn ExtensionData> {
+                Box::new(self.clone())
+            }
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+            fn eq(&self, other: &dyn ExtensionData) -> bool {
+                other.as_any().downcast_ref::<Other>().is_some()
+            }
+            fn save(&self) -> Vec<u8> {
+                Vec::new()
+            }
+            fn debug(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "Other")
+            }
+        }
+
+        let id = handles::insert(ExtensionValue::new(Box::new(Other)));
+        let wrong = value_to_property(&extension(Handle(0)), &json!({ "$": "shape", "id": id }))
+            .expect_err("the same tag with a different type is refused");
+        assert!(
+            wrong.contains("Test::OtherShape") && wrong.contains("Test::PropertyShape"),
+            "{wrong}"
+        );
         handles::clear();
     }
 

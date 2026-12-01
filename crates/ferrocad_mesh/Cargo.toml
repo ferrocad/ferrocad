@@ -24,6 +24,7 @@ name = "ferrocad_mesh"
 [dependencies]
 ferrocad_core.workspace = true
 ferrocad_types.workspace = true
-
-[dev-dependencies]
+# The script doorway and its handle table. Core + protocol + serde_json only: no
+# kernel, no `ferrocad_part`. The edge points this way on purpose.
+ferrocad_doc_api.workspace = true
 serde_json.workspace = true

@@ -1,0 +1,215 @@
+{
+  "namespace": "mesh",
+  "schema": 1,
+  "summary": "Triangle meshes over mesh handles; parks results in the handle table.",
+  "verbs": [
+    {
+      "args": [],
+      "name": "empty",
+      "result": "`{\"mesh\": handle}`",
+      "summary": "An empty mesh.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "points",
+          "required": true,
+          "summary": "point coordinates, three numbers each"
+        },
+        {
+          "default": null,
+          "kind": "array",
+          "name": "facets",
+          "required": true,
+          "summary": "facet index triples into `points`"
+        }
+      ],
+      "name": "fromFacets",
+      "result": "`{\"mesh\": handle}`",
+      "summary": "A mesh from points and facets; corners are not welded.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "points",
+          "required": true,
+          "summary": "point coordinates, three numbers each"
+        },
+        {
+          "default": null,
+          "kind": "array",
+          "name": "facets",
+          "required": true,
+          "summary": "facet index triples into `points`"
+        }
+      ],
+      "name": "fromTessellation",
+      "result": "`{\"mesh\": handle}`",
+      "summary": "A mesh from a tessellation, welding shared corners by coordinate.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "parts",
+          "required": true,
+          "summary": "`{\"points\": …, \"facets\": …}` per part"
+        },
+        {
+          "default": "1e-7",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "welding tolerance"
+        }
+      ],
+      "name": "fromSegmentedTessellation",
+      "result": "`{\"mesh\": handle}`",
+      "summary": "Per-part tessellations welded together, one facet group per part.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "points",
+      "result": "`{\"points\": [[x, y, z], …]}`",
+      "summary": "The mesh points.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "facets",
+      "result": "`{\"facets\": [[a, b, c], …]}`",
+      "summary": "The facet index triples.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "area",
+      "result": "`{\"area\": number}`",
+      "summary": "The surface area.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "volume",
+      "result": "`{\"volume\": number}`",
+      "summary": "The enclosed volume (zero for an open mesh).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "boundBox",
+      "result": "`{\"boundBox\": {\"min\": […], \"max\": […]}}`",
+      "summary": "The axis-aligned bounds.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "countPoints",
+      "result": "`{\"count\": number}`",
+      "summary": "The number of points.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "countFacets",
+      "result": "`{\"count\": number}`",
+      "summary": "The number of facets.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "isSolid",
+      "result": "`{\"solid\": boolean}`",
+      "summary": "Whether the mesh is closed and consistently oriented.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "isValid",
+      "result": "`{\"valid\": boolean}`",
+      "summary": "Whether the mesh passes the kernel's validity check.",
+      "writes": false
+    }
+  ]
+}

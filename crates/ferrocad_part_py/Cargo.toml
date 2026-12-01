@@ -53,6 +53,9 @@ ferrocad_mesh_py = { path = "../ferrocad_mesh_py" }
 # The Q4 Draft tools drive `FreeCADGui.Snapper` over `ferrocad.stage`, so the
 # in-process run of `tests/test_draft_tools.py` installs that module too.
 ferrocad_stage_py.workspace = true
+# The handle registry lives in the doorway (`Stage A` moved it out of core); this test
+# reads it to prove a typed read mints and a wrapper releases.
+ferrocad_doc_api.workspace = true
 serde_json.workspace = true
 
 [features]

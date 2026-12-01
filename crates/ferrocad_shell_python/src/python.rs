@@ -244,6 +244,31 @@ pub fn bootstrap() -> Result<Bootstrap, String> {
             Err(error) => return Err(error.to_string()),
         }
 
+        // The one `Mesh`/`MeshPart` set over the mesh doorway (`python/_mesh_shared.py`).
+        // The desktop's `Mesh.Mesh` and `MeshPart.meshFromShape` are still the native
+        // ones, so `install` fills only the missing names; the shared class is what a
+        // handle read produces and what the browser runs. A composition without the Mesh
+        // workbench has no `Mesh`, which is the only case that skips.
+        match py.import("Mesh") {
+            Ok(mesh) => {
+                let shared = py.import("_mesh_shared").map_err(|error| {
+                    format!("Mesh is built in but `_mesh_shared` did not import: {error}")
+                })?;
+                shared
+                    .getattr("install")
+                    .and_then(|install| install.call1((&mesh,)))
+                    .map_err(|e| e.to_string())?;
+                sys.getattr("modules")
+                    .and_then(|modules| {
+                        modules.call_method1("__setitem__", ("Mesh._shared", &shared))
+                    })
+                    .map_err(|e| e.to_string())?;
+            }
+            Err(error)
+                if error.is_instance_of::<pyo3::exceptions::PyModuleNotFoundError>(py) => {}
+            Err(error) => return Err(error.to_string()),
+        }
+
         // Bring the scene layer (`pivy.coin`) up before any script imports it — the
         // analogue of `SoFCDB::init()` at GUI startup.
         ferrocad_inventor_py::install(py).map_err(|e| e.to_string())?;

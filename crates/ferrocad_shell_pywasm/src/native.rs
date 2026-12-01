@@ -32,9 +32,7 @@
 //! **Document observers** are stored, not pumped: this half has no document-event loop,
 //! and the shell delivers document events to `FerroCADGui` instead.
 
-pub(crate) use ferrocad::{
-    bound_box_py, module_def, object_named_py, vector_of, vector_py,
-};
+pub(crate) use ferrocad::{json_to_py, module_def, object_named_py, vector_of};
 
 /// The fetched mod files this host can serve, keyed by the path a mod computes.
 ///
@@ -1627,6 +1625,11 @@ mod ferrocad {
                         Err(_) => vm.ctx.none(),
                     }
                 }
+                // A typed handle (`{"$": "shape"|"mesh", "id": N}`): the shared
+                // installer registered its wrapper class for the tag, so the script gets
+                // that class rather than a raw dict.
+                Some(_) if map.contains_key("id") => crate::native_shapes::wrap_handle(map, vm)
+                    .unwrap_or_else(|| json_object_to_dict(map, vm, typed)),
                 // A protocol envelope or a plain request: a dict, as JSON says.
                 _ => json_object_to_dict(map, vm, typed),
             },
@@ -1812,6 +1815,12 @@ mod ferrocad {
         if let Some(object) = value.downcast_ref::<PyDocumentObject>() {
             return json!({ "$": "object", "name": object.row.name });
         }
+        // A shared wrapper (`Part.Shape`, `Mesh.Mesh`) carries the protocol handle in
+        // `_handle`; a property write must send that handle, not its text form. This is
+        // generic: the tag in the handle says what it is.
+        if let Some(handle) = shared_handle_json(value, vm) {
+            return handle;
+        }
         // A dict before a sequence: iterating a dict yields its keys, which would turn a
         // request object into a list of strings.
         if let Some(dict) = value.downcast_ref::<PyDict>() {
@@ -1849,17 +1858,19 @@ mod ferrocad {
         )
     }
 
-    /// An `App.BoundBox` from a min/max pair (a `Part.Shape`'s bounds).
-    pub(crate) fn bound_box_py(min: Vector3, max: Vector3, vm: &VirtualMachine) -> PyObjectRef {
-        PyBoundBox {
-            inner: RefCell::new(Box3 {
-                min: [min.x, min.y, min.z],
-                max: [max.x, max.y, max.z],
-                valid: true,
-            }),
+    /// A shared wrapper's `_handle` (`{"$": tag, "id": N}`) as JSON.
+    fn shared_handle_json(
+        value: &PyObjectRef,
+        vm: &VirtualMachine,
+    ) -> Option<serde_json::Value> {
+        let handle = value.get_attr("_handle", vm).ok()?;
+        let dict = handle.downcast_ref::<PyDict>()?;
+        let mut object = serde_json::Map::new();
+        for (key, item) in dict {
+            let key = key.try_to_value::<String>(vm).ok()?;
+            object.insert(key, py_to_json(&item, vm));
         }
-        .into_ref(&vm.ctx)
-        .into()
+        Some(serde_json::Value::Object(object))
     }
 
     /// A document object by name, from the fresh payload.

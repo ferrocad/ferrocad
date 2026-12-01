@@ -93,6 +93,10 @@ impl ExtensionData for MeshProperty {
         TYPE_NAME
     }
 
+    fn tag(&self) -> Option<&'static str> {
+        Some("mesh")
+    }
+
     fn clone_box(&self) -> Box<dyn ExtensionData> {
         Box::new(self.clone())
     }

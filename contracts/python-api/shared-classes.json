@@ -394,7 +394,7 @@
         {
           "decorators": [],
           "name": "tessellate",
-          "signature": "(tolerance=0.5)"
+          "signature": "(tolerance=0.5, angular=None)"
         },
         {
           "decorators": [],

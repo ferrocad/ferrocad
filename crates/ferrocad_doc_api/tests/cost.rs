@@ -16,7 +16,7 @@
 
 use std::time::Instant;
 
-use ferrocad_doc_api::{DocApi, ops, payload};
+use ferrocad_doc_api::{DocApi, ops, payload, value};
 use serde_json::{Value, json};
 
 fn per_op(label: &str, n: u32, mut f: impl FnMut()) {
@@ -40,7 +40,7 @@ fn what_a_document_call_costs() {
     for name in ["F", "G"] {
         ops::declare_property(&mut document, "W", "App::PropertyFloat", name, "Base", "", 0)
             .expect("declare");
-        ops::set_property_value(&mut document, "W", name, &json!(1.0)).expect("set");
+        value::set_property_value(&mut document, "W", name, &json!(1.0)).expect("set");
     }
     let object = document.object(id).expect("the object");
     println!(

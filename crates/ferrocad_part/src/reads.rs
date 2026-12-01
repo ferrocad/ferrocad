@@ -100,6 +100,7 @@ verb_group! {
     args: [
         SHAPE,
         arg("tolerance", Kind::Number, false, None, "the linear deflection"),
+        arg("angular", Kind::Number, false, None, "the angular deflection, in radians"),
     ],
     result: "{triangles, edges, points, positions, normals, facets}",
     handler: crate::geometry::tessellate,

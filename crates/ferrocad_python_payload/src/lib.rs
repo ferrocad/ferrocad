@@ -26,6 +26,13 @@ pub const CATALOG: &str = include_str!("../payload/ferrocad_shell/catalog.json")
 /// set instead of the native `Part.Shape` the binding ships.
 pub const PART_SHARED: &str = include_str!("../payload/_part_shared.py");
 
+/// The **shared** `Mesh` / `MeshPart` classes over the mesh doorway (`python/_mesh_shared.py`).
+///
+/// Installed as `Mesh._shared` by both interpreters; `MeshPart.meshFromShape` tessellates
+/// a Python shape and welds it through the doorway, so the module names neither `Part`
+/// nor the kernel.
+pub const MESH_SHARED: &str = include_str!("../payload/_mesh_shared.py");
+
 /// The **shared** `FreeCAD` package: documents, parameters, units and Base values.
 pub const FREECAD_INIT: &str = include_str!("../payload/FreeCAD/__init__.py");
 pub const FREECAD_BASE: &str = include_str!("../payload/FreeCAD/Base.py");

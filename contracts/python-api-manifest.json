@@ -8,6 +8,10 @@
     {
       "name": "part",
       "schema": "script-api/part.json"
+    },
+    {
+      "name": "mesh",
+      "schema": "script-api/mesh.json"
     }
   ],
   "schema": 1,

@@ -63,15 +63,22 @@ impl FcstdKind {
 pub trait ExtensionData: Send {
     /// The registered type name, e.g. `"Part::PropertyPartShape"`.
     fn type_name(&self) -> &str;
-    /// The topological kind of the geometry this value holds, when it is a shape:
-    /// `"Solid"`, `"Face"`, `"Wire"`, …
+    /// The wire tag a handle for this value uses: `"shape"`, `"mesh"`, …
     ///
-    /// Core never names a kernel; the owning module answers by asking its backend. The
-    /// doorway puts it in a shape handle (`{"$": "shape", "id": N, "shapeType": …`)
-    /// so a language facade picks `Part.Face`/`Part.Wire` from the handle alone, with
-    /// no second round trip per sub-shape. The default reports `None` (not a shape).
-    fn shape_type(&self) -> Option<&'static str> {
+    /// The doorway carries an opaque value as `{"$": tag, "id": N, …}`. Core never
+    /// names a kernel or a workbench; the owning module answers. `None` means the value
+    /// is not handed to a script as a handle.
+    fn tag(&self) -> Option<&'static str> {
         None
+    }
+
+    /// Metadata that travels beside a handle id in the JSON envelope.
+    ///
+    /// A Part shape reports `("shapeType", "Solid")` so a facade chooses
+    /// `Part.Face`/`Part.Wire` from the handle alone; a Mesh has none. Transport-neutral
+    /// by design: core does not depend on `serde_json` for this.
+    fn meta(&self) -> Vec<(&'static str, String)> {
+        Vec::new()
     }
     /// A deep clone (the enum's `Clone` cannot be derived through a trait object).
     fn clone_box(&self) -> Box<dyn ExtensionData>;

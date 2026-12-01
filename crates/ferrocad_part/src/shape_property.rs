@@ -408,9 +408,18 @@ impl ExtensionData for ShapeProperty {
         TYPE_NAME
     }
 
-    fn shape_type(&self) -> Option<&'static str> {
-        let shape = self.shape.as_ref()?;
-        crate::registered_backend()?.shape_type(shape)
+    fn tag(&self) -> Option<&'static str> {
+        Some("shape")
+    }
+
+    fn meta(&self) -> Vec<(&'static str, String)> {
+        let Some(shape) = self.shape.as_ref() else {
+            return Vec::new();
+        };
+        match crate::registered_backend().and_then(|backend| backend.shape_type(shape)) {
+            Some(kind) => vec![("shapeType", kind.to_string())],
+            None => Vec::new(),
+        }
     }
 
     fn clone_box(&self) -> Box<dyn ExtensionData> {

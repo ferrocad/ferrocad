@@ -1,0 +1,12 @@
+0 0 True False
+8 12 2200.0 6000.0
+True True
+8 12 6000.0
+[0.0, 10.0, 0.0, 20.0, 0.0, 30.0]
+0 0
+8 12 2200.0 6000.0 True
+8 12 6000.0
+12 True
+refused a mesh as a shape
+refused a shape as a mesh
+12 True

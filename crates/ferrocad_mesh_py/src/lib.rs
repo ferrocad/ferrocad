@@ -672,6 +672,27 @@ fn mesh_to_extension(value: &Bound<'_, PyAny>) -> Option<ExtensionValue> {
 // Modules
 // ---------------------------------------------------------------------------
 
+/// The mesh doorway, as `Mesh.call(request)`.
+///
+/// `_mesh_shared.Mesh` reaches the mesh through this, the same way the shared `Part`
+/// class reaches the kernel through `Part.call`: one entry point, one implementation,
+/// so the desktop's native `Mesh.Mesh` and the browser's shared class answer the same
+/// numbers.
+#[pyfunction]
+fn call(request: &str) -> String {
+    ferrocad_mesh::call(request)
+}
+
+/// Drop a mesh handle by id.
+///
+/// `_mesh_shared.Mesh.__del__` calls this with the id it holds: no JSON, no request
+/// building, so a finalizer stays cheap at interpreter shutdown. Answers whether the
+/// handle existed.
+#[pyfunction]
+fn _release(id: u64) -> bool {
+    ferrocad_mesh::release_handle(id)
+}
+
 /// The `Mesh` module.
 #[pymodule]
 pub fn Mesh(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -681,6 +702,8 @@ pub fn Mesh(m: &Bound<'_, PyModule>) -> PyResult<()> {
         mesh_to_py,
         mesh_to_extension,
     );
+    m.add_function(wrap_pyfunction!(call, m)?)?;
+    m.add_function(wrap_pyfunction!(_release, m)?)?;
     m.add_class::<PyMesh>()?;
     m.add_class::<PyFacet>()?;
     m.add("_kernel_id", ferrocad_core::application_id())?;

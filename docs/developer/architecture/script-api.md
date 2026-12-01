@@ -110,11 +110,13 @@ between the bridge and the verb.
   and answers `{"$": "shape", "id": N, "shapeType": "Solid"}`; `volume`, `boundBox`,
   `tessellate` and `release` take that handle back. A handle is also a property value:
   `obj.Shape = shape` stores the payload, and the stored clone reads the same id back.
-  `shapeType` is the kernel's own kind (`Solid`, `Face`, `Wire`, …), answered by the
-  extension (`ExtensionData::shape_type` → the backend) so core stays kernel-free. It
-  lets a language facade wrap a handle in the right topology class (`Part.Face`) with
-  no second doorway call per sub-shape. A stored property that is a shape carries it
-  from both `Part.call` and `property_to_value`.
+  The tag and its metadata come from the payload itself (`ExtensionData::tag()` and
+  `meta()`), so the doorway never names a workbench: a mesh parks as
+  `{"$": "mesh", "id": N}` through the same table, and assignment refuses a handle whose
+  tag or payload type is not the property's. `shapeType` is the kernel's own kind
+  (`Solid`, `Face`, `Wire`, …). It lets a language facade wrap a handle in the right
+  topology class (`Part.Face`) with no second doorway call per sub-shape. A stored
+  property that is a shape carries it from both `Part.call` and `property_to_value`.
 - `tessellate` answers the display mesh, not a count of it: `positions`, `normals` and
   `facets` (three indices per triangle) ride beside `triangles`, `edges` and `points`.
   It is the same mesh the viewport draws, and the arrays are what a `Shape.tessellate`
@@ -141,10 +143,10 @@ graph or the geometry seam to implement a trait.
 ## 5. The schema and generated facades
 
 Each namespace describes itself as data next to its implementation:
-`ferrocad_doc_api::schema::doc()` and `ferrocad_part::schema::part()`. The descriptor
-types (`NamespaceSpec`, `VerbSpec`, `ArgSpec`, `Kind`) live in the doorway, because it is
-the one crate both the document and a module can name; a module builds its own
-description with them.
+`ferrocad_doc_api::schema::doc()`, `ferrocad_part::schema::part()` and
+`ferrocad_mesh::schema::mesh()`. The descriptor types (`NamespaceSpec`, `VerbSpec`,
+`ArgSpec`, `Kind`) live in the doorway, because it is the one crate both the document
+and a module can name; a module builds its own description with them.
 
 - `cargo run -p <crate> --example schema > contracts/script-api/<ns>.json` dumps a
   namespace. A test in each crate fails when the dump is stale, and another fails when
@@ -157,7 +159,8 @@ description with them.
   signatures the shared Python `Part` surface (`python/_part_shared.py`) declares. Both
   engines consume that one source, and the *presence* gate catches a removed or renamed
   member a behavioural script may not exercise. It is parsed with `ast`, not imported,
-  so the tool needs no host interpreter.
+  so the tool needs no host interpreter. The mesh surface's gate is the cross-engine
+  `contracts/python-api/mesh_class.py`, which runs on both interpreters.
 - `python3 tools/script_api.py --facades` generates the JS facade (`js/ferrocad`), a thin
   wrapper over `ferrocad.dispatch`. It is **not committed**: it is a convenience for
   addon authors, produced on demand from the dumps.
@@ -173,6 +176,8 @@ its schema entry and its dispatch arm.
   `geometry::dispatch` asks their `handle`.
 - `"doc"` is one event group (`doc_groups`); `schema::doc()` uses its `SPECS` and
   `dispatch_doc` asks its `handle`, which carries the verb's `DocumentEvent`s.
+- `"mesh"` is one plain table (`ferrocad_mesh::doorway`): thirteen verbs over
+  `{"$": "mesh"}` handles, no document writes, described by `schema::mesh()`.
 
 `Geometry::verbs()` and the part refusal derive from the part schema, and the doc refusal
 derives from the doc schema, so a verb's name and write flag live once. Adding a verb is

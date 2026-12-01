@@ -419,10 +419,15 @@ pub(crate) fn bound_box(request: &Value) -> Result<Value, String> {
 
 pub(crate) fn tessellate(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
-        let options = TessellationOptions {
+        let mut options = TessellationOptions {
             linear_deflection: request.get("tolerance").and_then(Value::as_f64),
             ..TessellationOptions::default()
         };
+        // An explicit angular deflection refines the mesh; absent, the seam's default
+        // applies, so an older `tessellate(tolerance)` answers exactly as before.
+        if let Some(angular) = request.get("angular").and_then(Value::as_f64) {
+            options.angular_deflection = angular;
+        }
         let mesh = backend
             .tessellate(shape, &options)
             .map_err(|error| format!("tessellate failed: {error}"))?;

@@ -866,15 +866,16 @@ def _shared_value_to_json(value):
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     if isinstance(value, dict):
-        # A protocol value the script already holds — a shape handle from `Part.call`.
+        # A protocol value the script already holds — a shape or mesh handle.
         if "$" in value:
             return value
         raise TypeError("a dict is not a property value; pass a shape handle")
-    # A shared `Part.Shape` wraps the handle, so `obj.Shape = shape` stores it the same
-    # way assigning the handle does. The class is Python source, so this is duck typing
-    # rather than an import: `_part_shared` must not be a dependency of the facade.
+    # A shared wrapper (`Part.Shape`, `Mesh.Mesh`) carries the protocol handle, so
+    # `obj.Shape = shape` and `obj.Mesh = mesh` store it the same way assigning the
+    # handle does. The classes are Python source, so this is duck typing rather than an
+    # import: the facade must not depend on a workbench.
     handle = getattr(value, "_handle", None)
-    if isinstance(handle, dict) and handle.get("$") == "shape":
+    if isinstance(handle, dict) and "$" in handle:
         return handle
     vector = getattr(_fc, "Vector", None)
     if vector is not None and isinstance(value, vector):
@@ -914,6 +915,9 @@ def _shared_json_to_py(value, document=None):
             return shared.Shape(value)
         if tag == "quantity":
             return _fc.Quantity(value["text"])
+        wrapper = _VALUE_WRAPPERS.get(tag)
+        if wrapper is not None:
+            return wrapper(value)
         raise TypeError(f"unknown value tag {tag!r}")
     if isinstance(value, list):
         return [_shared_json_to_py(item, document) for item in value]
@@ -922,6 +926,18 @@ def _shared_json_to_py(value, document=None):
 
 def _active_shared():
     return _SharedDocument()
+
+
+# The shared class each protocol handle tag reads as. A workbench's `_shared` installer
+# registers its own (`"mesh"` → `Mesh._shared.Mesh`), so the facade dispatches a handle
+# without naming a workbench: `"shape"` stays special because it has its own rule for a
+# Part that is built in without `Part._shared`.
+_VALUE_WRAPPERS = {}
+
+
+def register_value_wrapper(tag, cls):
+    """Register the class a ``{"$": tag}`` read is wrapped in."""
+    _VALUE_WRAPPERS[tag] = cls
 
 
 class _SharedObject:

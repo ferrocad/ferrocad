@@ -91,16 +91,16 @@ OUTPUT = "%s %s %s %s" % (
             .extract()
             .expect("IDS is a pair");
         assert!(
-            ferrocad_core::shapes::get(ids.0).is_none(),
+            ferrocad_doc_api::handles::get(ids.0).is_none(),
             "`del` released the first wrapper's handle"
         );
         assert!(
-            ferrocad_core::shapes::get(ids.1).is_some(),
+            ferrocad_doc_api::handles::get(ids.1).is_some(),
             "the second wrapper's handle is its own"
         );
 
         // Two reads that are then dropped: the panel payload must not add handles.
-        let before = ferrocad_core::shapes::len();
+        let before = ferrocad_doc_api::handles::len();
         let payload = CString::new(
             r#"
 import ferrocad
@@ -114,7 +114,7 @@ ferrocad.dispatch({"call": "object", "document": "HandleLifecycle", "object": "B
         py.run(&payload, Some(&globals), None)
             .expect("the payload calls run");
         assert_eq!(
-            ferrocad_core::shapes::len(),
+            ferrocad_doc_api::handles::len(),
             before,
             "the properties/object payloads are text and must not mint handles"
         );

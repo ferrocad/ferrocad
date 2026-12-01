@@ -201,6 +201,32 @@ impl Mesh {
         Self::new(points, indices)
     }
 
+    /// A mesh from an indexed tessellation, welding shared corners by coordinate.
+    ///
+    /// This is the seam `MeshPart.meshFromShape` records on both engines: the
+    /// browser's shared `Shape.tessellate` returns a display mesh with per-face
+    /// duplicated corners, while the desktop's native one returns an already-indexed
+    /// mesh. Welding the corners makes both record the same points and facets, so the
+    /// doorway's `fromTessellation` verb and the desktop binding call this one helper
+    /// rather than each deciding how to stitch a tessellation.
+    pub fn from_tessellation(points: &[Vector3], facets: &[[u32; 3]]) -> Result<Self, MeshError> {
+        let mut triangles = Vec::with_capacity(facets.len());
+        for (facet_index, facet) in facets.iter().enumerate() {
+            let mut triangle = [Vector3::zero(); 3];
+            for (slot, &index) in facet.iter().enumerate() {
+                triangle[slot] = *points.get(index as usize).ok_or(
+                    MeshError::IndexOutOfRange {
+                        facet: facet_index,
+                        index,
+                        point_count: points.len(),
+                    },
+                )?;
+            }
+            triangles.push(triangle);
+        }
+        Self::from_facet_points(&triangles)
+    }
+
     /// A mesh from per-part triangle lists, welding shared vertices within
     /// `tolerance` and recording one facet-index group per part.
     ///

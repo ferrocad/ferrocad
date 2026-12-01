@@ -34,7 +34,7 @@ pub enum Kind {
     Boolean,
     /// A `[x, y, z]` array.
     Vector,
-    /// A `{"$": "shape", "id": N}` handle.
+    /// A `{"$": tag, "id": N}` handle (a shape, a mesh, …).
     Handle,
     /// An array.
     Array,

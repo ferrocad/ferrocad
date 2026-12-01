@@ -295,8 +295,11 @@ ferrocad_geom      -> ferrocad_types, ferrocad_curves,
                       ferrocad_lineage
                                                      [seam: Shape, History, GeometryBackend;
                                                      `make_edge`/`curve_of` cross into curves]
-ferrocad_mesh      -> ferrocad_core, ferrocad_types   [mesh payload, STL, operations,
-                                                     Mesh::Feature(Python); no OCCT, no Python]
+ferrocad_mesh      -> ferrocad_core, ferrocad_types,
+                      ferrocad_doc_api                [mesh payload, STL, operations,
+                                                     Mesh::Feature(Python), and the
+                                                     `"mesh"` script namespace; no OCCT,
+                                                     no Part, no Python]
 ferrocad_lineage   -> (no workspace deps)             [name, history, map, policy]
 ferrocad_ui        -> roxmltree                        [.ui reader; no Qt, no gpui]
 ferrocad_ui_py     -> ferrocad_ui, pyo3                 [PySideUic proxies; no Qt]

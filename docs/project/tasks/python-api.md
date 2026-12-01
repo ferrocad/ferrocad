@@ -307,12 +307,13 @@ Measured 2026-12-01.
 
 | Layer | Implementations | Where |
 | --- | --- | --- |
-| Verb behaviour | **1** — 102 `part` + 10 `doc`, one `verb_group!` each | `ferrocad_part`, `ferrocad_doc_api` |
+| Verb behaviour | **1** — 102 `part` + 13 `mesh` + 10 `doc`, one `verb_group!` each | `ferrocad_part`, `ferrocad_mesh`, `ferrocad_doc_api` |
 | Schema | 1, generated | `contracts/script-api/*.json`, freshness test per crate |
-| Signature manifest | 1, generated index + the shared-surface members | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` |
+| Signature manifest | 1, generated index + the shared-`Part` members | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
 | Write policy | 1 | `namespace::is_write` |
 | Python `Part` | **1 native + 1 shared hierarchy** — the browser's native classes are deleted; desktop 129 methods / 4,912 lines; the shared `Shape` + 8 topology subclasses (~820 lines) with facade types, installed by both engines | `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
+| Python `Mesh` | **1 shared + 1 native** — the shared `Mesh`/`MeshPart` (~220 lines) runs on both engines and is the browser's whole surface; the desktop keeps its native `Mesh.Mesh` and calls the same `ferrocad_mesh` weld | `python/_mesh_shared.py`, `ferrocad_mesh_py/src/lib.rs` |
 | Python `Document`/`DocumentObject` | **2** — a shared source not yet handed out, plus the native pair | `FreeCAD._shared` (item 9), `native.rs` (item 11) |
 
 What the doorway already covers:
@@ -413,6 +414,36 @@ shape.
 
 The doorway's `tessellate` verb stays the text path: fine for counts and small meshes,
 and what the browser answers when no typed hook exists.
+
+### Mesh absorbed (2026-12-01)
+
+`Mesh` and `MeshPart` followed `Part` through the same doorway, and the browser's last
+`pyclass` (`PyMesh`) is gone:
+
+- **One handle table, two tags.** `ExtensionData::tag()`/`meta()` generalize the handle
+  envelope: a shape is `{"$": "shape", "id": N, "shapeType": …}`, a mesh
+  `{"$": "mesh", "id": N}`. `value_to_property` checks both the wire tag and the stored
+  payload's `type_name`, so a mesh on a `Part::PropertyPartShape` (or the reverse) is a
+  refusal, not a silent retag.
+- **The `"mesh"` namespace.** `ferrocad_mesh::doorway` serves `empty`, `fromFacets`,
+  `fromTessellation`, `fromSegmentedTessellation` and the read verbs, parks results in
+  `ferrocad_doc_api::handles`, and describes itself as `contracts/script-api/mesh.json`.
+  `ferrocad_mesh` gained a `ferrocad_doc_api` edge and stays OCCT-free and Part-free;
+  `MeshPart.meshFromShape` tessellates a Python shape and asks the doorway to weld it.
+- **One weld.** `Mesh::from_tessellation(points, facets)` is the shared seam: the
+  doorway's `fromTessellation` verb and the desktop's native `MeshPart.meshFromShape`
+  both call it, so the two engines record identical points and facets (8 points,
+  12 facets, 2200 mm², 6000 mm³ for the 10×20×30 box).
+- **The shared class runs on both.** `python/_mesh_shared.py` is installed as
+  `Mesh._shared` by the desktop boot and the browser bootstrap. The desktop keeps its
+  native `Mesh.Mesh` (install fills only names the module does not define) and gains
+  `Mesh.call`/`_release` so the shared class is usable there too. `FreeCAD._shared`
+  dispatches a handle by tag (`register_value_wrapper`) instead of knowing `"shape"`,
+  so `obj.Mesh` reads wrap and `obj.Mesh = mesh` stores a handle.
+- **Gate.** `contracts/python-api/mesh_class.py` runs on both engines with one expected
+  output: construction, queries, `MeshPart.meshFromShape(Part.makeBox(...))`, the
+  document round-trip, mismatched-handle refusals, and the `__del__`/`_release`
+  lifecycle. The browser's `native_shapes.rs` has no `pyclass` left.
 
 ### Surface: the subset, measured
 

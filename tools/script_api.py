@@ -5,9 +5,10 @@ Each namespace dumps itself as JSON next to its implementation:
 
 * ``contracts/script-api/doc.json``  — ``cargo run -p ferrocad_doc_api --example schema``
 * ``contracts/script-api/part.json`` — ``cargo run -p ferrocad_part --example schema``
+* ``contracts/script-api/mesh.json`` — ``cargo run -p ferrocad_mesh --example schema``
 
-A Rust test in each crate fails when the checked-in dump is stale, so those two files
-are the schema. This tool reads them and writes:
+A Rust test in each crate fails when the checked-in dump is stale, so those files are
+the schema. This tool reads them and writes:
 
 * ``contracts/python-api-manifest.json`` — a small **index**: the namespace names and
   where each dump lives. It does not embed the schemas, so it changes only when a
@@ -47,7 +48,7 @@ JS = REPO / "js" / "ferrocad"
 
 #: The namespaces, in the order the manifest lists them. Each is a file in
 #: :data:`SCHEMA`, dumped by the crate that serves it.
-NAMESPACES = ("doc", "part")
+NAMESPACES = ("doc", "part", "mesh")
 
 #: Every dumped schema carries this version; a change to the description's shape bumps
 #: it, and this tool refuses a file it does not understand.
@@ -234,7 +235,7 @@ def js_module(schemas: list[dict]) -> str:
 
 def _export_name(schema: dict) -> str:
     """The JS identifier a namespace's facade is exported as."""
-    return {"doc": "doc", "part": "Part"}[schema["namespace"]]
+    return {"doc": "doc", "part": "Part", "mesh": "Mesh"}[schema["namespace"]]
 
 
 def _ts_method(verb: dict) -> str:

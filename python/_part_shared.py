@@ -62,6 +62,9 @@ def install(module):
     ``Part`` fills in from here and no script has to change.
     """
     module._shared = sys.modules[__name__]
+    registrar = getattr(module, "_register_handle", None)
+    if registrar is not None:
+        registrar("shape", Shape)
     for name in (
         "Shape",
         "Vertex",
@@ -438,15 +441,18 @@ class Shape:
         }
         return _shape_from_handle(_call(**request)["shape"])
 
-    def tessellate(self, tolerance=0.5):
+    def tessellate(self, tolerance=0.5, angular=None):
         """Mesh the shape (`tessellate`) as ``(positions, facets)``.
 
-        The display mesh stays plain lists: wrapping a large point set in
-        ``FreeCAD.Vector`` objects would cost more than it is worth.
+        ``angular`` is the angular deflection in radians; the seam's default applies
+        when it is absent (the one-argument form, upstream's). The display mesh stays
+        plain lists: wrapping a large point set in ``FreeCAD.Vector`` objects would
+        cost more than it is worth.
         """
-        answer = _call(
-            call="tessellate", shape=self._handle, tolerance=tolerance
-        )
+        request = {"call": "tessellate", "shape": self._handle, "tolerance": tolerance}
+        if angular is not None:
+            request["angular"] = angular
+        answer = _call(**request)
         return answer["positions"], answer["facets"]
 
     def mesh(self, deflection=0.1, angular=None, binary=False):

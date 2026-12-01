@@ -59,6 +59,8 @@ mod bms;
 mod boundary;
 mod components;
 mod decimate;
+pub mod doorway;
+pub mod schema;
 mod intersect;
 mod mesh;
 mod mesh_property;
@@ -81,5 +83,14 @@ pub use mesh_property::{
 /// `Mesh::Feature` or restoring a document that contains one.
 pub fn register() {
     static REGISTERED: OnceLock<()> = OnceLock::new();
-    REGISTERED.get_or_init(mesh_property::register);
+    REGISTERED.get_or_init(|| {
+        mesh_property::register();
+        doorway::register();
+    });
 }
+
+/// The JSON entry point, as `Mesh.call(request)`.
+pub use doorway::call;
+
+/// Drop a mesh handle by id (`Mesh._release`).
+pub use doorway::release_handle;

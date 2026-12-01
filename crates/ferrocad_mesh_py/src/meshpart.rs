@@ -62,7 +62,10 @@ fn meshFromShape(
     }
 
     let (points, facets) = tessellate(Shape, LinearDeflection, AngularDeflection)?;
-    CoreMesh::new(points, facets)
+    // The same weld the browser's `MeshPart.meshFromShape` reaches through the mesh
+    // doorway: an indexed tessellation is re-welded by coordinate, so both engines
+    // record the same points and facets.
+    CoreMesh::from_tessellation(&points, &facets)
         .map(PyMesh::from_core)
         .map_err(mesh_error)
 }

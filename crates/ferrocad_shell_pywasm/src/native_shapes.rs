@@ -34,17 +34,15 @@
 //! `native_stage`). The geometry a script creates here is real: it is the kernel the
 //! viewport draws.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-use ferrocad_core::geometry::Vector3;
-use ferrocad_geom::{ElementKind, GeometryBackend, Shape, TessellationOptions};
+use ferrocad_geom::{ElementKind, GeometryBackend, Shape};
 use ferrocad_occt::OcctBackend;
 use rustpython_vm::builtins::PyStrRef;
 use rustpython_vm::function::{FuncArgs, OptionalArg};
-use rustpython_vm::types::Constructor;
-use rustpython_vm::{
-    Py, PyObjectRef, PyPayload, PyResult, VirtualMachine, pyclass, pymodule,
-};
+use rustpython_vm::{PyObjectRef, PyResult, VirtualMachine, pymodule};
 
 pub(crate) use mesh::module_def as mesh_module_def;
 pub(crate) use mesh_part::module_def as mesh_part_module_def;
@@ -68,7 +66,52 @@ fn kernel() -> Arc<dyn GeometryBackend> {
 /// or `Part.makeBox` finds no namespace.
 pub(crate) fn ensure_kernel() {
     let _ = kernel();
+    // The Mesh object type/property and the `"mesh"` namespace. Part and Mesh are
+    // separate workbenches; both are composed at boot so a document can hold either.
+    ferrocad_mesh::register();
 }
+
+thread_local! {
+    // The interpreter owns the class objects, so the table is per-thread (the browser
+    // runs one interpreter on one thread). A process-wide `Mutex` cannot hold a
+    // `PyObjectRef`: it is not `Send`.
+    static HANDLE_CLASSES: RefCell<BTreeMap<String, PyObjectRef>> = RefCell::new(BTreeMap::new());
+}
+
+pub(crate) fn register_handle_class(tag: String, class: PyObjectRef) {
+    HANDLE_CLASSES.with_borrow_mut(|classes| {
+        classes.insert(tag, class);
+    });
+}
+
+/// The shared Python class each handle tag maps to (`"shape"` → `Part.Shape`, …).
+///
+/// The shared installers register their class here; `native.rs`'s `json_to_py` asks for
+/// it when it sees `{"$": tag, "id": N}`, so the interpreter half never names a
+/// workbench.
+fn handle_class(tag: &str) -> Option<PyObjectRef> {
+    HANDLE_CLASSES.with_borrow(|classes| classes.get(tag).cloned())
+}
+
+/// Wrap a `{"$": tag, "id": N, …}` handle in the shared class registered for `tag`.
+///
+/// `None` when no class is registered (a host that never installed the shared
+/// wrappers): the caller then keeps the plain dict.
+pub(crate) fn wrap_handle(
+    map: &serde_json::Map<String, serde_json::Value>,
+    vm: &VirtualMachine,
+) -> Option<PyObjectRef> {
+    let tag = map.get("$").and_then(serde_json::Value::as_str)?;
+    let class = handle_class(tag)?;
+    let dict = vm.ctx.new_dict();
+    for (key, value) in map {
+        let value = crate::native::json_to_py(value, vm, true);
+        let _ = dict.set_item(key.as_str(), value, vm);
+    }
+    let from_handle = class.get_attr("_from_handle", vm).ok()?;
+    from_handle.call((dict,), vm).ok()
+}
+
 
 /// The active document's handle, with the registry lock released.
 pub(crate) fn active_handle() -> Result<ferrocad_core::DocumentHandle, String> {
@@ -212,47 +255,6 @@ fn sub_shapes(shape: &Shape, kind: ElementKind) -> Vec<Shape> {
         .collect()
 }
 
-/// A shape's display tessellation.
-fn tessellate(
-    shape: &Shape,
-    linear: f64,
-    angular: f64,
-) -> Result<ferrocad_geom::Tessellation, String> {
-    let options = TessellationOptions {
-        linear_deflection: Some(linear),
-        angular_deflection: angular,
-        ..TessellationOptions::default()
-    };
-    kernel()
-        .tessellate(shape, &options)
-        .map_err(|error| error.to_string())
-}
-
-/// A triangle mesh from a shape's display tessellation.
-///
-/// The triangles are welded by coordinate (`from_facet_points`), because the kernel
-/// tessellates each face on its own: an unwelded box would be a triangle soup, not the
-/// closed mesh a script means by "the mesh of this solid".
-fn mesh_from_shape(
-    shape: &Shape,
-    linear: f64,
-    angular: f64,
-) -> Result<ferrocad_mesh::Mesh, String> {
-    let tessellation = tessellate(shape, linear, angular)?;
-    let point = |index: u32| -> Vector3 {
-        tessellation
-            .positions
-            .get(index as usize)
-            .map(|[x, y, z]| Vector3::new(*x as f64, *y as f64, *z as f64))
-            .unwrap_or_else(Vector3::zero)
-    };
-    let triangles: Vec<[Vector3; 3]> = tessellation
-        .triangles
-        .chunks_exact(3)
-        .map(|triangle| [point(triangle[0]), point(triangle[1]), point(triangle[2])])
-        .collect();
-    ferrocad_mesh::Mesh::from_facet_points(&triangles).map_err(|error| format!("{error:?}"))
-}
 
 #[pymodule(name = "Part")]
 mod part {
@@ -281,6 +283,12 @@ mod part {
     #[pyfunction]
     fn _release(id: u64) -> bool {
         ferrocad_part::release_handle(id)
+    }
+
+    /// A shared installer registers its Python class for the `{"$": tag}` read path.
+    #[pyfunction]
+    fn _register_handle(tag: String, class: PyObjectRef) {
+        super::register_handle_class(tag, class);
     }
 
     /// A `[f32; 3]` array as little-endian `bytes`.
@@ -437,165 +445,40 @@ mod part {
 mod mesh {
     #![allow(non_snake_case, non_upper_case_globals)]
 
-    use std::sync::{Arc, Mutex};
-
-    use super::{
-        Constructor, FuncArgs, Py, PyObjectRef, PyPayload, PyResult, VirtualMachine, pyclass,
-    };
+    use super::PyObjectRef;
 
     #[pyattr]
     const __version__: &str = env!("CARGO_PKG_VERSION");
 
-    /// A triangle mesh: `ferrocad_mesh`'s payload over RustPython.
+    /// The mesh doorway, as `Mesh.call(request)`.
+    ///
+    /// `_mesh_shared.Mesh` reaches the doorway through this; the verbs are
+    /// `ferrocad_mesh::doorway`'s, so both engines answer one implementation.
+    #[pyfunction]
+    fn call(request: String) -> String {
+        ferrocad_mesh::call(&request)
+    }
+
+    /// Drop a mesh handle by id (`_mesh_shared.Mesh.__del__`).
+    #[pyfunction]
+    fn _release(id: u64) -> bool {
+        ferrocad_mesh::release_handle(id)
+    }
+
+    /// A shared installer registers its Python class for the `{"$": tag}` read path.
+    #[pyfunction]
+    fn _register_handle(tag: String, class: PyObjectRef) {
+        super::register_handle_class(tag, class);
+    }
+
     #[pyattr]
-    #[pyclass(name = "Mesh", module = "Mesh")]
-    #[derive(Debug, PyPayload, Clone)]
-    pub struct PyMesh {
-        inner: Arc<Mutex<ferrocad_mesh::Mesh>>,
-    }
-
-    impl PyMesh {
-        fn of(mesh: ferrocad_mesh::Mesh) -> Self {
-            Self {
-                inner: Arc::new(Mutex::new(mesh)),
-            }
-        }
-
-        fn mesh(&self) -> ferrocad_mesh::Mesh {
-            self.inner
-                .lock()
-                .map(|mesh| mesh.clone())
-                .unwrap_or_else(|error| error.into_inner().clone())
-        }
-    }
-
-    pub(super) fn mesh_py(mesh: ferrocad_mesh::Mesh, vm: &VirtualMachine) -> PyObjectRef {
-        PyMesh::of(mesh).into_ref(&vm.ctx).into()
-    }
-
-    impl Constructor for PyMesh {
-        type Args = FuncArgs;
-
-        /// `Mesh()` (empty) or `Mesh(shape)` (meshed at the display deflection).
-        fn py_new(
-            _cls: &rustpython_vm::Py<rustpython_vm::builtins::PyType>,
-            args: Self::Args,
-            vm: &VirtualMachine,
-        ) -> PyResult<Self> {
-            match args.args.len() {
-                0 => Ok(Self::of(ferrocad_mesh::Mesh::empty())),
-                1 => {
-                    let shape = super::shape_of(&args.args[0], vm)
-                        .ok_or_else(|| vm.new_type_error("Mesh(shape) expects a Part.Shape"))?;
-                    let mesh = super::mesh_from_shape(&shape, 0.1, 0.5)
-                        .map_err(|error| vm.new_value_error(error))?;
-                    Ok(Self::of(mesh))
-                }
-                _ => Err(vm.new_type_error("Mesh() takes 0 or 1 arguments")),
-            }
-        }
-    }
-
-    #[pyclass(with(Constructor))]
-    impl PyMesh {
-        #[pygetset]
-        fn Points(zelf: &Py<Self>, vm: &VirtualMachine) -> PyObjectRef {
-            let points: Vec<PyObjectRef> = zelf
-                .mesh()
-                .points()
-                .iter()
-                .map(|point| crate::native::vector_py(*point, vm))
-                .collect();
-            vm.ctx.new_list(points).into()
-        }
-
-        #[pygetset]
-        fn Facets(zelf: &Py<Self>, vm: &VirtualMachine) -> PyObjectRef {
-            let facets: Vec<PyObjectRef> = zelf
-                .mesh()
-                .facets()
-                .iter()
-                .map(|[a, b, c]| {
-                    vm.ctx
-                        .new_tuple(vec![
-                            vm.new_pyobj(*a as i64),
-                            vm.new_pyobj(*b as i64),
-                            vm.new_pyobj(*c as i64),
-                        ])
-                        .into()
-                })
-                .collect();
-            vm.ctx.new_list(facets).into()
-        }
-
-        #[pygetset]
-        fn Area(zelf: &Py<Self>) -> f64 {
-            zelf.mesh().area()
-        }
-
-        #[pygetset]
-        fn Volume(zelf: &Py<Self>) -> f64 {
-            zelf.mesh().volume()
-        }
-
-        #[pygetset]
-        fn BoundBox(zelf: &Py<Self>, vm: &VirtualMachine) -> PyObjectRef {
-            let bounds = zelf.mesh().placed_bounds();
-            crate::native::bound_box_py(bounds.min, bounds.max, vm)
-        }
-
-        #[pymethod]
-        fn countPoints(zelf: &Py<Self>) -> usize {
-            zelf.mesh().count_points()
-        }
-
-        #[pymethod]
-        fn countFacets(zelf: &Py<Self>) -> usize {
-            zelf.mesh().count_facets()
-        }
-
-        #[pymethod]
-        fn isSolid(zelf: &Py<Self>) -> bool {
-            zelf.mesh().is_solid()
-        }
-
-        #[pymethod]
-        fn isValid(zelf: &Py<Self>) -> bool {
-            zelf.mesh().is_valid()
-        }
-    }
+    const _kernel_id: &str = "occt";
 }
 
 #[pymodule(name = "MeshPart")]
 mod mesh_part {
     #![allow(non_snake_case, non_upper_case_globals)]
 
-    use super::{FuncArgs, PyObjectRef, PyResult, VirtualMachine};
-
-    /// `MeshPart.meshFromShape(Shape=…, LinearDeflection=0.1, AngularDeflection=0.5)`.
-    ///
-    /// The shape is taken by keyword (upstream's form) or as the first positional
-    /// argument; the two deflections are the kernel's tessellation controls.
-    #[pyfunction]
-    pub fn meshFromShape(args: FuncArgs, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-        let value = args
-            .kwargs
-            .get("Shape")
-            .cloned()
-            .or_else(|| args.args.first().cloned())
-            .ok_or_else(|| vm.new_type_error("meshFromShape(Shape=…)"))?;
-        let shape = super::shape_of(&value, vm)
-            .ok_or_else(|| vm.new_type_error("Shape must be a Part.Shape"))?;
-        let linear = match args.kwargs.get("LinearDeflection") {
-            Some(value) => value.try_float(vm)?.to_f64(),
-            None => 0.1,
-        };
-        let angular = match args.kwargs.get("AngularDeflection") {
-            Some(value) => value.try_float(vm)?.to_f64(),
-            None => 0.5,
-        };
-        let mesh = super::mesh_from_shape(&shape, linear, angular)
-            .map_err(|error| vm.new_value_error(error))?;
-        Ok(super::mesh::mesh_py(mesh, vm))
-    }
+    #[pyattr]
+    const __version__: &str = env!("CARGO_PKG_VERSION");
 }

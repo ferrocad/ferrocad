@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use ferrocad_shell_api::DocumentApi;
 use ferrocad_shell_api::app::ScriptHost;
 use ferrocad_shell_api::events::{DocumentEvent, DocumentEventSink};
-use ferrocad_shell_js::{JsScriptHost, Page, PageEvents, available};
+use ferrocad_shell_js::{CommandAnswer, JsScriptHost, Page, PageEvents, available};
 
 /// A page whose every answer the test writes.
 struct FakePage {
@@ -61,9 +61,9 @@ impl Page for FakePage {
         self.evaluate.lock().unwrap().clone()
     }
 
-    fn run_command(&self, id: &str) -> Result<bool, String> {
+    fn run_command(&self, id: &str) -> Result<CommandAnswer, String> {
         self.ran.lock().unwrap().push(id.to_string());
-        self.run.lock().unwrap().clone()
+        self.run.lock().unwrap().clone().map(CommandAnswer::Ran)
     }
 
     fn stage_meshes(&self, have: &str) -> Result<String, String> {
@@ -316,8 +316,8 @@ fn a_page_that_refuses_the_document_api_still_works() {
         fn evaluate(&self, _code: &str) -> Result<String, String> {
             Ok(String::new())
         }
-        fn run_command(&self, _id: &str) -> Result<bool, String> {
-            Ok(true)
+        fn run_command(&self, _id: &str) -> Result<CommandAnswer, String> {
+            Ok(CommandAnswer::Ran(true))
         }
     }
 

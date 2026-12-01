@@ -134,7 +134,7 @@ enum Job {
     Active(Sender<Result<bool, String>>),
     Commands(Sender<Result<String, String>>),
     Evaluate(String, Sender<Result<String, String>>),
-    RunCommand(String, Sender<Result<bool, String>>),
+    RunCommand(String, Sender<Result<super::CommandAnswer, String>>),
     StageMeshes(String, Sender<Result<String, String>>),
     /// The page's declarative handles for one object, as JSON.
     ManipulatorSpecs(String, Sender<Result<String, String>>),
@@ -312,7 +312,7 @@ impl Page for EnginePage {
         self.round_trip(|reply| Job::Evaluate(code.to_string(), reply))
     }
 
-    fn run_command(&self, id: &str) -> Result<bool, String> {
+    fn run_command(&self, id: &str) -> Result<super::CommandAnswer, String> {
         self.round_trip(|reply| Job::RunCommand(id.to_string(), reply))
     }
 
@@ -501,7 +501,20 @@ fn run(modules: Vec<PathBuf>, inbox: Receiver<Job>, ready: Sender<Result<(), Str
                 let _ = reply.send(context.with(|ctx| call_page(&ctx, "evaluate", (code,))));
             }
             Job::RunCommand(id, reply) => {
-                let _ = reply.send(context.with(|ctx| call_page(&ctx, "runCommand", (id,))));
+                let _ = reply.send(context.with(|ctx| -> Result<super::CommandAnswer, String> {
+                    let answer: rquickjs::Value =
+                        call_page(&ctx, "runCommand", (id,))?;
+                    if let Some(ran) = answer.as_bool() {
+                        return Ok(super::CommandAnswer::Ran(ran));
+                    }
+                    if answer.is_string() {
+                        let text: String = answer
+                            .get()
+                            .map_err(|error| describe(&ctx, "runCommand", error))?;
+                        return Ok(super::CommandAnswer::Outcome(text));
+                    }
+                    Err("runCommand must answer a boolean or JSON text".to_string())
+                }));
             }
             Job::StageMeshes(have, reply) => {
                 let _ = reply.send(context.with(|ctx| call_page(&ctx, "stageMeshes", (have,))));

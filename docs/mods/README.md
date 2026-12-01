@@ -79,7 +79,9 @@ for a `{"view": …}` request, and `.dialog(spec)` for a declarative dialog. The
 one function per doorway verb, generated from `contracts/script-api/*.json`
 (`docs/developer/architecture/script-api.md` §5); `ferrocad.call(request)` (JSON text) and
 `.dispatch(request)` (a value) stay available for a bundle or a generated client. It may
-also own a **viewport tool**: a command that answers `{"tool": "js:<name>"}` starts it,
+also own a **viewport tool**: a command that answers `{"tool": "js:<name>"}` starts it —
+`runCommand` may return the original boolean or a JSON outcome (`ok`, `tool`, `view`,
+`status`), so an existing command needs no change —
 and the page implements four hooks on the page object — `tool(name)` declares it
 (`picksWorkplane`, the strip's first status), `toolEvent(name, request)` receives each
 pointer event (device position, button, the hit's point/normal/part, and the resolved

@@ -537,3 +537,36 @@ fn a_page_without_tool_hooks_has_no_tools() {
     assert!(host.tool("polyline").is_err());
     assert!(!host.tool_command("polyline", "cancel"));
 }
+
+/// A workbench whose command starts its own tool, the way a `Draft` command does.
+const TOOL_COMMAND: &str = r#"
+export function install() {
+  window.__ferrocadJs = {
+    active: () => true,
+    commands: () => JSON.stringify([{ id: "Toy_Line", label: "Line" }]),
+    evaluate: (code) => String(eval(code)),
+    runCommand: (id) =>
+      id === "Toy_Line"
+        ? JSON.stringify({ ok: true, tool: "js:polyline", status: "line started" })
+        : false,
+    tool: (name) => JSON.stringify({ status: { label: "Polyline JS" } }),
+  };
+}
+"#;
+
+#[test]
+fn a_page_command_can_start_its_own_tool() {
+    let (_temp, entry) = workbench("Toy", TOOL_COMMAND);
+    let host = JsScriptHost::with_kernel(
+        page(entry),
+        Arc::new(Echo::default()) as Arc<dyn DocumentApi>,
+    );
+
+    let outcome = host.run_command("Toy_Line").expect("a listed command");
+    assert!(outcome.ok, "{}", outcome.error);
+    assert_eq!(outcome.tool.as_deref(), Some("js:polyline"));
+    assert_eq!(outcome.status, "line started");
+
+    // The id the outcome named resolves through the same bridge the shell uses.
+    assert!(host.tool("polyline").is_ok());
+}

@@ -205,6 +205,20 @@ impl Session {
 /// ([`WebPage`]), an embedded engine on the desktop, and a test's fake. Every method
 /// answers `Result<_, String>` because a page is foreign code — a missing hook is a
 /// value, never a panic.
+/// What a page's command answered.
+///
+/// A page may answer the original boolean — it ran or refused — or a JSON
+/// [`CommandOutcome`](ferrocad_shell_api::commands::CommandOutcome), which is how it
+/// starts a tool (`{"tool": "js:polyline"}`) or claims a view. Both forms are the same
+/// `runCommand` hook, so a page that only returns booleans keeps working.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandAnswer {
+    /// The page ran the command (`true`) or refused it (`false`).
+    Ran(bool),
+    /// The page's JSON outcome.
+    Outcome(String),
+}
+
 pub trait Page: Send + Sync {
     /// Whether the page installed its JS surface at all.
     fn active(&self) -> Result<bool, String>;
@@ -215,8 +229,8 @@ pub trait Page: Send + Sync {
     /// Evaluate one console line; the answer is what it printed or returned.
     fn evaluate(&self, code: &str) -> Result<String, String>;
 
-    /// Run one of the page's commands: `true` when it ran, `false` when it refused.
-    fn run_command(&self, id: &str) -> Result<bool, String>;
+    /// Run one of the page's commands: whether it ran, or its JSON outcome.
+    fn run_command(&self, id: &str) -> Result<CommandAnswer, String>;
 
     /// A viewport event, for a page that draws its own scene.
     fn on_event(&self, _kind: &str, _x: i32, _y: i32, _entity: u32) -> Result<(), String> {
@@ -786,16 +800,23 @@ impl ScriptHost for JsScriptHost {
         }
         self.session.clear_pending();
         let mut outcome = match self.page.run_command(id) {
-            Ok(true) => CommandOutcome {
+            Ok(CommandAnswer::Ran(true)) => CommandOutcome {
                 ok: true,
                 status: format!("js: ran {id}"),
                 ..Default::default()
             },
-            Ok(false) => CommandOutcome {
+            Ok(CommandAnswer::Ran(false)) => CommandOutcome {
                 ok: false,
                 error: format!("js: {id} refused"),
                 ..Default::default()
             },
+            Ok(CommandAnswer::Outcome(text)) => {
+                let mut outcome = parse_outcome(&text);
+                if outcome.ok && outcome.status.is_empty() {
+                    outcome.status = format!("js: ran {id}");
+                }
+                outcome
+            }
             Err(error) => CommandOutcome {
                 ok: false,
                 error: format!("js: {error}"),
@@ -915,7 +936,7 @@ fn parse_outcome(text: &str) -> CommandOutcome {
         Ok(outcome) => outcome,
         Err(error) => CommandOutcome {
             ok: false,
-            error: format!("js: the dialog answer is not a command outcome: {error}"),
+            error: format!("js: the answer is not a command outcome: {error}"),
             ..Default::default()
         },
     }
@@ -1026,7 +1047,7 @@ mod web {
         fn js_evaluate(code: &str) -> Result<String, JsValue>;
 
         #[wasm_bindgen(js_namespace = ["window", "__ferrocadJs"], js_name = runCommand, catch)]
-        fn js_run_command(id: &str) -> Result<bool, JsValue>;
+        fn js_run_command(id: &str) -> Result<JsValue, JsValue>;
 
         #[wasm_bindgen(js_namespace = ["window", "__ferrocadJs"], js_name = onEvent, catch)]
         fn js_on_event(kind: &str, x: i32, y: i32, entity: u32) -> Result<(), JsValue>;
@@ -1253,8 +1274,15 @@ mod web {
             js_evaluate(code).map_err(js_error)
         }
 
-        fn run_command(&self, id: &str) -> Result<bool, String> {
-            js_run_command(id).map_err(js_error)
+        fn run_command(&self, id: &str) -> Result<super::CommandAnswer, String> {
+            let answer = js_run_command(id).map_err(js_error)?;
+            if let Some(ran) = answer.as_bool() {
+                return Ok(super::CommandAnswer::Ran(ran));
+            }
+            if let Some(text) = answer.as_string() {
+                return Ok(super::CommandAnswer::Outcome(text));
+            }
+            Err("runCommand must answer a boolean or JSON text".to_string())
         }
 
         fn on_event(&self, kind: &str, x: i32, y: i32, entity: u32) -> Result<(), String> {

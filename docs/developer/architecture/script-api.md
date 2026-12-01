@@ -241,7 +241,9 @@ what the checks cover.
   turned into the stage's `ShapeItem`/`ToolStatus` in `ferrocad_shell_js::tool`, so the
   page never sees them. The page commits its own work through the doorway in
   `toolCommand("finish")` — or in `toolEvent` when it completes itself — which is the same
-  shape a Python `Draft` tool has, so the shell's refresh path is unchanged.
+  shape a Python `Draft` tool has, so the shell's refresh path is unchanged. A command
+  starts one by answering a JSON outcome (`{"tool": "js:<name>"}`); `runCommand` may
+  answer the original boolean or that outcome, so no shipped workbench changes.
 - **Wasm addons** (`ferrocad_shell_wasm`) reach a `DocumentApi` through the imported
   `ferrocad.call`; a read-only bundle is the same object with `is_write` refused before
   the request reaches the document.

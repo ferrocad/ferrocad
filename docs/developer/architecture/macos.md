@@ -101,7 +101,7 @@ release job installs only `unzip` — add `p7zip-full` when a `.dmg` returns.
 - The `linux-desktop-deps` action and the OCCT micromamba step are already
   `if: runner.os == 'Linux'`; a macOS OCCT fetch would need `osx-arm64`.
 - Add a macOS leg to `ci.yml` (extension build + `cargo test -p ferrocad_shell_python`
-  and friends) and a macOS `geometry` leg so `opencascade-sys` is exercised.
+  and friends) and a macOS `geometry` leg so `ferrocad_occt_cxx` is exercised.
 - The edition job mirrors `build` with `packaging/macos/app.sh --edition
   parametric --occt`; the release job already globs everything under `dist/`.
 

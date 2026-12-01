@@ -23,9 +23,10 @@
 //!   `cargo build -p <edition>` does). Unioning features from several dependents
 //!   is the same unification cargo performs, so the result is the set of crates
 //!   the edition actually links.
-//! * The closure records workspace crates by name plus any kernel crate: exactly
-//!   `opencascade-sys` or any name starting with `opencascade`, wherever it is
-//!   declared. Other third-party crates are not pinned (they are not what leaks
+//! * The closure records workspace crates by name plus any kernel crate: the
+//!   OCCT bindings package `ferrocad_occt_cxx` or any name starting with
+//!   `opencascade`, wherever it is declared. Other third-party crates are not
+//!   pinned (they are not what leaks
 //!   the kernel, and their versions belong in `Cargo.lock`). The edition itself
 //!   is part of its closure, the way `cargo tree` prints its root.
 //! * Target-specific dependencies (`[target.'cfg(windows)'.dependencies]`) are
@@ -58,8 +59,13 @@ use crate::json::{self, Value};
 /// Where `--write` pins the closures, relative to the workspace root.
 const CONTRACT: &str = "contracts/editions.json";
 
-/// Any crate whose name starts with this is a geometry kernel, even if it is not
-/// a workspace member (`opencascade-sys` is a patched third-party crate).
+/// The OCCT bindings package: a git dependency, not a workspace member. It is
+/// named `ferrocad_occt_cxx` (FerroCAD's fork), so it does not share the
+/// `opencascade` prefix.
+const KERNEL_CRATE: &str = "ferrocad_occt_cxx";
+
+/// Any crate whose name starts with this is a geometry kernel too, even if it is
+/// not a workspace member (upstream `opencascade-sys`, or a renamed split).
 const KERNEL_PREFIX: &str = "opencascade";
 
 /// The crates a lightweight edition must never reach: the kernel wrapper, the
@@ -78,7 +84,7 @@ const KERNEL_FREE: &[&str] = &[
     "ferrocad_text",
     "ferrocad_mesh",
     "ferrocad_mesh_py",
-    "opencascade-sys",
+    "ferrocad_occt_cxx",
 ];
 
 /// The documented geometry seam: `ferrocad_geom` is the layer that re-exports
@@ -107,12 +113,12 @@ struct Rule {
     required: &'static [&'static str],
 }
 
-/// Does this rule forbid `krate`? An `opencascade-sys` entry covers every
-/// `opencascade*` crate, so a renamed kernel split cannot slip past.
+/// Does this rule forbid `krate`? A [`KERNEL_CRATE`] entry covers every kernel
+/// crate, including any `opencascade*` name, so a renamed split cannot slip past.
 fn forbids(rule: &Rule, krate: &str) -> bool {
     rule.forbidden
         .iter()
-        .any(|name| *name == krate || (*name == "opencascade-sys" && is_kernel(krate)))
+        .any(|name| *name == krate || (*name == KERNEL_CRATE && is_kernel(krate)))
 }
 
 /// The edition contract. The order is the order `--check` prints.
@@ -473,7 +479,7 @@ fn is_optional_edge(package: &Package, alias: &str) -> bool {
 }
 
 fn is_kernel(name: &str) -> bool {
-    name.starts_with(KERNEL_PREFIX)
+    name == KERNEL_CRATE || name.starts_with(KERNEL_PREFIX)
 }
 
 fn strings(value: &Value) -> Result<Vec<String>, String> {
@@ -619,8 +625,9 @@ fn render(closures: &BTreeMap<String, Closure>) -> String {
     out.push_str("  \"generated_by\": \"cargo xtask editions --write\",\n");
     out.push_str(
         "  \"note\": \"Transitive normal dependency closure per edition (workspace crates \
-         plus opencascade*), excluding dev- and build-dependencies. Regenerate with \
-         `cargo xtask editions --write`; `--check` fails on drift.\",\n",
+         plus kernel crates: `ferrocad_occt_cxx` and any `opencascade*`), excluding \
+         dev- and build-dependencies. Regenerate with `cargo xtask editions --write`; \
+         `--check` fails on drift.\",\n",
     );
     out.push_str("  \"editions\": {\n");
     let count = closures.len();
@@ -762,12 +769,13 @@ pub fn task(args: impl Iterator<Item = String>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Closure, Graph, KERNEL_FREE, RULES, Rule, check_rules, compute, offending_route, render,
+        Closure, Graph, KERNEL_FREE, RULES, Rule, check_rules, compute, is_kernel,
+        offending_route, render,
     };
 
     /// A synthetic metadata document: dev, build, optional and renamed edges, and
-    /// `ferrocad_occt` two hops out from the edition with `opencascade-sys` below
-    /// it.
+    /// `ferrocad_occt` two hops out from the edition with `ferrocad_occt_cxx`
+    /// below it.
     const SYNTHETIC: &str = r#"{
       "packages": [
         {
@@ -798,7 +806,7 @@ mod tests {
           "name": "ferrocad_occt",
           "features": {},
           "dependencies": [
-            {"name": "opencascade-sys", "kind": null, "rename": null, "optional": false,
+            {"name": "ferrocad_occt_cxx", "kind": null, "rename": null, "optional": false,
              "uses_default_features": true, "features": []}
           ]
         },
@@ -819,6 +827,13 @@ mod tests {
     }
 
     #[test]
+    fn kernel_detection_covers_the_fork_and_opencascade_names() {
+        assert!(is_kernel("ferrocad_occt_cxx"));
+        assert!(is_kernel("opencascade-sys"));
+        assert!(!is_kernel("ferrocad_occt"));
+    }
+
+    #[test]
     fn walks_only_normal_and_enabled_dependencies() {
         let graph = graph(SYNTHETIC);
         let closure = graph.closure("root").expect("closure");
@@ -827,8 +842,8 @@ mod tests {
             [
                 "ferrocad_curves",
                 "ferrocad_occt",
+                "ferrocad_occt_cxx",
                 "mid",
-                "opencascade-sys",
                 "root"
             ]
         );
@@ -844,12 +859,12 @@ mod tests {
         let graph = graph(SYNTHETIC);
         let closure = graph.closure("root").expect("closure");
         assert_eq!(
-            offending_route(&closure, "root", "opencascade-sys"),
+            offending_route(&closure, "root", "ferrocad_occt_cxx"),
             Some(vec![
                 "root".to_string(),
                 "mid".to_string(),
                 "ferrocad_occt".to_string(),
-                "opencascade-sys".to_string(),
+                "ferrocad_occt_cxx".to_string(),
             ])
         );
     }
@@ -932,10 +947,10 @@ mod tests {
         );
         let sys = violations
             .iter()
-            .find(|violation| violation.contains("`ferrocad_toy` must not reach `opencascade-sys`"))
+            .find(|violation| violation.contains("`ferrocad_toy` must not reach `ferrocad_occt_cxx`"))
             .expect("kernel violation");
         assert!(
-            sys.contains("path: ferrocad_toy -> mid -> ferrocad_occt -> opencascade-sys"),
+            sys.contains("path: ferrocad_toy -> mid -> ferrocad_occt -> ferrocad_occt_cxx"),
             "{sys}"
         );
     }
@@ -1036,7 +1051,7 @@ mod tests {
         ] {
             assert!(editions.contains(&edition), "no rule for {edition}");
         }
-        assert!(KERNEL_FREE.contains(&"opencascade-sys"));
+        assert!(KERNEL_FREE.contains(&"ferrocad_occt_cxx"));
         assert!(KERNEL_FREE.contains(&"ferrocad_occt"));
     }
 

@@ -272,7 +272,7 @@ them into names**, and a string must never cross the FFI boundary.
 
 | Item | Owner | Today | Required |
 | --- | --- | --- | --- |
-| `Modified` / `Generated` | OCCT → backend | Bridged (`opencascade-sys` `BRepAlgoAPI_*`), both operands, faces/edges/vertices | All operations, not only booleans |
+| `Modified` / `Generated` | OCCT → backend | Bridged (`ferrocad_occt_cxx` `BRepAlgoAPI_*`), both operands, faces/edges/vertices | All operations, not only booleans |
 | `IsDeleted` | OCCT → backend | Suppressed when the element also maps | Report raw; lineage decides |
 | Unchanged | OCCT (by absence) | Not represented | Derived by lineage from "in output, in neither list" |
 | Input identity | backend | `ElementId`: operand + kind + 1-based ordinal | Keep identity distinct from the name |

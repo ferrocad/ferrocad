@@ -1,8 +1,8 @@
-//! Compile the sibling cxx bridge over `opencascade-sys`'s types.
+//! Compile the sibling cxx bridge over the OCCT bindings' types.
 //!
 //! The bridge reuses the crate's opaque OCCT types
 //! (`type TopoDS_Shape = opencascade_sys::...`) so we add the missing history /
-//! element-map calls without patching or forking `opencascade-sys`.
+//! element-map calls without patching or forking the bindings themselves.
 //!
 //! The include directory is `OCCT_INCLUDE_DIR` when set. Otherwise this script
 //! discovers it from `OCCT_ROOT`/`CASROOT`/`OpenCASCADE_DIR`/`OCCT_WASM_ROOT`, the

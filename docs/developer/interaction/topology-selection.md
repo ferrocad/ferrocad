@@ -23,7 +23,7 @@ OCCT binding in the UI:
 | Layer | Crate | Role |
 | --- | --- | --- |
 | Seam | `ferrocad_geom` | kernel-neutral topology, tessellation, selection and lineage vocabulary; the `GeometryBackend` trait |
-| Kernel | `ferrocad_occt` | the only crate that names `opencascade-sys`; one implementation |
+| Kernel | `ferrocad_occt` | the only crate that names `ferrocad_occt_cxx`; one implementation |
 | Workbench | `ferrocad_part` | document object types and the Python `Part` surface; consumes the seam |
 
 Part is a **consumer** of the seam, not the seam itself. A BIM workbench depends on
@@ -69,7 +69,7 @@ and no kernel edge:
 
 ```
 ferrocad_geom   -> ferrocad_types                          [seam; never OCCT]
-ferrocad_occt   -> ferrocad_geom, ferrocad_types, opencascade-sys
+ferrocad_occt   -> ferrocad_geom, ferrocad_types, ferrocad_occt_cxx
 ferrocad_part   -> ferrocad_core, ferrocad_geom, ferrocad_types
 ferrocad_stage  -> ferrocad_graphics, ferrocad_types, ferrocad_geom
 ferrocad_viewport -> ferrocad_stage, ferrocad_geom, ferrocad_inventor, ...
@@ -449,5 +449,5 @@ Two local prefixes are supported:
   cargo test -p ferrocad_occt -p ferrocad_part -p ferrocad_part_py
   ```
 
-`opencascade-sys`'s build script only reruns on `DEP_OCCT_ROOT`, so switching prefixes
-needs `cargo clean -p opencascade-sys` (or a separate `CARGO_TARGET_DIR`).
+`ferrocad_occt_cxx`'s build script only reruns on `DEP_OCCT_ROOT`, so switching prefixes
+needs `cargo clean -p ferrocad_occt_cxx` (or a separate `CARGO_TARGET_DIR`).

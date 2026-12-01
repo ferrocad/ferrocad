@@ -10,7 +10,7 @@
 //! `Part.OCCError`. FreeCAD's `TopoShape` policy is Rust, in `src/policy.rs`.
 //!
 //! **This crate contains no C++.** Every OCCT call is a generic binding in
-//! `opencascade-sys`, composed into Part/FreeCAD behaviour here.
+//! `ferrocad_occt_cxx`, composed into Part/FreeCAD behaviour here.
 //!
 //! The seam means nothing below the application depends on this crate: the document
 //! core talks to a `dyn GeometryBackend`, and the application installs
@@ -25,7 +25,7 @@
 //!
 //! ```sh
 //! export OCCT_INCLUDE_DIR=<prefix>/include/opencascade   # for build.rs
-//! export OpenCASCADE_DIR=<prefix>/lib/cmake/opencascade  # for opencascade-sys
+//! export OpenCASCADE_DIR=<prefix>/lib/cmake/opencascade  # for ferrocad_occt_cxx
 //! export LD_LIBRARY_PATH=<prefix>/lib:$LD_LIBRARY_PATH   # for running tests
 //! cargo test -p ferrocad_occt
 //! ```

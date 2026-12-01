@@ -52,7 +52,7 @@ engine through its own native module; the layer that is shared is the
 | `ferrocad_geom` | `rlib` | The geometry seam: opaque `Shape`, `History`/`ElementRef`/`ElementMap` (re-exported from `ferrocad_lineage`), and the `GeometryBackend` trait (+ `NullBackend`). No kernel. A **leaf** above `ferrocad_types`/`ferrocad_curves`/`ferrocad_lineage`. |
 | `ferrocad_sketch_solver` | `rlib` | The 2-D sketch constraint solver: Levenberg-Marquardt over analytic residuals, solved per connected island, plus a rank-revealing analysis reporting degrees of freedom, redundant constraints and conflicting ones; `SoftPrior` is the drag seam. Depends only on `ferrocad_curves`; no kernel, no C++, no Python. |
 | `ferrocad_lineage` | `rlib` | The kernel-independent lineage vocabulary: `ElementRef`/`History`/`ElementMap`, `Lineage`/`ReverseMap`/`MapVersion`/`NamePolicy`, generic over the payload. No geometry, no document, no OCCT. |
-| `ferrocad_occt` | `rlib` | The OCCT implementation of `GeometryBackend` (box/fuse/cut/fillet/place), via `opencascade-sys` + the sibling history bridge. Needs OCCT to build; **not** a default member. |
+| `ferrocad_occt` | `rlib` | The OCCT implementation of `GeometryBackend` (box/fuse/cut/fillet/place), via `ferrocad_occt_cxx` + the sibling history bridge. Needs OCCT to build; **not** a default member. |
 | `ferrocad_core` | `rlib` | The pure-Rust engine: documents, properties, DAG, transactions, observers, expressions. No Python, no UI, no OCCT. Depends on `ferrocad_types` (and re-exports it). A **leaf** wrt the kernel. |
 | `ferrocad_mesh` | `rlib` | The Mesh workbench core: the `Mesh` payload (points, facets, placement), STL, area/volume/component/planar/intersection/boundary operations, `Mesh::PropertyMeshKernel`, `Mesh::Feature` and `Mesh::FeaturePython`. No OCCT, no Python. |
 | `ferrocad_py` | `cdylib` | The PyO3 extension, importable as the module `ferrocad`. The only bridge into `ferrocad_core`. |
@@ -304,7 +304,7 @@ ferrocad_lineage   -> (no workspace deps)             [name, history, map, polic
 ferrocad_ui        -> roxmltree                        [.ui reader; no Qt, no gpui]
 ferrocad_ui_py     -> ferrocad_ui, pyo3                 [PySideUic proxies; no Qt]
 ferrocad_occt      -> ferrocad_geom, ferrocad_curves,
-                      ferrocad_types, opencascade-sys [kernel backend; never -> core]
+                      ferrocad_types, ferrocad_occt_cxx [kernel backend; never -> core]
 ferrocad_core      -> ferrocad_types                 [re-exports; no OCCT]
 ferrocad_py        -> ferrocad_core                  [rlib + cdylib]
 ferrocad_widgets   -> ferrocad_theme, bite-gpui       [must not depend on core or py]

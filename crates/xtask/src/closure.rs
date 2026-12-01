@@ -2,7 +2,7 @@
 //!
 //! OCCT ships no `RUNPATH`, so a packaged app must carry every OCCT toolkit the
 //! binary actually references. The seed is the binary's own import table (not the
-//! toolkit list in `opencascade-sys`'s `build.rs`): the linker keeps only what the
+//! toolkit list in `ferrocad_occt_cxx`'s `build.rs`): the linker keeps only what the
 //! app uses. Linux walks `DT_NEEDED` with `readelf -d`; Windows reads the PE
 //! import directory with [`crate::pe`]. macOS is deliberately blocked until the
 //! upstream GPUI fork works (see `docs/developer/architecture/edition-publishing.md`).

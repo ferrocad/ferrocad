@@ -236,14 +236,15 @@ debug = 0
 [profile.dev.package.rustpython-stdlib]
 debug = 0
 
-[profile.dev.package.opencascade-sys]
+[profile.dev.package.ferrocad_occt_cxx]
 debug = 0
 
-# `opencascade-sys` 0.3.0 does not compile with MSVC: OCCT's `Handle_T` is a
-# derived class there, not the `Handle(T)` alias. This resolves it to FerroCAD's
-# fork, which carries upstream PR #234. The fork keeps the library name
-# `opencascade_sys` and the cxx include prefix `opencascade-sys`, so it is a
-# drop-in for the rest of the tree.
+# The OCCT bindings are FerroCAD's package `ferrocad_occt_cxx`, a hard fork of
+# upstream `opencascade-sys` 0.3.0 (which does not compile with MSVC: OCCT's
+# `Handle_T` is a derived class there, not the `Handle(T)` alias; the fork
+# carries upstream PR #234). The fork's *library target* keeps the historical
+# name `opencascade_sys` and the cxx include prefix `opencascade-sys`, so
+# `use opencascade_sys` paths stay unchanged; only the package name differs.
 # https://github.com/ferrocad/ferrocad_occt_cxx
 [patch.crates-io]
 ferrocad_occt_cxx = { git = "https://github.com/ferrocad/ferrocad_occt_cxx", tag = "v0.3.0-ferrocad.29" }

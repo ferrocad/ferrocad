@@ -1,7 +1,7 @@
 //! The OCCT surface and solid operations behind Part's remaining seam.
 //!
 //! These used to be a cxx bridge in `ferrocad_part_cxx::surface_ops`; they are
-//! now plain Rust over the generic `opencascade-sys` bindings. Partial spheres,
+//! now plain Rust over the generic `ferrocad_occt_cxx` bindings. Partial spheres,
 //! variable-radius fillets, filled planar offsets, multi-shell solids, helices,
 //! pipe shells and the two-profile thread loft are all expressed here. The fill
 //! policy for `offset2d` (the band-nesting walk that mirrors FreeCAD's

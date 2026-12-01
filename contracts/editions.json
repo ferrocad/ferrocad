@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "generated_by": "cargo xtask editions --write",
-  "note": "Transitive normal dependency closure per edition (workspace crates plus opencascade*), excluding dev- and build-dependencies. Regenerate with `cargo xtask editions --write`; `--check` fails on drift.",
+  "note": "Transitive normal dependency closure per edition (workspace crates plus kernel crates: `ferrocad_occt_cxx` and any `opencascade*`), excluding dev- and build-dependencies. Regenerate with `cargo xtask editions --write`; `--check` fails on drift.",
   "editions": {
     "ferrocad": [
       "ferrocad",
@@ -43,6 +43,7 @@
       "ferrocad_mesh",
       "ferrocad_mesh_py",
       "ferrocad_occt",
+      "ferrocad_occt_cxx",
       "ferrocad_part",
       "ferrocad_part_py",
       "ferrocad_protocol",
@@ -72,6 +73,7 @@
       "ferrocad_mesh",
       "ferrocad_mesh_py",
       "ferrocad_occt",
+      "ferrocad_occt_cxx",
       "ferrocad_parametric",
       "ferrocad_part",
       "ferrocad_part_gui",
@@ -122,6 +124,7 @@
       "ferrocad_mesh",
       "ferrocad_mesh_py",
       "ferrocad_occt",
+      "ferrocad_occt_cxx",
       "ferrocad_part",
       "ferrocad_part_py",
       "ferrocad_protocol",
@@ -183,6 +186,7 @@
       "ferrocad_mesh",
       "ferrocad_mesh_py",
       "ferrocad_occt",
+      "ferrocad_occt_cxx",
       "ferrocad_part",
       "ferrocad_part_gui",
       "ferrocad_part_py",

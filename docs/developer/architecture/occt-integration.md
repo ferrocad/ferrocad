@@ -70,8 +70,8 @@ Two implementations are in scope, exactly as §6 proposed:
 
 It owns everything OCCT-specific, so no other crate has to:
 
-- depends on `ferrocad_occt_cxx` (our patched `opencascade-sys`, imported under
-  the `opencascade-sys` dependency key) for geometry, and on
+- depends on `ferrocad_occt_cxx` (our hard fork of upstream `opencascade-sys`;
+  its library target is still `opencascade_sys`) for geometry, and on
   `ferrocad_part_cxx` (the fork's typed Part-layer bindings) for OCCT calls the
   sys crate does not expose;
 - keeps the policy in Rust: `ferrocad_part_cxx` owns the C++ boundary and
@@ -156,7 +156,7 @@ real next prerequisite for Part — not an OCCT backend slot in core.
 ```
 ferrocad_types   -> (crates.io only)                       [leaf: Quantity, Placement, ...]
 ferrocad_geom    -> ferrocad_types                         [leaf: Shape, History, traits]
-ferrocad_occt    -> ferrocad_geom, ferrocad_types, opencascade-sys   [kernel impl]
+ferrocad_occt    -> ferrocad_geom, ferrocad_types, ferrocad_occt_cxx   [kernel impl]
 ferrocad_core    -> ferrocad_types                          [geometry-agnostic; never geom/occt]
 ferrocad_part    -> ferrocad_core, ferrocad_geom, ferrocad_types     [workbench; kernel injected]
 ferrocad_part_py -> ferrocad_part, ferrocad_occt, ferrocad_py, pyo3  [module `Part`; composition root]
@@ -241,7 +241,7 @@ The extraction is a refactor with its own tests, so it lands in stages:
    `ferrocad_types`; `ferrocad_core` does not depend on it yet. (The doc's temporary
    `geom -> core` edge was avoided: `ferrocad_types` landed first.)
 3. **[x] `ferrocad_occt`** (done 2026-10-06): implements `GeometryBackend` via
-   `opencascade-sys` + the sibling bridge (`include/fc_history.hxx`, since moved
+   `ferrocad_occt_cxx` + the sibling bridge (`include/fc_history.hxx`, since moved
    to the sys crate's generic boolean-history bindings). First operations:
    `make_box`, `fuse`, `cut`, `fillet`, `place`, and a positional `resolve`; fuse/cut
    build a face-level `History`. Verified against OCCT 7.8.1 (5 tests + doctest) and

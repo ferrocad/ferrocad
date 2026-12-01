@@ -24,7 +24,7 @@ The staged payload grows by the toolkit set only — not by all of OCCT.
 ## 2. What gets staged (the closure)
 
 The correct seed is the **built binary's `DT_NEEDED`**, not the toolkit list in
-`opencascade-sys`'s `build.rs`: the linker keeps only the toolkits the app references.
+`ferrocad_occt_cxx`'s `build.rs`: the linker keeps only the toolkits the app references.
 [`spikes/occt-bundling/stage_occt.py`](../../../spikes/occt-bundling/stage_occt.py) walks
 `DT_NEEDED` transitively and copies each dependency that lives in the prefix, under its
 exact soname.

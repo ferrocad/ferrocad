@@ -434,7 +434,7 @@ ferrocad_types     -> (crates.io only)                       [leaf]
 ferrocad_curves    -> ferrocad_types                         [NEW leaf: analytic geometry]
 ferrocad_geom      -> ferrocad_types, ferrocad_curves        [seam; one conversion method]
 ferrocad_occt      -> ferrocad_geom, ferrocad_curves,
-                      ferrocad_types, opencascade-sys         [kernel]
+                      ferrocad_types, ferrocad_occt_cxx         [kernel]
 ferrocad_core      -> ferrocad_types                         [unchanged: no curves, no kernel]
 ferrocad_part      -> ferrocad_core, ferrocad_geom,
                       ferrocad_curves, ferrocad_types         [document + combined Part]

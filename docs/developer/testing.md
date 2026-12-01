@@ -133,7 +133,7 @@ The rules themselves live in `crates/xtask/src/editions.rs`:
 
 | Crate | Rule |
 | --- | --- |
-| `ferrocad` (base), `ferrocad_toy` | must not reach `opencascade-sys`, `ferrocad_part*`, `ferrocad_mesh*`, `ferrocad_occt`, `ferrocad_text`, `ferrocad_curves` or `ferrocad_shell_rust`: the base app and the toy edition are kernel-free, and their closures no longer contain any of them |
+| `ferrocad` (base), `ferrocad_toy` | must not reach `ferrocad_occt_cxx`, `ferrocad_part*`, `ferrocad_mesh*`, `ferrocad_occt`, `ferrocad_text`, `ferrocad_curves` or `ferrocad_shell_rust`: the base app and the toy edition are kernel-free, and their closures no longer contain any of them |
 | `ferrocad_shell_python` | must not reach `ferrocad_part_py`, `ferrocad_mesh_py`, `ferrocad_part_gui`; it composes `ferrocad_shell_doc`, and the Part engine is behind its `part` feature |
 | `ferrocad_stage`, `ferrocad_viewport`, `ferrocad_widgets`, `ferrocad_inventor`, `ferrocad_wgpu`, `ferrocad_ui` | must not reach the kernel-free list: they sit below Part |
 | `ferrocad_py` | must not reach `ferrocad_part_py`, `ferrocad_mesh_py`, `ferrocad_occt` (the App-only extension) |

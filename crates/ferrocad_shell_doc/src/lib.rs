@@ -13,7 +13,7 @@
 //! ```text
 //! ferrocad_shell_doc -> ferrocad_core, ferrocad_stage, ferrocad_shell_api,
 //!                       ferrocad_theme, serde_json
-//!                       must NOT -> ferrocad_part, ferrocad_occt, opencascade-sys
+//!                       must NOT -> ferrocad_part, ferrocad_occt, ferrocad_occt_cxx
 //! ferrocad_shell_rust -> ferrocad_shell_doc, ferrocad_part, ferrocad_occt
 //! ```
 //!

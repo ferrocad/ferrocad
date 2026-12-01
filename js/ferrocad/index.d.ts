@@ -55,6 +55,8 @@ export declare const Part: {
   makeWire(edges: unknown[]): Response;
   /** Build a face from boundary wires and park it. */
   makeFace(wires: unknown[]): Response;
+  /** Build a wire of straight segments through points and park it. */
+  makePolygon(points: unknown[], closed?: boolean): Response;
   /** Remove one shape from another and park the result. */
   cut(shape: ShapeHandle, tool: ShapeHandle, tolerance?: number): Response;
   /** Union two shapes and park the result. */
@@ -63,6 +65,8 @@ export declare const Part: {
   common(shape: ShapeHandle, tool: ShapeHandle, tolerance?: number): Response;
   /** Move a shape by a vector and park the result. */
   translate(shape: ShapeHandle, vector: number[]): Response;
+  /** Place a shape by a whole placement and park the result. */
+  setPlacement(shape: ShapeHandle, placement: unknown): Response;
   /** Rotate a shape about an axis and park the result. */
   rotate(shape: ShapeHandle, axis: number[], angle: number, center?: number[]): Response;
   /** Measure a shape's volume and surface area. */
@@ -79,6 +83,12 @@ export declare const Part: {
   isValid(shape: ShapeHandle): Response;
   /** Whether the handle holds a null shape. */
   isNull(shape: ShapeHandle): Response;
+  /** Report the kernel's name for a shape's surface. */
+  surfaceType(shape: ShapeHandle): Response;
+  /** Describe the analytic surface backing a face. */
+  surface(shape: ShapeHandle): Response;
+  /** Park a face's outer boundary wire and answer its handle. */
+  outerWire(shape: ShapeHandle): Response;
   /** List a shape's faces as handles. */
   faces(shape: ShapeHandle): Response;
   /** List a shape's edges as handles. */

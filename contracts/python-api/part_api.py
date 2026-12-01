@@ -87,6 +87,31 @@ print(call(call="shapeType", shape=face)["shapeType"], call(call="isValid", shap
 wire2 = call(call="makeWire", edges=call(call="edges", shape=face)["shapes"])["shape"]
 print(call(call="shapeType", shape=wire2)["shapeType"])
 
+# A polygon, a face's surface, its outer wire and a whole placement are verbs too.
+poly = call(
+    call="makePolygon",
+    points=[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]],
+    closed=True,
+)["shape"]
+print(call(call="shapeType", shape=poly)["shapeType"], call(call="isValid", shape=poly)["valid"])
+
+face = call(call="faces", shape=box)["shapes"][0]
+print(call(call="surfaceType", shape=face)["surfaceType"] is not None)
+print(call(call="surface", shape=face)["surface"]["type"])
+outer = call(call="outerWire", shape=face)["wire"]
+print(call(call="shapeType", shape=outer)["shapeType"])
+
+placed = call(
+    call="setPlacement",
+    shape=box,
+    placement={"$": "placement", "base": [0.0, 0.0, 10.0], "rotation": [1.0, 0.0, 0.0, 0.0]},
+)["shape"]
+placed_bounds = call(call="boundBox", shape=placed)["boundBox"]
+print(
+    [round(value, 3) for value in placed_bounds["min"]],
+    [round(value, 3) for value in placed_bounds["max"]],
+)
+
 # A handle becomes a property value, and the property reads back the same handle: the
 # document stores a clone that keeps the shape's identity.
 import FreeCAD

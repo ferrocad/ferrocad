@@ -33,6 +33,9 @@ mod extrusion;
 pub mod geometry;
 pub mod schema;
 mod partdesign;
+mod placement;
+mod polygon;
+mod surface;
 mod shape_property;
 
 use std::any::Any;

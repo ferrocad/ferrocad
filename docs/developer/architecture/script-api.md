@@ -69,10 +69,11 @@ namespace:
 The document verbs are `document`, `names`, `object`, `properties`, `get`, `create`,
 `set`, `declare`, `delete` and `recompute`, each with an optional `document` selector.
 The geometry verbs build (`makeBox`, `makeCylinder`, `makeSphere`, `makeCone`,
-`makeCompound`, `makeWire`, `makeFace`), combine (`cut`, `fuse`, `common`), move
-(`translate`, `rotate`), measure (`volume`, `massProperties`, `area`, `centerOfMass`,
-`shapeType`, `isValid`, `isNull`, `boundBox`, `tessellate`), enumerate (`faces`,
-`edges`, `vertexes`, `solids`, `shells`, `wires`) and release (`release`).
+`makeCompound`, `makeWire`, `makeFace`, `makePolygon`), combine (`cut`, `fuse`,
+`common`), move (`translate`, `rotate`, `setPlacement`), measure (`volume`,
+`massProperties`, `area`, `centerOfMass`, `shapeType`, `isValid`, `isNull`,
+`surfaceType`, `surface`, `boundBox`, `tessellate`), enumerate (`faces`, `edges`,
+`vertexes`, `solids`, `shells`, `wires`, `outerWire`) and release (`release`).
 
 ## 3. Values and handles
 

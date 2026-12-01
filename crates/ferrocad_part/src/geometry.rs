@@ -27,7 +27,7 @@ pub struct Geometry;
 ///
 /// `release` drops a handle; it does not touch a document. A read-only host may serve
 /// all of them, and the registry's size is a host policy, not a sandbox rule.
-const VERBS: [Verb; 28] = [
+const VERBS: [Verb; 33] = [
     Verb {
         name: "makeBox",
         writes: false,
@@ -57,6 +57,10 @@ const VERBS: [Verb; 28] = [
         writes: false,
     },
     Verb {
+        name: "makePolygon",
+        writes: false,
+    },
+    Verb {
         name: "cut",
         writes: false,
     },
@@ -74,6 +78,10 @@ const VERBS: [Verb; 28] = [
     },
     Verb {
         name: "rotate",
+        writes: false,
+    },
+    Verb {
+        name: "setPlacement",
         writes: false,
     },
     Verb {
@@ -102,6 +110,18 @@ const VERBS: [Verb; 28] = [
     },
     Verb {
         name: "isNull",
+        writes: false,
+    },
+    Verb {
+        name: "surfaceType",
+        writes: false,
+    },
+    Verb {
+        name: "surface",
+        writes: false,
+    },
+    Verb {
+        name: "outerWire",
         writes: false,
     },
     Verb {
@@ -187,11 +207,13 @@ pub fn dispatch(request: &Value) -> Result<Value, String> {
         "makeCompound" => make_compound(request),
         "makeWire" => make_wire(request),
         "makeFace" => make_face(request),
+        "makePolygon" => crate::polygon::make_polygon(request),
         "cut" => boolean(request, Boolean::Cut),
         "fuse" => boolean(request, Boolean::Fuse),
         "common" => boolean(request, Boolean::Common),
         "translate" => translate(request),
         "rotate" => rotate(request),
+        "setPlacement" => crate::placement::set_placement(request),
         "volume" => volume(request),
         "massProperties" => mass_properties(request),
         "area" => area(request),
@@ -199,6 +221,9 @@ pub fn dispatch(request: &Value) -> Result<Value, String> {
         "shapeType" => shape_type(request),
         "isValid" => is_valid(request),
         "isNull" => is_null(request),
+        "surfaceType" => crate::surface::surface_type(request),
+        "surface" => crate::surface::surface(request),
+        "outerWire" => crate::surface::outer_wire(request),
         "faces" => element_list(request, ElementKind::Face),
         "edges" => element_list(request, ElementKind::Edge),
         "vertexes" => element_list(request, ElementKind::Vertex),
@@ -210,9 +235,10 @@ pub fn dispatch(request: &Value) -> Result<Value, String> {
         "release" => release(request),
         other => Err(format!(
             "unknown call {other:?}; expected makeBox, makeCylinder, makeSphere, makeCone, \
-             makeCompound, makeWire, makeFace, cut, fuse, common, translate, rotate, volume, \
-             massProperties, area, centerOfMass, shapeType, isValid, isNull, faces, edges, \
-             vertexes, solids, shells, wires, boundBox, tessellate or release"
+             makeCompound, makeWire, makeFace, makePolygon, cut, fuse, common, translate, \
+             rotate, setPlacement, volume, massProperties, area, centerOfMass, shapeType, \
+             isValid, isNull, surfaceType, surface, outerWire, faces, edges, vertexes, \
+             solids, shells, wires, boundBox, tessellate or release"
         )),
     }
 }
@@ -518,22 +544,22 @@ fn release(request: &Value) -> Result<Value, String> {
 }
 
 /// The kernel, or the refusal a host without one answers.
-fn backend() -> Result<std::sync::Arc<dyn GeometryBackend>, String> {
+pub(crate) fn backend() -> Result<std::sync::Arc<dyn GeometryBackend>, String> {
     registered_backend().ok_or_else(|| "no geometry kernel is registered in this host".to_string())
 }
 
 /// Park `shape` and answer its handle.
-fn handle_of(shape: Shape) -> Value {
+pub(crate) fn handle_of(shape: Shape) -> Value {
     let id = shapes::insert(ExtensionValue::new(Box::new(ShapeProperty::new(shape))));
     json!({ "$": "shape", "id": id })
 }
 
-fn handle_of_shape(shape: Shape) -> Value {
+pub(crate) fn handle_of_shape(shape: Shape) -> Value {
     json!({ "shape": handle_of(shape) })
 }
 
 /// Run `f` on the shape a request's handle names.
-fn with_shape<T>(
+pub(crate) fn with_shape<T>(
     request: &Value,
     f: impl FnOnce(&dyn GeometryBackend, &Shape) -> Result<T, String>,
 ) -> Result<T, String> {
@@ -543,7 +569,7 @@ fn with_shape<T>(
 }
 
 /// The shape a handle id parks, cloned out of the table.
-fn shape_by_id(id: u64) -> Result<Shape, String> {
+pub(crate) fn shape_by_id(id: u64) -> Result<Shape, String> {
     shapes::with(id, |value| {
         value
             .data()
@@ -556,7 +582,7 @@ fn shape_by_id(id: u64) -> Result<Shape, String> {
 }
 
 /// Resolve a request's array of shape handles (`makeCompound`).
-fn shape_list(request: &Value, key: &str) -> Result<Vec<Shape>, String> {
+pub(crate) fn shape_list(request: &Value, key: &str) -> Result<Vec<Shape>, String> {
     let items = request
         .get(key)
         .and_then(Value::as_array)
@@ -577,7 +603,7 @@ fn shape_list(request: &Value, key: &str) -> Result<Vec<Shape>, String> {
 }
 
 /// The `{"$": "shape", "id": N}` handle a request carries.
-fn handle_id(request: &Value, key: &str) -> Result<u64, String> {
+pub(crate) fn handle_id(request: &Value, key: &str) -> Result<u64, String> {
     let tag = request
         .get(key)
         .ok_or_else(|| format!("request has no `{key}`"))?;
@@ -590,7 +616,7 @@ fn handle_id(request: &Value, key: &str) -> Result<u64, String> {
 }
 
 /// A required number argument.
-fn number(request: &Value, key: &str) -> Result<f64, String> {
+pub(crate) fn number(request: &Value, key: &str) -> Result<f64, String> {
     request
         .get(key)
         .and_then(Value::as_f64)
@@ -598,7 +624,7 @@ fn number(request: &Value, key: &str) -> Result<f64, String> {
 }
 
 /// A `[x, y, z]` argument.
-fn vector(value: &Value) -> Result<Vector3, String> {
+pub(crate) fn vector(value: &Value) -> Result<Vector3, String> {
     let items = value
         .as_array()
         .filter(|items| items.len() == 3)

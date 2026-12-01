@@ -105,13 +105,13 @@ document exists). `State` and `getStatusString` are `ferrocad_core::present`'s r
 the native getters, the payload and the shared class agree.
 
 **Geometry.** The constructors (`makeBox`, `makeCylinder`, `makeSphere`, `makeCone`,
-`makeCompound`, `makeWire`, `makeFace`) park a shape in `ferrocad_core::shapes` and
-answer `{"$": "shape", "id": N}`; `cut`/`fuse`/`common` combine handles,
-`translate`/`rotate` move them, `volume`/`massProperties`/`area`/`centerOfMass`/
-`shapeType`/`isValid`/`isNull`/`boundBox`/`tessellate` measure them, `faces`/`edges`/
-`vertexes`/`solids`/`shells`/`wires` enumerate their sub-shapes, and `release` drops a
-handle. `Part.call(request)` is the alias, and the same verbs are the `"part"` namespace
-of the router. A handle **is** a property value: `ops::tagged_to_property`
+`makeCompound`, `makeWire`, `makeFace`, `makePolygon`) park a shape in
+`ferrocad_core::shapes` and answer `{"$": "shape", "id": N}`; `cut`/`fuse`/`common`
+combine handles, `translate`/`rotate`/`setPlacement` move them, `volume`/`massProperties`/
+`area`/`centerOfMass`/`shapeType`/`isValid`/`isNull`/`surfaceType`/`surface`/`boundBox`/
+`tessellate` measure them, `faces`/`edges`/`vertexes`/`solids`/`shells`/`wires`/
+`outerWire` enumerate their sub-shapes, and `release` drops a handle. `Part.call(request)`
+is the alias, and the same verbs are the `"part"` namespace of the router. A handle **is** a property value: `ops::tagged_to_property`
 accepts it for a `Property::Extension` and checks the payload types, so a shape cannot be
 assigned to a shape list or a mesh. The document stores a clone, which keeps the shape's
 identity, so `property_to_value` reads the same id back; a shape the kernel rebuilt is a

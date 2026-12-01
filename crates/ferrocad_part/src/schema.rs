@@ -126,6 +126,22 @@ static PART: NamespaceSpec = NamespaceSpec {
             "{shape}",
         ),
         verb(
+            "makePolygon",
+            "Build a wire of straight segments through points and park it.",
+            false,
+            &[
+                arg("points", Kind::Array, true, None, "[x, y, z] points"),
+                arg(
+                    "closed",
+                    Kind::Boolean,
+                    false,
+                    Some("false"),
+                    "join the last point back to the first",
+                ),
+            ],
+            "{shape}",
+        ),
+        verb(
             "cut",
             "Remove one shape from another and park the result.",
             false,
@@ -183,6 +199,22 @@ static PART: NamespaceSpec = NamespaceSpec {
             &[
                 arg("shape", Kind::Handle, true, None, "the shape to move"),
                 arg("vector", Kind::Vector, true, None, "the offset"),
+            ],
+            "{shape}",
+        ),
+        verb(
+            "setPlacement",
+            "Place a shape by a whole placement and park the result.",
+            false,
+            &[
+                arg("shape", Kind::Handle, true, None, "the shape to place"),
+                arg(
+                    "placement",
+                    Kind::Value,
+                    true,
+                    None,
+                    "a {$: placement, base, rotation} value",
+                ),
             ],
             "{shape}",
         ),
@@ -252,6 +284,27 @@ static PART: NamespaceSpec = NamespaceSpec {
             false,
             &[SHAPE],
             "{null: boolean}",
+        ),
+        verb(
+            "surfaceType",
+            "Report the kernel's name for a shape's surface.",
+            false,
+            &[SHAPE],
+            "{surfaceType: string|null}",
+        ),
+        verb(
+            "surface",
+            "Describe the analytic surface backing a face.",
+            false,
+            &[SHAPE],
+            "{surface: object|null}",
+        ),
+        verb(
+            "outerWire",
+            "Park a face's outer boundary wire and answer its handle.",
+            false,
+            &[SHAPE],
+            "{wire: handle|null}",
         ),
         verb(
             "faces",

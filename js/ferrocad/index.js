@@ -72,6 +72,9 @@ export const Part = {
   makeFace(wires) {
     return call("part", "makeFace", { wires });
   },
+  makePolygon(points, closed) {
+    return call("part", "makePolygon", { points, closed });
+  },
   cut(shape, tool, tolerance) {
     return call("part", "cut", { shape, tool, tolerance });
   },
@@ -83,6 +86,9 @@ export const Part = {
   },
   translate(shape, vector) {
     return call("part", "translate", { shape, vector });
+  },
+  setPlacement(shape, placement) {
+    return call("part", "setPlacement", { shape, placement });
   },
   rotate(shape, axis, angle, center) {
     return call("part", "rotate", { shape, axis, angle, center });
@@ -107,6 +113,15 @@ export const Part = {
   },
   isNull(shape) {
     return call("part", "isNull", { shape });
+  },
+  surfaceType(shape) {
+    return call("part", "surfaceType", { shape });
+  },
+  surface(shape) {
+    return call("part", "surface", { shape });
+  },
+  outerWire(shape) {
+    return call("part", "outerWire", { shape });
   },
   faces(shape) {
     return call("part", "faces", { shape });

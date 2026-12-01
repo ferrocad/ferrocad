@@ -16,6 +16,11 @@ True False
 6 12 8
 Face True
 Wire
+Wire True
+True
+plane
+Wire
+[0.0, 0.0, 10.0] [60.0, 40.0, 15.0]
 shape True
 12000.0
 True True

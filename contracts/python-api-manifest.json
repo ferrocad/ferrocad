@@ -468,6 +468,28 @@
           "args": [
             {
               "default": null,
+              "kind": "array",
+              "name": "points",
+              "required": true,
+              "summary": "[x, y, z] points"
+            },
+            {
+              "default": "false",
+              "kind": "boolean",
+              "name": "closed",
+              "required": false,
+              "summary": "join the last point back to the first"
+            }
+          ],
+          "name": "makePolygon",
+          "result": "{shape}",
+          "summary": "Build a wire of straight segments through points and park it.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
               "kind": "handle",
               "name": "shape",
               "required": true,
@@ -571,6 +593,28 @@
           "name": "translate",
           "result": "{shape}",
           "summary": "Move a shape by a vector and park the result.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "shape",
+              "required": true,
+              "summary": "the shape to place"
+            },
+            {
+              "default": null,
+              "kind": "value",
+              "name": "placement",
+              "required": true,
+              "summary": "a {$: placement, base, rotation} value"
+            }
+          ],
+          "name": "setPlacement",
+          "result": "{shape}",
+          "summary": "Place a shape by a whole placement and park the result.",
           "writes": false
         },
         {
@@ -712,6 +756,51 @@
           "name": "isNull",
           "result": "{null: boolean}",
           "summary": "Whether the handle holds a null shape.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "shape",
+              "required": true,
+              "summary": "a shape handle from an earlier verb"
+            }
+          ],
+          "name": "surfaceType",
+          "result": "{surfaceType: string|null}",
+          "summary": "Report the kernel's name for a shape's surface.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "shape",
+              "required": true,
+              "summary": "a shape handle from an earlier verb"
+            }
+          ],
+          "name": "surface",
+          "result": "{surface: object|null}",
+          "summary": "Describe the analytic surface backing a face.",
+          "writes": false
+        },
+        {
+          "args": [
+            {
+              "default": null,
+              "kind": "handle",
+              "name": "shape",
+              "required": true,
+              "summary": "a shape handle from an earlier verb"
+            }
+          ],
+          "name": "outerWire",
+          "result": "{wire: handle|null}",
+          "summary": "Park a face's outer boundary wire and answer its handle.",
           "writes": false
         },
         {

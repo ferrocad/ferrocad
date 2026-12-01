@@ -5,29 +5,36 @@
 //! extension, and a `wasm32-unknown-unknown` interpreter has no C ABI to load it with.
 //! The *types and rules* are `ferrocad_core`'s; only the binding is per-VM.
 //!
-//! **The document is writable when the host owns it.** `activeDocument`/`getDocument`/
-//! `listDocuments` read the payload `ferrocad_doc_api::payload` renders from the document
-//! the host holds, and answer with real `Document`/`DocumentObject` instances. On a host
-//! whose document is the process-wide registry (the browser's `live()` composition, and
-//! the desktop preview's), `Document.addObject`, `Document.recompute` and a property
-//! assignment call `ferrocad_doc_api`'s doorway — the same calls the JS and wasm halves
-//! make — so a script's write is the one the model tree and the stage read afterwards.
-//! A fixed-payload host (the crate's sample, and a test) refuses them: its document is a
-//! projection nobody else can see. Creating, opening and closing a *document* raise on
-//! every host: the document half owns those, and the shell reaches them through its own
-//! bridge.
+//! **The document classes are shared Python.** `python/FreeCAD`'s `FreeCAD._shared`
+//! (`_SharedDocument`/`_SharedObject`) is the browser's `Document`/`DocumentObject`: the
+//! facade hands it out at boot (`_use_shared_documents()`), and it reaches the document
+//! through `ferrocad.dispatch`. This module therefore keeps only what the interpreter
+//! alone can do: the doorway, the value types, and the thin hooks a Python class cannot
+//! express — the view object (`_view_object`), the process-local `Meta`/`settings` store,
+//! Python-feature proxy execution (`_recompute`) and the fixed-payload read path.
+//!
+//! **The document is writable when the host owns it.** On a host whose document is the
+//! process-wide registry (the browser's `live()` composition, and the desktop preview's),
+//! the shared class's `addObject`, `recompute` and property assignment call
+//! `ferrocad_doc_api`'s doorway — the same calls the JS and wasm halves make — so a
+//! script's write is the one the model tree and the stage read afterwards. A fixed-payload
+//! host (the crate's sample, and a test) refuses writes; its read verbs
+//! (`document`/`names`/`object`/`properties`/`get`) are answered from the payload it was
+//! booted with. Creating, opening and closing a *document* raise on every host: the
+//! document half owns those, and the shell reaches them through its own bridge.
 //!
 //! **Value types.** `Quantity`, `Unit`, `Vector`, `Vector2d`, `Matrix`, `Rotation`,
 //! `Placement`, `TypeId`, `BoundBox`, `Material`, `StringID` and `StringHasher` are bound
 //! over the same `ferrocad_types`/`ferrocad_core` structures the CPython module uses, so
 //! a workplane computation in a browser console means what it means natively.
 //!
-//! **The view object is the document's, not a copy.** `obj.ViewObject` reads and writes
+//! **The view object is the document's, not a copy.** `_view_object` wraps the
 //! `ferrocad_core::ViewState` on the object in the registry — the state
 //! `ferrocad_core::effective_color`/`drawable` give the viewport — so `Visibility`,
-//! `ShapeColor`, `Transparency` and `DisplayMode` set from a script are drawn on the next
-//! sync. `Doc.Meta`/`Doc.settings` are process state (core does not persist them), as in
-//! the CPython binding.
+//! `ShapeColor`, `Transparency` and `DisplayMode` set through `obj.ViewObject` are drawn
+//! on the next sync. Its `Object` answers the shared wrapper it was made for (through a
+//! weak reference), so `_view_style`'s `(document, object)` store keys on the shared
+//! class. `Meta`/`settings` are process state (core does not persist them).
 //!
 //! **Document observers** are stored, not pumped: this half has no document-event loop,
 //! and the shell delivers document events to `FerroCADGui` instead.
@@ -67,97 +74,14 @@ use std::collections::BTreeMap;
 use ferrocad_core::geometry::{Matrix4, Placement, Rotation, Vector3};
 use ferrocad_core::quantity::{Quantity, canonical_name};
 use ferrocad_core::unit::Unit;
-use rustpython_vm::builtins::{PyDict, PyDictRef, PyStr, PyStrRef, PyType};
-use rustpython_vm::function::{FuncArgs, OptionalArg, PySetterValue};
-use rustpython_vm::types::{Constructor, SetAttr};
+use rustpython_vm::builtins::{PyDict, PyStrRef, PyType};
+use rustpython_vm::function::{FuncArgs, OptionalArg};
+use rustpython_vm::types::Constructor;
 use rustpython_vm::{
     Py, PyObjectRef, PyPayload, PyRef, PyResult, VirtualMachine, pyclass, pymodule,
 };
 
-/// One object as the payload describes it.
-#[derive(Debug, Clone, serde::Deserialize)]
-struct ObjectRow {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    label: String,
-    #[serde(default)]
-    type_id: String,
-    #[serde(default)]
-    properties: Vec<PropertyRow>,
-    #[serde(default)]
-    driven: Vec<String>,
-}
-
-/// One property row.
-#[derive(Debug, Clone, serde::Deserialize)]
-struct PropertyRow {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    type_id: String,
-    #[serde(default)]
-    kind: String,
-    #[serde(default)]
-    value: String,
-    #[serde(default)]
-    status: Vec<String>,
-    #[serde(default)]
-    choices: Vec<String>,
-}
-
-/// A document as the payload describes it.
-#[derive(Debug, Clone, serde::Deserialize)]
-struct DocumentRow {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    undo_count: i64,
-    #[serde(default)]
-    redo_count: i64,
-    #[serde(default)]
-    drawable: Vec<String>,
-    #[serde(default)]
-    objects: Vec<ObjectRow>,
-}
-
-impl ObjectRow {
-    fn property(&self, name: &str) -> Option<&PropertyRow> {
-        self.properties.iter().find(|row| row.name == name)
-    }
-}
-
-/// The active document, as the host renders it, or `None` when nothing is open.
-fn active_row() -> Option<DocumentRow> {
-    let text = crate::document_json();
-    if text.trim() == "null" {
-        return None;
-    }
-    serde_json::from_str(&text).ok()
-}
-
 type Observers = RefCell<Vec<PyObjectRef>>;
-
-/// One `ferrocad_doc_api` call: the response's `result`, or the doorway's refusal.
-///
-/// This is the one road to the document a non-Rust runtime has (the JS half and a wasm
-/// bundle use the same protocol), so a Python write and a JS write are the same write.
-fn doorway(request: serde_json::Value) -> Result<serde_json::Value, String> {
-    let answer = ferrocad_doc_api::DocApi::new().call(&request.to_string());
-    let answer: serde_json::Value =
-        serde_json::from_str(&answer).map_err(|error| format!("document doorway: {error}"))?;
-    if answer.get("ok").and_then(|ok| ok.as_bool()) == Some(true) {
-        return Ok(answer
-            .get("result")
-            .cloned()
-            .unwrap_or(serde_json::Value::Null));
-    }
-    Err(answer
-        .get("error")
-        .and_then(|error| error.as_str())
-        .unwrap_or("the document refused the write")
-        .to_string())
-}
 
 thread_local! {
     /// Document observers a script registered. See the module docs: stored, not pumped.
@@ -178,21 +102,13 @@ mod ferrocad {
     #![allow(non_snake_case, non_upper_case_globals)]
 
     use super::{
-        Constructor, DOCUMENT_META, DocumentRow, FuncArgs, Matrix4, OBSERVERS, ObjectRow,
-        OptionalArg, Placement, Py, PyDict, PyDictRef, PyObjectRef, PyPayload, PyRef, PyResult,
-        PySetterValue, PyStr, PyStrRef, PyType, Quantity, Rotation, SetAttr, Unit, Vector3,
-        VirtualMachine, active_row, canonical_name, doorway, pyclass,
+        Constructor, DOCUMENT_META, FuncArgs, Matrix4, OBSERVERS, OptionalArg, Placement, Py,
+        PyDict, PyObjectRef, PyPayload, PyRef, PyResult, PyStrRef, PyType, Quantity, Rotation,
+        Unit, Vector3, VirtualMachine, canonical_name, pyclass,
     };
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use rustpython_vm::{protocol::PyNumberMethods, types::AsNumber};
-
-    thread_local! {
-        /// The Python proxy an object was created with (`addObject(type, name, proxy, …)`),
-        /// by object name. A `Part::FeaturePython` rebuilds through `proxy.execute(obj)`,
-        /// which only this interpreter can call; core asks for it with `take_python_pending`.
-        static PROXIES: RefCell<BTreeMap<String, PyObjectRef>> = RefCell::new(BTreeMap::new());
-    }
 
     #[pyattr]
     const __version__: &str = "0.1.5";
@@ -211,397 +127,6 @@ mod ferrocad {
     /// A Python number as `f64`. `int` is accepted, which `f64::try_from_object` is not.
     fn number(value: &PyObjectRef, vm: &VirtualMachine) -> PyResult<f64> {
         Ok(value.try_float(vm)?.to_f64())
-    }
-
-    // --- the document ------------------------------------------------------
-
-    /// One object of the host's document, read from the payload.
-    #[pyattr]
-    #[pyclass(name = "DocumentObject", module = "ferrocad")]
-    #[derive(Debug, PyPayload, Clone)]
-    pub struct PyDocumentObject {
-        row: ObjectRow,
-    }
-
-    #[pyclass(flags(HAS_DICT), with(SetAttr))]
-    impl PyDocumentObject {
-        #[pygetset]
-        fn Name(zelf: &Py<Self>) -> String {
-            zelf.row.name.clone()
-        }
-
-        #[pygetset]
-        fn TypeId(zelf: &Py<Self>) -> String {
-            zelf.row.type_id.clone()
-        }
-
-        /// The document this object belongs to.
-        ///
-        /// The facade's view-style store keys on `(document name, object name)`
-        /// (`python/FreeCAD/_view_style.py`), and a mod reads `obj.Document.Name`, so the
-        /// projection answers it — from the active document, which is the one every row
-        /// here came from.
-        #[pygetset]
-        fn Document(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            match active_row() {
-                Some(row)
-                    if row
-                        .objects
-                        .iter()
-                        .any(|object| object.name == zelf.row.name) =>
-                {
-                    Ok(document_py(row, vm))
-                }
-                _ => Err(vm.new_runtime_error(format!(
-                    "{:?} is not in the active document",
-                    zelf.row.name
-                ))),
-            }
-        }
-
-        // `Label` has no getter on purpose: it is the object's user-visible name, and a
-        // getter would shadow the instance dict that a rename updates (`object_py` seeds
-        // it, `reseed` refreshes it). `Name`/`TypeId` never change, so they stay.
-
-        // The view-provider properties below are forwarded to the view object when the
-        // object has no property of that name, which is how upstream spells
-        // `box.Visibility = False` in a GUI session. A real property wins: a Part feature
-        // that stores `DisplayMode` keeps answering from its own row.
-        #[pygetset]
-        fn Visibility(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            object_row_or_view(&zelf.row, "Visibility", vm)
-        }
-
-        #[pygetset]
-        fn Transparency(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            object_row_or_view(&zelf.row, "Transparency", vm)
-        }
-
-        #[pygetset]
-        fn ShapeColor(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            object_row_or_view(&zelf.row, "ShapeColor", vm)
-        }
-
-        #[pygetset]
-        fn ShapeAppearance(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            object_row_or_view(&zelf.row, "ShapeAppearance", vm)
-        }
-
-        #[pygetset]
-        fn ShapeMaterial(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            object_row_or_view(&zelf.row, "ShapeMaterial", vm)
-        }
-
-        #[pygetset]
-        fn DiffuseColor(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            object_row_or_view(&zelf.row, "DiffuseColor", vm)
-        }
-
-        #[pygetset]
-        fn DisplayMode(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            object_row_or_view(&zelf.row, "DisplayMode", vm)
-        }
-
-        #[pygetset]
-        fn PropertiesList(zelf: &Py<Self>, vm: &VirtualMachine) -> PyObjectRef {
-            let names: Vec<PyObjectRef> = zelf
-                .row
-                .properties
-                .iter()
-                .map(|row| vm.new_pyobj(row.name.clone()))
-                .collect();
-            vm.ctx.new_list(names).into()
-        }
-
-        /// `[(name, expression)]`; no expressions are stored in this projection.
-        #[pygetset]
-        fn ExpressionEngine(zelf: &Py<Self>, vm: &VirtualMachine) -> PyObjectRef {
-            let pairs: Vec<PyObjectRef> = zelf
-                .row
-                .driven
-                .iter()
-                .map(|name| {
-                    vm.ctx
-                        .new_tuple(vec![
-                            vm.new_pyobj(name.clone()),
-                            vm.new_pyobj(String::new()),
-                        ])
-                        .into()
-                })
-                .collect();
-            vm.ctx.new_list(pairs).into()
-        }
-
-        /// The flag names (`PropertyLength`, …) the payload carries.
-        #[pymethod]
-        fn getTypeOfProperty(
-            zelf: &Py<Self>,
-            prop: String,
-            vm: &VirtualMachine,
-        ) -> PyResult<PyObjectRef> {
-            let row = zelf
-                .row
-                .property(&prop)
-                .ok_or_else(|| attribute_error(&prop, vm))?;
-            let names: Vec<PyObjectRef> = row
-                .status
-                .iter()
-                .map(|name| vm.new_pyobj(name.clone()))
-                .collect();
-            Ok(vm.ctx.new_list(names).into())
-        }
-
-        #[pymethod]
-        fn getTypeIdOfProperty(
-            zelf: &Py<Self>,
-            prop: String,
-            vm: &VirtualMachine,
-        ) -> PyResult<String> {
-            zelf.row
-                .property(&prop)
-                .map(|row| row.type_id.clone())
-                .ok_or_else(|| attribute_error(&prop, vm))
-        }
-
-        #[pymethod]
-        fn getEnumerationsOfProperty(
-            zelf: &Py<Self>,
-            prop: String,
-            vm: &VirtualMachine,
-        ) -> PyResult<PyObjectRef> {
-            let row = zelf
-                .row
-                .property(&prop)
-                .ok_or_else(|| attribute_error(&prop, vm))?;
-            let choices: Vec<PyObjectRef> = row
-                .choices
-                .iter()
-                .map(|choice| vm.new_pyobj(choice.clone()))
-                .collect();
-            Ok(vm.ctx.new_list(choices).into())
-        }
-
-        /// The object's FreeCAD status (`Invalid`/`Touched`/`Up-to-date`).
-        ///
-        /// `_invalid()` in the workbenches reads this to refuse committing a failed
-        /// rebuild, so it has to come from the live document, not the row snapshot.
-        #[pygetset]
-        fn State(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            let (invalid, must_execute, _) =
-                live_object_status(&zelf.row.name).unwrap_or((false, false, String::new()));
-            // One rule for both engines: `ferrocad_core::present::object_state`.
-            let states: Vec<PyObjectRef> =
-                ferrocad_core::present::object_state(invalid, must_execute)
-                    .into_iter()
-                    .map(|state| vm.new_pyobj(state))
-                    .collect();
-            Ok(vm.ctx.new_list(states).into())
-        }
-
-        /// The object's last execute status, with the failure message when it has one.
-        #[pymethod]
-        fn getStatusString(zelf: &Py<Self>, _vm: &VirtualMachine) -> String {
-            let (invalid, must_execute, error) =
-                live_object_status(&zelf.row.name).unwrap_or((false, false, String::new()));
-            ferrocad_core::present::object_status(invalid, must_execute, Some(&error))
-        }
-
-        /// The object's view state (`obj.ViewObject`).
-        ///
-        /// It is created on first access, from the shape-colour preferences, exactly as
-        /// the CPython binding does — the registry object is shared, so the viewport
-        /// draws what a script sets.
-        #[pygetset]
-        fn ViewObject(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            if crate::native_shapes::active_handle().is_err() {
-                return Err(vm.new_runtime_error(
-                    "pywasm: ViewObject is the registry's; this host's document is a \
-                     fixed payload",
-                ));
-            }
-            Ok(PyViewObject::fresh(&zelf.row.name, vm))
-        }
-
-        /// A property's display value, as the payload rendered it.
-        #[pymethod]
-        fn __getattr__(
-            zelf: &Py<Self>,
-            name: PyStrRef,
-            vm: &VirtualMachine,
-        ) -> PyResult<PyObjectRef> {
-            let name = name.to_str().unwrap_or_default();
-            if let Some(row) = zelf.row.property(name) {
-                return Ok(vm.new_pyobj(row.value.clone()));
-            }
-            // View-provider properties (`obj.Visibility`, `obj.ShapeColor`, …) are the
-            // view object's, as upstream forwards them in a GUI session. A real
-            // property of that name wins (`DisplayMode` is one on a Part feature).
-            if VIEW_PROPERTIES.contains(&name) {
-                let view = PyViewObject::fresh(&zelf.row.name, vm);
-                return view.get_attr(vm.ctx.intern_str(name), vm);
-            }
-            Err(attribute_error(name, vm))
-        }
-
-        /// Declare a property on this object (`obj.addProperty(...)`).
-        ///
-        /// The declaration goes through the doorway (`declare`), so the type default and
-        /// the unknown-type rule are `ferrocad_core::ops`', the same ones the desktop and
-        /// the JSON addons use. A later assignment is interpreted against the declared
-        /// type by the same `ferrocad_doc_api::value::value_to_property`.
-        #[pymethod]
-        fn addProperty(
-            zelf: &Py<Self>,
-            args: FuncArgs,
-            vm: &VirtualMachine,
-        ) -> PyResult<PyObjectRef> {
-            if !crate::document_writes() {
-                return Err(read_only("adding a property", vm));
-            }
-            let arg = |index: usize, name: &str| -> Option<&PyObjectRef> {
-                args.args.get(index).or_else(|| args.kwargs.get(name))
-            };
-            let text = |index: usize, name: &str| -> String {
-                arg(index, name)
-                    .and_then(|value| value.try_to_value::<String>(vm).ok())
-                    .unwrap_or_default()
-            };
-            let flag = |index: usize, name: &str| -> bool {
-                arg(index, name)
-                    .and_then(|value| value.try_to_value::<bool>(vm).ok())
-                    .unwrap_or(false)
-            };
-            let type_id = text(0, "type_id");
-            let name = text(1, "name");
-            if name.is_empty() {
-                return Err(vm.new_value_error("property name must not be empty"));
-            }
-            let group = text(2, "group");
-            let doc = text(3, "doc");
-            let attr = arg(4, "attr")
-                .and_then(|value| value.try_to_value::<i64>(vm).ok())
-                .unwrap_or(0);
-            let mut status = attr.max(0) as u32;
-            if flag(5, "read_only") {
-                status |= ferrocad_core::prop_status::READONLY;
-            }
-            if flag(6, "hidden") {
-                status |= ferrocad_core::prop_status::HIDDEN;
-            }
-            // `locked` and `enum_vals` are accepted for upstream's signature; a list is
-            // set afterwards through the typed `set` (an enumeration's choices), so a
-            // seed here is not needed and `ops::declare_property` owns the default.
-            let _ = (arg(7, "locked"), arg(8, "enum_vals"));
-            let object = zelf.row.name.clone();
-            doorway(serde_json::json!({
-                "call": "declare",
-                "object": object,
-                "type": type_id,
-                "name": name,
-                "group": group,
-                "doc": doc,
-                "status": status,
-            }))
-            .map_err(|error| vm.new_value_error(error))?;
-            reseed(zelf, vm)?;
-            Ok(zelf.to_owned().into())
-        }
-    }
-
-    /// The write path when the host owns the document (B18b item 5).
-    ///
-    /// The value is rendered as editor text — the form the doorway coerces with
-    /// `ferrocad_core::present` — and the instance dict is re-seeded afterwards, because
-    /// a recompute can change other rows (a box's `Length` changes its `Shape`, which is
-    /// what the script reads next).
-    impl SetAttr for PyDocumentObject {
-        fn setattro(
-            zelf: &Py<Self>,
-            name: &Py<PyStr>,
-            value: PySetterValue,
-            vm: &VirtualMachine,
-        ) -> PyResult<()> {
-            let property = name.to_str().unwrap_or_default().to_string();
-            let PySetterValue::Assign(value) = value else {
-                // Upstream has no unset for a property row.
-                return Err(attribute_error(&property, vm));
-            };
-            if !crate::document_writes() {
-                return Err(read_only("editing a property", vm));
-            }
-            // A B-Rep is not editor text: `Part.Shape` values are written as the
-            // typed property, the way the CPython binding writes them (B18b item 2).
-            if property == "Shape" {
-                if let Some(shape) = crate::native_shapes::shape_of(&value, vm) {
-                    let object = zelf.row.name.clone();
-                    crate::native_shapes::set_object_shape(&object, shape)
-                        .map_err(|error| vm.new_value_error(error))?;
-                    return reseed(zelf, vm);
-                }
-            }
-            // A view property the object does not own belongs to its view object
-            // (`box.Visibility = False`), which is how upstream spells it in a GUI
-            // session. The row is checked first: a real `DisplayMode` property is a
-            // document property.
-            if !object_has_property(&zelf.row.name, &property)
-                && VIEW_PROPERTIES.contains(&property.as_str())
-            {
-                let view = PyViewObject::fresh(&zelf.row.name, vm);
-                return view.set_attr(vm.ctx.intern_str(property.as_str()), value.clone(), vm);
-            }
-            let value = py_to_json(&value, vm);
-            let object = zelf.row.name.clone();
-            doorway(serde_json::json!({
-                "call": "set",
-                "object": object,
-                "property": property,
-                "value": value,
-            }))
-            .map_err(|error| vm.new_value_error(error))?;
-            reseed(zelf, vm)
-        }
-    }
-
-    // --- view objects -------------------------------------------------------
-
-    /// Properties a document object forwards to its view object when it has no
-    /// property of that name (`box.Visibility = False`, as upstream allows in a GUI
-    /// session).
-    const VIEW_PROPERTIES: &[&str] = &[
-        "Visibility",
-        "Transparency",
-        "ShapeColor",
-        "ShapeAppearance",
-        "ShapeMaterial",
-        "DiffuseColor",
-        "DisplayMode",
-    ];
-
-    /// Display modes a Part view provider offers (upstream's `ViewProviderPartExt`).
-    const DISPLAY_MODES: &[&str] = &["Flat Lines", "Shaded", "Wireframe", "Points"];
-
-    /// A document-object attribute: a real property row first (as editor text, the way
-    /// `__getattr__` answers), then the view object's typed value.
-    fn object_row_or_view(
-        object: &ObjectRow,
-        name: &str,
-        vm: &VirtualMachine,
-    ) -> PyResult<PyObjectRef> {
-        // A real property wins over the view forwarder. The row is a snapshot taken when
-        // the object was read; a property declared afterwards (e.g. `_add_appearance`
-        // adding `DisplayMode`) is in the document but not in the row, so ask the live
-        // document first — and answer the typed value, not the rendered string.
-        if let Some(value) = live_property_py(&object.name, name, vm) {
-            return Ok(value);
-        }
-        if let Some(row) = object.property(name) {
-            return Ok(vm.new_pyobj(row.value.clone()));
-        }
-        if VIEW_PROPERTIES.contains(&name) {
-            let view = PyViewObject::fresh(&object.name, vm);
-            return view.get_attr(vm.ctx.intern_str(name), vm);
-        }
-        Err(attribute_error(name, vm))
     }
 
     /// `App::Origin` and its axes and planes draw opaque whatever the preference says;
@@ -817,6 +342,9 @@ mod ferrocad {
         .into()
     }
 
+    /// Display modes a Part view provider offers (upstream's `ViewProviderPartExt`).
+    const DISPLAY_MODES: &[&str] = &["Flat Lines", "Shaded", "Wireframe", "Points"];
+
     /// The view object of one document object (`obj.ViewObject`).
     ///
     /// Upstream creates a `Gui::ViewProvider` next to every object only in a GUI
@@ -844,15 +372,6 @@ mod ferrocad {
     }
 
     impl PyViewObject {
-        fn fresh(object: &str, vm: &VirtualMachine) -> PyObjectRef {
-            PyViewObject {
-                object: object.to_string(),
-                owner: None,
-            }
-            .into_ref(&vm.ctx)
-            .into()
-        }
-
         /// A view object whose `Object` is the shared wrapper `owner` (a `weakref.ref`).
         fn fresh_owned(object: &str, owner: PyObjectRef, vm: &VirtualMachine) -> PyObjectRef {
             PyViewObject {
@@ -887,8 +406,7 @@ mod ferrocad {
         fn Object(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
             // The shared document class passes the wrapper it holds (through a weak
             // reference), so `obj.ViewObject.Object is obj` and `_view_style`'s
-            // `(document, object)` key is the shared wrapper's. A native caller that
-            // made the view object itself falls back to the projection.
+            // `(document, object)` key is the shared wrapper's.
             if let Some(owner) = &zelf.owner {
                 if let Ok(value) = owner.call((), vm) {
                     if !vm.is_none(&value) {
@@ -896,8 +414,7 @@ mod ferrocad {
                     }
                 }
             }
-            object_named(&zelf.object, vm)
-                .ok_or_else(|| vm.new_attribute_error(format!("no object {:?}", zelf.object)))
+            Err(vm.new_attribute_error(format!("no object {:?}", zelf.object)))
         }
 
         #[pygetset]
@@ -1079,281 +596,6 @@ mod ferrocad {
         }
     }
 
-    /// The host's document: name, objects and the undo history depth.
-    #[pyattr]
-    #[pyclass(name = "Document", module = "ferrocad")]
-    #[derive(Debug, PyPayload, Clone)]
-    pub struct PyDocument {
-        row: DocumentRow,
-    }
-
-    #[pyclass]
-    impl PyDocument {
-        #[pygetset]
-        fn Name(zelf: &Py<Self>) -> String {
-            zelf.row.name.clone()
-        }
-
-        #[pygetset]
-        fn Label(zelf: &Py<Self>) -> String {
-            zelf.row.name.clone()
-        }
-
-        #[pygetset]
-        fn Objects(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            // The row is a snapshot taken when this handle was read; an object added or
-            // removed since is in the live document, not in it.
-            let rows = active_row()
-                .map(|row| row.objects)
-                .unwrap_or_else(|| zelf.row.objects.clone());
-            let mut objects = Vec::with_capacity(rows.len());
-            for row in rows {
-                objects.push(object_py(row, vm)?);
-            }
-            Ok(vm.ctx.new_list(objects).into())
-        }
-
-        #[pygetset]
-        fn UndoCount(zelf: &Py<Self>) -> i64 {
-            active_row()
-                .map(|row| row.undo_count)
-                .unwrap_or(zelf.row.undo_count)
-        }
-
-        /// The objects the viewport draws, by name (`ferrocad_core::drawable`).
-        #[pymethod]
-        fn drawableObjects(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            let drawable = active_row()
-                .map(|row| row.drawable)
-                .unwrap_or_else(|| zelf.row.drawable.clone());
-            let items: Vec<PyObjectRef> = drawable
-                .into_iter()
-                .map(|name| vm.new_pyobj(name))
-                .collect();
-            Ok(vm.ctx.new_list(items).into())
-        }
-
-        #[pygetset]
-        fn RedoCount(zelf: &Py<Self>) -> i64 {
-            active_row()
-                .map(|row| row.redo_count)
-                .unwrap_or(zelf.row.redo_count)
-        }
-
-        #[pymethod]
-        fn getObject(_zelf: &Py<Self>, name: String, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-            // The document row is a snapshot taken when this handle was read; an object
-            // created since (the common case: `addObject` then `getObject`) is in the
-            // live document, not in that row.
-            let Some(row) = active_row() else {
-                return Ok(vm.ctx.none());
-            };
-            match row
-                .objects
-                .into_iter()
-                .find(|row| row.name == name)
-            {
-                Some(row) => object_py(row, vm),
-                None => Ok(vm.ctx.none()),
-            }
-        }
-
-        /// Create an object through the document doorway (B18b item 5).
-        ///
-        /// The name is optional, as upstream (`addObject("Part::Box")` gets FreeCAD's
-        /// default); the doorway also applies a `properties` argument, which this binding
-        /// does not take yet — a script sets them one at a time, exactly as the property
-        /// pane does.
-        #[pymethod]
-        fn addObject(
-            _zelf: &Py<Self>,
-            r#type: PyStrRef,
-            name: OptionalArg<PyStrRef>,
-            objProxy: OptionalArg<PyObjectRef>,
-            viewProxy: OptionalArg<PyObjectRef>,
-            attach: OptionalArg<bool>,
-            viewType: OptionalArg<PyStrRef>,
-            vm: &VirtualMachine,
-        ) -> PyResult<PyObjectRef> {
-            if !crate::document_writes() {
-                return Err(read_only("adding an object", vm));
-            }
-            let type_id = r#type.to_str().unwrap_or_default().to_string();
-            let name = name
-                .into_option()
-                .map(|name| name.to_str().unwrap_or_default().to_string())
-                .unwrap_or_default();
-            // A `*Python` type needs its behaviour registered before core builds its
-            // default properties (a `Shape` for a Part feature).
-            register_python_features();
-            let answer = doorway(serde_json::json!({
-                "call": "create",
-                "type": type_id,
-                "name": name,
-            }))
-            .map_err(|error| vm.new_value_error(error))?;
-            let created = answer
-                .get("name")
-                .and_then(|name| name.as_str())
-                .unwrap_or_default()
-                .to_string();
-            let object = object_named(&created, vm).ok_or_else(|| {
-                vm.new_runtime_error(format!(
-                    "{created} was created but the document does not list it"
-                ))
-            })?;
-            // `objProxy`/`viewProxy`/`attach`/`viewType` are upstream's signature. The
-            // proxy is kept for the interpreter's recompute (`proxy.execute(obj)`) and on
-            // the instance dict so the object the script holds answers `obj.Proxy`.
-            let _ = (attach, viewType, viewProxy);
-            if let Some(proxy) = objProxy.into_option() {
-                PROXIES.with(|map| {
-                    map.borrow_mut().insert(created.clone(), proxy.clone());
-                });
-                if let Some(dict) = object.dict() {
-                    dict.set_item("Proxy", proxy, vm)?;
-                }
-            }
-            Ok(object)
-        }
-
-        /// Remove an object through the doorway (FreeCAD `Document.removeObject`).
-        ///
-        /// The doorway removes it as one undoable transaction and recomputes, so a
-        /// script that deletes a name the document does not hold gets a `ValueError`,
-        /// exactly as the desktop binding raises.
-        #[pymethod]
-        fn removeObject(_zelf: &Py<Self>, name: PyStrRef, vm: &VirtualMachine) -> PyResult<()> {
-            if !crate::document_writes() {
-                return Err(read_only("removing an object", vm));
-            }
-            let name = name.to_str().unwrap_or_default().to_string();
-            PROXIES.with(|map| {
-                map.borrow_mut().remove(&name);
-            });
-            doorway(serde_json::json!({ "call": "delete", "object": name }))
-                .map_err(|error| vm.new_value_error(error))?;
-            Ok(())
-        }
-
-        /// Recompute the document, running Python-feature proxies between passes.
-        ///
-        /// Core's dependency walk cannot call a Python `execute`, so for a
-        /// `Part::FeaturePython`-style type it only records a request
-        /// (`take_python_pending`). This loop serves those requests, exactly as the
-        /// desktop's CPython binding does: the policy is `ferrocad_core`'s, the call is
-        /// the interpreter's. A read-only host has nothing to recompute.
-        #[pymethod]
-        fn recompute(_zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<usize> {
-            if !crate::document_writes() {
-                return Ok(0);
-            }
-            ferrocad_core::object_registry::set_python_executor_available(true);
-            register_python_features();
-            let handle = crate::native_shapes::active_handle()
-                .map_err(|error| vm.new_runtime_error(error))?;
-            let mut executed: Vec<ferrocad_core::ObjectId> = Vec::new();
-            let mut rounds = 0usize;
-            loop {
-                let pending = {
-                    let mut document = handle.lock().map_err(|error| {
-                        vm.new_runtime_error(format!("the document is poisoned: {error}"))
-                    })?;
-                    let pass = document
-                        .recompute()
-                        .map_err(|error| vm.new_value_error(error))?;
-                    for id in pass {
-                        if !executed.contains(&id) {
-                            executed.push(id);
-                        }
-                    }
-                    document.take_python_pending()
-                };
-                if pending.is_empty() {
-                    break;
-                }
-                rounds += 1;
-                if rounds > 64 {
-                    return Err(vm.new_runtime_error(
-                        "recompute did not converge: Python proxies keep touching their objects",
-                    ));
-                }
-                for id in pending {
-                    run_proxy(&handle, id, vm);
-                }
-            }
-            Ok(executed.len())
-        }
-
-        // Accepted, and deliberately no-ops: every doorway write is its own committed
-        // transaction, so an outer transaction cannot group or roll back several of them.
-        // The facade opens one around an edit (`ferrocad_shell.set_property`), and the
-        // doorway's per-write transaction is the undo step it gets.
-        #[pymethod]
-        fn openTransaction(_zelf: &Py<Self>, _name: OptionalArg<PyStrRef>) {}
-
-        #[pymethod]
-        fn commitTransaction(_zelf: &Py<Self>) {}
-
-        #[pymethod]
-        fn abortTransaction(_zelf: &Py<Self>) {}
-
-        /// `Doc.Meta`: the session's key/value record.
-        ///
-        /// Core does not persist it and the CPython binding keeps it on the `Document`
-        /// object it owns, so this is process state too; the facade's annotation-style
-        /// form is its reader (`python/FerroCADGui/forms.py`).
-        #[pygetset]
-        fn Meta(zelf: &Py<Self>, vm: &VirtualMachine) -> PyObjectRef {
-            let entries = DOCUMENT_META.with(|meta| {
-                meta.borrow()
-                    .get(&zelf.row.name)
-                    .cloned()
-                    .unwrap_or_default()
-            });
-            let dict = vm.ctx.new_dict();
-            for (key, value) in entries {
-                let _ = dict.set_item(&*key, vm.new_pyobj(value), vm);
-            }
-            dict.into()
-        }
-
-        #[pygetset(setter)]
-        fn set_Meta(zelf: &Py<Self>, value: PyObjectRef, vm: &VirtualMachine) -> PyResult<()> {
-            let dict = value
-                .clone()
-                .downcast::<PyDict>()
-                .map_err(|_| vm.new_type_error("Meta must be a dict"))?;
-            let mut entries = std::collections::BTreeMap::new();
-            for (key, value) in &dict {
-                entries.insert(
-                    key.try_to_value::<String>(vm)?,
-                    value.try_to_value::<String>(vm)?,
-                );
-            }
-            DOCUMENT_META.with(|meta| meta.borrow_mut().insert(zelf.row.name.clone(), entries));
-            Ok(())
-        }
-
-        /// A namespaced, typed view over `Meta` (keys `"<namespace>.<key>"`).
-        #[pymethod]
-        fn settings(
-            zelf: &Py<Self>,
-            namespace: String,
-            vm: &VirtualMachine,
-        ) -> PyResult<PyObjectRef> {
-            if namespace.is_empty() || !namespace.split('.').all(valid_ident) {
-                return Err(vm.new_value_error(format!("invalid settings namespace '{namespace}'")));
-            }
-            Ok(PyDocumentSettings {
-                document: zelf.row.name.clone(),
-                namespace,
-            }
-            .into_ref(&vm.ctx)
-            .into())
-        }
-    }
-
     /// A settings key (`[A-Za-z_][A-Za-z0-9_]*`), as the CPython binding validates it.
     fn valid_ident(name: &str) -> bool {
         let mut chars = name.chars();
@@ -1523,45 +765,6 @@ mod ferrocad {
         }
     }
 
-    fn document_py(row: DocumentRow, vm: &VirtualMachine) -> PyObjectRef {
-        PyDocument { row }.into_ref(&vm.ctx).into()
-    }
-
-    /// One object instance, with its property values in its instance dict.
-    ///
-    /// Native types do not reach a Python `__getattr__` from `get_attr` here, so the
-    /// payload's values are seeded into the object's dict instead; a normal attribute
-    /// lookup finds them. `Label` is seeded beside them because it has no getter — the
-    /// dict is where a rename lands. On a host that owns the registry the values are the
-    /// **typed** ones (`value::property_to_value`), so `obj.Points` is a list and
-    /// `obj.Closed` a bool; a fixed-payload host keeps the rendered strings.
-    fn object_py(row: ObjectRow, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
-        let name = row.name.clone();
-        let label = row.label.clone();
-        let values: Vec<(String, PyObjectRef)> = row
-            .properties
-            .iter()
-            .map(|property| {
-                let value = live_property_py(&name, &property.name, vm)
-                    .unwrap_or_else(|| vm.new_pyobj(property.value.clone()));
-                (property.name.clone(), value)
-            })
-            .collect();
-        let object: PyObjectRef = PyDocumentObject { row }.into_ref(&vm.ctx).into();
-        if let Some(dict) = object.dict() {
-            dict.set_item("Label", vm.new_pyobj(label), vm)?;
-            for (property, value) in values {
-                dict.set_item(&*property, value, vm)?;
-            }
-            // A `Shape` is a B-Rep, not text: hand the script the kernel handle the
-            // document holds (B18b item 2), not the payload's placeholder string.
-            if let Some(shape) = crate::native_shapes::shape_py_of(&name, vm) {
-                dict.set_item("Shape", shape, vm)?;
-            }
-        }
-        Ok(object)
-    }
-
     /// An `App.Vector` for a Rust vector (the value type `Part` returns).
     pub(crate) fn vector_py(value: Vector3, vm: &VirtualMachine) -> PyObjectRef {
         PyVector { inner: value }.into_ref(&vm.ctx).into()
@@ -1629,23 +832,6 @@ mod ferrocad {
                         },
                         vm,
                     )
-                }
-                Some("object") => {
-                    let name = map.get("name").and_then(J::as_str).unwrap_or_default();
-                    match map.get("subs").and_then(J::as_array) {
-                        // A `PropertyLinkSub` reads as `(object, [subnames])`.
-                        Some(subs) => {
-                            let object = object_named(name, vm).unwrap_or_else(|| vm.ctx.none());
-                            let subs = vm
-                                .ctx
-                                .new_list(
-                                    subs.iter().map(|sub| json_to_py(sub, vm, typed)).collect(),
-                                )
-                                .into();
-                            vm.ctx.new_tuple(vec![object, subs]).into()
-                        }
-                        None => object_named(name, vm).unwrap_or_else(|| vm.ctx.none()),
-                    }
                 }
                 Some("quantity") => {
                     let text = map.get("text").and_then(J::as_str).unwrap_or_default();
@@ -1732,89 +918,6 @@ mod ferrocad {
         });
     }
 
-    /// Run a Python-feature object's `execute`, then let its dependents rebuild.
-    ///
-    /// The document lock is released while Python runs: `execute` writes properties
-    /// (including `obj.Shape`), which lock the document again.
-    fn run_proxy(
-        handle: &ferrocad_core::DocumentHandle,
-        id: ferrocad_core::ObjectId,
-        vm: &VirtualMachine,
-    ) {
-        let name = match handle.lock() {
-            Ok(document) => document.object(id).map(|object| object.name.clone()),
-            Err(_) => None,
-        };
-        let Some(name) = name else {
-            return;
-        };
-        let proxy = PROXIES.with(|map| map.borrow().get(&name).cloned());
-        let Some(proxy) = proxy else {
-            if let Ok(mut document) = handle.lock() {
-                document.purge_touched(id);
-                document.mark_invalid_with(id, "the feature has no Python proxy to execute");
-            }
-            return;
-        };
-        let result = object_named(&name, vm).map(|object| {
-            proxy
-                .get_attr(vm.ctx.intern_str("execute"), vm)
-                .and_then(|method| method.call((object,), vm))
-        });
-        let Some(result) = result else {
-            return;
-        };
-        let failure = result.err().map(|error| format!("proxy.execute failed: {error:?}"));
-        if let Ok(mut document) = handle.lock() {
-            // `execute` may write `Shape`, whose setter runs a nested recompute and
-            // requests another pass; the proxy has run, so clear that request too.
-            document.purge_touched(id);
-            document.take_python_pending_one(id);
-            for dependent in document.dependents(id) {
-                document.enforce_recompute(dependent);
-            }
-            if let Some(message) = failure {
-                document.mark_invalid_with(id, message);
-            }
-        }
-    }
-
-    /// An object's `invalid`/`must_execute` flags and last error, from the live document.
-    fn live_object_status(object: &str) -> Option<(bool, bool, String)> {
-        if !crate::document_writes() {
-            return None;
-        }
-        let handle = crate::native_shapes::active_handle().ok()?;
-        let document = handle.lock().ok()?;
-        let id = document.get_by_name(object)?;
-        let object = document.object(id)?;
-        Some((
-            object.invalid,
-            object.must_execute,
-            object.error.clone().unwrap_or_default(),
-        ))
-    }
-
-    /// A property's live value, as Python, when the host owns the registry.
-    fn live_property_py(object: &str, property: &str, vm: &VirtualMachine) -> Option<PyObjectRef> {
-        if !crate::document_writes() {
-            return None;
-        }
-        // Clone the value and release the document lock before converting: a link value
-        // builds a Python object, which reads the document again (a non-reentrant lock).
-        let value = {
-            let handle = crate::native_shapes::active_handle().ok()?;
-            let document = handle.lock().ok()?;
-            let id = document.get_by_name(object)?;
-            document.object(id)?.properties.get(property)?.clone()
-        };
-        Some(json_to_py(
-            &ferrocad_doc_api::value::property_to_value(&value),
-            vm,
-            true,
-        ))
-    }
-
     /// A Python value as the doorway's typed JSON.
     ///
     /// This is the **only** thing the interpreter half does for a property write: turn its
@@ -1840,9 +943,6 @@ mod ferrocad {
                 "base": [placement.base.x, placement.base.y, placement.base.z],
                 "rotation": [q[0], q[1], q[2], q[3]],
             });
-        }
-        if let Some(object) = value.downcast_ref::<PyDocumentObject>() {
-            return json!({ "$": "object", "name": object.row.name });
         }
         // A shared wrapper (`Part.Shape`, `Mesh.Mesh`) carries the protocol handle in
         // `_handle`; a property write must send that handle, not its text form. This is
@@ -1902,63 +1002,6 @@ mod ferrocad {
         Some(serde_json::Value::Object(object))
     }
 
-    /// The object the fresh payload names, as a Python instance, or `None`.
-    fn object_named(name: &str, vm: &VirtualMachine) -> Option<PyObjectRef> {
-        let row = active_row()?;
-        object_py(row.objects.into_iter().find(|row| row.name == name)?, vm).ok()
-    }
-
-    /// Whether the active document's object really has `property`.
-    ///
-    /// The object's row is a snapshot taken when it was read; a property declared with
-    /// `addProperty` lands in the document but not in that snapshot, so the view-property
-    /// short-circuit in `setattro` must ask the live document — otherwise a freshly
-    /// declared `DisplayMode` would be routed to the view object instead of the doorway.
-    fn object_has_property(object: &str, property: &str) -> bool {
-        let Ok(handle) = crate::native_shapes::active_handle() else {
-            return false;
-        };
-        let Ok(document) = handle.lock() else {
-            return false;
-        };
-        document
-            .get_by_name(object)
-            .and_then(|id| document.object(id))
-            .is_some_and(|row| row.properties.get(property).is_some())
-    }
-
-    /// Refresh an object's instance dict from the payload after a write.
-    ///
-    /// A write recomputes, so rows other than the one assigned can change; replacing the
-    /// whole dict keeps the object a script already holds agreeing with the document.
-    fn reseed(object: &Py<PyDocumentObject>, vm: &VirtualMachine) -> PyResult<()> {
-        let Some(row) = active_row() else {
-            return Ok(());
-        };
-        let Some(fresh) = row
-            .objects
-            .into_iter()
-            .find(|row| row.name == object.row.name)
-        else {
-            return Ok(());
-        };
-        let object_ref: PyObjectRef = object.to_owned().into();
-        let fresh_name = fresh.name.clone();
-        if let Some(dict) = object_ref.dict() {
-            dict.set_item("Label", vm.new_pyobj(fresh.label), vm)?;
-            for property in fresh.properties {
-                let value = live_property_py(&fresh_name, &property.name, vm)
-                    .unwrap_or_else(|| vm.new_pyobj(property.value.clone()));
-                dict.set_item(&*property.name, value, vm)?;
-            }
-            if let Some(shape) = crate::native_shapes::shape_py_of(&fresh_name, vm) {
-                dict.set_item("Shape", shape, vm)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// The refusal a fixed-payload host gives a write verb, as a response envelope.
     /// Read verbs a fixed-payload host answers from its own payload.
     ///
     /// `DocApi` serves the process registry; a [`DocumentSource::Fixed`] host has none, so
@@ -2082,6 +1125,7 @@ mod ferrocad {
         }
     }
 
+    /// The refusal a fixed-payload host gives a write verb, as a response envelope.
     fn refused(request: &serde_json::Value) -> Option<serde_json::Value> {
         if crate::document_writes() {
             return None;
@@ -2329,36 +1373,6 @@ mod ferrocad {
         Ok(executed.len())
     }
 
-    /// The active document, read fresh on every call (`None` when nothing is open).
-    #[pyfunction]
-    pub fn activeDocument(vm: &VirtualMachine) -> PyObjectRef {
-        match active_row() {
-            Some(row) => document_py(row, vm),
-            None => vm.ctx.none(),
-        }
-    }
-
-    /// The open document known by `name`, or `None`.
-    #[pyfunction]
-    pub fn getDocument(name: String, vm: &VirtualMachine) -> PyObjectRef {
-        match active_row().filter(|row| row.name == name) {
-            Some(row) => document_py(row, vm),
-            None => vm.ctx.none(),
-        }
-    }
-
-    /// Every open document, keyed by name (upstream returns a dict).
-    #[pyfunction]
-    pub fn listDocuments(vm: &VirtualMachine) -> PyDictRef {
-        let dict = vm.ctx.new_dict();
-        if let Some(row) = active_row() {
-            let name = row.name.clone();
-            dict.set_item(&*name, document_py(row, vm), vm)
-                .expect("a document is a valid dict value");
-        }
-        dict
-    }
-
     /// Creating a document belongs to the document half (the shell owns the registry).
     #[pyfunction]
     pub fn newDocument(_name: PyObjectRef, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
@@ -2378,9 +1392,17 @@ mod ferrocad {
     /// Accepts the already-active name (a no-op); anything else is the shell's.
     #[pyfunction]
     pub fn setActiveDocument(name: String, vm: &VirtualMachine) -> PyResult<()> {
-        match active_row() {
-            Some(row) if row.name == name => Ok(()),
-            _ => Err(read_only("activating another document", vm)),
+        let active = ferrocad_core::application()
+            .lock()
+            .map_err(|error| {
+                vm.new_runtime_error(format!("the document registry is poisoned: {error}"))
+            })?
+            .active()
+            .map(str::to_string);
+        if active.as_deref() == Some(name.as_str()) {
+            Ok(())
+        } else {
+            Err(read_only("activating another document", vm))
         }
     }
 
@@ -2476,29 +1498,73 @@ mod ferrocad {
 
     // --- the property rules `ferrocad_shell` reads -------------------------
 
+    /// One property row of a document object.
+    ///
+    /// It comes from the doorway's `object` row (the same `present` formatting the
+    /// payload has). `call` is used rather than `DocApi` directly so a fixed-payload host
+    /// answers from its payload too.
+    fn property_row_of(
+        object: &PyObjectRef,
+        prop: &str,
+        vm: &VirtualMachine,
+    ) -> PyResult<Option<serde_json::Value>> {
+        let name: String = object
+            .get_attr(vm.ctx.intern_str("Name"), vm)?
+            .try_to_value(vm)?;
+        let document = object.get_attr(vm.ctx.intern_str("Document"), vm)?;
+        let document: String = document
+            .get_attr(vm.ctx.intern_str("Name"), vm)?
+            .try_to_value(vm)?;
+        let request = serde_json::json!({
+            "call": "object",
+            "document": document,
+            "object": name,
+        });
+        let answer: serde_json::Value = serde_json::from_str(&call(request.to_string()))
+            .map_err(|error| vm.new_runtime_error(format!("document doorway: {error}")))?;
+        if answer.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+            return Ok(None);
+        }
+        let rows = answer
+            .get("result")
+            .and_then(|result| result.get("properties"))
+            .and_then(serde_json::Value::as_array);
+        Ok(rows.and_then(|rows| {
+            rows.iter()
+                .find(|row| {
+                    row.get("name").and_then(serde_json::Value::as_str) == Some(prop)
+                })
+                .cloned()
+        }))
+    }
+
     #[pyfunction]
     pub fn propertyKindOf(
-        object: PyRef<PyDocumentObject>,
+        object: PyObjectRef,
         prop: String,
         vm: &VirtualMachine,
     ) -> PyResult<String> {
-        object
-            .row
-            .property(&prop)
-            .map(|row| row.kind.clone())
+        property_row_of(&object, &prop, vm)?
+            .and_then(|row| {
+                row.get("kind")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            })
             .ok_or_else(|| attribute_error(&prop, vm))
     }
 
     #[pyfunction]
     pub fn formatProperty(
-        object: PyRef<PyDocumentObject>,
+        object: PyObjectRef,
         prop: String,
         vm: &VirtualMachine,
     ) -> PyResult<String> {
-        object
-            .row
-            .property(&prop)
-            .map(|row| row.value.clone())
+        property_row_of(&object, &prop, vm)?
+            .and_then(|row| {
+                row.get("value")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            })
             .ok_or_else(|| attribute_error(&prop, vm))
     }
 
@@ -2510,7 +1576,7 @@ mod ferrocad {
     /// add a second spelling of the rules.
     #[pyfunction]
     pub fn coercePropertyText(
-        _object: PyRef<PyDocumentObject>,
+        _object: PyObjectRef,
         _prop: String,
         text: String,
     ) -> String {

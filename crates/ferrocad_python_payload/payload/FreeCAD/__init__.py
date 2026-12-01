@@ -76,8 +76,8 @@ backend = "ferrocad"
 # one of these — `ferrocad_py` (PyO3) natively, the wasm half's `ferrocad` module
 # (`ferrocad_shell_pywasm/src/native.rs`) — so a missing name is an import-time error
 # here, not a silently absent one.
-Document = _fc.Document
-DocumentObject = _fc.DocumentObject
+Document = getattr(_fc, "Document", None)
+DocumentObject = getattr(_fc, "DocumentObject", None)
 Quantity = _fc.Quantity
 StringHasher = _fc.StringHasher
 StringID = _fc.StringID
@@ -877,6 +877,18 @@ def _shared_value_to_json(value):
     handle = getattr(value, "_handle", None)
     if isinstance(handle, dict) and "$" in handle:
         return handle
+    placement = getattr(_fc, "Placement", None)
+    if placement is not None and isinstance(value, placement):
+        base = value.Base
+        rotation = value.Rotation
+        return {
+            "$": "placement",
+            "base": [float(base.x), float(base.y), float(base.z)],
+            "rotation": [float(component) for component in rotation.Q],
+        }
+    quantity = getattr(_fc, "Quantity", None)
+    if quantity is not None and isinstance(value, quantity):
+        return {"$": "quantity", "text": str(value)}
     vector = getattr(_fc, "Vector", None)
     if vector is not None and isinstance(value, vector):
         return {"$": "vector", "v": [value.x, value.y, value.z]}
@@ -1371,3 +1383,47 @@ _shared.Document = _SharedDocument
 _shared.DocumentObject = _SharedObject
 sys.modules[_shared.__name__] = _shared
 setattr(sys.modules[__name__], "_shared", _shared)
+
+# A host with no native document classes (the browser's module has none after Phase 3)
+# gets the shared ones; a CPython host keeps `ferrocad_py`'s.
+if Document is None:
+    Document = _shared.Document
+if DocumentObject is None:
+    DocumentObject = _shared.DocumentObject
+
+
+def _use_shared_documents():
+    """Hand this facade's documents to ``FreeCAD._shared``.
+
+    The browser's document is the process registry the doorway serves, so one shared
+    class answers it. The native ``ferrocad`` module's document functions return its
+    own projection (read-only in the browser); a CPython host that linked
+    ``ferrocad_py`` keeps its native classes and never calls this.
+    """
+    global Document, DocumentObject
+    Document = _shared.Document
+    DocumentObject = _shared.DocumentObject
+
+    def _active():
+        try:
+            return _shared.Document()
+        except ValueError:
+            return None
+
+    def _get(name):
+        if not name:
+            return None
+        try:
+            document = _shared.Document(name)
+            document._names()
+        except ValueError:
+            return None
+        return document
+
+    def _list():
+        document = _active()
+        return {} if document is None else {document.Name: document}
+
+    globals()["activeDocument"] = _active
+    globals()["getDocument"] = _get
+    globals()["listDocuments"] = _list

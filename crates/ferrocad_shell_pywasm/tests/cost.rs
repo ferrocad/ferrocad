@@ -9,12 +9,14 @@
 //! cargo test --release -p ferrocad_shell_pywasm --test cost -- --ignored --nocapture
 //! ```
 //!
-//! Measured on 2026-11-30 (Linux, release): a shared property read is ≈ 9 µs against
-//! ≈ 0.4 µs for the native attribute. `json.dumps`/`json.loads` are measured separately
-//! because they are what `dispatch` avoids — through `call` the same read cost ≈ 32 µs.
-//! `Objects` is the interesting reversal: the shared class asks for names (≈ 7 µs),
-//! while the native facade rebuilds the whole document payload (≈ 0.7 ms per call even
-//! for one object).
+//! Measured on 2026-12-01 (Linux, release): after Phase 3 every document is the shared
+//! class, so these are the numbers a browser script sees. `doc.Objects` for one object is
+//! 11.3 µs (the old native projection rebuilt the whole payload, ≈ 650–730 µs),
+//! `doc.getObject` 9.9 µs, a property read 18.2 µs and a label 19.1 µs; a write is 36.7 µs
+//! on this flat property (a geometry write carries the recompute). `doc.UndoCount` is the
+//! outlier at 188 µs: it reads the `document` verb, which renders every object's row.
+//! `json.dumps`/`json.loads` are measured separately because they are what `dispatch`
+//! avoids.
 
 use std::sync::MutexGuard;
 
@@ -51,8 +53,6 @@ o = d.addObject("App::FeatureTest", "W")
 o.addProperty("App::PropertyFloat", "F")
 o.F = 1.0
 d.recompute()
-s = SharedDocument("Bench")
-so = s.getObject("W")
 
 def bench(label, fn, n):
     best = 1e9
@@ -67,15 +67,13 @@ bench("loop overhead (noop)", lambda: None, 20000)
 bench("json.dumps (small)", lambda: json.dumps({"call": "get"}), 5000)
 bench("json.loads (small)", lambda: json.loads('{"a": 1, "b": "x"}'), 5000)
 bench("raw call get", lambda: ferrocad.call('{"call":"get","document":"Bench","object":"W","property":"F"}'), 2000)
-bench("sobj.F shared", lambda: so.F, 2000)
-bench("obj.F native", lambda: o.F, 2000)
-bench("write obj.F native", lambda: setattr(o, "F", 1.0), 500)
-bench("write sobj.F shared", lambda: setattr(so, "F", 1.0), 500)
-bench("sobj.Label shared", lambda: so.Label, 2000)
-bench("obj.Label native", lambda: o.Label, 2000)
-bench("shr.Objects (1 object)", lambda: s.Objects, 500)
-bench("shr.getObject", lambda: s.getObject("W"), 500)
-bench("doc.Objects native (1 object)", lambda: d.Objects, 50)
+bench("raw dispatch get", lambda: ferrocad.dispatch({"call": "get", "document": "Bench", "object": "W", "property": "F"}), 2000)
+bench("obj.F shared", lambda: o.F, 2000)
+bench("write obj.F shared", lambda: setattr(o, "F", 1.0), 500)
+bench("obj.Label shared", lambda: o.Label, 2000)
+bench("doc.Objects (1 object)", lambda: d.Objects, 500)
+bench("doc.getObject", lambda: d.getObject("W"), 500)
+bench("doc.UndoCount", lambda: d.UndoCount, 500)
 
 ms = SharedDocument("Many")
 best = 1e9

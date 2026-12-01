@@ -256,6 +256,10 @@ const NAMESPACE: &str = "\
 import sys
 import ferrocad_shell
 import FreeCAD as _fc
+# The browser's document is the registry the doorway serves, so the facade hands out
+# the shared classes instead of the native module's (now deleted) projection. This has
+# to run before anything reads `FreeCAD.ActiveDocument` below.
+_fc._use_shared_documents()
 import Part as _part
 import Mesh as _mesh
 import MeshPart as _meshpart

@@ -48,8 +48,8 @@ fn the_app_facade_is_the_shared_package() {
         );
         assert_eq!(
             evaluate(host, "print(type(FreeCAD.ActiveDocument).__module__)"),
-            "ferrocad",
-            "the document is a native binding over the host's payload"
+            "FreeCAD",
+            "the document is the shared class over the host's payload"
         );
         assert_eq!(
             evaluate(host, "print(FreeCAD.ActiveDocument.getObject('Box').Name)"),

@@ -256,9 +256,9 @@ Python surface only.
 | 6 | The tessellation payload: `positions`/`normals`/`facets`, beside the counts | done | `ferrocad_part::geometry` |
 | 7 | `obj.Shape = shape`: `{"$":"shape","id":N}` in `ops::value_to_property` for `Property::Extension`, and the reverse in `property_to_value` | done | `ferrocad_core::ops` |
 | 8 | The shared `Part` class over `Part.call` — class, facade types, both-engine contract and install on both hosts | done | `python/_part_shared.py`, `ferrocad_python_payload`, `ferrocad_shell_python` |
-| 9 | The facade hands out `_shared.Document`/`DocumentObject` | missing | `python/FreeCAD/__init__.py` |
-| 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo and transactions, `save`/`open`/`FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | missing | `python/FreeCAD/__init__.py` |
-| 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | browser `Part` done; browser `Document` and desktop `Part` pending | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
+| 9 | The facade hands out `_shared.Document`/`DocumentObject` | done (browser, `_use_shared_documents`) | `python/FreeCAD/__init__.py`, `ferrocad_shell_pywasm` |
+| 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo, transactions, `FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | done (browser): identity cache, `ViewObject` forwarding, proxies/`recompute`, undo/redo and `Meta`/`settings`; `FileName` is process state, `save`/`open` stay the shell's | `python/FreeCAD/__init__.py` |
+| 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | browser `Document`/`DocumentObject`/`Part` done; desktop `Part` pending | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
 | 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` |
 
 Items 3–6 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
@@ -278,9 +278,9 @@ can be built, meshed and measured, and assignment stores it.
 The browser's half of item 11 is done: `native_shapes.rs` no longer defines
 `Shape`/`Surface`/`Curve` or the `make*` constructors, and `install` fills those names
 from `python/_part_shared.py`. The host registers the `"part"` namespace at boot (the
-native constructors used to do it on the first call). The remaining class deletion is the
-browser's `Document`/`DocumentObject` and the desktop's `Part`, which waits on the
-typed-only methods the doorway does not carry.
+native constructors used to do it on the first call). `native.rs` no longer defines
+`Document`/`DocumentObject` either (Phase 3 below); the remaining class deletion is the
+desktop's `Part`, which waits on the typed-only methods the doorway does not carry.
 
 The shared hierarchy is now the eight topology classes (`Vertex`, `Edge`, `Wire`,
 `Face`, `Shell`, `Solid`, `CompSolid`, `Compound`) under `Shape`. A handle carries
@@ -301,6 +301,43 @@ memo, so `Shape.mesh(binary=True)` is byte-identical to `Part._mesh_binary(share
 (`shared_shape_input.rs`). This is the half that lets the typed-only methods run on a
 shape the shared class produced.
 
+### Document classes absorbed (2026-12-01)
+
+The browser's `Document` and `DocumentObject` are now `FreeCAD._shared`, and
+`ferrocad_shell_pywasm/src/native.rs` defines neither:
+
+- **The facade hands out the shared classes.** `_use_shared_documents()` repoints
+  `activeDocument`/`getDocument`/`listDocuments` and `FreeCAD.Document`/`DocumentObject`;
+  `newDocument`/`openDocument`/`closeDocument` stay the native refusal (the shell owns
+  documents). The browser boot calls it before anything reads `ActiveDocument`.
+- **Identity.** One wrapper per document name and one per object name, so
+  `FreeCAD.ActiveDocument is FreeCAD.getDocument(name)` and `obj is doc.getObject(name)`;
+  a link reads the same wrapper. `removeObject` and a name missing from `names` drop the
+  cached wrapper, so a re-created object is distinct.
+- **Proxies.** `addObject(..., proxy=...)` stores the proxy on the document and
+  `recompute` runs `proxy.execute(obj)` against the cached wrapper. The pending queue,
+  purge/touch and dependents stay in Rust (`_recompute`); a failed rebuild answers
+  `State == ['Invalid']` and `getStatusString()` carries the message. Removing an object
+  drops its proxy.
+- **ViewObject.** `obj.ViewObject` is the native view-state binding, owned by the shared
+  object through a weak reference, so `vo.Object is obj` and `_view_style`'s
+  `(document, object)` store works untouched. `box.Visibility = False` forwards on both
+  read and write, and a real property of the same name wins.
+- **Reads from the payload.** `UndoCount`/`RedoCount`/`drawableObjects` come from the
+  doorway's `document` row; `getTypeOfProperty`/`getTypeIdOfProperty`/
+  `getEnumerationsOfProperty`/`ExpressionEngine` from the `object` row. A fixed-payload
+  host answers `document`/`names`/`object`/`properties`/`get` from its payload and keeps
+  refusing writes, so `_shared` has no snapshot path of its own.
+- **Meta/settings** stay the native process store behind `_meta_get`/`_meta_set`/
+  `_document_settings`; transactions stay accepted no-ops (each doorway write is its own
+  committed transaction).
+- **Performance** (release, 2026-12-01): `doc.Objects` 11.3 µs, `doc.getObject` 9.9 µs,
+  `obj.F` 18.2 µs, `write obj.F` 36.7 µs — against ≈ 650–730 µs for the native payload
+  rebuild. `doc.UndoCount` is 188 µs because the `document` verb renders every row.
+
+What remains is the desktop's native `Part` (the typed-only superset) and the desktop's
+native `Document`, which the facade still hands out on CPython.
+
 ### How far from one implementation
 
 Measured 2026-12-01.
@@ -314,7 +351,7 @@ Measured 2026-12-01.
 | Write policy | 1 | `namespace::is_write` |
 | Python `Part` | **1 native + 1 shared hierarchy** — the browser's native classes are deleted; desktop 129 methods / 4,912 lines; the shared `Shape` + 8 topology subclasses (~820 lines) with facade types, installed by both engines | `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
 | Python `Mesh` | **1 shared + 1 native** — the shared `Mesh`/`MeshPart` (~220 lines) runs on both engines and is the browser's whole surface; the desktop keeps its native `Mesh.Mesh` and calls the same `ferrocad_mesh` weld | `python/_mesh_shared.py`, `ferrocad_mesh_py/src/lib.rs` |
-| Python `Document`/`DocumentObject` | **2** — a shared source not yet handed out, plus the native pair | `FreeCAD._shared` (item 9), `native.rs` (item 11) |
+| Python `Document`/`DocumentObject` | **1 shared on the browser** — `_use_shared_documents` hands out `FreeCAD._shared`; the desktop still hands out `ferrocad_py`'s native pair | `FreeCAD._shared`, `ferrocad_shell_pywasm` |
 
 What the doorway already covers:
 
@@ -361,9 +398,10 @@ So the distance is one deletion, not more surface, and the order is chosen:
    installing the module as `Part._shared` is done, and the browser's native classes are
    gone. The desktop's fuller `ferrocad_part_py` keeps its extra methods; the shared class
    is the single source for the overlap.
-3. **Move `Document`/`DocumentObject`** onto the existing document doorway. *(Started:
-   `FreeCAD._shared` is that class; the facade has yet to hand it out.)* The gaps in item
-   10 come first: a game script reads `Visibility` and saves, and a parameter script
+3. **Move `Document`/`DocumentObject`** onto the existing document doorway. *(Done for
+the browser: `_use_shared_documents` hands out `FreeCAD._shared`, and `native.rs`'s
+classes are deleted. The desktop keeps its native pair.)* The gaps in item
+   10 came first: a game script reads `Visibility` and saves, and a parameter script
    checks `obj is doc.getObject(name)`. The typed object identity and the slot observer
    model are re-expressed in Python over the event sink, not re-implemented in Rust.
 4. **Delete the duplicated native classes** once the shared ones own the behaviour; the

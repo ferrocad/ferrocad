@@ -146,10 +146,16 @@ new identity and reads `null`.
 ## 6. The shared classes
 
 `python/FreeCAD/__init__.py` defines `Document` and `DocumentObject` once, over
-`ferrocad.call`, and installs them as `FreeCAD._shared`. They cover the object subset the
-parameter workbench needs: `addObject`, `getObject`, `Objects`, `removeObject`,
+`ferrocad.call`/`dispatch`, and installs them as `FreeCAD._shared`. They cover the object
+subset the parameter workbench needs (`addObject`, `getObject`, `Objects`, `removeObject`,
 `recompute`, `addProperty`, `PropertiesList`, `Label`, `TypeId`, `State`,
-`getStatusString`, typed property reads and writes.
+`getStatusString`, typed property reads and writes) plus what adoption needed: one wrapper
+per document and per object (so `obj is doc.getObject(name)` and `link.Base is target`),
+`ViewObject` with view-property forwarding (`box.Visibility = False`), proxy storage and a
+`recompute` that drains `proxy.execute(obj)`, `UndoCount`/`RedoCount`/`drawableObjects`
+from the payload, `Meta`/`settings` through the native store, and accepted no-op
+transactions. The browser hands it out (`_use_shared_documents`); a fixed-payload host
+answers the read verbs from the payload it booted with, and refuses writes.
 
 `python/_part_shared.py` defines `Shape`, `Surface`, `Curve` and the module functions
 (`makeBox`, `makeCylinder`, …) once, over `Part.call`. Its values are the facade's:
@@ -178,16 +184,18 @@ interpreter that imports the extension from disk.
 
 `Document`, `DocumentObject` and `Part` are shared Python source over the doorways; each
 engine installs the same classes, and its bridge keeps only the typed hooks a class
-cannot express. The browser's `Part` is now the shared class alone: `native_shapes.rs`
-keeps only the typed hooks (`Part.call`/`dispatch`, `_mesh_binary`, `_release`, `show`)
-and `install` fills the class and constructor names. The desktop's `ferrocad_part_py`
-still hands out its native `PyShape`, but every shape entry point now accepts a shared
-handle: `Part.Shape(shared)` lifts it to a native wrapper, the free functions and
-shape lists resolve it, and `obj.Shape = shared` stores the handle's geometry (the
-property keeps the recorded placement and the display memo). `Shape.mesh(binary=True)`
-on the lifted shape is the handle's typed mesh, so the display path is unchanged
-(`shared_shape_input.rs`). The class stays native until the typed-only methods have a
-shared home and the native subclass hierarchy has a shared equivalent.
+cannot express. The browser's `Part` and documents are now the shared classes alone:
+`native_shapes.rs` keeps only the typed hooks (`Part.call`/`dispatch`, `_mesh_binary`,
+`_release`) and `install` fills the class, constructor and `show` names; `native.rs` keeps
+the value types and the thin hooks (`_view_object`, `_meta_*`, `_document_settings`,
+`_recompute`, `_register_python_features`). The desktop's `ferrocad_part_py` still hands
+out its native `PyShape`, but every shape entry point now accepts a shared handle:
+`Part.Shape(shared)` lifts it to a native wrapper, the free functions and shape lists
+resolve it, and `obj.Shape = shared` stores the handle's geometry (the property keeps the
+recorded placement and the display memo). `Shape.mesh(binary=True)` on the lifted shape is
+the handle's typed mesh, so the display path is unchanged (`shared_shape_input.rs`). The
+class stays native until the typed-only methods have a shared home and the native
+subclass hierarchy has a shared equivalent; the desktop's native `Document` stays too.
 
 ## 7. The guard
 
@@ -204,6 +212,10 @@ The guard proves both engines agree on the same script:
   `ferrocad_shell_pywasm/tests/part_class_contract.rs`; two install tests assert that a
   booted runtime hands it out as `Part._shared` — `part_shared_install.rs` for the
   RustPython host, `ferrocad_parametric/tests/part_class_install.rs` for the desktop's.
+- `contracts/python-api/mesh_class.py` is the shared `Mesh`/`MeshPart` surface, run on
+  both engines (`ferrocad_mesh_py`/`ferrocad_shell_pywasm`);
+  `ferrocad_shell_pywasm/tests/shared_document.rs` pins the shared document's identity,
+  proxies, view forwarding and fixed-payload reads.
 - `object_api.py` also asserts that `ferrocad.call` and `ferrocad.dispatch` answer the
   same request identically.
 
@@ -221,9 +233,11 @@ JSON is the host boundary's language, but a Python binding does not have to seri
 classes prefer it. `call` keeps the string form for hosts that only have it.
 
 The shared class is a **script-speed** API on the desktop (a few microseconds per
-property, fine for a command and wrong for a per-frame path) and **faster than the native
-facade in the browser**, whose native classes rebuild the document row payload on every
-access. The measured tables are in the design record (§5).
+property, fine for a command and wrong for a per-frame path). In the browser it is now
+the only document path, and it is faster than the native projection it replaced: on the
+2026-12-01 release run `doc.Objects` (one object) is 11.3 µs and `doc.getObject` 9.9 µs,
+against ≈ 650–730 µs for the payload rebuild; `doc.UndoCount` is 188 µs because the
+`document` verb still renders every row. The measured tables are in the design record (§5).
 
 ## 9. Boundaries
 

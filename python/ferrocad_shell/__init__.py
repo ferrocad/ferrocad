@@ -1465,6 +1465,9 @@ class _DeleteCommand:
 
 def _delete_objects(doc, objects):
     """Remove whole objects as one undo step (``App_Delete``'s original body)."""
+    # The label is read before the delete: an object is a live view of the document,
+    # so it no longer answers once `removeObject` has run.
+    labels = [obj.Label or obj.Name for obj in objects]
     doc.openTransaction("Delete")
     try:
         for obj in objects:
@@ -1475,7 +1478,7 @@ def _delete_objects(doc, objects):
         doc.abortTransaction()
         return {"status": f"delete failed: {exc}"}
     if len(objects) == 1:
-        return {"status": f"deleted {objects[0].Label or objects[0].Name}"}
+        return {"status": f"deleted {labels[0]}"}
     return {"status": f"deleted {len(objects)} objects"}
 
 

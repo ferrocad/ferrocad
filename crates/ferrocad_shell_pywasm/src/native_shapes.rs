@@ -126,37 +126,6 @@ pub(crate) fn active_handle() -> Result<ferrocad_core::DocumentHandle, String> {
         .ok_or_else(|| format!("no document {name:?}"))
 }
 
-/// The kernel shape a shared `Part._shared.Shape` wraps.
-///
-/// The shared class is the only `Part.Shape` on this host: it keeps the doorway handle
-/// (`{"$": "shape", "id": N}`), so a native entry point resolves the id. `None` for
-/// anything that is not a tagged handle.
-pub(crate) fn shape_of(value: &PyObjectRef, vm: &VirtualMachine) -> Option<Shape> {
-    let id = part::shared_handle_id(value, vm).ok()?;
-    ferrocad_part::shape_of_handle(id)
-}
-
-/// A kernel shape as the shared `Part._shared.Shape`, parked in the handle table.
-///
-/// `None` when the interpreter has no shared class (the boot installs it before any
-/// script runs; a bare host gets no `obj.Shape` rather than a value of the wrong type).
-pub(crate) fn shape_py(shape: Shape, vm: &VirtualMachine) -> Option<PyObjectRef> {
-    let id = ferrocad_doc_api::handles::insert(ferrocad_core::ExtensionValue::new(Box::new(
-        ferrocad_part::ShapeProperty::new(shape),
-    )));
-    let handle = vm.ctx.new_dict();
-    handle.set_item("$", vm.new_pyobj("shape"), vm).ok()?;
-    handle.set_item("id", vm.new_pyobj(id), vm).ok()?;
-    let class = vm
-        .import("Part", 0)
-        .ok()?
-        .get_attr("_shared", vm)
-        .ok()?
-        .get_attr("Shape", vm)
-        .ok()?;
-    class.call((handle,), vm).ok()
-}
-
 /// The B-Rep a document object holds, read from the registry.
 pub(crate) fn object_shape(object: &str) -> Option<Shape> {
     let handle = active_handle().ok()?;
@@ -166,54 +135,12 @@ pub(crate) fn object_shape(object: &str) -> Option<Shape> {
     ferrocad_part::shape_of(property)?.shape()
 }
 
-/// The `Part.Shape` a document object holds, when the host has the registry.
-///
-/// This is what makes `document.getObject("Body").Shape` a real shape under RustPython
-/// too: the payload carries the property's display text, but the kernel handle lives in
-/// the registry the native module owns.
-pub(crate) fn shape_py_of(object: &str, vm: &VirtualMachine) -> Option<PyObjectRef> {
-    object_shape(object).and_then(|shape| shape_py(shape, vm))
-}
-
 /// How many faces the B-Rep a document object holds has, when it holds one.
 ///
 /// `ViewObject.DiffuseColor` answers one colour per face, so it asks the same kernel the
 /// `Faces` getter does rather than guessing.
 pub(crate) fn object_face_count(object: &str) -> Option<usize> {
     object_shape(object).map(|shape| sub_shapes(&shape, ElementKind::Face).len())
-}
-
-/// Write `shape` into `object`'s `Shape` property (a script's `obj.Shape = …`).
-///
-/// This is the one typed write the doorway cannot carry: `ferrocad_doc_api` speaks editor
-/// text, and a B-Rep is not text. The native module has `ferrocad_core` in process, so it
-/// writes the property the way the CPython binding does.
-pub(crate) fn set_object_shape(object: &str, shape: Shape) -> Result<(), String> {
-    let handle = active_handle()?;
-    let mut document = handle
-        .lock()
-        .map_err(|error| format!("the document is poisoned: {error}"))?;
-    let id = document
-        .get_by_name(object)
-        .ok_or_else(|| format!("no object {object:?}"))?;
-    if !document
-        .object(id)
-        .is_some_and(|object| object.properties.get("Shape").is_some())
-    {
-        return Err(format!("{object} has no Shape property"));
-    }
-    document.open_transaction_named(&format!("Set {object}.Shape"));
-    if let Err(error) = document.set_property(
-        id,
-        "Shape",
-        ferrocad_part::make_shape_property(ferrocad_part::ShapeProperty::new(shape)),
-    ) {
-        document.abort_transaction();
-        return Err(error);
-    }
-    document.commit_transaction();
-    let _ = document.recompute();
-    Ok(())
 }
 
 /// The sub-shapes of one kind, in the kernel's order (`Face1`, `Face2`, …).

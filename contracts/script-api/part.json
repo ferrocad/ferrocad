@@ -527,6 +527,51 @@
           "summary": "a shape handle from an earlier verb"
         }
       ],
+      "name": "curveType",
+      "result": "{curveType: string}",
+      "summary": "Report the registered type id of an edge's analytic curve.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "curve",
+      "result": "{curve: object}",
+      "summary": "Describe the analytic curve behind an edge.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "placement",
+      "result": "{placement: {$: placement, base, rotation}}",
+      "summary": "Report the placement recorded for a handle.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
       "name": "boundBox",
       "result": "{boundBox: {min, max, valid}}",
       "summary": "Measure a shape's axis-aligned bounds.",

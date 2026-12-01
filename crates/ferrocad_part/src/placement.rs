@@ -12,18 +12,24 @@
 use ferrocad_types::{Placement, Rotation};
 use serde_json::Value;
 
-use crate::geometry::{backend, handle_id, handle_of_shape, shape_by_id, vector};
+use crate::geometry::{
+    backend, handle_id, handle_of_shape_placed, placement_of, shape_by_id, vector,
+};
 
 /// Move `request["shape"]` by `request["placement"]`, answering the new handle.
 pub(crate) fn set_placement(request: &Value) -> Result<Value, String> {
     // The placement is request-level JSON, so it is read before a handle is resolved
     // and before a kernel is asked for anything.
     let placement = parse_placement(request)?;
-    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let id = handle_id(request, "shape")?;
+    let shape = shape_by_id(id)?;
+    // `setPlacement` is absolute: undo the handle's recorded placement, then apply the
+    // new one, so a later `placement` reads exactly what the caller set.
+    let delta = placement.compose(&placement_of(id).inverse());
     let moved = backend()?
-        .relocate(&shape, &placement)
+        .relocate(&shape, &delta)
         .map_err(|error| format!("setPlacement failed: {error}"))?;
-    Ok(handle_of_shape(moved))
+    Ok(handle_of_shape_placed(moved, placement))
 }
 
 /// The `{"$": "placement", "base": …, "rotation": …}` value a request carries.

@@ -59,6 +59,22 @@ verb_group! {
     result: "{wire: handle|null}",
     handler: crate::surface::outer_wire,
 
+    "curveType": "Report the registered type id of an edge's analytic curve.",
+    writes: false,
+    args: [ SHAPE ],
+    result: "{curveType: string}",
+    handler: crate::surface::curve_type,
+
+    "curve": "Describe the analytic curve behind an edge.", writes: false,
+    args: [ SHAPE ],
+    result: "{curve: object}",
+    handler: crate::surface::curve,
+
+    "placement": "Report the placement recorded for a handle.", writes: false,
+    args: [ SHAPE ],
+    result: "{placement: {$: placement, base, rotation}}",
+    handler: crate::geometry::placement,
+
     "boundBox": "Measure a shape's axis-aligned bounds.", writes: false,
     args: [ SHAPE ],
     result: "{boundBox: {min, max, valid}}",

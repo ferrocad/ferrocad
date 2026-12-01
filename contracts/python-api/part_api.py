@@ -101,6 +101,14 @@ print(call(call="surface", shape=face)["surface"]["type"])
 outer = call(call="outerWire", shape=face)["wire"]
 print(call(call="shapeType", shape=outer)["shapeType"])
 
+# An edge's analytic curve and a handle's recorded placement are reads too.
+edge = call(call="edges", shape=box)["shapes"][0]
+print(call(call="curveType", shape=edge)["curveType"])
+print(call(call="curve", shape=edge)["curve"]["type"])
+
+pl = call(call="placement", shape=moved)["placement"]
+print([round(v, 3) for v in pl["base"]], [round(v, 1) for v in pl["rotation"]])
+
 placed = call(
     call="setPlacement",
     shape=box,
@@ -111,6 +119,14 @@ print(
     [round(value, 3) for value in placed_bounds["min"]],
     [round(value, 3) for value in placed_bounds["max"]],
 )
+
+# `setPlacement` is absolute, and `placement` reads back what was set.
+set_abs = call(
+    call="setPlacement",
+    shape=box,
+    placement={"$": "placement", "base": [5.0, 0.0, 0.0], "rotation": [1.0, 0.0, 0.0, 0.0]},
+)["shape"]
+print([round(v, 1) for v in call(call="placement", shape=set_abs)["placement"]["base"]])
 
 # A handle becomes a property value, and the property reads back the same handle: the
 # document stores a clone that keeps the shape's identity.

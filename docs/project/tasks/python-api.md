@@ -153,9 +153,10 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   7);
 - the geometry doorway grown well beyond the box/cylinder subset: `makeSphere`,
   `makeCone`, `makeCompound`, `makeWire`, `makeFace`, `makePolygon`, `cut`/`fuse`/
-  `common`, `translate`/`rotate`/`setPlacement`, `massProperties`/`area`/`centerOfMass`,
-  `shapeType`/`isValid`/`isNull`/`surfaceType`/`surface`, and the `faces`/`edges`/
-  `vertexes`/`solids`/`shells`/`wires`/`outerWire` lists (items 3–5). Each is one
+  `common`, `translate`/`rotate`/`setPlacement`/`placement`, `massProperties`/`area`/
+  `centerOfMass`, `shapeType`/`isValid`/`isNull`/`surfaceType`/`surface`/`curveType`/
+  `curve`, and the `faces`/`edges`/`vertexes`/`solids`/`shells`/`wires`/`outerWire`
+  lists (items 3–5). Each is one
   `verb_group!` declaration, which emits both its schema entry and its dispatch arm, so
   there is no per-language code and no hand-written descriptor; `part_api.py` exercises
   them on both engines, and `makePolygon`, `surface`/`surfaceType`/`outerWire` and
@@ -179,8 +180,8 @@ the table below is the Python surface only.
 | 1 | Shape-handle registry (`id → ExtensionValue`) | done | `ferrocad_core::shapes` |
 | 2 | `makeBox`, `makeCylinder`, `volume`, `boundBox`, `tessellate`, `release` | done | `ferrocad_part::geometry` |
 | 3 | `makeSphere`, `makeCone`, `makeCompound`, `makePolygon`, `Wire`, `Face` | done | `ferrocad_part::geometry` |
-| 4 | Shape reads: `Area`, `CenterOfMass`, `ShapeType`, `Faces`/`Edges`/`Vertexes`/`Solids`/`Shells`/`Wires`, `Surface`, `Curve`, `isValid`, `isNull` | partial | same |
-| 5 | Shape edits: `cut`, `fuse`, `common`, `translate`, `rotate`, `Placement` (read **and** write) | partial | same |
+| 4 | Shape reads: `Area`, `CenterOfMass`, `ShapeType`, `Faces`/`Edges`/`Vertexes`/`Solids`/`Shells`/`Wires`, `Surface`, `Curve`, `isValid`, `isNull` | done | same |
+| 5 | Shape edits: `cut`, `fuse`, `common`, `translate`, `rotate`, `Placement` (read **and** write) | done | same |
 | 6 | The tessellation payload (`positions`/`normals`/`triangles`), not just counts — for `Shape.tessellate`; the viewport keeps using the typed display hook | missing | same |
 | 7 | `obj.Shape = shape`: `{"$":"shape","id":N}` in `ops::value_to_property` for `Property::Extension`, and the reverse in `property_to_value` | done | `ferrocad_core::ops` |
 | 8 | The shared `Part` class over `Part.call` | missing | `python/Part/` |
@@ -189,11 +190,12 @@ the table below is the Python surface only.
 | 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | missing | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
 | 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json` |
 
-Item 3 is done. Two items are partial. Item 4 has `area`, `centerOfMass`, `shapeType`,
-`isValid`, `isNull`, `surfaceType`, `surface` and the `faces`/`edges`/`vertexes`/
-`solids`/`shells`/`wires`/`outerWire` lists; reading an edge's analytic `Curve`
-remains. Item 5 has `cut`/`fuse`/`common`, `translate`/`rotate` and the `setPlacement`
-write; *reading* a shape's `Placement` remains (there is no backend accessor yet).
+Items 3–5 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
+`isNull`, `surfaceType`, `surface`, `curveType`, `curve` and the `faces`/`edges`/
+`vertexes`/`solids`/`shells`/`wires`/`outerWire` lists. Item 5 has `cut`/`fuse`/
+`common`, `translate`/`rotate`, and `placement` read with `setPlacement` write. The
+doorway records the placement beside a handle, because the kernel exposes no getter;
+`setPlacement` is absolute, so a later `placement` reads what was set.
 
 Two notes on order. **The browser can adopt before the desktop**: its native objects
 already rebuild the document payload on every access, so the shared class is faster there

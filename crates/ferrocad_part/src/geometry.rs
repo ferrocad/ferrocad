@@ -9,6 +9,9 @@
 //! implementation instead of two. The envelope is the doorway's; a failure is a
 //! response, not an exception.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
 use ferrocad_core::{ExtensionValue, shapes};
 use ferrocad_doc_api::namespace::{NamespaceHandler, Verb};
 use ferrocad_geom::{
@@ -235,20 +238,26 @@ pub(crate) fn boolean(request: &Value, kind: Boolean) -> Result<Value, String> {
 }
 
 pub(crate) fn translate(request: &Value) -> Result<Value, String> {
-    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let id = handle_id(request, "shape")?;
+    let shape = shape_by_id(id)?;
     let offset = request
         .get("vector")
         .map(vector)
         .transpose()?
         .ok_or_else(|| "request has no `vector`".to_string())?;
+    let delta = Placement::new(offset, Rotation::identity());
     let moved = backend()?
-        .relocate(&shape, &Placement::new(offset, Rotation::identity()))
+        .relocate(&shape, &delta)
         .map_err(|error| format!("translate failed: {error}"))?;
-    Ok(handle_of_shape(moved))
+    Ok(handle_of_shape_placed(
+        moved,
+        delta.compose(&placement_of(id)),
+    ))
 }
 
 pub(crate) fn rotate(request: &Value) -> Result<Value, String> {
-    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let id = handle_id(request, "shape")?;
+    let shape = shape_by_id(id)?;
     let axis = request
         .get("axis")
         .map(vector)
@@ -265,14 +274,17 @@ pub(crate) fn rotate(request: &Value) -> Result<Value, String> {
     let degrees = number(request, "angle")?;
     // The rigid placement of a rotation by `degrees` about the axis through `center`.
     let rotation = Rotation::from_axis_angle(&axis, degrees.to_radians());
-    let placement = Placement::new(
+    let delta = Placement::new(
         center.sub(&rotation.to_matrix().transform(&center)),
         rotation,
     );
     let moved = backend()?
-        .relocate(&shape, &placement)
+        .relocate(&shape, &delta)
         .map_err(|error| format!("rotate failed: {error}"))?;
-    Ok(handle_of_shape(moved))
+    Ok(handle_of_shape_placed(
+        moved,
+        delta.compose(&placement_of(id)),
+    ))
 }
 
 pub(crate) fn volume(request: &Value) -> Result<Value, String> {
@@ -391,7 +403,26 @@ pub(crate) fn tessellate(request: &Value) -> Result<Value, String> {
 
 pub(crate) fn release(request: &Value) -> Result<Value, String> {
     let id = handle_id(request, "shape")?;
+    placements()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove(&id);
     Ok(json!({ "released": shapes::remove(id) }))
+}
+
+/// The placement recorded for a handle, as the tagged value `setPlacement` accepts.
+pub(crate) fn placement(request: &Value) -> Result<Value, String> {
+    let id = handle_id(request, "shape")?;
+    shape_by_id(id)?;
+    let placement = placement_of(id);
+    let q = placement.rotation.q;
+    Ok(json!({
+        "placement": {
+            "$": "placement",
+            "base": [placement.base.x, placement.base.y, placement.base.z],
+            "rotation": [q[0], q[1], q[2], q[3]],
+        }
+    }))
 }
 
 /// The verbs a caller may name, from the schema, as the refusal lists them.
@@ -414,9 +445,44 @@ pub(crate) fn backend() -> Result<std::sync::Arc<dyn GeometryBackend>, String> {
 }
 
 /// Park `shape` and answer its handle.
-pub(crate) fn handle_of(shape: Shape) -> Value {
+/// The placement each parked handle was built or moved with.
+///
+/// The kernel keeps a move as a `TopLoc_Location`, but the FFI exposes no accessor to
+/// read it back, so the doorway records the placement beside the handle. Every verb
+/// that produces or moves a handle writes here; a shape built from other shapes (a
+/// boolean, a compound) starts at the identity because its geometry is already final.
+fn placements() -> &'static Mutex<HashMap<u64, Placement>> {
+    static PLACEMENTS: OnceLock<Mutex<HashMap<u64, Placement>>> = OnceLock::new();
+    PLACEMENTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The placement recorded for a handle, or the identity if none was recorded.
+pub(crate) fn placement_of(id: u64) -> Placement {
+    placements()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get(&id)
+        .copied()
+        .unwrap_or_else(Placement::identity)
+}
+
+/// Park `shape` with the `placement` it was produced by.
+pub(crate) fn handle_of_placed(shape: Shape, placement: Placement) -> Value {
     let id = shapes::insert(ExtensionValue::new(Box::new(ShapeProperty::new(shape))));
+    placements()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(id, placement);
     json!({ "$": "shape", "id": id })
+}
+
+pub(crate) fn handle_of(shape: Shape) -> Value {
+    handle_of_placed(shape, Placement::identity())
+}
+
+/// The `{"shape": …}` wrapper a constructor answers, with the placement recorded.
+pub(crate) fn handle_of_shape_placed(shape: Shape, placement: Placement) -> Value {
+    json!({ "shape": handle_of_placed(shape, placement) })
 }
 
 pub(crate) fn handle_of_shape(shape: Shape) -> Value {

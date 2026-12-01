@@ -197,6 +197,11 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   payload otherwise), and the desktop boot (`ferrocad_shell_python`) does the same from
   `python/`, which `python/Part.py` repeats for a host interpreter. The desktop boot
   fails rather than skips when `Part` is present and `_part_shared` is not.
+- a shared shape crosses both bindings: `obj.Shape = shared_shape` stores the handle the
+  class wraps (`_shared_value_to_json` reads `_handle` by duck typing, so the facade
+  never imports the class), and the browser's `MeshPart.meshFromShape` resolves a shared
+  handle through `ferrocad_part::shape_of_handle` (`shared_shape_mesh.rs`). Reading
+  `obj.Shape` still answers the handle dict; that is the last piece of the browser swap.
 - the class is **bidirectional in the facade's types**: `CenterOfMass`, `valueAt`,
   `tangentAt`, `distToShape`'s two points and the `Surface`/`Curve` frames answer
   `FreeCAD.Vector`, `Placement` answers `FreeCAD.Placement`, `BoundBox` and
@@ -283,11 +288,13 @@ What the doorway already covers:
 So the distance is one deletion, not more surface, and the order is chosen:
 
 1. **Browser first** (item 11): delete `native_shapes.rs`'s `Shape`/`Surface`/`Curve`
-   and point `Part.Shape` at the shared class. Two gates must pass first, and neither
-   does today: `obj.Shape = shape` must accept a shared `Shape` (`FreeCAD._shared`'s
-   `_shared_value_to_json` accepts a protocol dict and rejects everything else, and a
-   shared `Shape` is an object), and `MeshPart.meshFromShape` must accept a shared
-   handle (the browser's takes its own native `Shape`).
+   and point `Part.Shape` at the shared class. Both gates that blocked it now pass:
+   `obj.Shape = shape` stores a shared shape's handle (`part_class.py`, both engines) and
+   `MeshPart.meshFromShape(Shape=…)` resolves a shared handle
+   (`shared_shape_mesh.rs`). One gap is left on that path: **reading** `obj.Shape` still
+   answers the handle dict rather than a shared `Shape`, because `_shared_json_to_py` wraps
+   vectors, objects and quantities but not shapes (and `part_api.py` reads `["$"]`
+   there).
 2. **Desktop later**: `ferrocad_part_py` keeps typed methods with no verb behind them
    (`ElementMap`, `exportBrep`, …) and `Shape.mesh(binary=True)` returns bytes; deleting
    its native `Shape` waits until those interoperate with a shared handle.

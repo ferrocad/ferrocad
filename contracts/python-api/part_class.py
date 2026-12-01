@@ -185,6 +185,22 @@ except ValueError:
 else:
     print("no error")
 
+# A shared shape is a property value: the document stores the handle it wraps, the same
+# way assigning the handle itself does. The browser host's shell owns documents, so the
+# contract uses the active one there and creates nothing.
+from FreeCAD._shared import Document
+
+document = FreeCAD.ActiveDocument
+if document is None:
+    document = FreeCAD.newDocument("PartShared")
+objects = Document(document.Name)
+body = objects.getObject("SharedBody")
+if body is None:
+    body = objects.addObject("Part::Feature", "SharedBody")
+body.Shape = box
+stored = body.Shape
+print(stored["$"], stored["id"] == box._handle["id"])
+
 # `repr` reads the parked handle only: the format is fixed even though the id is this
 # run's; the live shape follows the same format.
 print(repr(shared.Shape({"$": "shape", "id": 7})))

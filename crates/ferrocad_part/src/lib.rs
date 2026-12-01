@@ -298,6 +298,16 @@ pub fn registered_backend() -> Option<Arc<dyn GeometryBackend>> {
     BACKEND.get().map(Arc::clone)
 }
 
+/// The shape a parked handle id names, for a host that holds a value rather than a verb.
+///
+/// A shared `Part.Shape` (`python/_part_shared.py`) keeps the doorway handle
+/// (`{"$": "shape", "id": N}`), so a native entry point that takes a `Part.Shape` can
+/// accept that object by resolving the id here. `None` for an id that parks something
+/// else, or nothing at all.
+pub fn shape_of_handle(id: u64) -> Option<ferrocad_geom::Shape> {
+    geometry::shape_by_id(id).ok()
+}
+
 /// Compose Part with a geometry backend and register its types. Idempotent; an
 /// application calls this once at startup with the kernel it wants.
 pub fn register(backend: Arc<dyn GeometryBackend>) {

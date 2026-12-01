@@ -870,6 +870,12 @@ def _shared_value_to_json(value):
         if "$" in value:
             return value
         raise TypeError("a dict is not a property value; pass a shape handle")
+    # A shared `Part.Shape` wraps the handle, so `obj.Shape = shape` stores it the same
+    # way assigning the handle does. The class is Python source, so this is duck typing
+    # rather than an import: `_part_shared` must not be a dependency of the facade.
+    handle = getattr(value, "_handle", None)
+    if isinstance(handle, dict) and handle.get("$") == "shape":
+        return handle
     vector = getattr(_fc, "Vector", None)
     if vector is not None and isinstance(value, vector):
         return {"$": "vector", "v": [value.x, value.y, value.z]}

@@ -82,6 +82,33 @@ pub(crate) fn shape_of(value: &PyObjectRef) -> Option<Shape> {
         .and_then(|shape| shape.resolved())
 }
 
+/// The shape a shared `Part._shared.Shape` wraps.
+///
+/// The shared class keeps the doorway handle (`{"$": "shape", "id": N}`) rather than a
+/// kernel shape, so a native entry point that documents a `Part.Shape` accepts that
+/// object too by resolving the id. `None` for anything else, including a native
+/// `Part.Shape` (which [`shape_of`] answers).
+pub(crate) fn shared_handle_shape(value: &PyObjectRef, vm: &VirtualMachine) -> Option<Shape> {
+    let handle = value.get_attr(vm.ctx.intern_str("_handle"), vm).ok()?;
+    let dict = handle.downcast_ref::<rustpython_vm::builtins::PyDict>()?;
+    let mut tag = None;
+    let mut id = None;
+    for (key, item) in dict.items_vec() {
+        let Ok(name) = key.try_to_value::<String>(vm) else {
+            continue;
+        };
+        match name.as_str() {
+            "$" => tag = item.try_to_value::<String>(vm).ok(),
+            "id" => id = item.try_to_value::<u64>(vm).ok(),
+            _ => {}
+        }
+    }
+    if tag.as_deref() != Some("shape") {
+        return None;
+    }
+    ferrocad_part::shape_of_handle(id?)
+}
+
 /// The B-Rep a document object holds, read from the registry.
 pub(crate) fn object_shape(object: &str) -> Option<Shape> {
     let handle = active_handle().ok()?;
@@ -1328,6 +1355,7 @@ mod mesh_part {
             .or_else(|| args.args.first().cloned())
             .ok_or_else(|| vm.new_type_error("meshFromShape(Shape=…)"))?;
         let shape = super::shape_of(&value)
+            .or_else(|| super::shared_handle_shape(&value, vm))
             .ok_or_else(|| vm.new_type_error("Shape must be a Part.Shape"))?;
         let linear = match args.kwargs.get("LinearDeflection") {
             Some(value) => value.try_float(vm)?.to_f64(),

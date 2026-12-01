@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::geometry::element_list;
 use crate::schema::SHAPE;
-use crate::verbs::verb_group;
+use ferrocad_doc_api::verb_group;
 
 fn faces(request: &Value) -> Result<Value, String> {
     element_list(request, ElementKind::Face)

@@ -128,12 +128,21 @@ description with them.
   wrapper over `ferrocad.dispatch`. It is **not committed**: it is a convenience for
   addon authors, produced on demand from the dumps.
 
-**How it grows.** A verb is one declaration. A `verb_group!` in a group module declares
-its name, arguments and handler once, and the macro emits both its schema entry and its
-dispatch arm. `schema::part()` concatenates the groups' `SPECS` and `geometry::dispatch`
-asks their `handle`; `Geometry::verbs()` and the unknown-call refusal derive from the
-schema, so a name and its write flag live once. Adding a verb is one entry in a group;
-adding a group is one module plus one line in each of those two places.
+**How it grows.** A verb is one declaration. The macros live in `ferrocad_doc_api`:
+`verb_group!` for a value namespace and `verb_group_events!` for one that announces
+document events. Each declares a verb's name, arguments and handler once and emits both
+its schema entry and its dispatch arm.
+
+- `"part"` is seven value groups (`primitives`, `constructors`, `booleans`,
+  `transforms`, `reads`, `elements`, `handles`); `schema::part()` concatenates their
+  `SPECS` and `geometry::dispatch` asks their `handle`.
+- `"doc"` is one event group (`doc_groups`); `schema::doc()` uses its `SPECS` and
+  `dispatch_doc` asks its `handle`, which carries the verb's `DocumentEvent`s.
+
+`Geometry::verbs()` and the part refusal derive from the part schema, and the doc refusal
+derives from the doc schema, so a verb's name and write flag live once. Adding a verb is
+one entry in a group; adding a group is one module plus one line in the schema and the
+dispatcher.
 
 The committed schema is the per-namespace dump under `contracts/script-api/`. The
 manifest is an index of those dumps, and the JS facade is generated on demand.

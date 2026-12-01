@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::geometry::{Boolean, boolean};
 use crate::schema::SHAPE;
-use crate::verbs::verb_group;
+use ferrocad_doc_api::verb_group;
 
 fn cut(request: &Value) -> Result<Value, String> {
     boolean(request, Boolean::Cut)

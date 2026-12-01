@@ -3,7 +3,7 @@
 use ferrocad_doc_api::schema::{Kind, arg};
 
 use crate::schema::SHAPE;
-use crate::verbs::verb_group;
+use ferrocad_doc_api::verb_group;
 
 verb_group! {
     "volume": "Measure a shape's volume and surface area.", writes: false,

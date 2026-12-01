@@ -2,7 +2,7 @@
 
 use ferrocad_doc_api::schema::{Kind, arg};
 
-use crate::verbs::verb_group;
+use ferrocad_doc_api::verb_group;
 
 verb_group! {
     "makeCompound": "Join shapes into one compound and park it.", writes: false,

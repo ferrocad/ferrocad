@@ -82,6 +82,8 @@ use serde_json::{Value, json};
 pub mod namespace;
 pub mod payload;
 pub mod schema;
+mod verbs;
+mod doc_groups;
 /// The document mutations, written once for every runtime that edits the document.
 ///
 /// Re-exported from `ferrocad_core`, which both the JSON doorway and the desktop's PyO3
@@ -209,25 +211,31 @@ fn dispatch(request: Value) -> Result<(Value, Vec<DocumentEvent>), String> {
 }
 
 /// The document verbs.
-fn dispatch_doc(request: Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+pub(crate) fn dispatch_doc(request: Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let call = request
         .get("call")
         .and_then(Value::as_str)
         .ok_or_else(|| "request has no `call` name".to_string())?;
-    match call {
-        "document" => Ok((document_value(&request)?, Vec::new())),
-        "object" => object_call(&request),
-        "names" => names_call(&request),
-        "properties" => Ok((properties(&request)?, Vec::new())),
-        "get" => get(&request),
-        "create" => create(&request),
-        "set" => set(&request),
-        "declare" => declare(&request),
-        "delete" => delete(&request),
-        "recompute" => recompute(&request),
-        other => Err(format!(
-            "unknown call {other:?}; expected document, names, object, properties, get, create, set, declare, delete or recompute"
-        )),
+    if let Some(result) = crate::doc_groups::handle(call, &request) {
+        return result;
+    }
+    Err(format!(
+        "unknown call {call:?}; expected {}",
+        doc_expected_verbs()
+    ))
+}
+
+/// The verbs a caller may name, from the schema, as the refusal lists them.
+fn doc_expected_verbs() -> String {
+    let names: Vec<&str> = crate::schema::doc()
+        .verbs
+        .iter()
+        .map(|spec| spec.name)
+        .collect();
+    match names.split_last() {
+        Some((last, rest)) if rest.is_empty() => (*last).to_string(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
     }
 }
 
@@ -248,7 +256,7 @@ fn document_for(request: &Value) -> Result<(String, ferrocad_core::DocumentHandl
 /// A named document that is not open is a refusal, but *no* document asked for means
 /// "what is active?", which is a question with a `null` answer — the browser runs
 /// scripts before a document exists.
-fn document_value(request: &Value) -> Result<Value, String> {
+pub(crate) fn document_value(request: &Value) -> Result<Value, String> {
     if let Some(name) = request.get("document").and_then(Value::as_str) {
         let (name, handle) = payload::named(name).ok_or_else(|| format!("no document {name:?}"))?;
         let document = payload::lock(&handle);
@@ -262,7 +270,7 @@ fn document_value(request: &Value) -> Result<Value, String> {
 }
 
 /// The document's object names, in dependency order.
-fn names_call(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+pub(crate) fn names_call(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let (_, handle) = document_for(request)?;
     let document = payload::lock(&handle);
     Ok((json!({ "names": payload::names(&document) }), Vec::new()))
@@ -272,7 +280,7 @@ fn names_call(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
 ///
 /// The shared surface reads `Label`, `TypeId`, `State` and `getStatusString` from
 /// here, so an object handle does not pay for the whole document payload each time.
-fn object_call(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+pub(crate) fn object_call(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let name = text(request, "object")?;
     // `properties: false` asks for the header only; the rows are the expensive half.
     let with_rows = request
@@ -296,7 +304,7 @@ fn object_call(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
 }
 
 /// One object's property rows, in [`payload`]'s shape.
-fn properties(request: &Value) -> Result<Value, String> {
+pub(crate) fn properties(request: &Value) -> Result<Value, String> {
     let name = text(request, "object")?;
     let (_, handle) = document_for(request)?;
     let document = payload::lock(&handle);
@@ -310,7 +318,7 @@ fn properties(request: &Value) -> Result<Value, String> {
 }
 
 /// One property's typed value, for a reader that wants the value rather than the row text.
-fn get(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+pub(crate) fn get(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let object = text(request, "object")?;
     let property = text(request, "property")?;
     let (_, handle) = document_for(request)?;
@@ -333,7 +341,7 @@ fn get(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     ))
 }
 
-fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+pub(crate) fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let type_id = text(request, "type")?;
     // An empty name asks `add_object` for FreeCAD's default (`Box`, `Box001`, …).
     let name = request
@@ -379,7 +387,7 @@ fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     }
 }
 
-fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+pub(crate) fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let object_name = text(request, "object")?;
     let property = text(request, "property")?;
     // The value is whatever the caller sent: a string is editor text, an array or a
@@ -429,7 +437,7 @@ fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
 
 /// Add a property to an existing object (`obj.addProperty(...)`), inside one undoable
 /// transaction. Declaring does not recompute: no existing value depends on a new row.
-fn declare(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+pub(crate) fn declare(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let object = text(request, "object")?;
     let type_id = text(request, "type")?;
     let name = text(request, "name")?;
@@ -466,7 +474,7 @@ fn declare(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
 ///
 /// The name is the FreeCAD `Document.removeObject` argument: an absent object is an
 /// error, because a script that deletes by name is asking whether the name existed.
-fn delete(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+pub(crate) fn delete(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let object_name = text(request, "object")?;
     let (_, handle) = document_for(request)?;
     let mut document = payload::lock(&handle);
@@ -491,7 +499,7 @@ fn delete(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     Ok((result, events))
 }
 
-fn recompute(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+pub(crate) fn recompute(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let (_, handle) = document_for(request)?;
     let mut document = payload::lock(&handle);
     let executed = document.recompute()?;

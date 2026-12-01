@@ -43,7 +43,6 @@ mod primitives;
 mod reads;
 mod surface;
 mod transforms;
-mod verbs;
 mod shape_property;
 
 use std::any::Any;

@@ -198,14 +198,19 @@ impl ArgSpec {
 
 /// The document namespace, served by the doorway itself.
 ///
-/// The order is the order `dispatch_doc` matches, so a reader can compare the two
-/// without sorting.
+/// Assembled from the verb groups, whose declarations carry their own schema entries.
+/// The result is built once, so a group's `SPECS` joins without a second list.
 pub fn doc() -> &'static NamespaceSpec {
-    &DOC
+    static DOC: std::sync::OnceLock<NamespaceSpec> = std::sync::OnceLock::new();
+    DOC.get_or_init(|| NamespaceSpec {
+        name: "doc",
+        summary: "The document's objects, properties and transactions.",
+        verbs: crate::doc_groups::SPECS,
+    })
 }
 
 /// The `document` selector every document verb takes.
-const DOCUMENT: ArgSpec = arg(
+pub(crate) const DOCUMENT: ArgSpec = arg(
     "document",
     Kind::String,
     false,
@@ -213,177 +218,24 @@ const DOCUMENT: ArgSpec = arg(
     "the document name; absent means the active document",
 );
 
-static DOC: NamespaceSpec = NamespaceSpec {
-    name: "doc",
-    summary: "The document's objects, properties and transactions.",
-    verbs: &[
-        verb(
-            "document",
-            "List the document and its objects.",
-            false,
-            &[DOCUMENT],
-            "the document payload (null when no document is active)",
-        ),
-        verb(
-            "names",
-            "List the document's object names in dependency order.",
-            false,
-            &[DOCUMENT],
-            "{names: string[]}",
-        ),
-        verb(
-            "object",
-            "Read one object's header, and its property rows unless asked not to.",
-            false,
-            &[
-                arg("object", Kind::String, true, None, "the object's name"),
-                arg(
-                    "properties",
-                    Kind::Boolean,
-                    false,
-                    Some("true"),
-                    "include the property rows",
-                ),
-                DOCUMENT,
-            ],
-            "one object's row",
-        ),
-        verb(
-            "properties",
-            "Read one object's property rows.",
-            false,
-            &[
-                arg("object", Kind::String, true, None, "the object's name"),
-                DOCUMENT,
-            ],
-            "property rows",
-        ),
-        verb(
-            "get",
-            "Read one property's typed value.",
-            false,
-            &[
-                arg("object", Kind::String, true, None, "the object's name"),
-                arg("property", Kind::String, true, None, "the property's name"),
-                DOCUMENT,
-            ],
-            "{object, property, value}",
-        ),
-        verb(
-            "create",
-            "Create an object of a type the host registered, in one transaction.",
-            true,
-            &[
-                arg("type", Kind::String, true, None, "the object type id"),
-                arg(
-                    "name",
-                    Kind::String,
-                    false,
-                    Some("\"\""),
-                    "the object name; empty asks for the type's default",
-                ),
-                arg(
-                    "properties",
-                    Kind::Value,
-                    false,
-                    Some("{}"),
-                    "initial property values",
-                ),
-                DOCUMENT,
-            ],
-            "{name, properties, recomputed}",
-        ),
-        verb(
-            "set",
-            "Set one property, in one transaction, then recompute.",
-            true,
-            &[
-                arg("object", Kind::String, true, None, "the object's name"),
-                arg("property", Kind::String, true, None, "the property's name"),
-                arg(
-                    "value",
-                    Kind::Value,
-                    true,
-                    None,
-                    "the typed value (editor text is accepted)",
-                ),
-                DOCUMENT,
-            ],
-            "{object, property, value}",
-        ),
-        verb(
-            "declare",
-            "Add a property to an existing object, in one transaction.",
-            true,
-            &[
-                arg("object", Kind::String, true, None, "the object's name"),
-                arg("type", Kind::String, true, None, "the property type id"),
-                arg("name", Kind::String, true, None, "the property's name"),
-                arg(
-                    "group",
-                    Kind::String,
-                    false,
-                    Some("\"\""),
-                    "the property group",
-                ),
-                arg("doc", Kind::String, false, Some("\"\""), "the tooltip"),
-                arg(
-                    "status",
-                    Kind::Number,
-                    false,
-                    Some("0"),
-                    "the property status bits",
-                ),
-                DOCUMENT,
-            ],
-            "{object, property}",
-        ),
-        verb(
-            "delete",
-            "Remove one object, in one transaction, then recompute.",
-            true,
-            &[
-                arg("object", Kind::String, true, None, "the object's name"),
-                DOCUMENT,
-            ],
-            "the removed object's name",
-        ),
-        verb(
-            "recompute",
-            "Execute the document's dependency graph.",
-            true,
-            &[DOCUMENT],
-            "{recomputed: number}",
-        ),
-    ],
-};
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The verbs `dispatch_doc` accepts. A new arm belongs here *and* in [`DOC`];
-    /// `the_dispatch_and_the_schema_agree` in `lib.rs` is the other half of the check.
-    const DISPATCHED: &[&str] = &[
-        "document",
-        "names",
-        "object",
-        "properties",
-        "get",
-        "create",
-        "set",
-        "declare",
-        "delete",
-        "recompute",
-    ];
-
+    /// Every described verb reaches a handler in `doc_groups`.
     #[test]
-    fn every_dispatched_verb_is_described_and_nothing_else() {
-        let mut described: Vec<&str> = doc().verbs.iter().map(|verb| verb.name).collect();
-        let mut expected: Vec<&str> = DISPATCHED.to_vec();
-        described.sort_unstable();
-        expected.sort_unstable();
-        assert_eq!(described, expected, "the schema and the dispatch list differ");
+    fn every_described_verb_is_dispatched() {
+        for spec in doc().verbs {
+            let error = crate::dispatch_doc(serde_json::json!({ "call": spec.name }))
+                .err()
+                .unwrap_or_default();
+            assert!(
+                !error.contains("unknown call"),
+                "{} is described but not dispatched",
+                spec.name
+            );
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use ferrocad_doc_api::schema::{Kind, arg};
 
-use crate::verbs::verb_group;
+use ferrocad_doc_api::verb_group;
 
 verb_group! {
     "makeBox": "Build a box and park it as a shape handle.", writes: false,

@@ -142,9 +142,11 @@ identity and reads `null`, which is what it answered before handles existed.
   needed no change to the generator: the JS facade and the manifest gained the new verbs
   on the next run. Every `"part"` verb is now one `verb_group!` declaration
   (`primitives`, `constructors`, `booleans`, `transforms`, `reads`, `elements`,
-  `handles`); `Geometry::verbs()` and the unknown-call refusal derive from the schema,
-  so the name and write flag live once. The manifest is an index of the dumps, and the
-  JS facade is generated with `--facades` and is not committed.
+  `handles`), and the `"doc"` verbs use `verb_group_events!` in `doc_groups.rs`; both
+  macros live in `ferrocad_doc_api::verbs`. `Geometry::verbs()`/the part refusal and the
+  doc refusal derive from their schemas, so a verb's name and write flag live once. The
+  manifest is an index of the dumps, and the JS facade is generated with `--facades`
+  and is not committed.
 
 ## 6. Deferrals and open questions
 
@@ -178,8 +180,9 @@ The doorway should end with each verb written once:
 - the schema is generated and the language facades are outputs of it; the committed
   JSON is a cache for the generator, not a second source.
 
-The first two steps are done: every `"part"` verb is a declaration in a group, and the
-manifest is an index rather than an embedded copy of the dumps (the JS facade is
-generated on demand and ignored by git). The remaining question is whether the shipped
-JS facade stays per-verb or becomes a schema-driven proxy over `ferrocad.dispatch` for a
-much larger surface.
+Both namespaces are group-based: `"part"` is seven value groups, `"doc"` is one event
+group (`verb_group_events!`), and each schema, handler verb list and refusal derives
+from the declarations. The manifest is an index rather than an embedded copy of the
+dumps (the JS facade is generated on demand and ignored by git). The remaining question
+is whether the shipped JS facade stays per-verb or becomes a schema-driven proxy over
+`ferrocad.dispatch` for a much larger surface.

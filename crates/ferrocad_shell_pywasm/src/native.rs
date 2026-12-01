@@ -32,7 +32,7 @@
 //! **Document observers** are stored, not pumped: this half has no document-event loop,
 //! and the shell delivers document events to `FerroCADGui` instead.
 
-pub(crate) use ferrocad::{json_to_py, module_def, object_named_py, vector_of};
+pub(crate) use ferrocad::{json_to_py, module_def, vector_of};
 
 /// The fetched mod files this host can serve, keyed by the path a mod computes.
 ///
@@ -834,12 +834,30 @@ mod ferrocad {
     pub struct PyViewObject {
         /// The document object, by name — the identity every other road uses.
         object: String,
+        /// The shared `DocumentObject` the hook was asked for, as a `weakref.ref`.
+        ///
+        /// `Object` answers it, so `_view_style`'s descriptors — which run with
+        /// `self` = this native object — key their store on the *shared* wrapper's
+        /// document and name. A weak reference keeps the pair from keeping each other
+        /// alive. `None` for a view object this module made itself (a native caller).
+        owner: Option<PyObjectRef>,
     }
 
     impl PyViewObject {
         fn fresh(object: &str, vm: &VirtualMachine) -> PyObjectRef {
             PyViewObject {
                 object: object.to_string(),
+                owner: None,
+            }
+            .into_ref(&vm.ctx)
+            .into()
+        }
+
+        /// A view object whose `Object` is the shared wrapper `owner` (a `weakref.ref`).
+        fn fresh_owned(object: &str, owner: PyObjectRef, vm: &VirtualMachine) -> PyObjectRef {
+            PyViewObject {
+                object: object.to_string(),
+                owner: Some(owner),
             }
             .into_ref(&vm.ctx)
             .into()
@@ -867,6 +885,17 @@ mod ferrocad {
         /// The document object this view object belongs to.
         #[pygetset]
         fn Object(zelf: &Py<Self>, vm: &VirtualMachine) -> PyResult<PyObjectRef> {
+            // The shared document class passes the wrapper it holds (through a weak
+            // reference), so `obj.ViewObject.Object is obj` and `_view_style`'s
+            // `(document, object)` key is the shared wrapper's. A native caller that
+            // made the view object itself falls back to the projection.
+            if let Some(owner) = &zelf.owner {
+                if let Ok(value) = owner.call((), vm) {
+                    if !vm.is_none(&value) {
+                        return Ok(value);
+                    }
+                }
+            }
             object_named(&zelf.object, vm)
                 .ok_or_else(|| vm.new_attribute_error(format!("no object {:?}", zelf.object)))
         }
@@ -1873,11 +1902,6 @@ mod ferrocad {
         Some(serde_json::Value::Object(object))
     }
 
-    /// A document object by name, from the fresh payload.
-    pub(crate) fn object_named_py(name: &str, vm: &VirtualMachine) -> Option<PyObjectRef> {
-        object_named(name, vm)
-    }
-
     /// The object the fresh payload names, as a Python instance, or `None`.
     fn object_named(name: &str, vm: &VirtualMachine) -> Option<PyObjectRef> {
         let row = active_row()?;
@@ -1935,6 +1959,129 @@ mod ferrocad {
     }
 
     /// The refusal a fixed-payload host gives a write verb, as a response envelope.
+    /// Read verbs a fixed-payload host answers from its own payload.
+    ///
+    /// `DocApi` serves the process registry; a [`DocumentSource::Fixed`] host has none, so
+    /// a read would answer "no active document". The payload *is* that host's document,
+    /// so the same envelope is assembled from it here. Writes are already refused by
+    /// [`refused`], so a projection never looks editable.
+    fn snapshot_answer(request: &serde_json::Value) -> Option<serde_json::Value> {
+        use serde_json::Value;
+        if crate::document_writes() {
+            return None;
+        }
+        let verb = request.get("call")?.as_str()?;
+        if !matches!(verb, "document" | "names" | "object" | "properties" | "get") {
+            return None;
+        }
+        let document: Value = serde_json::from_str(&crate::document_json()).ok()?;
+        let envelope = |body: Value| {
+            serde_json::json!({
+                "ok": true,
+                "version": ferrocad_doc_api::VERSION,
+                "result": body,
+            })
+        };
+        let refusal = |error: String| {
+            serde_json::json!({
+                "ok": false,
+                "version": ferrocad_doc_api::VERSION,
+                "error": error,
+            })
+        };
+        if document.is_null() {
+            return Some(if verb == "document" {
+                envelope(Value::Null)
+            } else {
+                refusal("no active document".to_string())
+            });
+        }
+        if verb == "document" {
+            return Some(envelope(document));
+        }
+        let object = |name: &str| -> Option<&Value> {
+            document
+                .get("objects")
+                .and_then(Value::as_array)
+                .and_then(|objects| {
+                    objects.iter().find(|object| {
+                        object.get("name").and_then(Value::as_str) == Some(name)
+                    })
+                })
+        };
+        let name = request
+            .get("object")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        match verb {
+            "names" => {
+                let names: Vec<&str> = document
+                    .get("objects")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|object| object.get("name").and_then(Value::as_str))
+                    .collect();
+                Some(envelope(serde_json::json!({ "names": names })))
+            }
+            "object" => {
+                let Some(object) = object(name) else {
+                    return Some(refusal(format!("no object {name:?}")));
+                };
+                let mut object = object.clone();
+                let with_rows = request
+                    .get("properties")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if !with_rows {
+                    if let Value::Object(map) = &mut object {
+                        map.remove("properties");
+                    }
+                }
+                Some(envelope(object))
+            }
+            "properties" => {
+                let Some(object) = object(name) else {
+                    return Some(refusal(format!("no object {name:?}")));
+                };
+                let rows = object
+                    .get("properties")
+                    .cloned()
+                    .unwrap_or(Value::Array(Vec::new()));
+                Some(envelope(rows))
+            }
+            "get" => {
+                let property = request
+                    .get("property")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let Some(object) = object(name) else {
+                    return Some(refusal(format!("no object {name:?}")));
+                };
+                let row = object
+                    .get("properties")
+                    .and_then(Value::as_array)
+                    .and_then(|rows| {
+                        rows.iter().find(|row| {
+                            row.get("name").and_then(Value::as_str) == Some(property)
+                        })
+                    });
+                let Some(row) = row else {
+                    return Some(refusal(format!(
+                        "{name} has no property {property:?}"
+                    )));
+                };
+                let value = row.get("value").cloned().unwrap_or(Value::Null);
+                Some(envelope(serde_json::json!({
+                    "object": name,
+                    "property": property,
+                    "value": value,
+                })))
+            }
+            _ => None,
+        }
+    }
+
     fn refused(request: &serde_json::Value) -> Option<serde_json::Value> {
         if crate::document_writes() {
             return None;
@@ -1973,6 +2120,9 @@ mod ferrocad {
             if let Some(refusal) = refused(&value) {
                 return refusal.to_string();
             }
+            if let Some(answer) = snapshot_answer(&value) {
+                return answer.to_string();
+            }
         }
         ferrocad_doc_api::DocApi::new().call(&request)
     }
@@ -1989,8 +2139,194 @@ mod ferrocad {
         if let Some(refusal) = refused(&request) {
             return Ok(json_to_py(&refusal, vm, false));
         }
+        if let Some(answer) = snapshot_answer(&request) {
+            return Ok(json_to_py(&answer, vm, false));
+        }
         let response = ferrocad_doc_api::DocApi::new().handle(request);
         Ok(json_to_py(&response, vm, false))
+    }
+
+    /// The document a hook was asked for (or the active one).
+    fn document_handle(name: Option<&str>) -> Result<ferrocad_core::DocumentHandle, String> {
+        let registry = ferrocad_core::application()
+            .lock()
+            .map_err(|error| format!("the document registry is poisoned: {error}"))?;
+        match name {
+            Some(name) => registry.get(name).ok_or_else(|| format!("no document {name:?}")),
+            None => {
+                let name = registry
+                    .active()
+                    .ok_or_else(|| "no active document".to_string())?;
+                registry
+                    .get(name)
+                    .ok_or_else(|| format!("no document {name:?}"))
+            }
+        }
+    }
+
+    /// The view object of a shared `DocumentObject`, for `_shared.ViewObject`.
+    ///
+    /// `owner` is a `weakref.ref` to the wrapper the shared class handed out, so
+    /// `Object` answers that exact instance (identity) without keeping it alive. The
+    /// object is checked against the document first: a write to an unknown name is an
+    /// `AttributeError`, as it is for a property.
+    #[pyfunction]
+    pub fn _view_object(
+        document: PyStrRef,
+        object: PyStrRef,
+        owner: PyObjectRef,
+        vm: &VirtualMachine,
+    ) -> PyResult<PyObjectRef> {
+        let document = document.to_str().unwrap_or_default().to_string();
+        let object = object.to_str().unwrap_or_default().to_string();
+        let handle =
+            document_handle(Some(&document)).map_err(|error| vm.new_runtime_error(error))?;
+        {
+            let doc = handle.lock().map_err(|error| {
+                vm.new_runtime_error(format!("the document is poisoned: {error}"))
+            })?;
+            if doc.get_by_name(&object).is_none() {
+                return Err(vm.new_attribute_error(format!("no object {object:?}")));
+            }
+        }
+        Ok(PyViewObject::fresh_owned(&object, owner, vm))
+    }
+
+    /// `Doc.Meta`: the process-local record, as a fresh dict.
+    #[pyfunction]
+    pub fn _meta_get(name: PyStrRef, vm: &VirtualMachine) -> PyObjectRef {
+        let name = name.to_str().unwrap_or_default().to_string();
+        let entries = DOCUMENT_META.with(|meta| {
+            meta.borrow()
+                .get(&name)
+                .cloned()
+                .unwrap_or_default()
+        });
+        let dict = vm.ctx.new_dict();
+        for (key, value) in entries {
+            let _ = dict.set_item(&*key, vm.new_pyobj(value), vm);
+        }
+        dict.into()
+    }
+
+    /// Replace `Doc.Meta` (a dict of strings).
+    #[pyfunction]
+    pub fn _meta_set(name: PyStrRef, value: PyObjectRef, vm: &VirtualMachine) -> PyResult<()> {
+        let name = name.to_str().unwrap_or_default().to_string();
+        let dict = value
+            .clone()
+            .downcast::<PyDict>()
+            .map_err(|_| vm.new_type_error("Meta must be a dict"))?;
+        let mut entries = BTreeMap::new();
+        for (key, item) in &dict {
+            entries.insert(
+                key.try_to_value::<String>(vm)?,
+                item.try_to_value::<String>(vm)?,
+            );
+        }
+        DOCUMENT_META.with(|meta| meta.borrow_mut().insert(name, entries));
+        Ok(())
+    }
+
+    /// `Doc.settings(namespace)`: the typed view over `Meta`.
+    #[pyfunction]
+    pub fn _document_settings(
+        document: PyStrRef,
+        namespace: String,
+        vm: &VirtualMachine,
+    ) -> PyResult<PyObjectRef> {
+        if namespace.is_empty() || !namespace.split('.').all(valid_ident) {
+            return Err(vm.new_value_error(format!("invalid settings namespace '{namespace}'")));
+        }
+        Ok(PyDocumentSettings {
+            document: document.to_str().unwrap_or_default().to_string(),
+            namespace,
+        }
+        .into_ref(&vm.ctx)
+        .into())
+    }
+
+    /// Register the Python-feature object types (called before `create` for a `*Python`).
+    #[pyfunction]
+    pub fn _register_python_features() {
+        register_python_features();
+    }
+
+    /// Recompute a document, running Python proxies between passes.
+    ///
+    /// The shared `Document` owns the proxies (they are Python objects), so `executor` is
+    /// the interpreter's: it is called with an object name and answers `""` on success
+    /// or the failure message. The pending queue, the touch/purge rules and the
+    /// dependent rebuilds stay here, where `ferrocad_core` already implements them.
+    #[pyfunction]
+    pub fn _recompute(
+        document: OptionalArg<PyStrRef>,
+        executor: PyObjectRef,
+        vm: &VirtualMachine,
+    ) -> PyResult<usize> {
+        if !crate::document_writes() {
+            return Ok(0);
+        }
+        ferrocad_core::object_registry::set_python_executor_available(true);
+        register_python_features();
+        let document = document
+            .into_option()
+            .map(|name| name.to_str().unwrap_or_default().to_string());
+        let handle = document_handle(document.as_deref())
+            .map_err(|error| vm.new_runtime_error(error))?;
+        let mut executed: Vec<ferrocad_core::ObjectId> = Vec::new();
+        let mut rounds = 0usize;
+        loop {
+            let pending = {
+                let mut document = handle.lock().map_err(|error| {
+                    vm.new_runtime_error(format!("the document is poisoned: {error}"))
+                })?;
+                let pass = document
+                    .recompute()
+                    .map_err(|error| vm.new_value_error(error))?;
+                for id in pass {
+                    if !executed.contains(&id) {
+                        executed.push(id);
+                    }
+                }
+                document.take_python_pending()
+            };
+            if pending.is_empty() {
+                break;
+            }
+            rounds += 1;
+            if rounds > 64 {
+                return Err(vm.new_runtime_error(
+                    "recompute did not converge: Python proxies keep touching their objects",
+                ));
+            }
+            for id in pending {
+                let name = handle
+                    .lock()
+                    .ok()
+                    .and_then(|document| document.object(id).map(|object| object.name.clone()));
+                let Some(name) = name else {
+                    continue;
+                };
+                let failure = match executor.call((vm.new_pyobj(name),), vm) {
+                    Ok(value) => value.try_to_value::<String>(vm).unwrap_or_default(),
+                    Err(error) => format!("proxy.execute failed: {error:?}"),
+                };
+                if let Ok(mut document) = handle.lock() {
+                    // `execute` may write `Shape`, whose setter runs a nested recompute and
+                    // requests another pass; the proxy has run, so clear that request too.
+                    document.purge_touched(id);
+                    document.take_python_pending_one(id);
+                    for dependent in document.dependents(id) {
+                        document.enforce_recompute(dependent);
+                    }
+                    if !failure.is_empty() {
+                        document.mark_invalid_with(id, failure);
+                    }
+                }
+            }
+        }
+        Ok(executed.len())
     }
 
     /// The active document, read fresh on every call (`None` when nothing is open).

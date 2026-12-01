@@ -569,6 +569,10 @@
     {
       "name": "makeSphere",
       "signature": "(radius, center=None, dir=None, angle1=-90.0, angle2=90.0, angle3=360.0)"
+    },
+    {
+      "name": "show",
+      "signature": "(shape, name='Shape')"
     }
   ],
   "generated_by": "tools/script_api.py",

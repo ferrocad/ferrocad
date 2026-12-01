@@ -47,6 +47,7 @@ __all__ = [
     "makeCone",
     "makeCompound",
     "makePolygon",
+    "show",
     "install",
 ]
 
@@ -83,6 +84,7 @@ def install(module):
         "makeCone",
         "makeCompound",
         "makePolygon",
+        "show",
     ):
         if not hasattr(module, name):
             setattr(module, name, globals()[name])
@@ -141,6 +143,23 @@ def _facade():
     import FreeCAD
 
     return FreeCAD
+
+
+def show(shape, name="Shape"):
+    """Add ``shape`` to the active document as a `Part::Feature` and return it.
+
+    The browser has no native ``show``: it would have to build the shared document
+    object, which only the shared classes can do. This is that one implementation, over
+    the same doorway a script uses. On the desktop the native ``show`` wins, so
+    ``install`` leaves this one unattached there.
+    """
+    document = _facade().ActiveDocument
+    if document is None:
+        raise RuntimeError("Part.show needs an active document")
+    obj = document.addObject("Part::Feature", name)
+    obj.Shape = shape
+    document.recompute()
+    return obj
 
 
 def _vector(value):

@@ -40,8 +40,7 @@ use std::sync::{Arc, OnceLock};
 
 use ferrocad_geom::{ElementKind, GeometryBackend, Shape};
 use ferrocad_occt::OcctBackend;
-use rustpython_vm::builtins::PyStrRef;
-use rustpython_vm::function::{FuncArgs, OptionalArg};
+use rustpython_vm::function::FuncArgs;
 use rustpython_vm::{PyObjectRef, PyResult, VirtualMachine, pymodule};
 
 pub(crate) use mesh::module_def as mesh_module_def;
@@ -184,13 +183,6 @@ pub(crate) fn object_face_count(object: &str) -> Option<usize> {
     object_shape(object).map(|shape| sub_shapes(&shape, ElementKind::Face).len())
 }
 
-/// A write the host cannot serve: a fixed-payload document, or no active one.
-fn read_only_error(vm: &VirtualMachine, what: &str) -> rustpython_vm::builtins::PyBaseExceptionRef {
-    vm.new_runtime_error(format!(
-        "pywasm: {what} is the shell's; this host's document is read-only from Python"
-    ))
-}
-
 /// Write `shape` into `object`'s `Shape` property (a script's `obj.Shape = …`).
 ///
 /// This is the one typed write the doorway cannot carry: `ferrocad_doc_api` speaks editor
@@ -224,28 +216,6 @@ pub(crate) fn set_object_shape(object: &str, shape: Shape) -> Result<(), String>
     Ok(())
 }
 
-/// Add `shape` to the active document as a `Part::Feature`, answering the object's name.
-fn add_feature(shape: Shape, name: &str) -> Result<String, String> {
-    let handle = active_handle()?;
-    let mut document = handle
-        .lock()
-        .map_err(|error| format!("the document is poisoned: {error}"))?;
-    let object = document.add_object(name, "Part::Feature");
-    document.touch(object, false);
-    document
-        .set_property(
-            object,
-            "Shape",
-            ferrocad_part::make_shape_property(ferrocad_part::ShapeProperty::new(shape)),
-        )
-        .map_err(|error| format!("Part::Feature: {error}"))?;
-    let _ = document.recompute();
-    Ok(document
-        .object(object)
-        .map(|object| object.name.clone())
-        .unwrap_or_default())
-}
-
 /// The sub-shapes of one kind, in the kernel's order (`Face1`, `Face2`, …).
 fn sub_shapes(shape: &Shape, kind: ElementKind) -> Vec<Shape> {
     kernel()
@@ -260,9 +230,7 @@ fn sub_shapes(shape: &Shape, kind: ElementKind) -> Vec<Shape> {
 mod part {
     #![allow(non_snake_case, non_upper_case_globals)]
 
-    use super::{
-        FuncArgs, OptionalArg, PyObjectRef, PyResult, PyStrRef, VirtualMachine, kernel,
-    };
+    use super::{FuncArgs, PyObjectRef, PyResult, VirtualMachine, kernel};
 
     #[pyattr]
     const __version__: &str = env!("CARGO_PKG_VERSION");
@@ -418,26 +386,6 @@ mod part {
             .try_float(vm)
             .map(|value| value.to_f64())
             .map_err(|_| vm.new_type_error(format!("{label} must be a number")))
-    }
-
-    /// `Part.show(shape, name="Shape")`: add the shape to the active document.
-    #[pyfunction]
-    pub fn show(
-        shape: PyObjectRef,
-        name: OptionalArg<PyStrRef>,
-        vm: &VirtualMachine,
-    ) -> PyResult<PyObjectRef> {
-        if !crate::document_writes() {
-            return Err(super::read_only_error(vm, "adding a shape to the document"));
-        }
-        let shape = super::shape_of(&shape, vm)
-            .ok_or_else(|| vm.new_type_error("expected Part.Shape"))?;
-        let name = name
-            .into_option()
-            .map(|name| name.to_str().unwrap_or_default().to_string())
-            .unwrap_or_else(|| "Shape".to_string());
-        let object = super::add_feature(shape, &name).map_err(|error| vm.new_value_error(error))?;
-        Ok(crate::native::object_named_py(&object, vm).unwrap_or_else(|| vm.ctx.none()))
     }
 }
 

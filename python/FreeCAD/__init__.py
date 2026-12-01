@@ -896,7 +896,13 @@ def _shared_json_to_py(value, document=None):
             components = value["v"]
             return _fc.Vector(components[0], components[1], components[2])
         if tag == "object":
-            return _SharedObject(document or _active_shared(), value["name"])
+            # Identity: a link reads the wrapper the document already handed out, so
+            # `link.Base is doc.getObject(name)` holds. A dangling link is `None`.
+            owner = document if document is not None else _active_shared()
+            try:
+                return owner.getObject(value["name"])
+            except ValueError:
+                return None
         if tag == "shape":
             # The shared `Part` class wraps the handle, so a script reads `obj.Shape` as a
             # `Shape` instead of the protocol dict. `Part` is imported here, not at module
@@ -925,7 +931,37 @@ def _shared_json_to_py(value, document=None):
 
 
 def _active_shared():
-    return _SharedDocument()
+    global _SHARED_ACTIVE
+    if _SHARED_ACTIVE is None:
+        _SHARED_ACTIVE = _SharedDocument()
+    return _SHARED_ACTIVE
+
+
+#: The shared document wrappers, by name. One wrapper per document is what makes
+#: `FreeCAD.ActiveDocument is FreeCAD.getDocument(name)` and every `obj` stable.
+_SHARED_DOCUMENTS = {}
+
+#: The wrapper `Document()` handed out for the active document, if any.
+_SHARED_ACTIVE = None
+
+#: The view-provider properties a document object forwards to its view object when it has
+#: no property of that name (`box.Visibility = False`, as upstream allows in a GUI
+#: session). A real property of the same name wins.
+_VIEW_PROPERTIES = (
+    "Visibility",
+    "Transparency",
+    "ShapeColor",
+    "ShapeAppearance",
+    "ShapeMaterial",
+    "DiffuseColor",
+    "DisplayMode",
+)
+
+
+def _shared_active_name():
+    """The active document's name, or `None` when nothing is open."""
+    answer = _shared_call({"call": "document"})
+    return answer["name"] if answer else None
 
 
 # The shared class each protocol handle tag reads as. A workbench's `_shared` installer
@@ -941,7 +977,7 @@ def register_value_wrapper(tag, cls):
 
 
 class _SharedObject:
-    """A document object over `ferrocad.call`."""
+    """A document object over the doorway, cached per (document, name)."""
 
     def __init__(self, document, name):
         object.__setattr__(self, "_document", document)
@@ -954,6 +990,24 @@ class _SharedObject:
     @property
     def Document(self):
         return object.__getattribute__(self, "_document")
+
+    @property
+    def Proxy(self):
+        """The Python proxy `addObject(..., proxy=...)` stored, if any."""
+        return self.Document._proxies.get(self.Name)
+
+    @property
+    def ViewObject(self):
+        """The object's view state, as the native view provider.
+
+        The native class answers `Object` with this wrapper (through a weak reference),
+        so `obj.ViewObject.Object is obj` and `_view_style`'s store keys on the shared
+        class. A host without view objects says so rather than answering a stub.
+        """
+        hook = getattr(_fc, "_view_object", None)
+        if hook is None:
+            raise RuntimeError("this host has no view objects")
+        return hook(self.Document.Name, self.Name, weakref.ref(self))
 
     def _request(self, call, **extra):
         request = {
@@ -976,6 +1030,12 @@ class _SharedObject:
             request["properties"] = False
         return _shared_call(request)
 
+    def _property_row(self, name):
+        for row in self._row()["properties"]:
+            if row["name"] == name:
+                return row
+        raise AttributeError(name)
+
     @property
     def Label(self):
         return self._row(properties=False)["label"]
@@ -986,14 +1046,28 @@ class _SharedObject:
 
     @property
     def State(self):
-        return list(self._row(properties=False)["state"])
+        return list(self._row(properties=False).get("state", []))
 
     def getStatusString(self):
-        return self._row(properties=False)["status"]
+        return self._row(properties=False).get("status", "")
 
     @property
     def PropertiesList(self):
         return [row["name"] for row in self._row()["properties"]]
+
+    @property
+    def ExpressionEngine(self):
+        """`[(name, expression)]`; no expressions are stored in this model."""
+        return [(name, "") for name in self._row(properties=False).get("driven", [])]
+
+    def getTypeOfProperty(self, name):
+        return list(self._property_row(name).get("status", []))
+
+    def getTypeIdOfProperty(self, name):
+        return self._property_row(name)["type_id"]
+
+    def getEnumerationsOfProperty(self, name):
+        return list(self._property_row(name).get("choices", []))
 
     def addProperty(
         self,
@@ -1036,47 +1110,183 @@ class _SharedObject:
             # `hasattr` and `getattr(obj, name, default)` depend on that. The check is
             # on the row, not the error text; a property that exists but whose read
             # failed is a real failure and is re-raised.
-            if name not in [row["name"] for row in self._row()["properties"]]:
-                raise AttributeError(name) from None
-            raise
+            rows = [row["name"] for row in self._row()["properties"]]
+            if name in rows:
+                raise
+            # Upstream forwards `box.Visibility = …` to the view provider in a GUI
+            # session; a real property of that name is a row and wins above.
+            if name in _VIEW_PROPERTIES:
+                return getattr(self.ViewObject, name)
+            raise AttributeError(name) from None
         return _shared_json_to_py(result["value"], self.Document)
 
     def __setattr__(self, name, value):
         if name.startswith("_"):
             object.__setattr__(self, name, value)
             return
-        self._request("set", property=name, value=_shared_value_to_json(value))
+        try:
+            self._request("set", property=name, value=_shared_value_to_json(value))
+        except ValueError:
+            # The same forwarder on the write side: a view property the document does
+            # not own is the view object's. A real property is a row and its failure is
+            # the document's, so it is re-raised.
+            rows = [row["name"] for row in self._row()["properties"]]
+            if name in rows:
+                raise
+            if name in _VIEW_PROPERTIES:
+                setattr(self.ViewObject, name, value)
+                return
+            raise
 
 
 class _SharedDocument:
-    """A document over `ferrocad.call`; `name=None` means the active document."""
+    """A document over the doorway; `name=None` means the active document.
+
+    One wrapper exists per document name (`__new__` returns the cached instance), and it
+    caches its object wrappers, so `FreeCAD.ActiveDocument is FreeCAD.getDocument(name)`
+    and `obj is doc.getObject(name)` hold. A cached wrapper is dropped as soon as the
+    name is no longer in `names` (a delete, or a document reopened under the same name).
+    """
+
+    def __new__(cls, name=None):
+        global _SHARED_ACTIVE
+        unnamed = name is None
+        if unnamed:
+            if _SHARED_ACTIVE is not None:
+                return _SHARED_ACTIVE
+            try:
+                name = _shared_active_name()
+            except ValueError:
+                name = None
+        if name is not None:
+            existing = _SHARED_DOCUMENTS.get(name)
+            if existing is not None:
+                if unnamed:
+                    _SHARED_ACTIVE = existing
+                return existing
+        instance = super().__new__(cls)
+        object.__setattr__(instance, "_name", name)
+        object.__setattr__(instance, "_objects", {})
+        object.__setattr__(instance, "_proxies", {})
+        object.__setattr__(instance, "_view_proxies", {})
+        object.__setattr__(instance, "_filename", "")
+        if name is not None:
+            _SHARED_DOCUMENTS[name] = instance
+        if unnamed and name is not None:
+            _SHARED_ACTIVE = instance
+        return instance
 
     def __init__(self, name=None):
-        object.__setattr__(self, "_name", name)
+        # The wrapper is built in `__new__`; returning a cached instance re-runs this.
+        pass
 
     @property
     def Name(self):
         name = object.__getattribute__(self, "_name")
         if name is None:
-            answer = _shared_call({"call": "document"})
-            if not answer:
+            name = _shared_active_name()
+            if name is None:
                 raise ValueError("no active document")
-            name = answer["name"]
             object.__setattr__(self, "_name", name)
+            _SHARED_DOCUMENTS[name] = self
+            global _SHARED_ACTIVE
+            _SHARED_ACTIVE = self
         return name
+
+    @property
+    def Label(self):
+        return self.Name
+
+    def _row(self):
+        """The document payload: name, history counts, drawable names, objects."""
+        return _shared_call({"call": "document", "document": self.Name})
 
     def _names(self):
         """The document's object names; the rows are only read one object at a time."""
         return _shared_call({"call": "names", "document": self.Name})["names"]
 
+    def _object(self, name):
+        objects = object.__getattribute__(self, "_objects")
+        wrapper = objects.get(name)
+        if wrapper is None:
+            wrapper = _SharedObject(self, name)
+            objects[name] = wrapper
+        return wrapper
+
+    def _forget(self, name):
+        for key in ("_objects", "_proxies", "_view_proxies"):
+            object.__getattribute__(self, key).pop(name, None)
+
     @property
     def Objects(self):
-        return [_SharedObject(self, name) for name in self._names()]
+        names = self._names()
+        cached = object.__getattribute__(self, "_objects")
+        for stale in [name for name in cached if name not in names]:
+            self._forget(stale)
+        return [self._object(name) for name in names]
 
     def getObject(self, name):
-        if name in self._names():
-            return _SharedObject(self, name)
+        names = self._names()
+        if name not in names:
+            self._forget(name)
+            return None
+        return self._object(name)
+
+    def getObjectsByLabel(self, label):
+        return [obj for obj in self.Objects if obj.Label == label]
+
+    @property
+    def UndoCount(self):
+        return int(self._row().get("undo_count", 0))
+
+    @property
+    def RedoCount(self):
+        return int(self._row().get("redo_count", 0))
+
+    @property
+    def ActiveObject(self):
+        # The browser has no selection-driven active object; upstream answers `None`.
         return None
+
+    @property
+    def FileName(self):
+        return object.__getattribute__(self, "_filename")
+
+    @FileName.setter
+    def FileName(self, value):
+        object.__setattr__(self, "_filename", str(value))
+
+    def drawableObjects(self):
+        return list(self._row().get("drawable", []))
+
+    @property
+    def Meta(self):
+        """`Doc.Meta`: the process-local key/value record (native, when it has one)."""
+        hook = getattr(_fc, "_meta_get", None)
+        if hook is None:
+            return {}
+        return hook(self.Name)
+
+    @Meta.setter
+    def Meta(self, value):
+        if not isinstance(value, dict):
+            raise TypeError("Meta must be a dict")
+        entries = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError("Meta must be a dict of strings")
+            entries[key] = item
+        hook = getattr(_fc, "_meta_set", None)
+        if hook is None:
+            raise RuntimeError("this host has no document meta")
+        hook(self.Name, entries)
+
+    def settings(self, namespace):
+        """A namespaced, typed view over `Meta` (native, when the host has it)."""
+        hook = getattr(_fc, "_document_settings", None)
+        if hook is None:
+            raise RuntimeError("this host has no document settings")
+        return hook(self.Name, namespace)
 
     def addObject(
         self,
@@ -1087,12 +1297,13 @@ class _SharedDocument:
         attach=False,
         view_type=None,
     ):
-        if proxy is not None or view_proxy is not None:
-            # The proxy lives with the interpreter (its `execute` runs on the
-            # binding's pending queue), so it has no place in the protocol yet.
-            raise NotImplementedError(
-                "a proxy needs the native document; the shared surface has no proxy slot"
-            )
+        del attach, view_type
+        # A `*Python` type needs its behaviour registered before core builds the
+        # object's default properties; the proxy itself lives here, in Python.
+        if proxy is not None or str(type_id).endswith("Python"):
+            register = getattr(_fc, "_register_python_features", None)
+            if register is not None:
+                register()
         result = _shared_call(
             {
                 "call": "create",
@@ -1101,14 +1312,56 @@ class _SharedDocument:
                 "name": name or "",
             }
         )
-        return _SharedObject(self, result["name"])
+        created = result["name"]
+        if proxy is not None:
+            object.__getattribute__(self, "_proxies")[created] = proxy
+        if view_proxy is not None:
+            object.__getattribute__(self, "_view_proxies")[created] = view_proxy
+        return self._object(created)
 
     def removeObject(self, name):
         _shared_call({"call": "delete", "document": self.Name, "object": name})
+        # A deleted FeaturePython's proxy must not leak, and a re-created name must get
+        # a fresh wrapper.
+        self._forget(name)
 
     def recompute(self):
-        result = _shared_call({"call": "recompute", "document": self.Name})
-        return len(result.get("recomputed", []))
+        """Recompute, running Python proxies between passes.
+
+        Core cannot call a Python `execute`, so the pending queue is served here: the
+        native hook owns the queue and the invalidation rules, and calls back with a
+        name for each pending object. A host without the hook (the desktop's `_shared`
+        is not handed out) uses the doorway's own recompute.
+        """
+        hook = getattr(_fc, "_recompute", None)
+        if hook is None:
+            result = _shared_call({"call": "recompute", "document": self.Name})
+            return len(result.get("recomputed", []))
+        proxies = object.__getattribute__(self, "_proxies")
+
+        def execute(name):
+            proxy = proxies.get(name)
+            if proxy is None:
+                return "the feature has no Python proxy to execute"
+            obj = self.getObject(name)
+            try:
+                proxy.execute(obj)
+            except Exception as error:  # noqa: BLE001 - reported to the document
+                return "proxy.execute failed: %r" % (error,)
+            return ""
+
+        return hook(self.Name, execute)
+
+    # Accepted, and deliberately no-ops: every doorway write is its own committed
+    # transaction, so an outer transaction cannot group or roll back several of them.
+    def openTransaction(self, name=None):
+        del name
+
+    def commitTransaction(self):
+        pass
+
+    def abortTransaction(self):
+        pass
 
 
 import types as _types

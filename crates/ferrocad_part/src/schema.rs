@@ -1,0 +1,170 @@
+//! The `"part"` namespace, described.
+//!
+//! `geometry.rs` implements these verbs; this file is their contract. The two are tied
+//! together by [`the_schema_names_the_verbs_the_handler_serves`], so adding a verb to one
+//! without the other fails a test rather than a user.
+//!
+//! The description uses the doorway's schema types (`ferrocad_doc_api::schema`) because
+//! the doorway is the one place both the document's verbs and a module's can name them.
+//! Part names them here; the doorway never learns what a shape is.
+
+use ferrocad_doc_api::schema::{ArgSpec, Kind, NamespaceSpec, arg, verb};
+
+/// The `"part"` namespace: handles over kernel shapes.
+pub fn part() -> &'static NamespaceSpec {
+    &PART
+}
+
+/// The shape handle a verb takes or answers (`{"$": "shape", "id": N}`).
+const SHAPE: ArgSpec = arg(
+    "shape",
+    Kind::Handle,
+    true,
+    None,
+    "a shape handle from an earlier verb",
+);
+
+static PART: NamespaceSpec = NamespaceSpec {
+    name: "part",
+    summary: "Kernel geometry over shape handles; parks results in the handle table.",
+    verbs: &[
+        verb(
+            "makeBox",
+            "Build a box and park it as a shape handle.",
+            false,
+            &[
+                arg("length", Kind::Number, true, None, "the length along x"),
+                arg("width", Kind::Number, true, None, "the width along y"),
+                arg("height", Kind::Number, true, None, "the height along z"),
+            ],
+            "{shape}",
+        ),
+        verb(
+            "makeCylinder",
+            "Build a cylinder and park it as a shape handle.",
+            false,
+            &[
+                arg("radius", Kind::Number, true, None, "the radius"),
+                arg("height", Kind::Number, true, None, "the height"),
+                arg(
+                    "base",
+                    Kind::Vector,
+                    false,
+                    Some("[0,0,0]"),
+                    "the base point",
+                ),
+                arg(
+                    "direction",
+                    Kind::Vector,
+                    false,
+                    Some("[0,0,1]"),
+                    "the axis direction",
+                ),
+            ],
+            "{shape}",
+        ),
+        verb(
+            "volume",
+            "Measure a shape's volume and surface area.",
+            false,
+            &[SHAPE],
+            "{volume, area}",
+        ),
+        verb(
+            "boundBox",
+            "Measure a shape's axis-aligned bounds.",
+            false,
+            &[SHAPE],
+            "{boundBox: {min, max, valid}}",
+        ),
+        verb(
+            "tessellate",
+            "Count a shape's triangles, segments and points.",
+            false,
+            &[
+                SHAPE,
+                arg(
+                    "tolerance",
+                    Kind::Number,
+                    false,
+                    None,
+                    "the linear deflection",
+                ),
+            ],
+            "{triangles, edges, points}",
+        ),
+        verb(
+            "release",
+            "Drop a shape handle from the table.",
+            false,
+            &[SHAPE],
+            "{released: boolean}",
+        ),
+    ],
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ferrocad_doc_api::namespace::NamespaceHandler;
+
+    /// The handler's verbs are the schema's, in either direction.
+    #[test]
+    fn the_schema_names_the_verbs_the_handler_serves() {
+        let handler = crate::geometry::Geometry;
+        let mut served: Vec<&str> = handler.verbs().iter().map(|verb| verb.name).collect();
+        let mut described: Vec<&str> = part().verbs.iter().map(|verb| verb.name).collect();
+        served.sort_unstable();
+        described.sort_unstable();
+        assert_eq!(described, served, "the schema and the handler differ");
+    }
+
+    /// Every geometry verb parks or reads a handle; none edits the document.
+    #[test]
+    fn no_geometry_verb_writes_the_document() {
+        for verb in part().verbs {
+            assert!(!verb.writes, "{} must not be a document write", verb.name);
+            assert!(
+                !ferrocad_doc_api::namespace::is_write("part", verb.name),
+                "{} is classified as a write",
+                verb.name
+            );
+        }
+    }
+
+    #[test]
+    fn every_required_arg_comes_before_every_optional_one() {
+        for verb in part().verbs {
+            let mut seen_optional = false;
+            for arg in verb.args {
+                if !arg.required {
+                    seen_optional = true;
+                } else {
+                    assert!(
+                        !seen_optional,
+                        "{}: required `{}` follows an optional argument",
+                        verb.name, arg.name
+                    );
+                }
+            }
+        }
+    }
+
+    /// The dumped description the manifest is assembled from is this table.
+    #[test]
+    fn the_checked_in_schema_is_current() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contracts/script-api/part.json");
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return;
+        };
+        let text = text.replace("\r\n", "\n");
+        assert_eq!(
+            text,
+            part().json_text(),
+            "contracts/script-api/part.json is stale: run \
+             `cargo run -p ferrocad_part --example schema > {}`",
+            path.display()
+        );
+    }
+}

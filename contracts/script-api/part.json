@@ -1,0 +1,139 @@
+{
+  "namespace": "part",
+  "schema": 1,
+  "summary": "Kernel geometry over shape handles; parks results in the handle table.",
+  "verbs": [
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "number",
+          "name": "length",
+          "required": true,
+          "summary": "the length along x"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "width",
+          "required": true,
+          "summary": "the width along y"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "height",
+          "required": true,
+          "summary": "the height along z"
+        }
+      ],
+      "name": "makeBox",
+      "result": "{shape}",
+      "summary": "Build a box and park it as a shape handle.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "number",
+          "name": "radius",
+          "required": true,
+          "summary": "the radius"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "height",
+          "required": true,
+          "summary": "the height"
+        },
+        {
+          "default": "[0,0,0]",
+          "kind": "vector",
+          "name": "base",
+          "required": false,
+          "summary": "the base point"
+        },
+        {
+          "default": "[0,0,1]",
+          "kind": "vector",
+          "name": "direction",
+          "required": false,
+          "summary": "the axis direction"
+        }
+      ],
+      "name": "makeCylinder",
+      "result": "{shape}",
+      "summary": "Build a cylinder and park it as a shape handle.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "volume",
+      "result": "{volume, area}",
+      "summary": "Measure a shape's volume and surface area.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "boundBox",
+      "result": "{boundBox: {min, max, valid}}",
+      "summary": "Measure a shape's axis-aligned bounds.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the linear deflection"
+        }
+      ],
+      "name": "tessellate",
+      "result": "{triangles, edges, points}",
+      "summary": "Count a shape's triangles, segments and points.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "release",
+      "result": "{released: boolean}",
+      "summary": "Drop a shape handle from the table.",
+      "writes": false
+    }
+  ]
+}

@@ -1,0 +1,283 @@
+{
+  "namespace": "doc",
+  "schema": 1,
+  "summary": "The document's objects, properties and transactions.",
+  "verbs": [
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "document",
+      "result": "the document payload (null when no document is active)",
+      "summary": "List the document and its objects.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "names",
+      "result": "{names: string[]}",
+      "summary": "List the document's object names in dependency order.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the object's name"
+        },
+        {
+          "default": "true",
+          "kind": "boolean",
+          "name": "properties",
+          "required": false,
+          "summary": "include the property rows"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "object",
+      "result": "one object's row",
+      "summary": "Read one object's header, and its property rows unless asked not to.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the object's name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "properties",
+      "result": "property rows",
+      "summary": "Read one object's property rows.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the object's name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "property",
+          "required": true,
+          "summary": "the property's name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "get",
+      "result": "{object, property, value}",
+      "summary": "Read one property's typed value.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "type",
+          "required": true,
+          "summary": "the object type id"
+        },
+        {
+          "default": "\"\"",
+          "kind": "string",
+          "name": "name",
+          "required": false,
+          "summary": "the object name; empty asks for the type's default"
+        },
+        {
+          "default": "{}",
+          "kind": "value",
+          "name": "properties",
+          "required": false,
+          "summary": "initial property values"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "create",
+      "result": "{name, properties, recomputed}",
+      "summary": "Create an object of a type the host registered, in one transaction.",
+      "writes": true
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the object's name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "property",
+          "required": true,
+          "summary": "the property's name"
+        },
+        {
+          "default": null,
+          "kind": "value",
+          "name": "value",
+          "required": true,
+          "summary": "the typed value (editor text is accepted)"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "set",
+      "result": "{object, property, value}",
+      "summary": "Set one property, in one transaction, then recompute.",
+      "writes": true
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the object's name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "type",
+          "required": true,
+          "summary": "the property type id"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "name",
+          "required": true,
+          "summary": "the property's name"
+        },
+        {
+          "default": "\"\"",
+          "kind": "string",
+          "name": "group",
+          "required": false,
+          "summary": "the property group"
+        },
+        {
+          "default": "\"\"",
+          "kind": "string",
+          "name": "doc",
+          "required": false,
+          "summary": "the tooltip"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "status",
+          "required": false,
+          "summary": "the property status bits"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "declare",
+      "result": "{object, property}",
+      "summary": "Add a property to an existing object, in one transaction.",
+      "writes": true
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the object's name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "delete",
+      "result": "the removed object's name",
+      "summary": "Remove one object, in one transaction, then recompute.",
+      "writes": true
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "recompute",
+      "result": "{recomputed: number}",
+      "summary": "Execute the document's dependency graph.",
+      "writes": true
+    }
+  ]
+}

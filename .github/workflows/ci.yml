@@ -94,6 +94,7 @@ jobs:
           python3 tools/generate_general_figures.py --check
           python3 tools/build_book.py --check
           python3 tools/python_payload.py --check
+          python3 tools/script_api.py --check
           PYTHONPATH=python python3 tools/test_docs_tooling.py
           PYTHONPATH=python python3 tools/test_screenshot.py
 

@@ -81,6 +81,7 @@ use serde_json::{Value, json};
 
 pub mod namespace;
 pub mod payload;
+pub mod schema;
 /// The document mutations, written once for every runtime that edits the document.
 ///
 /// Re-exported from `ferrocad_core`, which both the JSON doorway and the desktop's PyO3
@@ -573,5 +574,44 @@ mod tests {
             assert!(is_read(call), "`{call}` only reads");
             assert!(!is_write(call), "`{call}` must not count as a write");
         }
+    }
+
+    /// The dispatched arms and the schema name the same verbs.
+    ///
+    /// Both directions matter: a described verb that dispatches nothing would generate a
+    /// facade that fails at run time, and a dispatched verb the schema omits would be
+    /// missing from the manifest and every generated stub.
+    #[test]
+    fn the_dispatch_and_the_schema_agree() {
+        use super::schema;
+
+        // Every described verb reaches an arm rather than the unknown-call refusal.
+        for verb in schema::doc().verbs {
+            let error = super::dispatch_doc(serde_json::json!({ "call": verb.name }))
+                .err()
+                .unwrap_or_default();
+            assert!(
+                !error.contains("unknown call"),
+                "`{}` is described but not dispatched",
+                verb.name
+            );
+        }
+
+        // The refusal's verb list is exactly the schema's, so a new arm cannot be added
+        // without appearing in the schema (and the manifest).
+        let refusal = super::dispatch_doc(serde_json::json!({ "call": "teleport" }))
+            .unwrap_err();
+        let clause = refusal
+            .split("expected ")
+            .nth(1)
+            .expect("the refusal lists the verbs");
+        let mut listed: Vec<&str> = clause
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty() && *word != "or")
+            .collect();
+        let mut described: Vec<&str> = schema::doc().verbs.iter().map(|verb| verb.name).collect();
+        listed.sort_unstable();
+        described.sort_unstable();
+        assert_eq!(listed, described, "the refusal and the schema differ");
     }
 }

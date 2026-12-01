@@ -1,8 +1,10 @@
 # The script API: one doorway, four runtimes
 
-Status: **in progress**. Steps A (the namespace router), B (the JS value path) and C
-(the `ferrocad_protocol` leaf) are in the tree; D is a plan. Nothing here is implemented
-unless it is marked *exists*. This
+Status: **the four steps landed**. A (the namespace router), B (the JS value path), C
+(the `ferrocad_protocol` leaf) and D (the schema and generation) are in the tree. The
+remaining work is the surface itself — the shared `Part` class and the Python adoption
+in `python-api.md` — not the doorway. Nothing here is implemented unless it is marked
+*exists*. This
 note supersedes the cross-runtime parts of [`python-api.md`](python-api.md) §6; that page
 remains the record of what landed for Python and of the shared-class migration.
 
@@ -139,18 +141,38 @@ its converter is the remaining work if the desktop JS host grows a real workbenc
 
 ### 4.4 The schema and generation
 
-Only after the router exists. Each namespace declares its classes, methods, argument
-names, defaults and doc comments; `xtask api-gen` reads the registry and writes:
+*Exists.* Each namespace describes itself with data, next to its implementation:
+`ferrocad_doc_api::schema::doc()` is the document's verbs and `ferrocad_part::schema::part()`
+the geometry verbs. The types (`NamespaceSpec`, `VerbSpec`, `ArgSpec`, `Kind`) live in
+`ferrocad_doc_api`, because it is the one crate both the document and a module can name;
+Part builds its own description with them and the doorway never learns what a shape is.
 
-- `js/ferrocad/*.js` and `*.d.ts` — so a JS addon writes `Part.makeCylinder(r, h, { pnt, angle })`;
-- `python/*.pyi` — stubs only. The Python *classes* stay shared source; generation
-  would add a build step without removing a second implementation;
-- `contracts/python-api-manifest.json` — the manifest `python-api.md` item 12 proposes,
-  with the schema as the manifest rather than a second description.
+A description is **Rust descriptors, dumped to JSON** — the same pattern as
+`ferrocad_shell_api::catalog` → `catalog.json`, not a hand-maintained JSON file:
+
+- `cargo run -p <crate> --example schema > contracts/script-api/<ns>.json` dumps it;
+- a Rust test in each crate fails when the checked-in dump is stale, and another test
+  fails when the schema and the dispatch/handler name different verbs, so the schema
+  cannot drift from behaviour (the one risk a bare JSON file carries).
+
+`tools/script_api.py` reads those two files and writes the derived artifacts:
+
+- `contracts/python-api-manifest.json` — the manifest `python-api.md` item 12 proposes;
+  the schema *is* the manifest rather than a second description of it;
+- `js/ferrocad/index.js` and `index.d.ts` — a thin facade over `ferrocad.dispatch`, so a
+  JS addon writes `Part.makeBox(10, 10, 10)` or `doc.set("Box", "Length", 40)` instead
+  of spelling request objects, with argument names, optionality and kinds typed.
+
+`python3 tools/script_api.py --check` runs in CI beside `api_docs.py --check`. Python
+`.pyi` stubs are deliberately **not** generated yet: the Python *classes* are shared
+source (`FreeCAD._shared`) and `tools/api_docs.py` already reads them as the Python gate,
+so a wire-path stub would duplicate a description that exists and describe a module
+nobody imports. It becomes worthwhile when `python/Part/` lands (item 8) and there is a
+real module to type.
 
 A schema describes signatures, not behaviour. Kernel logic stays behind the verbs, so a
 generated facade cannot drift from the implementation — only from the signature, which
-is what the generated check covers.
+is what the Rust tests and the generated check cover.
 
 ## 5. The order
 
@@ -159,7 +181,7 @@ is what the generated check covers.
 | **A** | Router + `"part"` namespace + per-namespace policy | done | `part_api.py` proves `Part.call`, `ferrocad.call(namespace)` and `ferrocad.dispatch(namespace)` agree; `doc_api/tests/router.rs` covers dispatch, refusal and policy; editions unchanged |
 | **B** | `ferrocad.dispatch` in `ferrocad_shell_js` (and the page shim) | done | `DocumentApi::dispatch` (default over `call`) has its own test; the JS kernel wires it (`shell_js/tests/page.rs`); the shipped addons use it when present; the existing `call` path still works |
 | **C** | move `DocumentApi`/`DocumentEvent` into a leaf `ferrocad_protocol` crate | done | `ferrocad_doc_api` depends on `ferrocad_core` + `serde_json` + `ferrocad_protocol`; `ferrocad_shell_api` re-exports the leaf so no host path changed; `ferrocad_py`'s edition closure drops `ferrocad_shell_api`, `ferrocad_stage`, `ferrocad_geom`, `ferrocad_curves` and `ferrocad_lineage` (12 → 9 crates) |
-| **D** | Schema + `xtask api-gen` for JS (and `.pyi`) | plan | generated files checked in CI, like `api_docs.py --check` |
+| **D** | Schema descriptors + `tools/script_api.py` generation | done | each namespace dumps `contracts/script-api/<ns>.json`, gated by a Rust test; `contracts/python-api-manifest.json` and `js/ferrocad/*` are generated and checked in CI by `tools/script_api.py --check` (Python `.pyi` deferred, see 4.4) |
 
 A was behaviour-preserving and is the prerequisite for B and D; B adds the value path
 without removing the text one, so no addon breaks. C turned out to be more than compile
@@ -201,6 +223,10 @@ so the move needed no edits outside the three crates that own it.
 - **`Part.call` after the router.** It is the namespace alias now. Keep it as the
   documented geometry entry (`Part.call` reads better in a workbench than a namespace
   field), or drop it once `python/Part` calls `ferrocad.dispatch`?
-- **Schema source of truth.** Rust descriptors (compile-time, no drift) versus a dumped
-  JSON file (language-agnostic, checkable). Godot dumps; `ferrocad_shell_api::catalog`
-  already generates `catalog.json`, so a dump is the established pattern here.
+- ~~**Schema source of truth.**~~ Decided: **Rust descriptors, dumped to JSON.** The
+  descriptors are compiled in (so a test can compare them to the dispatch), and the dump
+  is checked in (so a language tool can read it without a Rust build). This is the
+  `ferrocad_shell_api::catalog` → `catalog.json` pattern, applied to the verbs.
+- **When Python `.pyi` generation earns its keep.** When `python/Part/` exists as a real
+  module over the `"part"` namespace, generating its stub from `contracts/script-api/part.json`
+  becomes a genuine second gate; before that it would describe a shim.

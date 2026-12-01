@@ -31,6 +31,7 @@ mod datum;
 mod dress_up;
 mod extrusion;
 pub mod geometry;
+pub mod schema;
 mod partdesign;
 mod shape_property;
 

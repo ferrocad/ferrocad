@@ -85,6 +85,8 @@ These layers cannot drift across runtimes without failing CI:
     parity, `obj.Mesh` round-trip, mismatched handle refusals, `__del__`/`_release`)
   - `contracts/script-api/*.json` + `tools/script_api.py --check` (schema and manifest
     gates)
+  - `contracts/python-api/shared-classes.json` (presence gate: the members and
+    signatures `Part._shared`, `Mesh._shared` and `FreeCAD`'s shared classes declare)
 
 Measured browser impact of adopting `FreeCAD._shared` (release, 2026-12-01): `doc.Objects`
 dropped from ~734 µs to **11.3 µs**, `doc.getObject` to **9.9 µs**, property reads to
@@ -112,9 +114,12 @@ dropped from ~734 µs to **11.3 µs**, `doc.getObject` to **9.9 µs**, property 
    fixed payload cannot answer `links` (no dependency graph).
 3. ~~**`UndoCount` / `RedoCount` cost.**~~ Done in `77c55f8`: the `document` verb takes
    `objects: false`, so a history read answers the header alone (11.0 µs, was 188 µs).
-4. **Presence manifest scope**: `shared-classes.json` currently checks `_part_shared`;
-   extending it to `_mesh_shared` and `FreeCAD._shared` adds a non-behavioural drift gate
-   for those modules too.
+4. ~~**Presence manifest scope.**~~ Done: `shared-classes.json` (schema 2) covers every
+   shared module, not only `_part_shared` — `Part._shared`, `Mesh._shared`, and
+   `FreeCAD`'s `_SharedObject`/`_SharedDocument` (plus `ParameterGrp` and the facade's
+   own functions). A member renamed or removed in any of them fails
+   `tools/script_api.py --check` even when no behavioural contract exercises it, and the
+   tool refuses a source whose declared `extra` class has vanished from the module.
 
 ### B. Demand-driven surface area (Strangler Fig backlog)
 

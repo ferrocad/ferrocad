@@ -259,7 +259,7 @@ Python surface only.
 | 9 | The facade hands out `_shared.Document`/`DocumentObject` | done (browser, `_use_shared_documents`) | `python/FreeCAD/__init__.py`, `ferrocad_shell_pywasm` |
 | 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo, transactions, `FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | done (browser): identity cache, `ViewObject` forwarding, proxies/`recompute`, undo/redo and `Meta`/`settings`; `FileName` is process state, `save`/`open` stay the shell's | `python/FreeCAD/__init__.py` |
 | 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | browser `Document`/`DocumentObject`/`Part` done; desktop `Part` pending | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
-| 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` |
+| 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` (all three shared modules) |
 
 Items 3–6 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
 `isNull`, `surfaceType`, `surface`, `curveType`, `curve` and the `faces`/`edges`/
@@ -357,7 +357,7 @@ Measured 2026-12-01.
 | --- | --- | --- |
 | Verb behaviour | **1** — 102 `part` + 13 `mesh` + 10 `doc`, one `verb_group!` each | `ferrocad_part`, `ferrocad_mesh`, `ferrocad_doc_api` |
 | Schema | 1, generated | `contracts/script-api/*.json`, freshness test per crate |
-| Signature manifest | 1, generated index + the shared-`Part` members | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` |
+| Signature manifest | 1, generated index + every shared module's members | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
 | Write policy | 1 | `namespace::is_write` |
 | Python `Part` | **1 native + 1 shared hierarchy** — the browser's native classes are deleted; desktop 129 methods / 4,912 lines; the shared `Shape` + 8 topology subclasses (~820 lines) with facade types, installed by both engines | `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |

@@ -224,9 +224,10 @@ The guard proves both engines agree on the same script:
 A difference is a red test on both sides. A new class or verb adds a script beside it in
 `contracts/python-api/`; `contracts/python-api-manifest.json` indexes the namespace
 schemas, and `contracts/python-api/shared-classes.json` lists the members and signatures
-the shared `Part` surface declares, so the *presence* drift a behavioural script cannot
-catch fails `tools/script_api.py --check`. That manifest is parsed, not imported, so it
-needs no host interpreter.
+the shared `Part` and `Mesh` surfaces and the `FreeCAD` facade's shared classes declare,
+so the *presence* drift a behavioural script cannot catch fails
+`tools/script_api.py --check`. That manifest is parsed, not imported, so it needs no host
+interpreter.
 
 ## 8. Performance
 

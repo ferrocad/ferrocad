@@ -156,11 +156,15 @@ and a module can name; a module builds its own description with them.
   it changes only when a namespace is added. CI runs its `--check` beside
   `api_docs.py --check`.
 - The same run writes `contracts/python-api/shared-classes.json`, the members and
-  signatures the shared Python `Part` surface (`python/_part_shared.py`) declares. Both
-  engines consume that one source, and the *presence* gate catches a removed or renamed
-  member a behavioural script may not exercise. It is parsed with `ast`, not imported,
-  so the tool needs no host interpreter. The mesh surface's gate is the cross-engine
-  `contracts/python-api/mesh_class.py`, which runs on both interpreters.
+  signatures every shared Python module declares: the `Part._shared` surface
+  (`python/_part_shared.py`), the `Mesh._shared` surface (`python/_mesh_shared.py`), and
+  the `FreeCAD` facade's shared classes (`_SharedObject`, `_SharedDocument`, plus
+  `ParameterGrp` and the facade's functions). Both engines consume those one sources, and
+  the *presence* gate catches a removed or renamed member a behavioural script may not
+  exercise. The `Mesh` surface is covered by both gates: this one for presence and
+  `contracts/python-api/mesh_class.py` for behaviour. It is parsed with `ast`, not
+  imported, so the tool needs no host interpreter; a source whose declared extra class
+  has disappeared is a refusal, not a quietly smaller manifest.
 - `python3 tools/script_api.py --facades` generates the JS facade (`js/ferrocad`), a thin
   wrapper over `ferrocad.dispatch`. It is **not committed**: it is a convenience for
   addon authors, produced on demand from the dumps.

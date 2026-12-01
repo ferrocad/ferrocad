@@ -13,10 +13,11 @@ the schema. This tool reads them and writes:
 * ``contracts/python-api-manifest.json`` — a small **index**: the namespace names and
   where each dump lives. It does not embed the schemas, so it changes only when a
   namespace is added, not with every verb.
-* ``contracts/python-api/shared-classes.json`` — the members and signatures of the
-  shared Python ``Part`` surface (``python/_part_shared.py``). Both engines consume that
-  one source, so this is the *presence* gate a behavioural script cannot provide: a
-  removed or renamed member fails the check even if the script never exercised it.
+* ``contracts/python-api/shared-classes.json`` — the members and signatures every
+  shared Python module declares: the ``Part._shared`` surface, the ``Mesh._shared``
+  surface, and the ``FreeCAD`` facade's shared classes. Both engines consume those one
+  sources, so this is the *presence* gate a behavioural script cannot provide: a removed
+  or renamed member fails the check even if the script never exercised it.
 * the JS facade (``js/ferrocad``) — generated on demand with ``--facades`` and **not
   committed**; it is a convenience over ``ferrocad.dispatch`` for addon authors.
 
@@ -42,7 +43,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SCHEMA = REPO / "contracts" / "script-api"
 MANIFEST = REPO / "contracts" / "python-api-manifest.json"
-SHARED_SOURCE = REPO / "python" / "_part_shared.py"
 SHARED_MANIFEST = REPO / "contracts" / "python-api" / "shared-classes.json"
 JS = REPO / "js" / "ferrocad"
 
@@ -50,9 +50,35 @@ JS = REPO / "js" / "ferrocad"
 #: :data:`SCHEMA`, dumped by the crate that serves it.
 NAMESPACES = ("doc", "part", "mesh")
 
+#: The shared Python sources the presence gate covers, in the order it lists them.
+#: ``module`` is the name the host registers the source under; ``extra`` names the
+#: classes a module hands out but does not export in ``__all__`` (the facade's private
+#: shared classes), so the gate can pin them too.
+SHARED_SOURCES = (
+    {
+        "module": "Part._shared",
+        "source": "python/_part_shared.py",
+        "extra": (),
+    },
+    {
+        "module": "Mesh._shared",
+        "source": "python/_mesh_shared.py",
+        "extra": (),
+    },
+    {
+        "module": "FreeCAD",
+        "source": "python/FreeCAD/__init__.py",
+        "extra": ("_SharedObject", "_SharedDocument"),
+    },
+)
+
 #: Every dumped schema carries this version; a change to the description's shape bumps
 #: it, and this tool refuses a file it does not understand.
 SCHEMA_VERSION = 1
+
+#: The shared-classes manifest's own version. 2 replaced the single ``source`` with a
+#: ``modules`` list when the gate widened from one shared module to three.
+SHARED_SCHEMA_VERSION = 2
 
 #: An argument kind → the TypeScript type a generated stub uses.
 TS_TYPE = {
@@ -134,31 +160,41 @@ def _decorators(node: ast.FunctionDef) -> list[str]:
     return [ast.unparse(decorator) for decorator in node.decorator_list]
 
 
-def shared_manifest() -> str:
-    """The shared ``Part`` surface: every exported class and function.
-
-    Parsed, not imported: the module imports the host's ``Part``, which this tool has
-    no interpreter for. Only the members a class *declares* are listed, so the file is
-    stable across interpreters and does not include inherited builtins.
-    """
-    tree = ast.parse(SHARED_SOURCE.read_text(encoding="utf-8"))
-    exported: set[str] = set()
+def _exports(tree: ast.Module) -> set[str]:
+    """The names a module's ``__all__`` lists (empty when it does not declare one)."""
     for node in tree.body:
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
                 if isinstance(node.value, (ast.List, ast.Tuple)):
-                    exported = {
+                    return {
                         element.value
                         for element in node.value.elts
                         if isinstance(element, ast.Constant)
                         and isinstance(element.value, str)
                     }
+    return set()
 
+
+def _module_members(source: str, extra: tuple[str, ...]) -> tuple[list[dict], list[dict]]:
+    """One shared module's exported classes and functions, as sorted descriptors.
+
+    Parsed, not imported: the module imports the host's ``Part``/``Mesh``/``FreeCAD``,
+    which this tool has no interpreter for. Only the members a class *declares* are
+    listed, so the file is stable across interpreters and does not include inherited
+    builtins.
+    """
+    tree = ast.parse((REPO / source).read_text(encoding="utf-8"))
+    exported = _exports(tree) | set(extra)
+
+    declared: set[str] = set()
     classes: list[dict] = []
     functions: list[dict] = []
     for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name in exported:
+        if isinstance(node, ast.ClassDef):
+            declared.add(node.name)
+            if node.name not in exported:
+                continue
             members = [
                 {
                     "name": item.name,
@@ -176,16 +212,42 @@ def shared_manifest() -> str:
                     "members": sorted(members, key=lambda member: member["name"]),
                 }
             )
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in exported:
-            functions.append({"name": node.name, "signature": _signature(node.args)})
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            declared.add(node.name)
+            if node.name in exported:
+                functions.append({"name": node.name, "signature": _signature(node.args)})
 
+    missing = sorted(set(extra) - declared)
+    if missing:
+        raise SystemExit(
+            f"script api: {source} no longer declares {', '.join(missing)}; "
+            "update SHARED_SOURCES in tools/script_api.py"
+        )
+
+    return (
+        sorted(classes, key=lambda cls: cls["name"]),
+        sorted(functions, key=lambda function: function["name"]),
+    )
+
+
+def shared_manifest() -> str:
+    """The shared surface: every exported class and function, per shared module."""
+    modules = []
+    for entry in SHARED_SOURCES:
+        classes, functions = _module_members(entry["source"], entry["extra"])
+        modules.append(
+            {
+                "module": entry["module"],
+                "source": entry["source"],
+                "classes": classes,
+                "functions": functions,
+            }
+        )
     return _encode(
         {
-            "schema": 1,
+            "schema": SHARED_SCHEMA_VERSION,
             "generated_by": "tools/script_api.py",
-            "source": "python/_part_shared.py",
-            "classes": sorted(classes, key=lambda cls: cls["name"]),
-            "functions": sorted(functions, key=lambda function: function["name"]),
+            "modules": modules,
         }
     )
 

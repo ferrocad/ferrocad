@@ -62,6 +62,23 @@ Edge True
 Edge
 Part::GeomBSplineCurve 2 3
 Solid True
+Face 200.0
+Face 50.0
+Compound 6
+Shell 5800.0
+[360000.0, 240000.0, 30000.0]
+3 3 False
+16 0.0 0.0 1.0
+True
+30
+4 [0.0, 0.0, 0.0]
+2.5
+2 True
+4
+96000.0
+False 200.0
+True
+True
 True
 False
 False

@@ -175,8 +175,14 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   reads (`Radius`, `Center`, `Axis`, `StartPoint`, `value`, …) come from one value;
 - a transform and topology batch: `scale`, `mirror`, `isSame`, `isEqual`, `isPartner`,
   `isDegenerate`, `isSeam`, `orientation`, `reversed`, `withOrientation`,
-  `subShapesOfType`, `makeWires`, `complement` and `section`. The `"part"` namespace is
-  now 81 verbs, every one a declaration;
+  `subShapesOfType`, `makeWires`, `complement` and `section`;
+- a faces, moments and geometry-operations batch: `makeFaceOnSurface`,
+  `makeFaceOnBand`, `addWireToFace`, `makeFaces`, `makeShellFromWires` (built on the
+  `surface` payload, so a face's own surface round-trips back into a face),
+  `inertiaMatrix`, `principalProperties`, `staticMoments`, `globalTolerance`,
+  `toleranceIn`, `toleranceOver`, `project`, `splitEdge`, `removeInternalWires`,
+  `edgeDiscretize`, `edgeParameterByLength`, `shellFreeEdges`, `generalTransform` and
+  `continuity`. The `"part"` namespace is now 100 verbs, every one a declaration;
 - the tessellation payload (item 6): `tessellate` answers `positions`, `normals` and
   `facets` beside the counts, so a `Shape.tessellate` wrapper is a rename rather than a
   second tessellation;
@@ -229,7 +235,7 @@ Measured 2026-12-01.
 
 | Layer | Implementations | Where |
 | --- | --- | --- |
-| Verb behaviour | **1** — 81 `part` + 10 `doc`, one `verb_group!` each | `ferrocad_part`, `ferrocad_doc_api` |
+| Verb behaviour | **1** — 100 `part` + 10 `doc`, one `verb_group!` each | `ferrocad_part`, `ferrocad_doc_api` |
 | Schema | 1, generated | `contracts/script-api/*.json`, freshness test per crate |
 | Signature manifest | 1, generated index | `contracts/python-api-manifest.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
@@ -245,11 +251,12 @@ What the doorway already covers:
   `StartPoint`/`EndPoint` from `curve`, `isSolid` from `shapeType`, and
   `value`/`ParameterRange` from the evaluation verbs. The browser class can therefore move
   to shared Python with **no new verb**.
-- **Desktop `Part.Shape`: 129 methods**, of which 45 are verb-shaped. The rest is the
+- **Desktop `Part.Shape`: 129 methods**, of which 50 are verb-shaped. The rest is the
   declared superset that stays typed (`exportBrep`, `ElementMap`, `mesh`, `makeFillet`,
-  `makeChamfer`, the element-map family, …).
-- The seam still has headroom — about 80 of `GeometryBackend`'s 113 methods are named by
-  the part crate — but that is no longer what blocks adoption.
+  `makeChamfer`, the element-map family, the fixed/limit tolerance mutators, …).
+- The seam is nearly spent — 99 of `GeometryBackend`'s 113 methods are named by the part
+  crate; what is left is binary (`stlBytes`), element-map bookkeeping and in-place
+  tolerance mutation.
 
 So the distance is one class plus two adoptions, not more verbs:
 
@@ -303,7 +310,7 @@ not a second API. As of 2026-12-01:
 | --- | --- |
 | Browser `native*.rs` (document, GUI, stage, UI, Coin, shapes) | ~10,000 lines, 594 bindings |
 | Browser geometry `native_shapes.rs` | 1,344 lines, 64 bindings |
-| Shared doorway | 81 `part` + 10 `doc` verbs |
+| Shared doorway | 100 `part` + 10 `doc` verbs |
 | Desktop `ferrocad_part_py` | ~28,600 lines |
 
 The numbers are the point: the browser's geometry side is about the size of the shared

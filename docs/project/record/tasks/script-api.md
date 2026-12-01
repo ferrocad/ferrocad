@@ -138,15 +138,16 @@ identity and reads `null`, which is what it answered before handles existed.
   dump (`contracts/script-api/<ns>.json`) is stale, and another fails when the schema and
   the dispatch/handler name different verbs. `tools/script_api.py` writes
   `contracts/python-api-manifest.json` (an index of the dumps) and, on demand with
-  `--facades`, the JS facade; CI runs its `--check` beside `api_docs.py --check`. Growing `"part"` from six verbs to eighty-one
+  `--facades`, the JS facade; CI runs its `--check` beside `api_docs.py --check`. Growing `"part"` from six verbs to one hundred
   needed no change to the generator: the JS facade and the manifest gained the new verbs
   on the next run. Every `"part"` verb is now one `verb_group!` declaration
   (`primitives`, `constructors`, `curves`, `solids`, `booleans`, `transforms`, `reads`,
-  `evaluate`, `shapes`, `elements`, `handles`), and the `"doc"` verbs use
-  `verb_group_events!` in `doc_groups.rs`; both macros live in `ferrocad_doc_api::verbs`.
-  `Geometry::verbs()`/the part refusal and the doc refusal derive from their schemas, so a
-  verb's name and write flag live once. The manifest is an index of the dumps, and the JS
-  facade is generated with `--facades` and is not committed.
+  `evaluate`, `shapes`, `faces`, `geomops`, `massprops`, `elements`, `handles`), and the
+  `"doc"` verbs use `verb_group_events!` in `doc_groups.rs`; both macros live in
+  `ferrocad_doc_api::verbs`. `Geometry::verbs()`/the part refusal and the doc refusal
+  derive from their schemas, so a verb's name and write flag live once. The manifest is
+  an index of the dumps, and the JS facade is generated with `--facades` and is not
+  committed.
 
 ## 6. Deferrals and open questions
 

@@ -1579,6 +1579,473 @@
       "args": [
         {
           "default": null,
+          "kind": "value",
+          "name": "surface",
+          "required": true,
+          "summary": "the object `surface` answered (or its `{\"surface\": …}` wrapper)"
+        },
+        {
+          "default": "[]",
+          "kind": "array",
+          "name": "wires",
+          "required": false,
+          "summary": "boundary wire handles; the first is the outer boundary"
+        }
+      ],
+      "name": "makeFaceOnSurface",
+      "result": "{shape}",
+      "summary": "Build a face on an elementary surface, bounded by wires.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "value",
+          "name": "surface",
+          "required": true,
+          "summary": "the object `surface` answered"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "u1",
+          "required": true,
+          "summary": "the first u parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "u2",
+          "required": true,
+          "summary": "the second u parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "v1",
+          "required": true,
+          "summary": "the first v parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "v2",
+          "required": true,
+          "summary": "the second v parameter"
+        }
+      ],
+      "name": "makeFaceOnBand",
+      "result": "{shape}",
+      "summary": "Build the face of a surface over a parameter rectangle.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "wire",
+          "required": true,
+          "summary": "the wire to attach"
+        }
+      ],
+      "name": "addWireToFace",
+      "result": "{shape}",
+      "summary": "Attach one more boundary wire to a face and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "wires",
+          "required": true,
+          "summary": "one boundary wire per face"
+        }
+      ],
+      "name": "makeFaces",
+      "result": "{shape}",
+      "summary": "One planar face per wire, as a parked shape.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "wires",
+          "required": true,
+          "summary": "one boundary wire per shell face"
+        }
+      ],
+      "name": "makeShellFromWires",
+      "result": "{shape}",
+      "summary": "A shell of one planar face per wire, and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "array",
+          "name": "tools",
+          "required": true,
+          "summary": "shape handles to project onto the shape"
+        }
+      ],
+      "name": "project",
+      "result": "{shape}",
+      "summary": "Project tool shapes onto a shape along its normals and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "array",
+          "name": "parameters",
+          "required": true,
+          "summary": "curve parameters strictly inside the edge's range"
+        }
+      ],
+      "name": "splitEdge",
+      "result": "{shapes} or {shape}",
+      "summary": "Split an edge at curve parameters and park the resulting chain.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "minimumArea",
+          "required": false,
+          "summary": "the largest hole area to remove"
+        }
+      ],
+      "name": "removeInternalWires",
+      "result": "{shape, removed: boolean}",
+      "summary": "Remove a shape's holes below a minimum area and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "mode",
+          "required": true,
+          "summary": "0 = count, 1 = distance, 2 = deflection, 3 = angular"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "value",
+          "required": true,
+          "summary": "the count, spacing, sagitta or angular step"
+        },
+        {
+          "default": "0.1",
+          "kind": "number",
+          "name": "curvature",
+          "required": false,
+          "summary": "the linear deflection of mode 3"
+        },
+        {
+          "default": "2",
+          "kind": "number",
+          "name": "minimum",
+          "required": false,
+          "summary": "the least number of points of mode 3"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "first",
+          "required": false,
+          "summary": "the start parameter; the edge's first when absent"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "last",
+          "required": false,
+          "summary": "the end parameter; the edge's last when absent"
+        }
+      ],
+      "name": "edgeDiscretize",
+      "result": "{points: [[x, y, z], ...]}",
+      "summary": "Sample an edge into points.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "length",
+          "required": true,
+          "summary": "the arc length from the edge's first parameter"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the solver accuracy"
+        }
+      ],
+      "name": "edgeParameterByLength",
+      "result": "{parameter: number}",
+      "summary": "The curve parameter a given arc length along an edge.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "shellFreeEdges",
+      "result": "{shapes}",
+      "summary": "List a shell's boundary edges as handles.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "array",
+          "name": "matrix",
+          "required": true,
+          "summary": "sixteen numbers, row-major, translation in slots 3, 7, 11"
+        }
+      ],
+      "name": "generalTransform",
+      "result": "{shape}",
+      "summary": "Apply an affine 4x4 matrix, shear included, and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "first",
+          "required": true,
+          "summary": "an element name like \"Edge1\""
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "second",
+          "required": true,
+          "summary": "an element name like \"Edge2\""
+        }
+      ],
+      "name": "continuity",
+      "result": "{continuity: string|null}",
+      "summary": "How smoothly two adjacent edges meet.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "inertiaMatrix",
+      "result": "{matrix: [16 numbers]|null}",
+      "summary": "Read a shape's 4x4 inertia matrix, row-major.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "principalProperties",
+      "result": "{principalProperties: {symmetryAxis, symmetryPoint, moments, axes, radiusOfGyration}|null}",
+      "summary": "Read a shape's principal moments, axes and radii of gyration.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "staticMoments",
+      "result": "{staticMoments: [x, y, z]|null}",
+      "summary": "Read a shape's first moments of volume.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "mode",
+          "required": false,
+          "summary": "0 average, above 0 maximum, below 0 minimum"
+        }
+      ],
+      "name": "globalTolerance",
+      "result": "{tolerance: number}",
+      "summary": "Read the average, maximum or minimum tolerance over a shape's sub-shapes.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "minimum",
+          "required": true,
+          "summary": "the lower tolerance bound"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "maximum",
+          "required": true,
+          "summary": "the upper tolerance bound"
+        },
+        {
+          "default": "Shape",
+          "kind": "string",
+          "name": "kind",
+          "required": false,
+          "summary": "Shape, Vertex, Edge, Face, Wire, Shell or Solid"
+        }
+      ],
+      "name": "toleranceIn",
+      "result": "{shapes}",
+      "summary": "List the sub-shapes whose tolerance lies within a band.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "value",
+          "required": true,
+          "summary": "the tolerance to exceed"
+        },
+        {
+          "default": "Shape",
+          "kind": "string",
+          "name": "kind",
+          "required": false,
+          "summary": "Shape, Vertex, Edge, Face, Wire, Shell or Solid"
+        }
+      ],
+      "name": "toleranceOver",
+      "result": "{shapes}",
+      "summary": "List the sub-shapes whose tolerance exceeds a value.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
           "kind": "handle",
           "name": "shape",
           "required": true,

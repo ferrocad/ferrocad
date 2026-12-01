@@ -325,6 +325,61 @@ print(
     call(call="isValid", shape=revolved)["valid"],
 )
 
+# Faces: the surface `surface` reported rebuilds the face, a band is the rectangle
+# between its parameters, and the box's wires make faces and a shell.
+face_surface = call(call="surface", shape=face)["surface"]
+rebuilt = call(
+    call="makeFaceOnSurface",
+    surface=face_surface,
+    wires=[call(call="outerWire", shape=face)["wire"]],
+)["shape"]
+print(call(call="shapeType", shape=rebuilt)["shapeType"], round(call(call="area", shape=rebuilt)["area"], 1))
+
+band = call(call="makeFaceOnBand", surface=face_surface, u1=0.0, u2=10.0, v1=0.0, v2=5.0)["shape"]
+print(call(call="shapeType", shape=band)["shapeType"], round(call(call="area", shape=band)["area"], 1))
+
+face_set = call(call="makeFaces", wires=call(call="wires", shape=box)["shapes"])["shape"]
+print(call(call="shapeType", shape=face_set)["shapeType"], len(call(call="faces", shape=face_set)["shapes"]))
+
+shell = call(call="makeShellFromWires", wires=call(call="wires", shape=box)["shapes"])["shape"]
+print(call(call="shapeType", shape=shell)["shapeType"], round(call(call="area", shape=shell)["area"], 1))
+
+# Mass moments beyond `massProperties`, and the tolerance queries.
+print([round(value, 1) for value in call(call="staticMoments", shape=box)["staticMoments"]])
+principal = call(call="principalProperties", shape=box)["principalProperties"]
+print(len(principal["moments"]), len(principal["axes"]), principal["symmetryAxis"])
+matrix = call(call="inertiaMatrix", shape=box)["matrix"]
+print(len(matrix), matrix[3], matrix[12], matrix[15])
+print(call(call="globalTolerance", shape=box)["tolerance"] > 0.0)
+print(len(call(call="toleranceIn", shape=box, minimum=0.0, maximum=1.0)["shapes"]))
+
+# Geometry operations on one shape: sampling an edge, and a general affine transform.
+sampled = call(call="edgeDiscretize", shape=edge, mode=0, value=4)["points"]
+print(len(sampled), [round(value, 3) for value in sampled[0]])
+print(round(call(call="edgeParameterByLength", shape=edge, length=2.5)["parameter"], 3))
+
+split = call(call="splitEdge", shape=edge, parameters=[2.5])
+pieces = split.get("shapes") or [split["shape"]]
+print(len(pieces), all(call(call="shapeType", shape=piece)["shapeType"] == "Edge" for piece in pieces))
+
+one_face_shell = call(call="makeShell", faces=[face])["shape"]
+print(len(call(call="shellFreeEdges", shape=one_face_shell)["shapes"]))
+
+doubled = call(
+    call="generalTransform",
+    shape=box,
+    matrix=[2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+)["shape"]
+print(round(call(call="volume", shape=doubled)["volume"], 1))
+
+hollowed = call(call="removeInternalWires", shape=face)
+print(hollowed["removed"], round(call(call="area", shape=hollowed["shape"])["area"], 1))
+
+projected = call(call="project", shape=face, tools=call(call="edges", shape=face)["shapes"])["shape"]
+print(call(call="shapeType", shape=projected)["shapeType"] is not None)
+
+print(call(call="continuity", shape=box, first="Edge1", second="Edge2")["continuity"] is not None)
+
 print(call(call="release", shape=box)["released"])
 
 # A refusal is a response: an unknown handle and an unknown verb both answer `false`.

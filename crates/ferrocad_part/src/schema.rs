@@ -25,6 +25,9 @@ pub fn part() -> &'static NamespaceSpec {
         crate::reads::SPECS,
         crate::evaluate::SPECS,
         crate::shapes::SPECS,
+        crate::faces::SPECS,
+        crate::geomops::SPECS,
+        crate::massprops::SPECS,
         crate::elements::SPECS,
         crate::handles::SPECS,
     ];

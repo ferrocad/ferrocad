@@ -69,20 +69,28 @@ namespace:
 The document verbs are `document`, `names`, `object`, `properties`, `get`, `create`,
 `set`, `declare`, `delete` and `recompute`, each with an optional `document` selector.
 The geometry verbs build (`makeBox`, `makeCylinder`, `makeSphere`, `makeCone`,
-`makeCompound`, `makeWire`, `makeFace`, `makePolygon`, `makeVertex`, `makeSolid`,
-`makeShell`, `makeCompSolid`, `makeLoft`, `makeRuledSurface`, `makePipe`,
-`makeFilledFace`, `makeRevolution`, `makeBSplineEdge`, `makeBSplinePoles`), combine
-(`cut`, `fuse`, `common`, `generalFuse`, `section`), move (`translate`, `rotate`,
-`scale`, `mirror`, `setPlacement`, `placement`), edit (`makeOffset`, `makeThickness`,
-`sew`, `connectEdgesToWires`, `clean`, `refine`, `toNurbs`, `copyShape`, `reversed`,
-`withOrientation`, `complement`, `makeWires`), measure (`volume`, `massProperties`,
-`area`, `centerOfMass`, `shapeType`, `isValid`, `isNull`, `isClosed`, `isSame`,
-`isEqual`, `isPartner`, `isDegenerate`, `isSeam`, `orientation`, `getTolerance`,
-`isInside`, `distToShape`, `surfaceType`, `surface`, `curveType`, `curve`,
-`vertexPoint`, `boundBox`, `optimalBoundBox`, `slice`, `tessellate`), evaluate
-(`parameterRange`, `valueAt`, `faceValueAt`, `tangent`), enumerate
-(`faces`, `edges`, `vertexes`, `solids`, `shells`, `wires`, `outerWire`,
+`makeCompound`, `makeWire`, `makeFace`, `makeFaces`, `makeFaceOnSurface`,
+`makeFaceOnBand`, `makeShellFromWires`, `addWireToFace`, `makePolygon`, `makeVertex`,
+`makeSolid`, `makeShell`, `makeCompSolid`, `makeLoft`, `makeRuledSurface`,
+`makePipe`, `makeFilledFace`, `makeRevolution`, `makeBSplineEdge`,
+`makeBSplinePoles`), combine (`cut`, `fuse`, `common`, `generalFuse`, `section`),
+move (`translate`, `rotate`, `scale`, `mirror`, `generalTransform`, `setPlacement`,
+`placement`), edit (`makeOffset`, `makeThickness`, `sew`, `connectEdgesToWires`,
+`clean`, `refine`, `toNurbs`, `copyShape`, `reversed`, `withOrientation`,
+`complement`, `makeWires`, `removeInternalWires`, `splitEdge`), project (`project`),
+measure (`volume`, `massProperties`, `area`, `centerOfMass`, `shapeType`, `isValid`,
+`isNull`, `isClosed`, `isSame`, `isEqual`, `isPartner`, `isDegenerate`, `isSeam`,
+`orientation`, `getTolerance`, `globalTolerance`, `toleranceIn`, `toleranceOver`,
+`inertiaMatrix`, `principalProperties`, `staticMoments`, `isInside`, `distToShape`,
+`surfaceType`, `surface`, `curveType`, `curve`, `vertexPoint`, `boundBox`,
+`optimalBoundBox`, `slice`, `tessellate`, `continuity`), evaluate (`parameterRange`,
+`valueAt`, `faceValueAt`, `tangent`, `edgeDiscretize`, `edgeParameterByLength`),
+enumerate (`faces`, `edges`, `vertexes`, `solids`, `shells`, `wires`, `outerWire`,
 `subShapesOfType`) and release (`release`).
+
+One verb takes a **surface** argument: `makeFaceOnSurface` and `makeFaceOnBand` accept
+the object `surface` answered (`{"type": "plane", ...}`), so a script round-trips a
+face's own surface back into a new face without a second value type.
 
 ## 3. Values and handles
 
@@ -146,10 +154,10 @@ description with them.
 document events. Each declares a verb's name, arguments and handler once and emits both
 its schema entry and its dispatch arm.
 
-- `"part"` is eleven value groups (`primitives`, `constructors`, `curves`, `solids`,
-  `booleans`, `transforms`, `reads`, `evaluate`, `shapes`, `elements`, `handles`);
-  `schema::part()` concatenates their `SPECS` and `geometry::dispatch` asks their
-  `handle`.
+- `"part"` is fourteen value groups (`primitives`, `constructors`, `curves`, `solids`,
+  `booleans`, `transforms`, `reads`, `evaluate`, `shapes`, `faces`, `geomops`,
+  `massprops`, `elements`, `handles`); `schema::part()` concatenates their `SPECS` and
+  `geometry::dispatch` asks their `handle`.
 - `"doc"` is one event group (`doc_groups`); `schema::doc()` uses its `SPECS` and
   `dispatch_doc` asks its `handle`, which carries the verb's `DocumentEvent`s.
 

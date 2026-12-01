@@ -5,9 +5,13 @@
 //! reports the kernel's own name for it, and `outerWire` parks the boundary wire as a
 //! shape handle. All three take a shape handle and none writes the document, so a
 //! read-only host may serve them.
+//!
+//! [`surface_spec`] is the inverse of that report: it turns the object `surface`
+//! answered back into the constructor-side [`SurfaceSpec`], so a script can describe a
+//! face's surface and then build a new face on it.
 
 use ferrocad_curves::EdgeCurve;
-use ferrocad_geom::SurfaceData;
+use ferrocad_geom::{SurfaceData, SurfaceSpec};
 use ferrocad_types::Vector3;
 use serde_json::{Value, json};
 
@@ -235,6 +239,102 @@ fn surface_to_json(data: Option<SurfaceData>) -> Value {
     }
 }
 
+/// A field of the described surface, or the refusal naming it.
+fn field<'a>(object: &'a Value, key: &str) -> Result<&'a Value, String> {
+    object
+        .get(key)
+        .ok_or_else(|| format!("surface has no `{key}`"))
+}
+
+/// A `[x, y, z]` field of the described surface.
+fn vector_field(object: &Value, key: &str) -> Result<Vector3, String> {
+    crate::geometry::vector(field(object, key)?)
+        .map_err(|_| format!("surface `{key}` is not three numbers"))
+}
+
+/// A number field of the described surface.
+fn number_field(object: &Value, key: &str) -> Result<f64, String> {
+    field(object, key)?
+        .as_f64()
+        .ok_or_else(|| format!("surface `{key}` is not a number"))
+}
+
+/// A boolean field of the described surface.
+fn bool_field(object: &Value, key: &str) -> Result<bool, String> {
+    field(object, key)?
+        .as_bool()
+        .ok_or_else(|| format!("surface `{key}` is not a boolean"))
+}
+
+/// The surface `surface_to_json` described, as a spec the kernel can build on.
+///
+/// Accepts either the object `surface` answered or the whole `{"surface": {...}}`
+/// answer, so the reply can be handed straight to `makeFaceOnSurface`/
+/// `makeFaceOnBand`. Every elementary kind round-trips except `other`: its only
+/// recorded fact is a type id, which is not enough to rebuild the surface.
+pub(crate) fn surface_spec(value: &Value) -> Result<SurfaceSpec, String> {
+    let object = value.get("surface").unwrap_or(value);
+    if object.is_null() {
+        return Err("surface is null: there is no surface to build on".to_string());
+    }
+    match object.get("type").and_then(Value::as_str) {
+        Some("plane") => {
+            // `SurfaceData::Plane` carries both in-plane directions; the spec keeps
+            // the handedness that says whether `y_dir` is `normal × x_dir`.
+            let origin = vector_field(object, "origin")?;
+            let x_dir = vector_field(object, "xDir")?;
+            let y_dir = vector_field(object, "yDir")?;
+            let normal = vector_field(object, "normal")?;
+            let direct = normal.cross(&x_dir).dot(&y_dir) > 0.0;
+            Ok(SurfaceSpec::Plane {
+                origin,
+                normal,
+                x_dir,
+                direct,
+            })
+        }
+        Some("cylinder") => Ok(SurfaceSpec::Cylinder {
+            origin: vector_field(object, "origin")?,
+            axis: vector_field(object, "axis")?,
+            x_dir: vector_field(object, "xDir")?,
+            radius: number_field(object, "radius")?,
+            direct: bool_field(object, "direct")?,
+        }),
+        Some("sphere") => Ok(SurfaceSpec::Sphere {
+            center: vector_field(object, "center")?,
+            axis: vector_field(object, "axis")?,
+            x_dir: vector_field(object, "xDir")?,
+            radius: number_field(object, "radius")?,
+            direct: bool_field(object, "direct")?,
+        }),
+        Some("cone") => Ok(SurfaceSpec::Cone {
+            origin: vector_field(object, "origin")?,
+            axis: vector_field(object, "axis")?,
+            x_dir: vector_field(object, "xDir")?,
+            radius: number_field(object, "radius")?,
+            semi_angle: number_field(object, "semiAngle")?,
+            direct: bool_field(object, "direct")?,
+        }),
+        Some("torus") => Ok(SurfaceSpec::Torus {
+            center: vector_field(object, "center")?,
+            axis: vector_field(object, "axis")?,
+            x_dir: vector_field(object, "xDir")?,
+            major_radius: number_field(object, "majorRadius")?,
+            minor_radius: number_field(object, "minorRadius")?,
+            direct: bool_field(object, "direct")?,
+        }),
+        // Only the type id survives in `other`, so there is nothing to rebuild from.
+        Some("other") => Err(
+            "surface type `other` cannot be rebuilt: the kernel reports only its type id"
+                .to_string(),
+        ),
+        Some(other) => Err(format!(
+            "unknown surface type {other:?}: expected plane, cylinder, sphere, cone or torus"
+        )),
+        None => Err("surface has no `type`".to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,5 +367,182 @@ mod tests {
         }));
         assert_eq!(value.get("type").and_then(Value::as_str), Some("plane"));
         assert_eq!(value.get("origin"), Some(&json!([0.0, 0.0, 0.0])));
+    }
+
+    #[test]
+    fn a_reported_plane_parses_back_into_its_spec() {
+        let data = SurfaceData::Plane {
+            origin: Vector3::new(1.0, 2.0, 3.0),
+            x_dir: Vector3::new(0.0, 1.0, 0.0),
+            y_dir: Vector3::new(-1.0, 0.0, 0.0),
+            normal: Vector3::new(0.0, 0.0, 1.0),
+        };
+        let parsed = surface_spec(&surface_to_json(Some(data))).expect("a plane spec");
+        assert_eq!(
+            parsed,
+            SurfaceSpec::Plane {
+                origin: Vector3::new(1.0, 2.0, 3.0),
+                normal: Vector3::new(0.0, 0.0, 1.0),
+                x_dir: Vector3::new(0.0, 1.0, 0.0),
+                direct: true,
+            }
+        );
+    }
+
+    #[test]
+    fn every_elementary_surface_round_trips_through_its_report() {
+        let cases = [
+            SurfaceSpec::Cylinder {
+                origin: Vector3::new(0.0, 0.0, 0.0),
+                axis: Vector3::new(0.0, 0.0, 1.0),
+                x_dir: Vector3::new(1.0, 0.0, 0.0),
+                radius: 4.0,
+                direct: true,
+            },
+            SurfaceSpec::Sphere {
+                center: Vector3::new(0.0, 0.0, 0.0),
+                axis: Vector3::new(0.0, 0.0, 1.0),
+                x_dir: Vector3::new(1.0, 0.0, 0.0),
+                radius: 2.0,
+                direct: false,
+            },
+            SurfaceSpec::Cone {
+                origin: Vector3::new(0.0, 0.0, 0.0),
+                axis: Vector3::new(0.0, 0.0, 1.0),
+                x_dir: Vector3::new(1.0, 0.0, 0.0),
+                radius: 1.0,
+                semi_angle: 0.5,
+                direct: true,
+            },
+            SurfaceSpec::Torus {
+                center: Vector3::new(0.0, 0.0, 0.0),
+                axis: Vector3::new(0.0, 0.0, 1.0),
+                x_dir: Vector3::new(1.0, 0.0, 0.0),
+                major_radius: 5.0,
+                minor_radius: 1.0,
+                direct: true,
+            },
+        ];
+        for spec in cases {
+            let data = surface_data_of(&spec);
+            let parsed = surface_spec(&surface_to_json(Some(data))).expect("a spec");
+            assert_eq!(parsed, spec);
+        }
+    }
+
+    #[test]
+    fn an_unrebuildable_surface_is_refused_with_a_reason() {
+        let other = json!({ "type": "other", "typeId": "Part::GeomBSplineSurface" });
+        let error = surface_spec(&other).expect_err("an `other` surface cannot be rebuilt");
+        assert!(error.contains("cannot be rebuilt"), "{error}");
+
+        let unknown = json!({ "type": "blob" });
+        let error = surface_spec(&unknown).expect_err("an unknown type is refused");
+        assert!(error.contains("unknown surface type"), "{error}");
+
+        let missing = json!({ "origin": [0.0, 0.0, 0.0] });
+        let error = surface_spec(&missing).expect_err("a surface without a type is refused");
+        assert!(error.contains("`type`"), "{error}");
+
+        let empty = json!({ "type": "cylinder", "origin": [0.0, 0.0, 0.0] });
+        let error = surface_spec(&empty).expect_err("a missing field is refused");
+        assert!(error.contains("`axis`"), "{error}");
+    }
+
+    #[test]
+    fn the_surface_answer_can_be_handed_back_whole() {
+        let wrapped = json!({
+            "surface": {
+                "type": "plane",
+                "origin": [0.0, 0.0, 0.0],
+                "xDir": [1.0, 0.0, 0.0],
+                "yDir": [0.0, 1.0, 0.0],
+                "normal": [0.0, 0.0, 1.0],
+            }
+        });
+        let parsed = surface_spec(&wrapped).expect("the wrapper unwraps");
+        assert!(matches!(parsed, SurfaceSpec::Plane { direct: true, .. }));
+    }
+
+    /// The [`SurfaceData`] an equivalent surface reports, for the round-trip test.
+    fn surface_data_of(spec: &SurfaceSpec) -> SurfaceData {
+        match spec {
+            SurfaceSpec::Plane {
+                origin,
+                normal,
+                x_dir,
+                direct,
+            } => SurfaceData::Plane {
+                origin: *origin,
+                x_dir: *x_dir,
+                y_dir: plane_y_dir(normal, x_dir, *direct),
+                normal: *normal,
+            },
+            SurfaceSpec::Cylinder {
+                origin,
+                axis,
+                x_dir,
+                radius,
+                direct,
+            } => SurfaceData::Cylinder {
+                origin: *origin,
+                axis: *axis,
+                x_dir: *x_dir,
+                radius: *radius,
+                direct: *direct,
+            },
+            SurfaceSpec::Sphere {
+                center,
+                axis,
+                x_dir,
+                radius,
+                direct,
+            } => SurfaceData::Sphere {
+                center: *center,
+                axis: *axis,
+                x_dir: *x_dir,
+                radius: *radius,
+                direct: *direct,
+            },
+            SurfaceSpec::Cone {
+                origin,
+                axis,
+                x_dir,
+                radius,
+                semi_angle,
+                direct,
+            } => SurfaceData::Cone {
+                origin: *origin,
+                axis: *axis,
+                x_dir: *x_dir,
+                radius: *radius,
+                semi_angle: *semi_angle,
+                direct: *direct,
+            },
+            SurfaceSpec::Torus {
+                center,
+                axis,
+                x_dir,
+                major_radius,
+                minor_radius,
+                direct,
+            } => SurfaceData::Torus {
+                center: *center,
+                axis: *axis,
+                x_dir: *x_dir,
+                major_radius: *major_radius,
+                minor_radius: *minor_radius,
+                direct: *direct,
+            },
+        }
+    }
+
+    /// The in-plane `v` direction a direct or indirect frame reports.
+    fn plane_y_dir(normal: &Vector3, x_dir: &Vector3, direct: bool) -> Vector3 {
+        if direct {
+            normal.cross(x_dir)
+        } else {
+            x_dir.cross(normal)
+        }
     }
 }

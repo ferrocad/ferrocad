@@ -73,28 +73,6 @@
         {
           "default": null,
           "kind": "number",
-          "name": "radius",
-          "required": true,
-          "summary": "the radius"
-        },
-        {
-          "default": "[0,0,0]",
-          "kind": "vector",
-          "name": "center",
-          "required": false,
-          "summary": "the centre"
-        }
-      ],
-      "name": "makeSphere",
-      "result": "{shape}",
-      "summary": "Build a sphere and park it as a shape handle.",
-      "writes": false
-    },
-    {
-      "args": [
-        {
-          "default": null,
-          "kind": "number",
           "name": "radius1",
           "required": true,
           "summary": "the radius at the base"
@@ -657,6 +635,28 @@
       "name": "release",
       "result": "{released: boolean}",
       "summary": "Drop a shape handle from the table.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "number",
+          "name": "radius",
+          "required": true,
+          "summary": "the radius"
+        },
+        {
+          "default": "[0,0,0]",
+          "kind": "vector",
+          "name": "center",
+          "required": false,
+          "summary": "the centre"
+        }
+      ],
+      "name": "makeSphere",
+      "result": "{shape}",
+      "summary": "Build a sphere and park it as a shape handle.",
       "writes": false
     }
   ]

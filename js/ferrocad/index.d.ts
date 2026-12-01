@@ -45,8 +45,6 @@ export declare const Part: {
   makeBox(length: number, width: number, height: number): Response;
   /** Build a cylinder and park it as a shape handle. */
   makeCylinder(radius: number, height: number, base?: number[], direction?: number[]): Response;
-  /** Build a sphere and park it as a shape handle. */
-  makeSphere(radius: number, center?: number[]): Response;
   /** Build a (truncated) cone and park it as a shape handle. */
   makeCone(radius1: number, radius2: number, height: number, base?: number[], direction?: number[]): Response;
   /** Join shapes into one compound and park it. */
@@ -107,4 +105,6 @@ export declare const Part: {
   tessellate(shape: ShapeHandle, tolerance?: number): Response;
   /** Drop a shape handle from the table. */
   release(shape: ShapeHandle): Response;
+  /** Build a sphere and park it as a shape handle. */
+  makeSphere(radius: number, center?: number[]): Response;
 };

@@ -1,7 +1,7 @@
 //! The `"part"` namespace, described.
 //!
 //! `geometry.rs` implements these verbs; this file is their contract. The two are tied
-//! together by [`the_schema_names_the_verbs_the_handler_serves`], so adding a verb to one
+//! together by [`every_described_verb_is_dispatched`], so adding a verb to one
 //! without the other fails a test rather than a user.
 //!
 //! The description uses the doorway's schema types (`ferrocad_doc_api::schema`) because
@@ -11,8 +11,22 @@
 use ferrocad_doc_api::schema::{ArgSpec, Kind, NamespaceSpec, arg, verb};
 
 /// The `"part"` namespace: handles over kernel shapes.
+///
+/// The base table below plus the verb groups, whose declarations carry their own schema
+/// entries. The result is built once, so a group's `SPECS` joins without a second list.
 pub fn part() -> &'static NamespaceSpec {
-    &PART
+    static PART: std::sync::OnceLock<NamespaceSpec> = std::sync::OnceLock::new();
+    PART.get_or_init(|| {
+        let mut verbs: Vec<ferrocad_doc_api::schema::VerbSpec> = BASE.verbs.to_vec();
+        verbs.extend_from_slice(crate::primitives::SPECS);
+        let verbs: &'static [ferrocad_doc_api::schema::VerbSpec] =
+            Box::leak(verbs.into_boxed_slice());
+        NamespaceSpec {
+            name: BASE.name,
+            summary: BASE.summary,
+            verbs,
+        }
+    })
 }
 
 /// The shape handle a verb takes or answers (`{"$": "shape", "id": N}`).
@@ -24,7 +38,7 @@ const SHAPE: ArgSpec = arg(
     "a shape handle from an earlier verb",
 );
 
-static PART: NamespaceSpec = NamespaceSpec {
+static BASE: NamespaceSpec = NamespaceSpec {
     name: "part",
     summary: "Kernel geometry over shape handles; parks results in the handle table.",
     verbs: &[
@@ -60,16 +74,6 @@ static PART: NamespaceSpec = NamespaceSpec {
                     Some("[0,0,1]"),
                     "the axis direction",
                 ),
-            ],
-            "{shape}",
-        ),
-        verb(
-            "makeSphere",
-            "Build a sphere and park it as a shape handle.",
-            false,
-            &[
-                arg("radius", Kind::Number, true, None, "the radius"),
-                arg("center", Kind::Vector, false, Some("[0,0,0]"), "the centre"),
             ],
             "{shape}",
         ),
@@ -386,15 +390,22 @@ mod tests {
     use super::*;
     use ferrocad_doc_api::namespace::NamespaceHandler;
 
-    /// The handler's verbs are the schema's, in either direction.
+    /// Every described verb reaches a handler: the base table or a group.
+    ///
+    /// The handler's own verb list derives from this schema, so this is the check that
+    /// the dispatcher actually serves what the schema promises.
     #[test]
-    fn the_schema_names_the_verbs_the_handler_serves() {
-        let handler = crate::geometry::Geometry;
-        let mut served: Vec<&str> = handler.verbs().iter().map(|verb| verb.name).collect();
-        let mut described: Vec<&str> = part().verbs.iter().map(|verb| verb.name).collect();
-        served.sort_unstable();
-        described.sort_unstable();
-        assert_eq!(described, served, "the schema and the handler differ");
+    fn every_described_verb_is_dispatched() {
+        for spec in part().verbs {
+            let error = crate::geometry::dispatch(&serde_json::json!({ "call": spec.name }))
+                .err()
+                .unwrap_or_default();
+            assert!(
+                !error.contains("unknown call"),
+                "{} is described but not dispatched",
+                spec.name
+            );
+        }
     }
 
     /// Every geometry verb parks or reads a handle; none edits the document.

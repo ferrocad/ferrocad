@@ -130,6 +130,15 @@ Because the generator enumerates the descriptors, a new verb reaches `js/ferroca
 with no per-verb wrapper; a test in `ferrocad_part` fails if a generated file stops
 covering a described verb.
 
+**How it grows.** The destination is one declaration per verb. A `verb_group!` declares
+a verb's name, arguments and handler once, and the macro emits both its schema entry
+and its dispatch arm; the namespace concatenates its groups' `SPECS` and asks their
+`handle` before its own table. The handler's verb list and the unknown-call refusal are
+derived from the schema, so a name is written once and the JSON is an output, not a
+second source. The seed is in `primitives.rs`: `makeSphere` is declared there once, and
+the base table no longer names it. Migrating the rest of the base table into groups, and
+turning the committed dumps into build outputs, are the remaining steps.
+
 A schema describes signatures, not behaviour: the verbs stay behind the doorway, so a
 generated facade cannot drift from the implementation — only from the schema, which is
 what the checks cover.

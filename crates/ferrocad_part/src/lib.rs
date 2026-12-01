@@ -35,7 +35,9 @@ pub mod schema;
 mod partdesign;
 mod placement;
 mod polygon;
+mod primitives;
 mod surface;
+mod verbs;
 mod shape_property;
 
 use std::any::Any;

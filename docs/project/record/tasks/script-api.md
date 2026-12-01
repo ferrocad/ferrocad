@@ -141,7 +141,9 @@ identity and reads `null`, which is what it answered before handles existed.
   its `--check` beside `api_docs.py --check`. Growing `"part"` from six verbs to thirty-three
   needed no change to the generator: the JS facade and the manifest gained the new verbs
   on the next run, and a test in `ferrocad_part` asserts a generated facade covers every
-  described verb.
+  described verb. The handler's verb list and its unknown-call refusal now derive from
+  the schema, and `makeSphere` is declared once in `primitives.rs` through
+  `verb_group!`, which emits both the schema entry and the dispatch arm.
 
 ## 6. Deferrals and open questions
 
@@ -161,3 +163,22 @@ identity and reads `null`, which is what it answered before handles existed.
   `"part"` namespace; before that it would describe a shim.
 - **The rename.** `ferrocad_api` once a second domain (for example a mesh namespace)
   routes through the doorway.
+
+## 7. Destination
+
+The doorway should end with each verb written once:
+
+- a verb is a declaration in a `verb_group!` (name, summary, args, result, writes,
+  handler), and the macro emits both its schema entry and its dispatch arm;
+- a namespace concatenates its groups' `SPECS` and dispatches their `handle`, so a new
+  group is one file plus one line in each of those two places;
+- the handler's verb list and the unknown-call refusal come from the schema, so the
+  name and the write flag live once;
+- the schema is generated and the language facades are outputs of it; the committed
+  JSON is a cache for the generator, not a second source.
+
+The seed is in place: `primitives.rs` declares `makeSphere` once and the base table no
+longer names it. The remaining steps are to migrate the base table into groups,
+collapse the redundant committed dumps (the manifest currently embeds them), and decide
+whether the shipped JS facade stays per-verb or becomes a schema-driven proxy over
+`ferrocad.dispatch`.

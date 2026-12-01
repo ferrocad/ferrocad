@@ -23,144 +23,6 @@ use crate::shape_property::ShapeProperty;
 /// The `"part"` namespace: these verbs, registered when Part is composed.
 pub struct Geometry;
 
-/// The verbs, and the fact that none of them writes the document.
-///
-/// `release` drops a handle; it does not touch a document. A read-only host may serve
-/// all of them, and the registry's size is a host policy, not a sandbox rule.
-const VERBS: [Verb; 33] = [
-    Verb {
-        name: "makeBox",
-        writes: false,
-    },
-    Verb {
-        name: "makeCylinder",
-        writes: false,
-    },
-    Verb {
-        name: "makeSphere",
-        writes: false,
-    },
-    Verb {
-        name: "makeCone",
-        writes: false,
-    },
-    Verb {
-        name: "makeCompound",
-        writes: false,
-    },
-    Verb {
-        name: "makeWire",
-        writes: false,
-    },
-    Verb {
-        name: "makeFace",
-        writes: false,
-    },
-    Verb {
-        name: "makePolygon",
-        writes: false,
-    },
-    Verb {
-        name: "cut",
-        writes: false,
-    },
-    Verb {
-        name: "fuse",
-        writes: false,
-    },
-    Verb {
-        name: "common",
-        writes: false,
-    },
-    Verb {
-        name: "translate",
-        writes: false,
-    },
-    Verb {
-        name: "rotate",
-        writes: false,
-    },
-    Verb {
-        name: "setPlacement",
-        writes: false,
-    },
-    Verb {
-        name: "volume",
-        writes: false,
-    },
-    Verb {
-        name: "massProperties",
-        writes: false,
-    },
-    Verb {
-        name: "area",
-        writes: false,
-    },
-    Verb {
-        name: "centerOfMass",
-        writes: false,
-    },
-    Verb {
-        name: "shapeType",
-        writes: false,
-    },
-    Verb {
-        name: "isValid",
-        writes: false,
-    },
-    Verb {
-        name: "isNull",
-        writes: false,
-    },
-    Verb {
-        name: "surfaceType",
-        writes: false,
-    },
-    Verb {
-        name: "surface",
-        writes: false,
-    },
-    Verb {
-        name: "outerWire",
-        writes: false,
-    },
-    Verb {
-        name: "faces",
-        writes: false,
-    },
-    Verb {
-        name: "edges",
-        writes: false,
-    },
-    Verb {
-        name: "vertexes",
-        writes: false,
-    },
-    Verb {
-        name: "solids",
-        writes: false,
-    },
-    Verb {
-        name: "shells",
-        writes: false,
-    },
-    Verb {
-        name: "wires",
-        writes: false,
-    },
-    Verb {
-        name: "boundBox",
-        writes: false,
-    },
-    Verb {
-        name: "tessellate",
-        writes: false,
-    },
-    Verb {
-        name: "release",
-        writes: false,
-    },
-];
 
 impl NamespaceHandler for Geometry {
     fn handle(&self, request: &Value) -> Result<Value, String> {
@@ -168,7 +30,21 @@ impl NamespaceHandler for Geometry {
     }
 
     fn verbs(&self) -> &'static [Verb] {
-        &VERBS
+        // The schema is the single source: the names and write flags the router and
+        // the sandbox ask about are the descriptors the generators read.
+        static VERBS: std::sync::OnceLock<&'static [Verb]> = std::sync::OnceLock::new();
+        VERBS.get_or_init(|| {
+            let verbs: Vec<Verb> = crate::schema::part()
+                .verbs
+                .iter()
+                .map(|spec| Verb {
+                    name: spec.name,
+                    writes: spec.writes,
+                })
+                .collect();
+            let verbs: &'static [Verb] = Box::leak(verbs.into_boxed_slice());
+            verbs
+        })
     }
 }
 
@@ -199,10 +75,12 @@ pub fn dispatch(request: &Value) -> Result<Value, String> {
         .get("call")
         .and_then(Value::as_str)
         .ok_or_else(|| "request has no `call` name".to_string())?;
+    if let Some(result) = crate::primitives::handle(call, request) {
+        return result;
+    }
     match call {
         "makeBox" => make_box(request),
         "makeCylinder" => make_cylinder(request),
-        "makeSphere" => make_sphere(request),
         "makeCone" => make_cone(request),
         "makeCompound" => make_compound(request),
         "makeWire" => make_wire(request),
@@ -233,13 +111,7 @@ pub fn dispatch(request: &Value) -> Result<Value, String> {
         "boundBox" => bound_box(request),
         "tessellate" => tessellate(request),
         "release" => release(request),
-        other => Err(format!(
-            "unknown call {other:?}; expected makeBox, makeCylinder, makeSphere, makeCone, \
-             makeCompound, makeWire, makeFace, makePolygon, cut, fuse, common, translate, \
-             rotate, setPlacement, volume, massProperties, area, centerOfMass, shapeType, \
-             isValid, isNull, surfaceType, surface, outerWire, faces, edges, vertexes, \
-             solids, shells, wires, boundBox, tessellate or release"
-        )),
+        other => Err(format!("unknown call {other:?}; expected {}", expected_verbs())),
     }
 }
 
@@ -276,7 +148,7 @@ fn make_cylinder(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(shape))
 }
 
-fn make_sphere(request: &Value) -> Result<Value, String> {
+pub(crate) fn make_sphere(request: &Value) -> Result<Value, String> {
     let center = request
         .get("center")
         .map(vector)
@@ -541,6 +413,20 @@ fn tessellate(request: &Value) -> Result<Value, String> {
 fn release(request: &Value) -> Result<Value, String> {
     let id = handle_id(request, "shape")?;
     Ok(json!({ "released": shapes::remove(id) }))
+}
+
+/// The verbs a caller may name, from the schema, as the refusal lists them.
+fn expected_verbs() -> String {
+    let names: Vec<&str> = crate::schema::part()
+        .verbs
+        .iter()
+        .map(|spec| spec.name)
+        .collect();
+    match names.split_last() {
+        Some((last, rest)) if rest.is_empty() => (*last).to_string(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
+    }
 }
 
 /// The kernel, or the refusal a host without one answers.

@@ -57,9 +57,6 @@ export const Part = {
   makeCylinder(radius, height, base, direction) {
     return call("part", "makeCylinder", { radius, height, base, direction });
   },
-  makeSphere(radius, center) {
-    return call("part", "makeSphere", { radius, center });
-  },
   makeCone(radius1, radius2, height, base, direction) {
     return call("part", "makeCone", { radius1, radius2, height, base, direction });
   },
@@ -149,5 +146,8 @@ export const Part = {
   },
   release(shape) {
     return call("part", "release", { shape });
+  },
+  makeSphere(radius, center) {
+    return call("part", "makeSphere", { radius, center });
   },
 };

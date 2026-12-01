@@ -121,6 +121,10 @@ dropped from ~734 µs to **11.3 µs**, `doc.getObject` to **9.9 µs**, property 
    `tools/script_api.py --check` even when no behavioural contract exercises it, and the
    tool refuses a source whose declared `extra` class has vanished from the module.
 
+All four are closed. What remains is demand-driven surface area (§B, the desktop's
+native `Part`/`Mesh` long tail) and the cross-language facades (§C, JS/TS and Wasm),
+not a divergence between CPython and RustPython.
+
 ### B. Demand-driven surface area (Strangler Fig backlog)
 
 These live natively in desktop `ferrocad_part_py` and `ferrocad_mesh_py` and are pulled

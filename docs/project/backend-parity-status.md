@@ -55,7 +55,7 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 | **Commands, dialogs, providers, `Settings/*`** | Full shared `FreeCADGui` / `FerroCADGui` | Full shared `FreeCADGui` / `FerroCADGui` | Commands, dialogs, view requests, providers (`HostChain` merged) | Commands only; no provider/grid hooks |
 | **Qt `.ui` forms** | Full (`ferrocad_ui_py` over `ferrocad_ui::state`) | Full (`native_ui.rs` over same `ferrocad_ui::state`) | Not supported | Not supported |
 | **Coin (`pivy`) scenes** | Full (`ferrocad_inventor_py`) | Subset (`native_coin.rs`: shipped Coin/WGSL mods + `ViewObject.RootNode`; no `SoType.fromName`, camera/events) | Not supported (uses declarative `overlay()`) | Not supported |
-| **Event subscriptions (`mod-events`)** | Open task | Open task | Open task | Open task |
+| **Event subscriptions (`mod-events`)** | `FerroCAD.subscribe` / `FerroCAD.events` for all four ids | same shared `FerroCAD` registry | `onDocumentEvent(id, payload)` for all four ids | `ferrocad_on_event` for all four ids |
 
 ---
 
@@ -129,8 +129,7 @@ dropped from ~734 µs to **11.3 µs**, `doc.getObject` to **9.9 µs**, property 
    tool refuses a source whose declared `extra` class has vanished from the module.
 
 All four are closed. What remains is demand-driven surface area (§B, the desktop's
-native `Part`/`Mesh` long tail) and the cross-language facades (§C, JS/TS and Wasm),
-not a divergence between CPython and RustPython.
+native `Part`/`Mesh` long tail); §C is closed too.
 
 ### B. Demand-driven surface area (Strangler Fig backlog)
 
@@ -144,40 +143,38 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
   `Placement` setter), `(points, facets)` constructor forms, and
   `countSegments`/`getSegment` accessors.
 
-### C. Cross-language gaps (JS & Wasm)
+### C. Cross-language gaps (JS & Wasm) — closed
 
 - ~~**Generated JS/TS facades.**~~ Done: `tools/script_api.py` writes
   `crates/ferrocad_shell_js/src/{facade.js,facade.d.ts}` from the namespace schemas and
   `--check` gates them. Both JS hosts evaluate the script right after installing the
   kernel, so an addon writes `ferrocad.Part.makeCylinder(4, 10)` (a call answers the
   verb's `result` and a refusal throws). `ferrocad.call`/`.dispatch` remain for bundled
-  clients and Wasm addons.
-- **Interactive & parametric hooks.** JS pages own both halves of the parametric loop:
+  clients.
+- ~~**Interactive & parametric hooks.**~~ Done for JS and Wasm. A JS page owns
   manipulable elements and their commits (`manipulatorSpecs` / `applyInteraction` /
-  `manipulatorProbe`, the JSON wire form a Python mod declares), and viewport tools
-  (`tool` / `toolEvent` / `toolKey` / `toolCommand`, resolved by a `js:<name>` id and
-  sharing the shell's scripted-tool path). A JS tool commits through the doorway, the
-  same way a `Draft` tool does, so the model refresh is the shell's.
-- **Custom recompute callbacks.** A JS workbench's feature rebuilds through
-  `onRecompute(names)`: the doorway registers `Part::FeaturePython` (a type whose
-  `execute` only records a request), and `DocApi::with_script_recompute` runs the page's
-  callback between passes with no lock held, bounded at 64 — the same queue
-  (`Document::take_python_pending`) and bound the Python halves use in their own
-  `recompute()`.
-- **Wasm addons reach the same surface.** The bundle ABI grew optional `(ptr, len)` entry
-  points for all three capabilities — `ferrocad_manipulator_specs` /
-  `ferrocad_apply_interaction` / `ferrocad_manipulator_probe`, `ferrocad_tool` /
-  `ferrocad_tool_event` / `ferrocad_tool_key` / `ferrocad_tool_command`, and
-  `ferrocad_on_recompute`. The host drives them through the same types the JS page uses
-  (`ferrocad_shell_api::tool::JsonTool`, the declarative-handle wire form), a `wasm:<name>`
-  id starts a bundle's tool, and `boot_chain` installs the recompute runner and registers
-  the script-feature types. A missing export is "no provider", the same quiet answer the
-  page gives.
-- **Mod events.** `mod-events`' first slice is built — the two document events reach every
-  script half (`onDocumentEvent` in JS, `ferrocad.on_document_event` in Python) — but
-  `selection.changed` and `transform.committed` are still unbuilt for **every** runtime.
-  That is shell emission plus a `ScriptHost` hook, not a per-runtime gap. The desktop
-  wasmi host is built (`ferrocad_shell_wasm` under the `addons` feature).
+  `manipulatorProbe`, the JSON wire form a Python mod declares) and viewport tools
+  (`tool` / `toolEvent` / `toolKey` / `toolCommand`, started by a `js:<name>` id). A wasm
+  bundle reaches the same surface through optional `(ptr, len)` exports
+  (`ferrocad_manipulator_*`, `ferrocad_tool*`, started by `wasm:<name>`), driven through
+  the shared `ferrocad_shell_api::tool::JsonTool` and the declarative-handle wire form.
+  A missing hook is "no provider" on both.
+- ~~**Custom recompute callbacks.**~~ Done for JS and Wasm. The doorway registers
+  `Part::FeaturePython` (a type whose `execute` only records a request) and drives the
+  loop the Python halves run in their own `recompute()`: drain
+  `Document::take_python_pending`, call the page's `onRecompute(names)` or the bundle's
+  `ferrocad_on_recompute`, recompute again, and refuse after 64 passes. The runner is
+  late-bound (`DocumentApi::set_pending_runner`), which is how `boot_chain` installs it
+  for bundles loaded with the document.
+- ~~**Mod events.**~~ Done for all four runtimes. The vocabulary is fixed in
+  `ferrocad_protocol::events` — `document.edited`, `document.recomputed`,
+  `selection.changed`, `transform.committed` — and every id is emitted synchronously
+  after the host state is consistent (the document backend announces a selection change
+  and a transform session boundary; edits and recomputes already announced). Delivery:
+  `FerroCAD.subscribe` on both Pythons, `onDocumentEvent` in JS, `ferrocad_on_event` in
+  a bundle. A raising handler is recorded once and stays subscribed.
+
+What is left is demand-driven (§B) and intentional (§D).
 
 ### D. Intentional non-goals (not parity bugs)
 

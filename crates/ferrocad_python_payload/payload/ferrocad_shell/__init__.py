@@ -672,6 +672,17 @@ def add_namespace(name: str, value) -> None:
     _NAMESPACE[name] = value
 
 
+def _dispatch_event(payload_json: str) -> str:
+    """Deliver one host event to the mods subscribed through ``FerroCAD.subscribe``.
+
+    ``payload_json`` is ``{"id": ..., "payload": {...}}``; the registry and its
+    "a raising handler is reported, the subscription stays" rule live on the
+    ``FerroCAD`` facade, because that is the extension surface a mod declares.
+    """
+    FerroCAD._dispatch_event(json.loads(payload_json))
+    return _json({"ok": True})
+
+
 def evaluate(code: str) -> str:
     """Evaluate one console line, capturing stdout/stderr and any traceback."""
     buf = io.StringIO()

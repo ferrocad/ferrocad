@@ -57,6 +57,8 @@ pub struct Contract {
     pub commands: bool,
     /// `interaction`, `manipulator_specs`, `add_datum_plane` — the workbench hooks.
     pub interaction: bool,
+    /// `_dispatch_event` — the host events the façade's `subscribe` registry runs.
+    pub events: bool,
 }
 
 impl Contract {
@@ -70,6 +72,7 @@ impl Contract {
         providers: false,
         commands: false,
         interaction: false,
+        events: false,
     };
 
     /// The app script's whole surface, as the embedded CPython facade has it.
@@ -82,6 +85,7 @@ impl Contract {
         providers: true,
         commands: true,
         interaction: true,
+        events: true,
     };
 }
 

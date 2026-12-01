@@ -855,6 +855,7 @@ impl PythonRuntime for RustPythonRuntime {
             providers: true,
             settings: true,
             interaction: true,
+            events: true,
             ..Contract::NONE
         }
     }

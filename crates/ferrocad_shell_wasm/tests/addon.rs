@@ -601,6 +601,7 @@ fn interactive() -> String {
     const STEP: &str = r#"{"items":[{"positions":[[0,0,0],[1,0,0]],"edges":[0,1],"mode":"wireframe"}],"status":{"label":"Grip","points":1},"completed":false}"#;
     const CANCELLED: &str = r#"{"cancelled":true,"items":[]}"#;
     const PING: &str = r#"{"op":"recomputed"}"#;
+    const EVENT: &str = r#"{"op":"event"}"#;
     format!(
         r#"
 (module
@@ -614,6 +615,7 @@ fn interactive() -> String {
   (data (i32.const 1900) "{step}")
   (data (i32.const 2100) "{cancelled}")
   (data (i32.const 2300) "{ping}")
+  (data (i32.const 2400) "{event}")
   (global $bump (mut i32) (i32.const 4096))
 
   (func (export "ferrocad_alloc") (param $len i32) (result i32)
@@ -659,6 +661,10 @@ fn interactive() -> String {
   (func (export "ferrocad_on_recompute") (param i32 i32) (result i32)
     (drop (call $call (i32.const 2300) (i32.const {ping_len})))
     (i32.const 0))
+
+  (func (export "ferrocad_on_event") (param i32 i32) (result i32)
+    (drop (call $call (i32.const 2400) (i32.const {event_len})))
+    (i32.const 0))
 )
 "#,
         specs = SPECS.replace('"', "\\\""),
@@ -675,6 +681,8 @@ fn interactive() -> String {
         cancelled_len = CANCELLED.len(),
         ping = PING.replace('"', "\\\""),
         ping_len = PING.len(),
+        event = EVENT.replace('"', "\\\""),
+        event_len = EVENT.len(),
     )
 }
 
@@ -752,5 +760,19 @@ fn a_bundle_reads_the_scripted_recompute_names() {
         document.requests.lock().unwrap().as_slice(),
         [r#"{"op":"recomputed"}"#],
         "the runner reached the bundle's ferrocad_on_recompute"
+    );
+}
+
+#[test]
+fn a_bundle_observes_host_events() {
+    let (host, document) = interactive_bundle();
+    host.on_document_event(&DocumentEvent::selection(
+        &[("Box", &["Face6".to_string()][..])],
+        Some("Box"),
+    ));
+    assert_eq!(
+        document.requests.lock().unwrap().as_slice(),
+        [r#"{"op":"event"}"#],
+        "the bundle's ferrocad_on_event received the host event"
     );
 }

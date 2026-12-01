@@ -1,0 +1,5 @@
+events document.edited,document.recomputed,selection.changed,transform.committed
+seen selection.changed
+raising 2
+errors 1
+refused unknown event id(s): 'nope'

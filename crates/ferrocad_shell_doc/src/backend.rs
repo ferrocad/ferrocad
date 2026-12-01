@@ -448,6 +448,14 @@ impl DocumentBackend {
         }
     }
 
+    /// Announce one event that is not a document edit: a selection change or a
+    /// transform session boundary. Same channel, same fixed vocabulary.
+    fn announce_event(&self, event: &DocumentEvent) {
+        if let Some(script) = self.script.as_deref() {
+            script.on_document_event(event);
+        }
+    }
+
     /// The edge dress-up commit: a `Part::Fillet`/`Part::Chamfer` over the body.
     ///
     /// The feature is named `<object>_<mode>` and reused by the next scrub, so one drag
@@ -1212,6 +1220,11 @@ impl AppBackend for DocumentBackend {
         }
         if let Some(script) = &self.script {
             script.on_selection_changed(items);
+            let refs: Vec<(&str, &[String])> = items
+                .iter()
+                .map(|item| (item.object.as_str(), item.elements.as_slice()))
+                .collect();
+            script.on_document_event(&DocumentEvent::selection(&refs, None));
         }
         Ok(())
     }
@@ -1682,18 +1695,22 @@ impl AppBackend for DocumentBackend {
                 ..Default::default()
             });
         }
+        let mut moved_names: Vec<String> = Vec::new();
         let outcome = match self.edit(|_, document| match translate(document, &selection, delta) {
-            Ok((moved, executed)) => Ok((
-                CommandOutcome {
-                    ok: true,
-                    status: match moved.as_slice() {
-                        [one] => format!("moved {one}"),
-                        _ => format!("moved {} objects", moved.len()),
+            Ok((moved, executed)) => {
+                moved_names = moved.clone();
+                Ok((
+                    CommandOutcome {
+                        ok: true,
+                        status: match moved.as_slice() {
+                            [one] => format!("moved {one}"),
+                            _ => format!("moved {} objects", moved.len()),
+                        },
+                        ..Default::default()
                     },
-                    ..Default::default()
-                },
-                Some(EditReport::new("Move", moved, Some(executed))),
-            )),
+                    Some(EditReport::new("Move", moved, Some(executed))),
+                ))
+            }
             Err(error) => Ok((
                 CommandOutcome {
                     ok: false,
@@ -1710,6 +1727,15 @@ impl AppBackend for DocumentBackend {
                 ..Default::default()
             },
         };
+        if outcome.ok {
+            // The session boundary the Move form shares with the gizmo: one event after
+            // the whole selection moved, with the delta that was applied.
+            self.announce_event(&DocumentEvent::transform(
+                &moved_names,
+                &[delta.x, delta.y, delta.z],
+                true,
+            ));
+        }
         Ok(outcome)
     }
 
@@ -1789,7 +1815,7 @@ fn apply_transform(
             error: "a transform commit needs 16 matrix values".to_string(),
         });
     };
-    backend.edit(|_, document| {
+    let result = backend.edit(|_, document| {
         let Some(id) = document.get_by_name(object) else {
             return Ok((
                 ApplyResult {
@@ -1830,7 +1856,17 @@ fn apply_transform(
                 Some(object_names(document, &executed)),
             )),
         ))
-    })
+    })?;
+    if result.ok {
+        // The commit is applied; the session boundary is what `transform.committed`
+        // reports, so a workbench can log it, chain a repeat, or tint its handles back.
+        backend.announce_event(&DocumentEvent::transform(
+            &[object.to_string()],
+            &elements,
+            true,
+        ));
+    }
+    Ok(result)
 }
 
 /// The property editor's rows for one document object.
@@ -3178,11 +3214,39 @@ mod tests {
         assert!(moved.ok, "{}", moved.error);
 
         let events = take_events(&log);
-        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events.len(), 3, "{events:?}");
         assert_eq!(events[0].id, DocumentEvent::EDITED);
         assert_eq!(events[0].payload["transaction"], "Move");
         assert_eq!(events[0].payload["objects"], serde_json::json!(["Box"]));
         assert_eq!(events[1].id, DocumentEvent::RECOMPUTED);
+        // The session boundary comes last, with the delta that was applied.
+        assert_eq!(events[2].id, DocumentEvent::TRANSFORM_COMMITTED);
+        assert_eq!(events[2].payload["objects"], serde_json::json!(["Box"]));
+        assert_eq!(
+            events[2].payload["values"],
+            serde_json::json!([1.0, 0.0, 0.0])
+        );
+    }
+
+    #[test]
+    fn a_selection_change_is_announced_as_a_mod_event() {
+        let (mut backend, log) = backend_with_script();
+
+        backend
+            .set_selection(&[SelectionItem::with_elements(
+                "Box",
+                vec!["Face6".to_string()],
+            )])
+            .unwrap();
+
+        let events = take_events(&log);
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert_eq!(events[0].id, DocumentEvent::SELECTION_CHANGED);
+        assert_eq!(events[0].payload["selection"][0]["object"], "Box");
+        assert_eq!(
+            events[0].payload["selection"][0]["elements"],
+            serde_json::json!(["Face6"])
+        );
     }
 
     #[test]

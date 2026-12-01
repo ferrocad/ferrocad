@@ -361,6 +361,65 @@ def setActiveDocument(name):
     _FreeCAD.setActiveDocument(name)
 
 
+# ---------------------------------------------------------------------------
+# Host events (the mod-events contract)
+# ---------------------------------------------------------------------------
+
+#: The fixed event ids the host can emit. A mod cannot invent one; adding an id is a
+#: change to the host, not a name a workbench may pick.
+EVENTS = (
+    "document.edited",
+    "document.recomputed",
+    "selection.changed",
+    "transform.committed",
+)
+
+#: ``(ids, handler)`` in registration order.
+_event_handlers = []
+#: Handlers already reported for raising, so one bad mod is not logged every event.
+_event_reported = set()
+#: One ``(event_id, repr(error))`` per handler that raised, recorded once.
+_event_errors = []
+
+
+def events():
+    """The event ids :func:`subscribe` accepts, in the host's order."""
+    return list(EVENTS)
+
+
+def subscribe(ids, handler):
+    """Observe host events.
+
+    ``ids`` is one id or a sequence of them; ``handler`` is called with one dict per
+    event — ``{"id": ..., "payload": {...}}`` flattened into one mapping — **after**
+    the host state is consistent. It runs on the UI thread: observe and schedule, do
+    not block. A raising handler is reported once and stays subscribed, so a mod can
+    fix itself without losing the subscription.
+    """
+    wanted = (ids,) if isinstance(ids, str) else tuple(ids)
+    unknown = [value for value in wanted if value not in EVENTS]
+    if unknown:
+        raise ValueError(
+            "unknown event id(s): %s" % ", ".join(repr(value) for value in unknown)
+        )
+    _event_handlers.append((wanted, handler))
+
+
+def _dispatch_event(event):
+    """Run the subscribers for one host event (called by the shell bridge)."""
+    event_id = event.get("id")
+    for wanted, handler in list(_event_handlers):
+        if event_id not in wanted:
+            continue
+        message = {"id": event_id, **(event.get("payload") or {})}
+        try:
+            handler(message)
+        except Exception as error:  # a mod must not break the host
+            if id(handler) not in _event_reported:
+                _event_reported.add(id(handler))
+                _event_errors.append((event_id, repr(error)))
+
+
 __all__ = [
     "Grid",
     "Axis",
@@ -377,4 +436,6 @@ __all__ = [
     "delete_selection",
     "set_parameter_file",
     "parameter_file",
+    "events",
+    "subscribe",
 ]

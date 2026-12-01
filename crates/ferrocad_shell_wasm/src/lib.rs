@@ -29,6 +29,7 @@
 //! ferrocad_tool_key           {"name","key","ctrl"}    -> i32
 //! ferrocad_tool_command       {"name","verb"}          -> {cancelled, items, status}
 //! ferrocad_on_recompute       ["Object", …]            -> i32
+//! ferrocad_on_event           {"id", "payload"}        -> i32
 //! ```
 //!
 //! A missing export is "no provider" — the same quiet answer the JS page gives — so the
@@ -742,6 +743,21 @@ impl ScriptHost for WasmAddonHost {
         };
         let request = serde_json::json!({ "name": name, "verb": verb }).to_string();
         matches!(bundle.entry("ferrocad_tool_command", &request), Ok(Some(_)))
+    }
+
+    /// Deliver one host event to the bundle, when it exports `ferrocad_on_event`.
+    ///
+    /// The payload is the same `{"id", "payload"}` a Python façade receives, so the
+    /// fixed vocabulary (`selection.changed`, `document.edited`, …) has one shape across
+    /// the runtimes. A bundle that exports nothing observes nothing.
+    fn on_document_event(&self, event: &DocumentEvent) {
+        let Ok(mut bundle) = self.lock() else {
+            return;
+        };
+        let request = serde_json::json!({ "id": event.id, "payload": event.payload });
+        if let Err(error) = bundle.entry_flag("ferrocad_on_event", &request.to_string()) {
+            log::debug!("wasm addon: ferrocad_on_event: {error}");
+        }
     }
 
     /// A workbench's manipulable elements, in the wire form a Python mod declares.

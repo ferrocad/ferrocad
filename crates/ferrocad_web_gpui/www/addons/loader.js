@@ -161,6 +161,11 @@ export class WasmBundle {
     return this.entryFlag("ferrocad_on_recompute", namesJson);
   }
 
+  /** One host event (`{"id", "payload"}`), when the bundle exports `ferrocad_on_event`. */
+  onDocumentEvent(request) {
+    return this.entryFlag("ferrocad_on_event", request);
+  }
+
   /** Copy a string into the addon's memory. */
   #give(text) {
     const bytes = this.#encoder.encode(text);

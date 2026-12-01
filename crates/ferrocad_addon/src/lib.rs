@@ -22,9 +22,9 @@
 //! viewport tool or a feature rebuild exports the matching names the host calls through
 //! the same `(ptr, len)` convention: `ferrocad_manipulator_specs`,
 //! `ferrocad_apply_interaction`, `ferrocad_manipulator_probe`, `ferrocad_tool`,
-//! `ferrocad_tool_event`, `ferrocad_tool_key`, `ferrocad_tool_command` and
-//! `ferrocad_on_recompute`. A bundle that exports none is a command-only workbench, which
-//! is the default and costs nothing.
+//! `ferrocad_tool_event`, `ferrocad_tool_key`, `ferrocad_tool_command`,
+//! `ferrocad_on_recompute` and `ferrocad_on_event`. A bundle that exports none is a
+//! command-only workbench, which is the default and costs nothing.
 
 use std::alloc::{self, Layout};
 

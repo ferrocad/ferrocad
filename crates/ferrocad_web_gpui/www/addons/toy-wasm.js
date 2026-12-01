@@ -96,9 +96,18 @@ export async function install() {
       if (bundle) bundle.onRecompute(namesJson);
     },
     // One line per document event, so a headless capture can assert that the host
-    // announced an edit and its recompute.
+    // announced an edit and its recompute. The bundle hears the same event.
     onDocumentEvent: (id, payloadJson) => {
       console.log(`ferrocad toy (wasm): ${id} ${payloadJson}`);
+      if (bundle) {
+        try {
+          bundle.onDocumentEvent(
+            JSON.stringify({ id, payload: JSON.parse(payloadJson) }),
+          );
+        } catch (error) {
+          console.log(`ferrocad toy (wasm): event failed ${String(error)}`);
+        }
+      }
       if (page.onDocumentEvent) page.onDocumentEvent(id, payloadJson);
     },
   };

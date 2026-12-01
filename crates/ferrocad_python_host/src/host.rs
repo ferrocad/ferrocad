@@ -22,6 +22,7 @@ use ferrocad_shell_api::app::ScriptHost;
 use ferrocad_shell_api::catalog;
 use ferrocad_shell_api::commands::{CommandInfo, CommandOutcome};
 use ferrocad_shell_api::display::StageMesh;
+use ferrocad_shell_api::events::DocumentEvent;
 use ferrocad_shell_api::selection::SelectionItem;
 use ferrocad_shell_api::settings::SettingValue;
 use ferrocad_shell_api::types::{
@@ -479,6 +480,22 @@ impl<R: PythonRuntime> ScriptHost for PythonHost<R> {
         }
         if let Err(error) = self.set_view_state(state) {
             eprintln!("ferrocad: python view state mirror: {error}");
+        }
+    }
+
+    /// Deliver one host event to the mods subscribed through `FerroCAD.subscribe`.
+    ///
+    /// A notification, not a query: the host state is already consistent, so a façade
+    /// that cannot take it must not fail the edit that caused it. The registry (and its
+    /// "a raising handler is logged, the subscription stays" rule) is the façade's;
+    /// this half only hands the event over.
+    fn on_document_event(&self, event: &DocumentEvent) {
+        if !self.runtime.contract().events {
+            return;
+        }
+        let payload = serde_json::json!({ "id": event.id, "payload": event.payload }).to_string();
+        if let Err(error) = self.json::<serde_json::Value>("_dispatch_event", &[&payload]) {
+            eprintln!("ferrocad: python event dispatch: {error}");
         }
     }
 

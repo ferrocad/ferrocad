@@ -15,6 +15,7 @@ _A mod that imports this depends on FerroCAD; it is not upstream API._
 | --- | --- |
 | `delete_selection(items, remove_objects)` | Apply a delete through the first module that owns the selection. |
 | `display_mesh(obj)` | The display mesh for `obj`, from the first module that claims it. |
+| `events()` | The event ids :func:`subscribe` accepts, in the host's order. |
 | `interaction(obj, manipulator, action, element='', values=None, host=None)` | Apply a manipulator commit through the first module that supports it. |
 | `manipulator_probe(obj, element='', manipulator='')` | The first module's answer for ``(obj, element, manipulator)``, or ``None``. |
 | `manipulator_specs(obj, element='')` | The declarative handles every module declares for ``obj``, in order. |
@@ -25,6 +26,7 @@ _A mod that imports this depends on FerroCAD; it is not upstream API._
 | `register_manipulator_probe(provider)` | Let ``provider(obj, element, manipulator)`` answer for the kernel's side. |
 | `register_manipulator_provider(provider)` | Let ``provider(obj, element)`` declare handles for a selection. |
 | `set_parameter_file(path)` | Point ``FreeCAD.ParamGet`` at ``path`` (always enabled). |
+| `subscribe(ids, handler)` | Observe host events. |
 
 ## Object `Axis`
 

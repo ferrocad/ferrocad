@@ -152,16 +152,17 @@ parameter workbench needs: `addObject`, `getObject`, `Objects`, `removeObject`,
 `getStatusString`, typed property reads and writes.
 
 `python/_part_shared.py` defines `Shape`, `Surface`, `Curve` and the module functions
-(`makeBox`, `makeCylinder`, …) once, over `Part.call`. It is proved on both engines today
-the same way: each contract harness installs it as `Part._shared` — CPython imports the
-source from disk, RustPython gets the same source embedded — and
-`contracts/python-api/part_class.py` prints one expected answer for both.
+(`makeBox`, `makeCylinder`, …) once, over `Part.call`. Both engines run it in the
+guard — CPython imports the source from disk, RustPython gets the same source
+embedded — and `contracts/python-api/part_class.py` prints one expected answer for
+both. The browser installs it as `Part._shared` at boot (from `python/` when the host
+has a tree, from the embedded copy otherwise), so a script reaches the shared class
+there today.
 
 `Document`, `DocumentObject` and `Part` are shared Python source over the doorways; each
 engine installs the same classes, and its bridge keeps only the typed hooks a class
-cannot express. `Part` is not installed by either engine's product build yet; the
-harnesses are what install it, and adopting it is the step that lets the native
-`Part.Shape` classes go.
+cannot express. The desktop does not install `Part._shared` yet; adopting it is the step
+that lets the native `Part.Shape` classes go.
 
 ## 7. The guard
 
@@ -175,7 +176,9 @@ The guard proves both engines agree on the same script:
   `ferrocad_shell_pywasm/tests/part_api_contract.rs`.
 - `contracts/python-api/part_class.py` is the shared `Part` class, run by
   `ferrocad_part_py/tests/part_class_contract.rs` and
-  `ferrocad_shell_pywasm/tests/part_class_contract.rs`.
+  `ferrocad_shell_pywasm/tests/part_class_contract.rs`; the latter's runtime test,
+  `part_shared_install.rs`, also asserts that a booted runtime hands the class out as
+  `Part._shared`.
 - `object_api.py` also asserts that `ferrocad.call` and `ferrocad.dispatch` answer the
   same request identically.
 

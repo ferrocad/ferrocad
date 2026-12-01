@@ -184,6 +184,14 @@ const SHELL: &str = ferrocad_python_payload::SHELL;
 /// (`_load_catalog(pathlib.Path(__file__).with_name("catalog.json"))`).
 const CATALOG: &str = ferrocad_python_payload::CATALOG;
 
+/// The **shared** `Part` classes over the geometry doorway (`python/_part_shared.py`).
+///
+/// Installed as `Part._shared` once the interpreter is up (see [`NAMESPACE`]), so a
+/// script reaches the one class set instead of the native `Part.Shape` this crate
+/// registers. The contract (`contracts/python-api/part_class.py`) is what keeps it
+/// honest on both engines.
+const PART_SHARED: &str = ferrocad_python_payload::PART_SHARED;
+
 /// The `FreeCAD` surface over the bridge, and the modules `wasm32-unknown-unknown`
 /// cannot import (see `bootstrap.py`).
 const BOOTSTRAP: &str = include_str!("bootstrap.py");
@@ -237,6 +245,7 @@ const FERROCAD_GIZMO: &str = ferrocad_python_payload::FERROCAD_GIZMO;
 /// the prompt would have no `FreeCAD`, `App` or `doc`. The values are the facade (and
 /// the live document proxy), not snapshots, so they keep working after an open.
 const NAMESPACE: &str = "\
+import sys
 import ferrocad_shell
 import FreeCAD as _fc
 import Part as _part
@@ -253,6 +262,19 @@ ferrocad_shell.add_namespace('doc', _fc.ActiveDocument)
 ferrocad_shell.add_namespace('Part', _part)
 ferrocad_shell.add_namespace('Mesh', _mesh)
 ferrocad_shell.add_namespace('MeshPart', _meshpart)
+# The one `Part` class set over the geometry doorway. A native host imports the same
+# file from `python/`; a host with no filesystem compiles the embedded copy, so
+# `Part._shared` exists either way and the class can never be the native one.
+try:
+    import _part_shared as _part_shared
+except ImportError:
+    import types as _types
+    _part_shared = _types.ModuleType('_part_shared')
+    _part_shared.__dict__['__file__'] = 'python/_part_shared.py'
+    exec(compile(PART_SHARED_SOURCE, 'python/_part_shared.py', 'exec'), _part_shared.__dict__)
+    sys.modules['_part_shared'] = _part_shared
+sys.modules['Part._shared'] = _part_shared
+_part._shared = _part_shared
 ";
 
 /// Registers `pivy` / `pivy.coin`, the modules a Coin workbench imports.
@@ -714,7 +736,7 @@ impl RustPythonRuntime {
                     ],
                 )?;
                 run_source(vm, "<pivy>", PIVY, &[])?;
-                run_source(vm, "<namespace>", NAMESPACE, &[])
+                run_source(vm, "<namespace>", NAMESPACE, &[("PART_SHARED_SOURCE", PART_SHARED)])
             })();
             boot
         })?;

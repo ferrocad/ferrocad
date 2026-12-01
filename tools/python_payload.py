@@ -30,6 +30,7 @@ FILES = (
     "ferrocad_shell/Sample.FCStd",
     "ferrocad_shell/__init__.py",
     "ferrocad_shell/catalog.json",
+    "_part_shared.py",
     "FreeCAD/__init__.py",
     "FreeCAD/Base.py",
     "FreeCAD/Units.py",

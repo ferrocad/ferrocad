@@ -20,6 +20,12 @@ pub const SHELL: &str = include_str!("../payload/ferrocad_shell/__init__.py");
 /// The generated built-in catalogue the module reads beside itself at import.
 pub const CATALOG: &str = include_str!("../payload/ferrocad_shell/catalog.json");
 
+/// The **shared** `Part` classes over the geometry doorway (`python/_part_shared.py`).
+///
+/// Installed as `Part._shared` by both interpreters, so a script reaches the one class
+/// set instead of the native `Part.Shape` the binding ships.
+pub const PART_SHARED: &str = include_str!("../payload/_part_shared.py");
+
 /// The **shared** `FreeCAD` package: documents, parameters, units and Base values.
 pub const FREECAD_INIT: &str = include_str!("../payload/FreeCAD/__init__.py");
 pub const FREECAD_BASE: &str = include_str!("../payload/FreeCAD/Base.py");

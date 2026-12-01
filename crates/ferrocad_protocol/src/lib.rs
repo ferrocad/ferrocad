@@ -10,5 +10,5 @@
 pub mod document_api;
 pub mod events;
 
-pub use document_api::{DocumentApi, PROTOCOL_VERSION};
+pub use document_api::{DocumentApi, PROTOCOL_VERSION, PendingRunner};
 pub use events::{DocumentEvent, DocumentEventSink};

@@ -17,6 +17,14 @@
 //! A bundle's `abi.rs` is then only the exported entry points, so the unsafe half exists
 //! once. `www/addons/loader.js` implements the other side, and `www/addons/loader.test.mjs`
 //! runs a bundle under Node.
+//!
+//! **The interactive entry points are optional.** A bundle that owns a manipulator, a
+//! viewport tool or a feature rebuild exports the matching names the host calls through
+//! the same `(ptr, len)` convention: `ferrocad_manipulator_specs`,
+//! `ferrocad_apply_interaction`, `ferrocad_manipulator_probe`, `ferrocad_tool`,
+//! `ferrocad_tool_event`, `ferrocad_tool_key`, `ferrocad_tool_command` and
+//! `ferrocad_on_recompute`. A bundle that exports none is a command-only workbench, which
+//! is the default and costs nothing.
 
 use std::alloc::{self, Layout};
 

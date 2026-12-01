@@ -1,6 +1,7 @@
-//! A page's interactive tool, over JSON.
+//! A scripted viewport tool over JSON, shared by every runtime that speaks it.
 //!
-//! `window.__ferrocadJs` may implement a viewport tool. Four optional hooks describe it:
+//! The JS page and a wasm addon describe an interactive tool the same way — four entry
+//! points, JSON in and out:
 //!
 //! ```text
 //! tool(name)                    -> {"picksWorkplane": bool, "status": {...}}
@@ -9,7 +10,7 @@
 //! toolCommand(name, verb)       -> {"cancelled": bool, "items": [...], "status": {...}}
 //! ```
 //!
-//! `request` is the pointer event as JSON:
+//! `request` is the pointer event:
 //!
 //! ```json
 //! {"event": {"kind": "down", "x": 640, "y": 360, "button": "left",
@@ -17,17 +18,17 @@
 //!  "snap": {"point": [1, 2, 0], "kind": "grid", "local": [1, 2], "major": false}}
 //! ```
 //!
-//! `snap` is `null` when the pointer resolved none. This module is the only place the
-//! wire is turned into the stage's types: the page never sees `ShapeItem` or
-//! `ToolStatus`, and the tool's transient visuals are built from a
-//! [`Tessellation`](ferrocad_stage::Tessellation).
+//! `snap` is `null` when the pointer resolved none. This module is the only place that
+//! wire is turned into the stage's types: a script never sees `ShapeItem` or
+//! `ToolStatus`, and a transient visual is built from a
+//! [`Tessellation`](ferrocad_stage::Tessellation). A host supplies a [`ToolChannel`] —
+//! the page for JS, the bundle for wasm — and [`JsonTool`] is the `Tool` the shell holds.
 //!
-//! **The page commits its own work.** A drawing tool calls the same doorway a command
-//! does (the facade's `ferrocad.doc.create`, `Part` verbs) from `toolCommand("finish")`,
-//! so [`Tool::finish`] returns nothing and the shell's scripted-tool path refreshes the
-//! model after the command — exactly the shape a Python tool has.
-
-use std::sync::Arc;
+//! **The script commits its own work.** A drawing tool calls the same doorway a command
+//! does (the facade's `ferrocad.doc.create`, `Part` verbs, or `ferrocad.call` from a
+//! bundle) from `toolCommand("finish")` — or from the event that completes it — so
+//! [`Tool::finish`] returns nothing and the shell's scripted-tool path refreshes the
+//! model afterwards, exactly as it does for a Python tool.
 
 use ferrocad_stage::{
     DrawMode, MouseButton, PointerEvent, PointerKind, ShapeItem, Snap, SnapKind, Tessellation,
@@ -35,16 +36,28 @@ use ferrocad_stage::{
 };
 use serde::Deserialize;
 
-use crate::Page;
+/// What a host must answer for one scripted tool.
+///
+/// The channel captures the tool's name, so the generic wire below never has to know
+/// whether the script addresses tools by name (JS: `toolEvent(name, …)`) or by module
+/// (a wasm bundle: one tool per module).
+pub trait ToolChannel {
+    /// One pointer event: the request JSON in, the step JSON out.
+    fn event(&self, request: &str) -> Result<String, String>;
+    /// An editing key: whether the script consumed it.
+    fn key(&self, key: &str, ctrl: bool) -> Result<bool, String>;
+    /// A session verb (`cancel`/`finish`): the script's answer JSON.
+    fn command(&self, verb: &str) -> Result<String, String>;
+}
 
-/// The first pick id a transient item gets when the page does not name one.
+/// The first pick id a transient item gets when the script does not name one.
 ///
 /// Above the declarative handles' id and clear of document entities, and never
 /// selectable, so a preview can neither be picked nor mistaken for a body.
 const TRANSIENT_ENTITY: u32 = 4_000_100;
 
-/// One pointer event as the page receives it.
-pub(crate) fn event_payload(event: &PointerEvent, snap: Option<Snap>) -> String {
+/// One pointer event as the script receives it.
+pub fn event_payload(event: &PointerEvent, snap: Option<Snap>) -> String {
     let kind = match event.kind {
         PointerKind::Move => "move",
         PointerKind::Down => "down",
@@ -101,7 +114,7 @@ fn draw_mode(name: &str) -> Result<DrawMode, String> {
     }
 }
 
-/// What the page answered when the tool was resolved.
+/// What the script answered when the tool was resolved.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Declaration {
@@ -221,14 +234,14 @@ impl FieldSpec {
     }
 }
 
-/// A tool that lives in the page.
+/// A tool whose behaviour lives in a script, over JSON.
 ///
 /// The stage calls [`Tool`] methods on the UI thread; each one is a synchronous call
-/// into the page (a wasm call in the browser, a job on QuickJS's channel). Only events
-/// cross that boundary: `items` and `status` are cached from the last answer, so the
-/// viewport's per-frame read is a slice.
-pub(crate) struct JsTool {
-    page: Arc<dyn Page>,
+/// into the script (a wasm call in the browser, a job on QuickJS's channel, a wasmi
+/// entry call for a bundle). Only events cross that boundary: `items` and `status` are
+/// cached from the last answer, so the viewport's per-frame read is a slice.
+pub struct JsonTool<C: ToolChannel> {
+    channel: C,
     name: String,
     picks_workplane: bool,
     items: Vec<ShapeItem>,
@@ -236,13 +249,9 @@ pub(crate) struct JsTool {
     completed: bool,
 }
 
-impl JsTool {
-    /// The tool a page declared for `name`, or the reason it cannot be built.
-    pub(crate) fn new(
-        page: Arc<dyn Page>,
-        name: &str,
-        declaration: &str,
-    ) -> Result<Self, String> {
+impl<C: ToolChannel> JsonTool<C> {
+    /// The tool a script declared for `name`, or the reason it cannot be built.
+    pub fn new(channel: C, name: &str, declaration: &str) -> Result<Self, String> {
         let declaration: Declaration = if declaration.trim().is_empty() {
             Declaration::default()
         } else {
@@ -254,7 +263,7 @@ impl JsTool {
             .unwrap_or_default()
             .into_status(name, None);
         Ok(Self {
-            page,
+            channel,
             name: name.to_string(),
             picks_workplane: declaration.picks_workplane,
             items: Vec::new(),
@@ -263,7 +272,7 @@ impl JsTool {
         })
     }
 
-    /// Take one answer from the page: the transient visuals, the strip and the
+    /// Take one answer from the script: the transient visuals, the strip and the
     /// completion flag.
     fn accept(&mut self, answer: &str) -> Result<(), String> {
         let StepSpec {
@@ -285,16 +294,16 @@ impl JsTool {
     }
 }
 
-impl Tool for JsTool {
+impl<C: ToolChannel> Tool for JsonTool<C> {
     fn on_event(&mut self, event: &PointerEvent, snap: Option<Snap>) {
         let payload = event_payload(event, snap);
-        match self.page.tool_event(&self.name, &payload) {
+        match self.channel.event(&payload) {
             Ok(answer) => {
                 if let Err(error) = self.accept(&answer) {
-                    log::error!("ferrocad js: {error}");
+                    log::error!("ferrocad script tool: {error}");
                 }
             }
-            Err(error) => log::debug!("ferrocad js: toolEvent: {error}"),
+            Err(error) => log::debug!("ferrocad script tool: toolEvent: {error}"),
         }
     }
 
@@ -314,30 +323,30 @@ impl Tool for JsTool {
         self.picks_workplane
     }
 
-    /// An editing key the host did not consume. The page answers whether it took it.
+    /// An editing key the host did not consume. The script answers whether it took it.
     fn on_key(&mut self, key: &str, ctrl: bool) -> bool {
-        match self.page.tool_key(&self.name, key, ctrl) {
+        match self.channel.key(key, ctrl) {
             Ok(consumed) => consumed,
             Err(error) => {
-                log::debug!("ferrocad js: toolKey: {error}");
+                log::debug!("ferrocad script tool: toolKey: {error}");
                 false
             }
         }
     }
 
-    /// Cancel the session. The page clears its visuals and answers `cancelled`; the
-    /// shell also sends the `cancel` verb, so the page's handler must be idempotent —
+    /// Cancel the session. The script clears its visuals and answers `cancelled`; the
+    /// shell also sends the `cancel` verb, so the script's handler must be idempotent —
     /// the same rule the Python bridge states.
     fn cancel(&mut self) -> bool {
-        match self.page.tool_command(&self.name, "cancel") {
+        match self.channel.command("cancel") {
             Ok(answer) => {
                 if let Err(error) = self.accept(&answer) {
-                    log::debug!("ferrocad js: {error}");
+                    log::debug!("ferrocad script tool: {error}");
                 }
                 command_flag(&answer, "cancelled")
             }
             Err(error) => {
-                log::debug!("ferrocad js: toolCommand cancel: {error}");
+                log::debug!("ferrocad script tool: toolCommand cancel: {error}");
                 false
             }
         }

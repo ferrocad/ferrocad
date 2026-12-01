@@ -23,6 +23,8 @@ ferrocad_inventor.workspace = true
 ferrocad_geom.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# `tool::JsonTool` reports a script's malformed answer the way the hosts log it.
+log = "0.4"
 
 [dev-dependencies]
 # `prefs::tests` round-trips the file store in a temporary directory.

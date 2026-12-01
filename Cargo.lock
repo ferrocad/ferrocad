@@ -2818,6 +2818,7 @@ dependencies = [
  "ferrocad_protocol",
  "ferrocad_stage",
  "ferrocad_types",
+ "log",
  "serde",
  "serde_json",
  "tempfile",

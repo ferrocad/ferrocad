@@ -63,8 +63,6 @@ use serde::Deserialize;
 
 pub mod overlay;
 
-mod tool;
-
 pub use overlay::Spec;
 
 /// The generated language facade: `ferrocad.doc`, `ferrocad.Part` and
@@ -407,6 +405,30 @@ impl Drop for JsScriptHost {
     }
 }
 
+/// One page's tool, as the shared JSON wire sees it.
+///
+/// The page addresses its tools by name (`toolEvent(name, …)`), so the channel carries
+/// it; [`ferrocad_shell_api::tool::JsonTool`] stays name-agnostic so the wasm half can
+/// reuse it.
+struct PageToolChannel {
+    page: Arc<dyn Page>,
+    name: String,
+}
+
+impl ferrocad_shell_api::tool::ToolChannel for PageToolChannel {
+    fn event(&self, request: &str) -> Result<String, String> {
+        self.page.tool_event(&self.name, request)
+    }
+
+    fn key(&self, key: &str, ctrl: bool) -> Result<bool, String> {
+        self.page.tool_key(&self.name, key, ctrl)
+    }
+
+    fn command(&self, verb: &str) -> Result<String, String> {
+        self.page.tool_command(&self.name, verb)
+    }
+}
+
 /// The script half of the JS backend.
 ///
 /// It owns the page and the two things read once per session: the page's command
@@ -592,8 +614,11 @@ impl ScriptHost for JsScriptHost {
 
     fn tool(&self, name: &str) -> Result<Box<dyn ferrocad_stage::Tool>, String> {
         let declaration = self.page.tool(name)?;
-        Ok(Box::new(tool::JsTool::new(
-            Arc::clone(&self.page),
+        Ok(Box::new(ferrocad_shell_api::tool::JsonTool::new(
+            PageToolChannel {
+                page: Arc::clone(&self.page),
+                name: name.to_string(),
+            },
             name,
             &declaration,
         )?))

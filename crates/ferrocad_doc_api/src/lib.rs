@@ -106,9 +106,11 @@ const RECOMPUTE_ROUNDS: usize = 64;
 
 /// Runs the script callbacks one recompute pass requested, outside the document lock.
 ///
-/// The host installs one (the JS page's `onRecompute`); it may write straight back
-/// through this doorway, which is exactly why it is called with no lock held.
-pub type PendingRunner = std::sync::Arc<dyn Fn(&[String]) + Send + Sync>;
+/// The host installs one (the JS page's `onRecompute`, a bundle's
+/// `ferrocad_on_recompute`); it may write straight back through this doorway, which is
+/// exactly why it is called with no lock held. Re-exported from the protocol, so a host
+/// that holds only the trait can name it too.
+pub use ferrocad_protocol::PendingRunner;
 
 /// Register the script-feature object types a JS workbench can create.
 ///
@@ -151,7 +153,11 @@ pub struct DocApi {
     /// Where committed edits are announced, when the host installed a sink.
     events: Option<std::sync::Arc<dyn DocumentEventSink>>,
     /// The script's recompute callbacks, when the host installed a runner.
-    pending: Option<PendingRunner>,
+    ///
+    /// A mutex, not an `Option` field: a host may build the doorway before the script
+    /// half that owns the callbacks exists (a wasm bundle is loaded *with* the document),
+    /// and [`DocumentApi::set_pending_runner`] fills it in afterwards.
+    pending: std::sync::Mutex<Option<PendingRunner>>,
 }
 
 impl DocApi {
@@ -159,7 +165,7 @@ impl DocApi {
     pub fn new() -> Self {
         Self {
             events: None,
-            pending: None,
+            pending: std::sync::Mutex::new(None),
         }
     }
 
@@ -181,7 +187,14 @@ impl DocApi {
     pub fn handle(&self, request: Value) -> Value {
         let document = request_document(&request);
         let mut response = self.dispatch_and_announce(&request, document.as_deref());
-        let Some(runner) = self.pending.as_ref() else {
+        // Cloned out of the slot: the loop below may re-enter this doorway (the runner
+        // writes), so the lock cannot be held across it.
+        let runner = self
+            .pending
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        let Some(runner) = runner else {
             return response;
         };
         if !is_recompute_request(&request) || in_scripted_recompute() {
@@ -238,7 +251,7 @@ impl DocApi {
     pub fn with_events(events: std::sync::Arc<dyn DocumentEventSink>) -> Self {
         Self {
             events: Some(events),
-            pending: None,
+            pending: std::sync::Mutex::new(None),
         }
     }
 
@@ -246,9 +259,10 @@ impl DocApi {
     ///
     /// `runner` receives the objects a pass asked for and runs their callbacks; the
     /// doorway recomputes again, bounded at [`RECOMPUTE_ROUNDS`]. This is the loop the
-    /// Python halves run inside their own `recompute()` — a JS page has no core access,
-    /// so the doorway drives it here. The registration of the script-feature types is
-    /// part of the same deal: without it a feature's `execute` never records a request.
+    /// Python halves run inside their own `recompute()` — a JS page or a wasm bundle has
+    /// no core access, so the doorway drives it here. The registration of the
+    /// script-feature types is part of the same deal: without it a feature's `execute`
+    /// never records a request.
     pub fn with_script_recompute(
         events: Option<std::sync::Arc<dyn DocumentEventSink>>,
         runner: PendingRunner,
@@ -256,7 +270,7 @@ impl DocApi {
         register_script_features();
         Self {
             events,
-            pending: Some(runner),
+            pending: std::sync::Mutex::new(Some(runner)),
         }
     }
 }
@@ -271,6 +285,20 @@ impl DocumentApi for DocApi {
     /// The value form: no text is built or parsed on the caller's side.
     fn dispatch(&self, request: Value) -> Value {
         self.handle(request)
+    }
+
+    /// Fill the runner after construction: a host that loads its script half with the
+    /// document (a wasm bundle) cannot pass one to the constructor.
+    fn set_pending_runner(&self, runner: PendingRunner) {
+        if let Ok(mut slot) = self.pending.lock() {
+            *slot = Some(runner);
+        }
+    }
+
+    /// The doorway owns the object registry in this process, so it is the half that can
+    /// register the script-feature types.
+    fn register_script_features(&self) {
+        register_script_features();
     }
 
     fn call(&self, request: &str) -> String {

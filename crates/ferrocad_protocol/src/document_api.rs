@@ -25,6 +25,13 @@
 /// an envelope without knowing the implementation.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// Runs the script callbacks one recompute pass requested, outside the document lock.
+///
+/// A host installs one (a page's `onRecompute`, a bundle's `ferrocad_on_recompute`); it
+/// may write straight back through the same [`DocumentApi`], which is why it is called
+/// with no lock held.
+pub type PendingRunner = std::sync::Arc<dyn Fn(&[String]) + Send + Sync>;
+
 /// A script runtime's document API into the document.
 pub trait DocumentApi: Send + Sync {
     /// Run one request and return its JSON response.
@@ -52,6 +59,20 @@ pub trait DocumentApi: Send + Sync {
             }),
         }
     }
+
+    /// Install the runner a **scripted** recompute uses.
+    ///
+    /// A host whose script owns object rebuilds installs one before the script runs; the
+    /// doorway then drains the pending queue between passes and hands the object names to
+    /// the runner. An implementation that keeps no queue (a fixed payload, a test fake)
+    /// leaves the default and nothing changes.
+    fn set_pending_runner(&self, _runner: PendingRunner) {}
+
+    /// Register the object types a script may construct for its own rebuilds.
+    ///
+    /// Called by a host before its script runs (a bundle that creates a
+    /// `Part::FeaturePython`). An implementation without an object registry ignores it.
+    fn register_script_features(&self) {}
 }
 
 /// The verbs that **change** the document.

@@ -18,10 +18,18 @@ pub(in crate::shell) const PYTHON_TOOL_PREFIX: &str = "python:";
 /// uses; the script half decides whether its page has that tool.
 pub(in crate::shell) const JS_TOOL_PREFIX: &str = "js:";
 
-/// The scripted tool's name, when `id` names one (`python:<name>` or `js:<name>`).
+/// The prefix a wasm bundle's tool id carries (`wasm:grip`).
+///
+/// Same bridge, same contract: the chain asks each bundle, and a bundle that answers an
+/// empty declaration for the name has not claimed it.
+pub(in crate::shell) const WASM_TOOL_PREFIX: &str = "wasm:";
+
+/// The scripted tool's name, when `id` names one (`python:<name>`, `js:<name>` or
+/// `wasm:<name>`).
 pub(in crate::shell) fn script_tool_name(id: &str) -> Option<&str> {
     id.strip_prefix(PYTHON_TOOL_PREFIX)
         .or_else(|| id.strip_prefix(JS_TOOL_PREFIX))
+        .or_else(|| id.strip_prefix(WASM_TOOL_PREFIX))
 }
 
 /// The edition's `App_SaveDatumPlane` command id.
@@ -889,6 +897,7 @@ mod scripted_tool_ids {
     fn a_scripted_tool_id_names_the_half_that_owns_it() {
         assert_eq!(script_tool_name("python:draft"), Some("draft"));
         assert_eq!(script_tool_name("js:polyline"), Some("polyline"));
+        assert_eq!(script_tool_name("wasm:grip"), Some("grip"));
         // An id the edition's own registry owns is not a scripted tool.
         assert_eq!(script_tool_name("box"), None);
         assert_eq!(script_tool_name(""), None);

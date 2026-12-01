@@ -254,7 +254,11 @@ what the checks cover.
   without `onRecompute` leaves its features parked, which is the plain doorway's answer.
 - **Wasm addons** (`ferrocad_shell_wasm`) reach a `DocumentApi` through the imported
   `ferrocad.call`; a read-only bundle is the same object with `is_write` refused before
-  the request reaches the document.
+  the request reaches the document. A bundle may also own the interactive surface through
+  optional exports — manipulator declaration and commit, a viewport tool, and
+  `ferrocad_on_recompute` — which the host drives through the same
+  `ferrocad_shell_api::tool` wire and the same scripted-recompute loop the JS page uses.
+  A missing export is "no provider", and a `wasm:<name>` id starts a bundle's tool.
 
 ## 7. Boundaries
 

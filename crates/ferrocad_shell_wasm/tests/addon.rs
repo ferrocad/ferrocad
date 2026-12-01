@@ -587,3 +587,170 @@ fn a_bundle_or_its_package_is_the_selection() {
     // The file form is the same selection, which is why both spellings work.
     assert_eq!(packs(&by_package[0..1]), by_package);
 }
+
+/// A bundle that owns a manipulator, a viewport tool and a feature rebuild.
+///
+/// Every answer is static JSON in the bundle's memory, so the test reads the host's
+/// side of the wire rather than a script's bookkeeping. `ferrocad_on_recompute` calls the
+/// document API, which is how the test sees the runner reach the module.
+fn interactive() -> String {
+    const SPECS: &str = r#"{"specs":[{"id":"toy.grip","action":"set","target":7}]}"#;
+    const APPLIED: &str = r#"{"ok":true,"error":""}"#;
+    const PROBE: &str = r#"{"min":1.0,"max":100.0,"note":"declared","values":[]}"#;
+    const TOOL: &str = r#"{"picksWorkplane":true,"status":{"label":"Grip"}}"#;
+    const STEP: &str = r#"{"items":[{"positions":[[0,0,0],[1,0,0]],"edges":[0,1],"mode":"wireframe"}],"status":{"label":"Grip","points":1},"completed":false}"#;
+    const CANCELLED: &str = r#"{"cancelled":true,"items":[]}"#;
+    const PING: &str = r#"{"op":"recomputed"}"#;
+    format!(
+        r#"
+(module
+  (import "ferrocad" "call" (func $call (param i32 i32) (result i64)))
+  (memory (export "memory") 1)
+  (data (i32.const 1024) "[]")
+  (data (i32.const 1100) "{specs}")
+  (data (i32.const 1300) "{applied}")
+  (data (i32.const 1500) "{probe}")
+  (data (i32.const 1700) "{tool}")
+  (data (i32.const 1900) "{step}")
+  (data (i32.const 2100) "{cancelled}")
+  (data (i32.const 2300) "{ping}")
+  (global $bump (mut i32) (i32.const 4096))
+
+  (func (export "ferrocad_alloc") (param $len i32) (result i32)
+    (local $ptr i32)
+    (local.set $ptr (global.get $bump))
+    (global.set $bump (i32.add (local.get $ptr) (i32.add (local.get $len) (i32.const 8))))
+    (local.get $ptr))
+
+  (func (export "ferrocad_dealloc") (param i32) (param i32))
+
+  (func $pack (param $ptr i32) (param $len i32) (result i64)
+    (i64.or
+      (i64.shl (i64.extend_i32_u (local.get $len)) (i64.const 32))
+      (i64.extend_i32_u (local.get $ptr))))
+
+  (func (export "ferrocad_commands") (result i64)
+    (call $pack (i32.const 1024) (i32.const 2)))
+
+  (func (export "ferrocad_run") (param i32 i32) (result i32) (i32.const 1))
+
+  (func (export "ferrocad_stage_meshes") (param i32 i32) (result i64) (i64.const 0))
+
+  (func (export "ferrocad_manipulator_specs") (param i32 i32) (result i64)
+    (call $pack (i32.const 1100) (i32.const {specs_len})))
+
+  (func (export "ferrocad_apply_interaction") (param i32 i32) (result i64)
+    (call $pack (i32.const 1300) (i32.const {applied_len})))
+
+  (func (export "ferrocad_manipulator_probe") (param i32 i32) (result i64)
+    (call $pack (i32.const 1500) (i32.const {probe_len})))
+
+  (func (export "ferrocad_tool") (param i32 i32) (result i64)
+    (call $pack (i32.const 1700) (i32.const {tool_len})))
+
+  (func (export "ferrocad_tool_event") (param i32 i32) (result i64)
+    (call $pack (i32.const 1900) (i32.const {step_len})))
+
+  (func (export "ferrocad_tool_key") (param i32 i32) (result i32) (i32.const 1))
+
+  (func (export "ferrocad_tool_command") (param i32 i32) (result i64)
+    (call $pack (i32.const 2100) (i32.const {cancelled_len})))
+
+  (func (export "ferrocad_on_recompute") (param i32 i32) (result i32)
+    (drop (call $call (i32.const 2300) (i32.const {ping_len})))
+    (i32.const 0))
+)
+"#,
+        specs = SPECS.replace('"', "\\\""),
+        specs_len = SPECS.len(),
+        applied = APPLIED.replace('"', "\\\""),
+        applied_len = APPLIED.len(),
+        probe = PROBE.replace('"', "\\\""),
+        probe_len = PROBE.len(),
+        tool = TOOL.replace('"', "\\\""),
+        tool_len = TOOL.len(),
+        step = STEP.replace('"', "\\\""),
+        step_len = STEP.len(),
+        cancelled = CANCELLED.replace('"', "\\\""),
+        cancelled_len = CANCELLED.len(),
+        ping = PING.replace('"', "\\\""),
+        ping_len = PING.len(),
+    )
+}
+
+fn interactive_bundle() -> (WasmAddonHost, Arc<FakeDocument>) {
+    let document = Arc::new(FakeDocument::default());
+    let erased: Arc<dyn DocumentApi> = Arc::clone(&document) as Arc<dyn DocumentApi>;
+    let host =
+        WasmAddonHost::new(interactive().as_bytes(), erased).expect("the bundle instantiates");
+    (host, document)
+}
+
+#[test]
+fn a_bundle_owns_a_manipulator() {
+    let (host, _) = interactive_bundle();
+
+    let specs = host
+        .manipulator_specs("Box", Some("Face3"))
+        .expect("the bundle answers");
+    assert_eq!(specs.len(), 1);
+    assert_eq!(specs[0]["id"], "toy.grip");
+
+    let mut commit = ferrocad_stage::InteractionCommit::new("toy.grip", 7, "set");
+    commit.element = Some("Face3".to_string());
+    commit.values = vec![12.5];
+    let applied = host
+        .apply_interaction(&commit, "Box")
+        .expect("the bundle owns the commit");
+    assert!(applied.ok, "{}", applied.error);
+
+    let probe = host
+        .manipulator_probe("Box", None, "toy.grip")
+        .expect("the bundle answers")
+        .expect("a probe")
+        .expect("a bound");
+    assert_eq!(probe.min, Some(1.0));
+    assert_eq!(probe.max, Some(100.0));
+}
+
+#[test]
+fn a_bundle_owns_a_viewport_tool() {
+    use ferrocad_stage::{PointerEvent, PointerKind};
+
+    let (host, _) = interactive_bundle();
+    let mut tool = host.tool("grip").expect("the bundle declares the tool");
+    assert!(tool.picks_workplane());
+    assert_eq!(tool.status().label, "Grip");
+    assert!(tool.items().is_empty());
+
+    tool.on_event(
+        &PointerEvent {
+            kind: PointerKind::Down,
+            position: [10, 10],
+            button: None,
+            hit: None,
+            projection: None,
+        },
+        None,
+    );
+    assert_eq!(tool.items().len(), 1, "the bundle's preview reached the stage");
+    assert_eq!(tool.items()[0].draw_mode(), ferrocad_stage::DrawMode::Wireframe);
+    assert_eq!(tool.status().points, 1);
+
+    assert!(tool.on_key("z", false));
+    assert!(tool.cancel(), "the bundle's answer ends the session");
+    assert!(tool.items().is_empty(), "cancel cleared the preview");
+    assert!(host.tool_command("grip", "finish"));
+}
+
+#[test]
+fn a_bundle_reads_the_scripted_recompute_names() {
+    let (host, document) = interactive_bundle();
+    let runner = ferrocad_shell_wasm::recompute_runner(std::slice::from_ref(&host));
+    runner(&["Spring".to_string()]);
+    assert_eq!(
+        document.requests.lock().unwrap().as_slice(),
+        [r#"{"op":"recomputed"}"#],
+        "the runner reached the bundle's ferrocad_on_recompute"
+    );
+}

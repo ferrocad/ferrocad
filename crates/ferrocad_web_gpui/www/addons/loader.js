@@ -97,6 +97,70 @@ export class WasmBundle {
     }
   }
 
+  /**
+   * One **optional** JSON entry point, or `null` when the bundle exports none.
+   *
+   * The interactive hooks (`ferrocad_tool`, `ferrocad_manipulator_specs`, …) are
+   * optional by design: a bundle that only registers commands exports none of them, and
+   * the page reads `null` as "no provider", the same answer a missing
+   * `window.__ferrocadJs` hook gives.
+   */
+  entry(name, request) {
+    const fn = this.#instance.exports[name];
+    if (typeof fn !== "function") return null;
+    const { ptr, len } = this.#give(request);
+    try {
+      return this.#take(fn(ptr, len));
+    } finally {
+      this.#instance.exports.ferrocad_dealloc(ptr, len);
+    }
+  }
+
+  /** The same for an entry that answers `0`/`1` (`ferrocad_tool_key`, `ferrocad_on_recompute`). */
+  entryFlag(name, request) {
+    const fn = this.#instance.exports[name];
+    if (typeof fn !== "function") return null;
+    const { ptr, len } = this.#give(request);
+    try {
+      return fn(ptr, len) !== 0;
+    } finally {
+      this.#instance.exports.ferrocad_dealloc(ptr, len);
+    }
+  }
+
+  /** The bundle's tool declaration for `name` (`""` when it is not the bundle's). */
+  tool(name) {
+    return this.entry("ferrocad_tool", name);
+  }
+
+  toolEvent(request) {
+    return this.entry("ferrocad_tool_event", request);
+  }
+
+  toolKey(request) {
+    return this.entryFlag("ferrocad_tool_key", request);
+  }
+
+  toolCommand(request) {
+    return this.entry("ferrocad_tool_command", request);
+  }
+
+  manipulatorSpecs(request) {
+    return this.entry("ferrocad_manipulator_specs", request);
+  }
+
+  applyInteraction(request) {
+    return this.entry("ferrocad_apply_interaction", request);
+  }
+
+  manipulatorProbe(request) {
+    return this.entry("ferrocad_manipulator_probe", request);
+  }
+
+  onRecompute(namesJson) {
+    return this.entryFlag("ferrocad_on_recompute", namesJson);
+  }
+
   /** Copy a string into the addon's memory. */
   #give(text) {
     const bytes = this.#encoder.encode(text);

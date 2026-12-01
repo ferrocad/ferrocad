@@ -25,6 +25,7 @@ pub mod display;
 pub mod prefs;
 pub mod runtime;
 pub mod selection;
+pub mod tool;
 pub mod settings;
 pub mod types;
 pub mod view;

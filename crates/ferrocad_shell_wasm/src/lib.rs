@@ -17,6 +17,27 @@
 //!         ferrocad_stage_meshes(ptr, len) -> i64
 //! ```
 //!
+//! A bundle may also own the same interactive surface the JS page has, through optional
+//! `(ptr, len)` entry points (all JSON in and out):
+//!
+//! ```text
+//! ferrocad_manipulator_specs  {"object","element"} -> {"specs":[…]}
+//! ferrocad_apply_interaction  the commit               -> {ok, error}
+//! ferrocad_manipulator_probe  {"object","element","manipulator"} -> probe|null
+//! ferrocad_tool               name                     -> declaration | "" (not mine)
+//! ferrocad_tool_event         the pointer event        -> {items, status, completed}
+//! ferrocad_tool_key           {"name","key","ctrl"}    -> i32
+//! ferrocad_tool_command       {"name","verb"}          -> {cancelled, items, status}
+//! ferrocad_on_recompute       ["Object", …]            -> i32
+//! ```
+//!
+//! A missing export is "no provider" — the same quiet answer the JS page gives — so the
+//! host hands the commit back to the document half. The shell reaches a bundle's tool
+//! through a `wasm:<name>` id; `ferrocad_tool` answers an **empty** declaration for a name
+//! it does not own, because the chain asks every bundle. `ferrocad_on_recompute` runs
+//! inside the doorway's scripted-recompute loop, bounded at 64 passes like every other
+//! runtime.
+//!
 //! Only text crosses, in either direction, and every buffer is `(ptr, len)` in the
 //! bundle's own memory, packed as `len << 32 | ptr` on the way out.
 //!
@@ -39,7 +60,7 @@ use ferrocad_shell_api::app::{NoopListener, ScriptHost};
 use ferrocad_shell_api::commands::{CommandInfo, CommandOutcome};
 use ferrocad_shell_api::display::StageMesh;
 use ferrocad_shell_api::events::DocumentEvent;
-use ferrocad_shell_api::types::{EvalResult, WorkbenchReport};
+use ferrocad_shell_api::types::{ApplyResult, EvalResult, ManipulatorProbe, WorkbenchReport};
 use serde::Deserialize;
 use wasmi::{Caller, Config, Engine, Linker, Memory, Module, Store, TypedFunc};
 
@@ -224,7 +245,10 @@ pub fn discover() -> Vec<PathBuf> {
 /// One instantiated bundle.
 pub struct WasmAddonHost {
     /// The interpreter is single-threaded state: one call at a time.
-    bundle: Mutex<Bundle>,
+    ///
+    /// Shared, not owned: a scripted tool and the recompute runner outlive the
+    /// `ScriptHost` borrow, so they hold a handle to the same bundle.
+    bundle: Arc<Mutex<Bundle>>,
     /// What the bundle was granted, for the greeting and for a host that logs it.
     capability: Capability,
 }
@@ -250,6 +274,9 @@ struct Handles {
 struct Bundle {
     store: Store<HostState>,
     handles: Handles,
+    /// Kept so an optional export (a tool, a manipulator declaration) can be looked up
+    /// after construction; [`Handles`] holds only the required ones.
+    instance: wasmi::Instance,
     /// What [`Bundle::arm`] restores before each entry call.
     fuel: u64,
 }
@@ -349,13 +376,21 @@ impl WasmAddonHost {
         store.data_mut().handles = Some(handles);
 
         Ok(Self {
-            bundle: Mutex::new(Bundle {
+            bundle: Arc::new(Mutex::new(Bundle {
                 store,
                 handles,
+                instance,
                 fuel,
-            }),
+            })),
             capability,
         })
+    }
+
+    /// One call at a time, or the reason the bundle cannot be reached.
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Bundle>, String> {
+        self.bundle
+            .lock()
+            .map_err(|_| "wasm addon: the bundle is poisoned".to_string())
     }
 
     /// Open a bundle from disk, with the capability its manifest grants.
@@ -509,6 +544,58 @@ impl Bundle {
         }
         Ok(text)
     }
+
+    /// One **optional** JSON entry point: `None` when the bundle does not export it.
+    ///
+    /// The interactive hooks (a tool, a manipulator declaration) are optional by design:
+    /// a bundle that only registers commands exports none of them, and the host reads
+    /// that as "no provider" rather than an error — the same answer the JS page gives.
+    fn entry(&mut self, name: &str, request: &str) -> Result<Option<String>, String> {
+        let Some(entry) = self.export_i64(name)? else {
+            return Ok(None);
+        };
+        self.arm()?;
+        let (ptr, len) = self.give(request.as_bytes())?;
+        let packed = entry.call(&mut self.store, (ptr, len as i32));
+        let freed = self.handles.dealloc.call(&mut self.store, (ptr, len as i32));
+        if let Err(error) = freed {
+            log::warn!("wasm addon: ferrocad_dealloc: {error}");
+        }
+        self.take(packed.map_err(|error| format!("{name}: {error}"))?)
+            .map(Some)
+    }
+
+    /// The same for an entry that answers `0`/`1`.
+    fn entry_flag(&mut self, name: &str, request: &str) -> Result<Option<bool>, String> {
+        if self.instance.get_export(&self.store, name).is_none() {
+            return Ok(None);
+        }
+        let entry = self
+            .instance
+            .get_typed_func::<(i32, i32), i32>(&self.store, name)
+            .map_err(|error| format!("the bundle's {name} has the wrong signature: {error}"))?;
+        self.arm()?;
+        let (ptr, len) = self.give(request.as_bytes())?;
+        let answer = entry.call(&mut self.store, (ptr, len as i32));
+        let freed = self.handles.dealloc.call(&mut self.store, (ptr, len as i32));
+        if let Err(error) = freed {
+            log::warn!("wasm addon: ferrocad_dealloc: {error}");
+        }
+        answer
+            .map(|value| Some(value != 0))
+            .map_err(|error| format!("{name}: {error}"))
+    }
+
+    /// A `(ptr, len) -> i64` export, when the bundle has one.
+    fn export_i64(&self, name: &str) -> Result<Option<TypedFunc<(i32, i32), i64>>, String> {
+        if self.instance.get_export(&self.store, name).is_none() {
+            return Ok(None);
+        }
+        self.instance
+            .get_typed_func::<(i32, i32), i64>(&self.store, name)
+            .map(Some)
+            .map_err(|error| format!("the bundle's {name} has the wrong signature: {error}"))
+    }
 }
 
 /// The `ferrocad.call` import: the sandbox's only capability.
@@ -628,11 +715,111 @@ impl ScriptHost for WasmAddonHost {
     }
 
     fn tool(&self, name: &str) -> Result<Box<dyn ferrocad_stage::Tool>, String> {
-        Err(format!("wasm addon: no tool {name}"))
+        let declaration = {
+            let mut bundle = self.lock()?;
+            bundle
+                .entry("ferrocad_tool", name)?
+                .ok_or_else(|| format!("wasm addon: no tool {name}"))?
+        };
+        // An empty declaration is the bundle's "not mine": the chain asks every host, so
+        // a bundle with a tool must answer only for its own id.
+        if declaration.trim().is_empty() {
+            return Err(format!("wasm addon: no tool {name}"));
+        }
+        Ok(Box::new(ferrocad_shell_api::tool::JsonTool::new(
+            BundleToolChannel {
+                bundle: Arc::clone(&self.bundle),
+                name: name.to_string(),
+            },
+            name,
+            &declaration,
+        )?))
     }
 
-    fn tool_command(&self, _name: &str, _verb: &str) -> bool {
-        false
+    fn tool_command(&self, name: &str, verb: &str) -> bool {
+        let Ok(mut bundle) = self.lock() else {
+            return false;
+        };
+        let request = serde_json::json!({ "name": name, "verb": verb }).to_string();
+        matches!(bundle.entry("ferrocad_tool_command", &request), Ok(Some(_)))
+    }
+
+    /// A workbench's manipulable elements, in the wire form a Python mod declares.
+    fn manipulator_specs(
+        &self,
+        object: &str,
+        element: Option<&str>,
+    ) -> Option<Vec<serde_json::Value>> {
+        #[derive(Deserialize)]
+        struct Envelope {
+            #[serde(default)]
+            specs: Vec<serde_json::Value>,
+        }
+        let request = serde_json::json!({ "object": object, "element": element }).to_string();
+        let mut bundle = self.lock().ok()?;
+        let answer = bundle
+            .entry("ferrocad_manipulator_specs", &request)
+            .ok()
+            .flatten()?;
+        serde_json::from_str::<Envelope>(&answer)
+            .ok()
+            .map(|envelope| envelope.specs)
+    }
+
+    /// Apply the commit the bundle's own manipulator produced.
+    fn apply_interaction(
+        &self,
+        commit: &ferrocad_stage::InteractionCommit,
+        object: &str,
+    ) -> Option<ApplyResult> {
+        let request = serde_json::json!({
+            "object": object,
+            "manipulator": commit.manipulator,
+            "action": commit.action,
+            "element": commit.element,
+            "values": commit.values,
+            "target": commit.target,
+            "readout": commit.readout,
+            "creates": commit.creates,
+            "host": commit.host.as_ref().map(|host| serde_json::json!({
+                "entity": host.entity,
+                "element": host.element,
+                "object": host.object,
+            })),
+        })
+        .to_string();
+        let mut bundle = self.lock().ok()?;
+        let answer = bundle
+            .entry("ferrocad_apply_interaction", &request)
+            .ok()
+            .flatten()?;
+        serde_json::from_str::<Option<ApplyResult>>(&answer)
+            .ok()
+            .flatten()
+    }
+
+    /// The value range the bundle's kernel accepts for one manipulator.
+    fn manipulator_probe(
+        &self,
+        object: &str,
+        element: Option<&str>,
+        manipulator: &str,
+    ) -> Option<Result<Option<ManipulatorProbe>, String>> {
+        let request = serde_json::json!({
+            "object": object,
+            "element": element,
+            "manipulator": manipulator,
+        })
+        .to_string();
+        let mut bundle = self.lock().ok()?;
+        let answer = match bundle.entry("ferrocad_manipulator_probe", &request) {
+            Ok(answer) => answer?,
+            Err(error) => return Some(Err(error)),
+        };
+        Some(
+            serde_json::from_str::<Option<ManipulatorProbe>>(&answer)
+                .map_err(|error| format!("ferrocad_manipulator_probe: {error}")),
+        )
     }
 
     fn inventor_scene(&self) -> Result<Scene, String> {
@@ -730,6 +917,85 @@ impl ferrocad_shell_api::DocumentEventSink for ToScript {
     }
 }
 
+/// One bundle's tool, as the shared JSON wire sees it.
+///
+/// A bundle addresses one tool by module (the entry calls are shared), so the channel
+/// carries the name only for its error messages;
+/// [`ferrocad_shell_api::tool::JsonTool`] is the same type the JS page drives.
+struct BundleToolChannel {
+    bundle: Arc<Mutex<Bundle>>,
+    name: String,
+}
+
+impl BundleToolChannel {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Bundle>, String> {
+        self.bundle
+            .lock()
+            .map_err(|_| "wasm addon: the bundle is poisoned".to_string())
+    }
+}
+
+impl ferrocad_shell_api::tool::ToolChannel for BundleToolChannel {
+    fn event(&self, request: &str) -> Result<String, String> {
+        let mut bundle = self.lock()?;
+        bundle.entry("ferrocad_tool_event", request)?.ok_or_else(|| {
+            format!(
+                "the addon has no ferrocad_tool_event (tool {:?})",
+                self.name
+            )
+        })
+    }
+
+    fn key(&self, key: &str, ctrl: bool) -> Result<bool, String> {
+        let request = serde_json::json!({ "name": self.name, "key": key, "ctrl": ctrl });
+        let mut bundle = self.lock()?;
+        bundle
+            .entry_flag("ferrocad_tool_key", &request.to_string())?
+            .ok_or_else(|| {
+                format!("the addon has no ferrocad_tool_key (tool {:?})", self.name)
+            })
+    }
+
+    fn command(&self, verb: &str) -> Result<String, String> {
+        let request = serde_json::json!({ "name": self.name, "verb": verb });
+        let mut bundle = self.lock()?;
+        bundle
+            .entry("ferrocad_tool_command", &request.to_string())?
+            .ok_or_else(|| {
+                format!(
+                    "the addon has no ferrocad_tool_command (tool {:?})",
+                    self.name
+                )
+            })
+    }
+}
+
+/// The runner a doorway installs so a scripted recompute reaches every bundle.
+///
+/// A bundle that owns a feature's rebuild exports `ferrocad_on_recompute`; one that does
+/// not is simply silent, so the same runner serves a whole chain.
+pub fn recompute_runner(
+    addons: &[WasmAddonHost],
+) -> ferrocad_shell_api::document_api::PendingRunner {
+    let bundles: Vec<Arc<Mutex<Bundle>>> = addons
+        .iter()
+        .map(|addon| Arc::clone(&addon.bundle))
+        .collect();
+    Arc::new(move |names: &[String]| {
+        let Ok(names) = serde_json::to_string(names) else {
+            return;
+        };
+        for bundle in &bundles {
+            let Ok(mut bundle) = bundle.lock() else {
+                continue;
+            };
+            if let Err(error) = bundle.entry_flag("ferrocad_on_recompute", &names) {
+                log::debug!("wasm addon: ferrocad_on_recompute: {error}");
+            }
+        }
+    })
+}
+
 /// Compose `hosts` — the first is the primary — with already-instantiated bundles.
 ///
 /// The chain itself is [`ferrocad_shell_api::HostChain`], which both hosts share; this
@@ -766,7 +1032,14 @@ pub fn boot_chain(
     paths: &[PathBuf],
     document: Arc<dyn DocumentApi>,
 ) -> (ferrocad_shell_api::HostChain, Vec<String>) {
-    let (addons, errors) = WasmAddonHost::open_all(paths, document);
+    let (addons, errors) = WasmAddonHost::open_all(paths, Arc::clone(&document));
+    // A bundle can own a feature's rebuild, which needs both halves of the same deal:
+    // the script-feature types, and the loop that runs the bundle's callback between
+    // recompute passes. A chain of plain command bundles pays neither.
+    if !addons.is_empty() {
+        document.register_script_features();
+        document.set_pending_runner(recompute_runner(&addons));
+    }
     let narrowed: Vec<Arc<dyn ScriptHost>> = hosts
         .into_iter()
         .map(|host| host as Arc<dyn ScriptHost>)

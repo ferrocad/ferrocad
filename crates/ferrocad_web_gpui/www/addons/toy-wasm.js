@@ -56,6 +56,45 @@ export async function install() {
     },
     stageMeshes: (have) => (bundle ? bundle.stageMeshes(have) : "[]"),
     onEvent: page.onEvent ?? (() => {}),
+    // The interactive surface, when the bundle exports it. A bundle that does not is a
+    // command-only workbench, so the page's own hook (if any) keeps the name; an empty
+    // tool declaration means "not mine", which is why it falls through.
+    tool: (name) => {
+      const answer = bundle ? bundle.tool(name) : null;
+      if (answer) return answer;
+      return page.tool ? page.tool(name) : undefined;
+    },
+    toolEvent: (name, request) => {
+      const answer = bundle ? bundle.toolEvent(request) : null;
+      return answer ?? (page.toolEvent ? page.toolEvent(name, request) : "");
+    },
+    toolKey: (name, key, ctrl) => {
+      const request = JSON.stringify({ name, key, ctrl });
+      const answer = bundle ? bundle.toolKey(request) : null;
+      if (answer !== null) return answer;
+      return page.toolKey ? page.toolKey(name, key, ctrl) : false;
+    },
+    toolCommand: (name, verb) => {
+      const request = JSON.stringify({ name, verb });
+      const answer = bundle ? bundle.toolCommand(request) : null;
+      return answer ?? (page.toolCommand ? page.toolCommand(name, verb) : "");
+    },
+    manipulatorSpecs: (request) => {
+      const answer = bundle ? bundle.manipulatorSpecs(request) : null;
+      return answer ?? (page.manipulatorSpecs ? page.manipulatorSpecs(request) : undefined);
+    },
+    applyInteraction: (request) => {
+      const answer = bundle ? bundle.applyInteraction(request) : null;
+      return answer ?? (page.applyInteraction ? page.applyInteraction(request) : undefined);
+    },
+    manipulatorProbe: (request) => {
+      const answer = bundle ? bundle.manipulatorProbe(request) : null;
+      return answer ?? (page.manipulatorProbe ? page.manipulatorProbe(request) : undefined);
+    },
+    onRecompute: (namesJson) => {
+      if (page.onRecompute) page.onRecompute(namesJson);
+      if (bundle) bundle.onRecompute(namesJson);
+    },
     // One line per document event, so a headless capture can assert that the host
     // announced an edit and its recompute.
     onDocumentEvent: (id, payloadJson) => {

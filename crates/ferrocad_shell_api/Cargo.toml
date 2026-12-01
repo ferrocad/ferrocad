@@ -15,6 +15,9 @@ documentation = "https://docs.rs/ferrocad_shell_api"
 [dependencies]
 # The seam's data vocabulary. All pure crates: no gpui, no CPython, no GPU.
 ferrocad_types.workspace = true
+# The protocol vocabulary (the document API trait, the document events). A leaf crate,
+# so a script binding can depend on it without the stage or the scene graph.
+ferrocad_protocol.workspace = true
 ferrocad_stage.workspace = true
 ferrocad_inventor.workspace = true
 ferrocad_geom.workspace = true

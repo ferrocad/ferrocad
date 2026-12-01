@@ -86,12 +86,12 @@ pub fn known() -> Vec<&'static str> {
 
 /// Whether `verb` in `namespace` changes the document.
 ///
-/// The document's own list stays where it was (`ferrocad_shell_api`'s, which the wasm
+/// The document's own list stays where it was (`ferrocad_protocol`'s, which the wasm
 /// host also consults); a module declares its own. An unknown namespace or verb is not a
 /// write — the request will be refused as unknown before it runs.
 pub fn is_write(namespace: &str, verb: &str) -> bool {
     if namespace == DOC {
-        return ferrocad_shell_api::document_api::is_write(verb);
+        return ferrocad_protocol::document_api::is_write(verb);
     }
     get(namespace)
         .map(|handler| {

@@ -17,8 +17,10 @@ documentation = "https://docs.rs/ferrocad_doc_api"
 # Part arrives through the object registry the host populated, so a script half can
 # depend on this crate without dragging the kernel into its graph.
 ferrocad_core.workspace = true
-# The `DocumentApi` trait, which lives in the seam so `ferrocad_shell_js` can hold one.
-ferrocad_shell_api.workspace = true
+# The `DocumentApi` trait and the document events, from the protocol's leaf crate. Not
+# `ferrocad_shell_api`: the doorway must not pull the stage, the scene graph or the
+# geometry seam to implement a trait.
+ferrocad_protocol.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

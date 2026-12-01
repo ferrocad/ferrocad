@@ -1,0 +1,20 @@
+[package]
+name = "ferrocad_protocol"
+version = "0.1.5"
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "FerroCAD script protocol vocabulary: the document API trait and the document events"
+keywords = ["cad", "freecad", "scripting", "protocol"]
+categories = ["science"]
+documentation = "https://docs.rs/ferrocad_protocol"
+
+[lib]
+name = "ferrocad_protocol"
+
+[dependencies]
+# The envelope and the event payloads. No host, no kernel, no shell.
+serde_json.workspace = true

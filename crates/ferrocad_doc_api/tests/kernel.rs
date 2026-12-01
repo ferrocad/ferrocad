@@ -8,7 +8,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ferrocad_doc_api::DocApi;
-use ferrocad_shell_api::DocumentApi;
+use ferrocad_protocol::DocumentApi;
 use serde_json::{Value, json};
 
 /// The document registry is process-wide; these tests take turns with it.
@@ -57,16 +57,16 @@ fn row<'a>(rows: &'a [Value], name: &str) -> &'a Value {
 
 /// The events a document API announced, in order.
 #[derive(Default)]
-struct RecordedEvents(Mutex<Vec<ferrocad_shell_api::DocumentEvent>>);
+struct RecordedEvents(Mutex<Vec<ferrocad_protocol::DocumentEvent>>);
 
 impl RecordedEvents {
-    fn take(&self) -> Vec<ferrocad_shell_api::DocumentEvent> {
+    fn take(&self) -> Vec<ferrocad_protocol::DocumentEvent> {
         std::mem::take(&mut *self.0.lock().unwrap_or_else(|error| error.into_inner()))
     }
 }
 
-impl ferrocad_shell_api::DocumentEventSink for RecordedEvents {
-    fn document_event(&self, event: &ferrocad_shell_api::DocumentEvent) {
+impl ferrocad_protocol::DocumentEventSink for RecordedEvents {
+    fn document_event(&self, event: &ferrocad_protocol::DocumentEvent) {
         self.0
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -128,7 +128,7 @@ fn a_document_api_edit_announces_one_pair_and_a_refusal_none() {
     let _serial = serial();
     boot_registry();
     let seen = Arc::new(RecordedEvents::default());
-    let sink: Arc<dyn ferrocad_shell_api::DocumentEventSink> = seen.clone();
+    let sink: Arc<dyn ferrocad_protocol::DocumentEventSink> = seen.clone();
     let api = DocApi::with_events(sink);
 
     let created = call(
@@ -138,10 +138,10 @@ fn a_document_api_edit_announces_one_pair_and_a_refusal_none() {
     assert_eq!(created["ok"], true, "{created}");
     let events = seen.take();
     assert_eq!(events.len(), 2, "{events:?}");
-    assert_eq!(events[0].id, ferrocad_shell_api::DocumentEvent::EDITED);
+    assert_eq!(events[0].id, ferrocad_protocol::DocumentEvent::EDITED);
     assert_eq!(events[0].payload["transaction"], "Create Slab");
     assert_eq!(events[0].payload["objects"], json!(["Slab"]));
-    assert_eq!(events[1].id, ferrocad_shell_api::DocumentEvent::RECOMPUTED);
+    assert_eq!(events[1].id, ferrocad_protocol::DocumentEvent::RECOMPUTED);
     assert_eq!(events[1].payload["objects"], json!(["Slab"]));
 
     // A refused value never commits, so nothing is announced for it.
@@ -161,7 +161,7 @@ fn a_document_api_edit_announces_one_pair_and_a_refusal_none() {
     let events = seen.take();
     assert_eq!(events.len(), 2, "{events:?}");
     assert_eq!(events[0].payload["transaction"], "Set Slab.Length");
-    assert_eq!(events[1].id, ferrocad_shell_api::DocumentEvent::RECOMPUTED);
+    assert_eq!(events[1].id, ferrocad_protocol::DocumentEvent::RECOMPUTED);
     assert_eq!(events[1].payload["objects"], json!(["Slab"]));
 }
 

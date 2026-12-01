@@ -22,8 +22,6 @@ pub mod chain;
 pub mod commands;
 pub mod dialog;
 pub mod display;
-pub mod document_api;
-pub mod events;
 pub mod prefs;
 pub mod runtime;
 pub mod selection;
@@ -37,8 +35,10 @@ pub use chain::HostChain;
 pub use commands::{CommandInfo, CommandOutcome, Surface, SurfaceGroups, find, group_by_surface};
 pub use dialog::{DialogField, DialogSpec, Kind, ValueState};
 pub use display::StageMesh;
-pub use document_api::DocumentApi;
-pub use events::{DocumentEvent, DocumentEventSink};
+// The protocol vocabulary lives in a leaf crate; re-exported here so every host keeps
+// the `ferrocad_shell_api::{DocumentApi, DocumentEvent, document_api::is_write}` paths.
+pub use ferrocad_protocol::{document_api, events};
+pub use ferrocad_protocol::{DocumentApi, DocumentEvent, DocumentEventSink};
 #[cfg(not(target_family = "wasm"))]
 pub use prefs::FilePrefs;
 pub use prefs::{MemoryPrefs, Prefs, PrefsReport, PrefsStore};

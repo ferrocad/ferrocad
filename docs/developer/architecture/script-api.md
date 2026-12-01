@@ -1,7 +1,8 @@
 # The script API: one doorway, four runtimes
 
-Status: **in progress**. Steps A (the namespace router) and B (the JS value path) are in
-the tree; C–D are plans. Nothing here is implemented unless it is marked *exists*. This
+Status: **in progress**. Steps A (the namespace router), B (the JS value path) and C
+(the `ferrocad_protocol` leaf) are in the tree; D is a plan. Nothing here is implemented
+unless it is marked *exists*. This
 note supersedes the cross-runtime parts of [`python-api.md`](python-api.md) §6; that page
 remains the record of what landed for Python and of the shared-class migration.
 
@@ -59,6 +60,10 @@ Two invariants make the layers hold:
 - **`ferrocad_core`** — the document, properties, transactions, recompute, `present`
   (editor-text rules), `ops` (typed mutations), `ExtensionValue`, and `shapes` (a
   process-wide handle table whose entries are opaque `ExtensionValue` values).
+- **`ferrocad_protocol`** — the leaf both the doorway and the hosts share: the
+  `DocumentApi` trait, `PROTOCOL_VERSION`, `DocumentEvent`/`DocumentEventSink`. It
+  depends on `serde_json` and nothing else in the workspace. `ferrocad_shell_api`
+  re-exports it, so every existing `ferrocad_shell_api::…` path still resolves.
 - **`ferrocad_doc_api`** — the document doorway: `document`, `names`, `object`,
   `properties`, `get`, `create`, `set`, `declare`, `delete`, `recompute`, each with an
   optional `document` selector; `call` (text) and `dispatch`/`handle` (values) share one
@@ -153,22 +158,29 @@ is what the generated check covers.
 | --- | --- | --- | --- |
 | **A** | Router + `"part"` namespace + per-namespace policy | done | `part_api.py` proves `Part.call`, `ferrocad.call(namespace)` and `ferrocad.dispatch(namespace)` agree; `doc_api/tests/router.rs` covers dispatch, refusal and policy; editions unchanged |
 | **B** | `ferrocad.dispatch` in `ferrocad_shell_js` (and the page shim) | done | `DocumentApi::dispatch` (default over `call`) has its own test; the JS kernel wires it (`shell_js/tests/page.rs`); the shipped addons use it when present; the existing `call` path still works |
-| **C** | *(optional)* move `DocumentApi`/`DocumentEvent`/`is_write` into a leaf `ferrocad_protocol` crate | plan | `ferrocad_doc_api` depends on `ferrocad_core` + `serde_json` + that leaf only; 6 hosts compile |
+| **C** | move `DocumentApi`/`DocumentEvent` into a leaf `ferrocad_protocol` crate | done | `ferrocad_doc_api` depends on `ferrocad_core` + `serde_json` + `ferrocad_protocol`; `ferrocad_shell_api` re-exports the leaf so no host path changed; `ferrocad_py`'s edition closure drops `ferrocad_shell_api`, `ferrocad_stage`, `ferrocad_geom`, `ferrocad_curves` and `ferrocad_lineage` (12 → 9 crates) |
 | **D** | Schema + `xtask api-gen` for JS (and `.pyi`) | plan | generated files checked in CI, like `api_docs.py --check` |
 
 A was behaviour-preserving and is the prerequisite for B and D; B adds the value path
-without removing the text one, so no addon breaks. C is pure dependency
+without removing the text one, so no addon breaks. C turned out to be more than compile
 hygiene: `DocumentApi` and `DocumentEvent` are used by `shell_js`, `shell_wasm`,
-`shell_python`, `shell_web` and two addon tests, so they must move to a leaf both
+`shell_python`, `shell_web` and two addon tests, so they moved to a leaf both
 `shell_api` and `doc_api` can depend on — not into `doc_api`, which would invert the
-edge. It is only worth doing if the compile-time saving matters.
+edge. Before C the doorway reached `ferrocad_shell_api`, which drags the stage, the
+Inventor scene graph and the geometry seam; `ferrocad_py` inherited all of it. After C
+the doorway depends on the leaf alone, and the edition contract shows the result:
+`ferrocad_py`'s closure fell from 12 to 9 crates. Re-exporting the leaf from
+`shell_api` keeps every host path (`ferrocad_shell_api::DocumentApi`, `::events`) stable,
+so the move needed no edits outside the three crates that own it.
 
 ## 6. What this does not do
 
 - **Not inverting the seam now.** `ferrocad_py` already depends on `ferrocad_doc_api`;
-  `ferrocad_shell_api` is pure (types, stage, inventor, geom — no gpui, no GPU, no
-  kernel), so the edition rules already allow the edge. The remaining gain is compile
-  time, not capability.
+  step C made the doorway reach only `ferrocad_protocol`, so `ferrocad_py` no longer
+  inherits `ferrocad_shell_api` (and through it the stage, Inventor and the geometry
+  seam). `ferrocad_shell_api` is still pure (types, stage, inventor, geom — no gpui, no
+  GPU, no kernel), so the edition rules never forbade the old edge; the gain was a
+  smaller closure and less to compile (12 → 9 crates), not a new capability.
 - **Not moving `ops` out of core.** It is the typed mutation layer both engines call;
   only the value coercion is doorway-specific, and only the doorway calls it today.
 - **Not a typed `ApiValue` yet.** See §4.1.

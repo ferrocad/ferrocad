@@ -39,6 +39,7 @@ members = [
     "crates/ferrocad_ui_py",
     "crates/ferrocad_viewport",
     "crates/ferrocad_widgets",
+    "crates/ferrocad_protocol",
     "crates/ferrocad_shell_api",
     "crates/ferrocad_python_host",
     "crates/ferrocad_doc_api",
@@ -81,6 +82,7 @@ default-members = [
     "crates/ferrocad_sketch_solver",
     "crates/ferrocad_text",
     "crates/ferrocad_core",
+    "crates/ferrocad_protocol",
     "crates/ferrocad_geom",
     "crates/ferrocad_mesh",
     "crates/ferrocad_graphics",
@@ -134,6 +136,7 @@ ferrocad_sketch_solver = { path = "crates/ferrocad_sketch_solver", version = "0.
 ferrocad_text = { path = "crates/ferrocad_text", version = "0.1.5" }
 ferrocad_lineage = { path = "crates/ferrocad_lineage", version = "0.1.5" }
 ferrocad_core = { path = "crates/ferrocad_core", version = "0.1.5" }
+ferrocad_protocol = { path = "crates/ferrocad_protocol", version = "0.1.5" }
 ferrocad_geom = { path = "crates/ferrocad_geom", version = "0.1.5" }
 ferrocad_mesh = { path = "crates/ferrocad_mesh", version = "0.1.5" }
 ferrocad_mesh_py = { path = "crates/ferrocad_mesh_py", version = "0.1.5" }

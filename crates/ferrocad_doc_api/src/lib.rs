@@ -76,7 +76,7 @@
 //! command. A static-link addon (`ferrocad_toy` compiled into the host) does not need
 //! this crate at all — it calls `ferrocad_core` directly and is the same process.
 
-use ferrocad_shell_api::{DocumentApi, DocumentEvent, DocumentEventSink};
+use ferrocad_protocol::{DocumentApi, DocumentEvent, DocumentEventSink};
 use serde_json::{Value, json};
 
 pub mod namespace;
@@ -89,7 +89,7 @@ pub mod payload;
 pub use ferrocad_core::ops;
 
 /// The protocol version a loader may check (the seam's, so both agree).
-pub const VERSION: u32 = ferrocad_shell_api::document_api::PROTOCOL_VERSION;
+pub const VERSION: u32 = ferrocad_protocol::PROTOCOL_VERSION;
 
 /// The JSON API over the process-wide document registry.
 pub struct DocApi {
@@ -558,7 +558,7 @@ fn wanted(name: &str, value: &Value) -> Result<(String, ops::Wanted), String> {
 
 #[cfg(test)]
 mod tests {
-    use ferrocad_shell_api::document_api::{is_read, is_write};
+    use ferrocad_protocol::document_api::{is_read, is_write};
 
     /// Keep the seam's capability list in step with the dispatch above.
     ///

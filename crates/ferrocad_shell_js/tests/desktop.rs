@@ -293,3 +293,113 @@ fn the_facade_throws_the_hosts_refusal() {
     assert!(answer.ok, "{}", answer.output);
     assert_eq!(answer.output, "this host is read-only");
 }
+
+/// A workbench that owns a manipulator: it declares one handle for `Box`, applies the
+/// commit through the page, and reports a bound.
+const INTERACTION: &str = r#"
+const commits = [];
+
+export function install() {
+  window.__ferrocadJs = {
+    active: () => true,
+    commands: () => "[]",
+    evaluate: (code) => String(eval(code)),
+    runCommand: () => false,
+    manipulatorSpecs(request) {
+      const { object, element } = JSON.parse(request);
+      if (object !== "Box") return JSON.stringify({ specs: [] });
+      return JSON.stringify({
+        specs: [
+          { id: "toy.height", action: "set", element: element, target: 7, axis: "z", value: 10 },
+        ],
+      });
+    },
+    applyInteraction(request) {
+      const commit = JSON.parse(request);
+      commits.push(commit);
+      if (commit.manipulator !== "toy.height") {
+        return JSON.stringify({ ok: false, error: "not mine" });
+      }
+      return JSON.stringify({ ok: true, error: "" });
+    },
+    manipulatorProbe(request) {
+      const { manipulator } = JSON.parse(request);
+      const answer =
+        manipulator === "toy.height"
+          ? { min: 1, max: 100, note: "declared", values: [] }
+          : null;
+      return JSON.stringify(answer);
+    },
+  };
+}
+"#;
+
+#[test]
+fn a_page_owns_a_manipulator_end_to_end() {
+    use ferrocad_stage::InteractionCommit;
+
+    let (_temp, entry) = workbench("Toy", INTERACTION);
+    let host = JsScriptHost::with_kernel(
+        page(entry),
+        Arc::new(Echo::default()) as Arc<dyn DocumentApi>,
+    );
+
+    // A declaration reaches the shell in the wire form a Python mod's does.
+    let specs = host
+        .manipulator_specs("Box", Some("Face3"))
+        .expect("the page owns interaction");
+    assert_eq!(specs.len(), 1);
+    assert_eq!(specs[0]["id"], "toy.height");
+    assert_eq!(specs[0]["element"], "Face3");
+    assert_eq!(
+        host.manipulator_specs("Note", None),
+        Some(Vec::new()),
+        "a page that owns the hook may own nothing for one object"
+    );
+
+    // The commit travels whole, and the page answers whether its edit worked.
+    let mut commit = InteractionCommit::new("toy.height", 7, "set");
+    commit.element = Some("Face3".to_string());
+    commit.values = vec![12.5];
+    let applied = host
+        .apply_interaction(&commit, "Box")
+        .expect("the page owns the commit");
+    assert!(applied.ok, "{}", applied.error);
+
+    let seen = host
+        .evaluate("JSON.stringify(commits[0])")
+        .expect("the console runs");
+    let seen: serde_json::Value = serde_json::from_str(&seen.output).expect("JSON");
+    assert_eq!(seen["object"], "Box");
+    assert_eq!(seen["manipulator"], "toy.height");
+    assert_eq!(seen["element"], "Face3");
+    assert_eq!(seen["values"], serde_json::json!([12.5]));
+    assert_eq!(seen["creates"], false);
+
+    let probe = host
+        .manipulator_probe("Box", None, "toy.height")
+        .expect("the page answers")
+        .expect("a probe")
+        .expect("a bound");
+    assert_eq!(probe.min, Some(1.0));
+    assert_eq!(probe.max, Some(100.0));
+}
+
+#[test]
+fn a_page_without_interaction_hooks_owns_nothing() {
+    use ferrocad_stage::InteractionCommit;
+
+    let (_temp, entry) = workbench("Toy", CONSOLE);
+    let host = JsScriptHost::with_kernel(
+        page(entry),
+        Arc::new(Echo::default()) as Arc<dyn DocumentApi>,
+    );
+
+    assert_eq!(host.manipulator_specs("Box", None), None);
+    assert!(
+        host.apply_interaction(&InteractionCommit::new("toy.height", 7, "set"), "Box")
+            .is_none(),
+        "no hook hands the commit back to the document half"
+    );
+    assert_eq!(host.manipulator_probe("Box", None, "toy.height"), None);
+}

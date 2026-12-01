@@ -225,6 +225,13 @@ what the checks cover.
   `.Mesh`). An addon uses the facade, and the facade uses `dispatch` when the page has it
   and falls back to `call`; a host that installs only the text form answers `call`. The
   raw request forms stay supported for bundled or generated clients.
+- **A JS page can own a manipulator.** Three optional hooks on the page object —
+  `manipulatorSpecs`, `applyInteraction` and `manipulatorProbe` — take and answer the same
+  JSON a Python mod's do (`ferrocad_shell_core::workbench::manipulators`): the shell
+  validates a JS handle with the code it validates a Python one with, and the commit's
+  edit is applied by the page through the doorway. A page without them hands the commit
+  back to the document half, exactly as a Python half without an interaction contract
+  does.
 - **Wasm addons** (`ferrocad_shell_wasm`) reach a `DocumentApi` through the imported
   `ferrocad.call`; a read-only bundle is the same object with `is_write` refused before
   the request reaches the document.

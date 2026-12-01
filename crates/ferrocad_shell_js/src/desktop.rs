@@ -136,6 +136,12 @@ enum Job {
     Evaluate(String, Sender<Result<String, String>>),
     RunCommand(String, Sender<Result<bool, String>>),
     StageMeshes(String, Sender<Result<String, String>>),
+    /// The page's declarative handles for one object, as JSON.
+    ManipulatorSpecs(String, Sender<Result<String, String>>),
+    /// Apply one interaction the page's manipulator produced.
+    ApplyInteraction(String, Sender<Result<String, String>>),
+    /// The value range the page's kernel accepts for one manipulator.
+    ManipulatorProbe(String, Sender<Result<String, String>>),
     /// Hand the page the host's channels. No reply: the functions are set up and the
     /// call returns, which is all the caller needs to know.
     InstallKernel(super::Kernel),
@@ -315,6 +321,18 @@ impl Page for EnginePage {
         self.round_trip(|reply| Job::StageMeshes(have.to_string(), reply))
     }
 
+    fn manipulator_specs(&self, request: &str) -> Result<String, String> {
+        self.round_trip(|reply| Job::ManipulatorSpecs(request.to_string(), reply))
+    }
+
+    fn apply_interaction(&self, request: &str) -> Result<String, String> {
+        self.round_trip(|reply| Job::ApplyInteraction(request.to_string(), reply))
+    }
+
+    fn manipulator_probe(&self, request: &str) -> Result<String, String> {
+        self.round_trip(|reply| Job::ManipulatorProbe(request.to_string(), reply))
+    }
+
     fn dialog_accept(&self, token: &str, values: &str) -> Result<String, String> {
         self.round_trip(|reply| Job::DialogAccept {
             token: token.to_string(),
@@ -437,6 +455,18 @@ fn run(modules: Vec<PathBuf>, inbox: Receiver<Job>, ready: Sender<Result<(), Str
             }
             Job::StageMeshes(have, reply) => {
                 let _ = reply.send(context.with(|ctx| call_page(&ctx, "stageMeshes", (have,))));
+            }
+            Job::ManipulatorSpecs(request, reply) => {
+                let _ =
+                    reply.send(context.with(|ctx| call_page(&ctx, "manipulatorSpecs", (request,))));
+            }
+            Job::ApplyInteraction(request, reply) => {
+                let _ =
+                    reply.send(context.with(|ctx| call_page(&ctx, "applyInteraction", (request,))));
+            }
+            Job::ManipulatorProbe(request, reply) => {
+                let _ =
+                    reply.send(context.with(|ctx| call_page(&ctx, "manipulatorProbe", (request,))));
             }
             Job::DialogAccept {
                 token,

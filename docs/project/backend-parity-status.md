@@ -51,7 +51,7 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 | **`Mesh` & `MeshPart`** | Full mutable `Mesh` (`decimate`, `harmonizeNormals`, segments, I/O) + `MeshPart` | `_mesh_shared`: construction, queries, `obj.Mesh` handles, `MeshPart.meshFromShape` (shared weld) | `ferrocad.Mesh.*` (generated: every `mesh` verb); `MeshPart.meshFromShape` is the shared Python helper | Same doorway |
 | **View state (`ViewObject`)** | Native `ViewObject` + `python/FreeCAD/_view_style.py` | Native `PyViewObject` owned by `_shared` via weakref + property forwarding (`box.Visibility = False`) + `_view_style.py` | Not exposed as object API | Not exposed |
 | **Viewport `Tool`s & snapping** | Full (`ferrocad_stage_py` + `FreeCADGui.Snapper`) | Full (`native_stage.rs` + shared `draft.py` + `RemoteTool`) | Not supported | Not supported |
-| **Manipulator commits (`apply_interaction`)** | Full via `FerroCAD.register_interaction_provider` | Full via same shared `FerroCAD` hooks | Not supported | Not supported |
+| **Manipulator commits (`apply_interaction`)** | Full via `FerroCAD.register_interaction_provider` | Full via same shared `FerroCAD` hooks | `manipulatorSpecs` / `applyInteraction` / `manipulatorProbe` on the page object, the same JSON wire form a Python mod declares | Not supported |
 | **Commands, dialogs, providers, `Settings/*`** | Full shared `FreeCADGui` / `FerroCADGui` | Full shared `FreeCADGui` / `FerroCADGui` | Commands, dialogs, view requests, providers (`HostChain` merged) | Commands only; no provider/grid hooks |
 | **Qt `.ui` forms** | Full (`ferrocad_ui_py` over `ferrocad_ui::state`) | Full (`native_ui.rs` over same `ferrocad_ui::state`) | Not supported | Not supported |
 | **Coin (`pivy`) scenes** | Full (`ferrocad_inventor_py`) | Subset (`native_coin.rs`: shipped Coin/WGSL mods + `ViewObject.RootNode`; no `SoType.fromName`, camera/events) | Not supported (uses declarative `overlay()`) | Not supported |
@@ -152,9 +152,11 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
   kernel, so an addon writes `ferrocad.Part.makeCylinder(4, 10)` (a call answers the
   verb's `result` and a refusal throws). `ferrocad.call`/`.dispatch` remain for bundled
   clients and Wasm addons.
-- **Interactive & parametric hooks**: JS and Wasm addons cannot implement viewport
-  `Tool`s, respond to `InteractionCommit` (`apply_interaction`), or register custom
-  recompute callbacks.
+- **Interactive & parametric hooks.** JS pages own manipulable elements and apply their
+  commits: `manipulatorSpecs`, `applyInteraction` and `manipulatorProbe` take and answer
+  the JSON wire form a Python mod declares, so the shell validates both with one code
+  path. Still missing: scripted viewport `Tool`s and custom recompute callbacks in JS, and
+  all three in Wasm addons (the sandboxed ABI has no such import).
 - **Mod events & desktop Wasm runner**: `mod-events` is still open across all runtimes,
   and the desktop `wasmi` host for Wasm addons is planned but not built.
 

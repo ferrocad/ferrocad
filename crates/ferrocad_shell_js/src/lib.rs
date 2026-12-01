@@ -54,7 +54,8 @@ use ferrocad_shell_api::commands::{CommandInfo, CommandOutcome};
 use ferrocad_shell_api::display::StageMesh;
 use ferrocad_shell_api::events::{DocumentEvent, DocumentEventSink};
 use ferrocad_shell_api::types::{
-    AxisSummary, EvalResult, GridSummary, ProviderFeature, ProviderSkin, WorkbenchReport,
+    ApplyResult, AxisSummary, EvalResult, GridSummary, ManipulatorProbe, ProviderFeature,
+    ProviderSkin, WorkbenchReport,
 };
 use ferrocad_shell_api::view::ViewState;
 use ferrocad_shell_api::DocumentApi;
@@ -243,6 +244,39 @@ pub trait Page: Send + Sync {
     /// distinction between a quiet page and a broken hook.
     fn stage_meshes(&self, _have: &str) -> Result<String, String> {
         Err("the page has no stageMeshes hook".to_string())
+    }
+
+    /// The page's manipulable elements on one object, as a JSON array of the
+    /// declarative-handle wire form (`ferrocad_shell_core::workbench::manipulators`).
+    ///
+    /// `request` is `{"object": …, "element": …}` (`element` is `null` for the whole
+    /// body). The answer is `{"specs": […]}`. `Err` means the page owns no interaction
+    /// provider — the quiet answer; an empty array is a page that owns the hook and has
+    /// nothing for this object.
+    ///
+    /// The wire form is the one a Python workbench declares, so a JS handle and a Python
+    /// handle reach the stage by the same path and only one of them is ever written.
+    fn manipulator_specs(&self, _request: &str) -> Result<String, String> {
+        Err("the page has no manipulatorSpecs hook".to_string())
+    }
+
+    /// Apply one interaction the page's own manipulator produced.
+    ///
+    /// `request` is the commit as JSON — `object`, `manipulator`, `action`, `element`,
+    /// `values`, `target`, `readout`, `creates`, and the `host` a creating tool anchored
+    /// on. The answer is a JSON `{"ok": bool, "error": string}`. `Err` means the page
+    /// owns no provider for this commit, so the document half's own arm runs.
+    fn apply_interaction(&self, _request: &str) -> Result<String, String> {
+        Err("the page has no applyInteraction hook".to_string())
+    }
+
+    /// The value range the page's kernel accepts for one manipulator.
+    ///
+    /// `request` is `{"object": …, "element": …, "manipulator": …}`; the answer is a
+    /// JSON `{"min", "max", "note", "values"}` or `null` when it found no bound. `Err`
+    /// means the page has no opinion, which keeps the range the host derived.
+    fn manipulator_probe(&self, _request: &str) -> Result<String, String> {
+        Err("the page has no manipulatorProbe hook".to_string())
     }
 
     /// Hand the page the host's channels: the document API and the three presentation
@@ -534,6 +568,83 @@ impl ScriptHost for JsScriptHost {
                 Some(Err(format!("stageMeshes: {error}")))
             }
         }
+    }
+
+    /// A workbench's declarative handles, when the page owns interaction.
+    ///
+    /// The wire form is the one a Python mod declares
+    /// (`ferrocad_shell_core::workbench::manipulators`), so the shell validates a JS
+    /// handle with the same code it validates a Python one with. `None` means the page
+    /// has no `manipulatorSpecs` hook (or answered something that is not the envelope),
+    /// which leaves the document half's own handles alone.
+    fn manipulator_specs(
+        &self,
+        object: &str,
+        element: Option<&str>,
+    ) -> Option<Vec<serde_json::Value>> {
+        #[derive(Deserialize)]
+        struct Envelope {
+            #[serde(default)]
+            specs: Vec<serde_json::Value>,
+        }
+        let request = serde_json::json!({ "object": object, "element": element }).to_string();
+        let answer = self.page.manipulator_specs(&request).ok()?;
+        serde_json::from_str::<Envelope>(&answer)
+            .ok()
+            .map(|envelope| envelope.specs)
+    }
+
+    /// Apply the commit the page's own manipulator produced.
+    ///
+    /// The commit travels whole — the values, the element, and the body a creating tool
+    /// anchored on — because the page owns the edit: it writes through the doorway (a
+    /// property, a `Part` verb) and answers whether that worked. `None` hands the commit
+    /// back to the document half, which is the `runtime=plain` fallback.
+    fn apply_interaction(
+        &self,
+        commit: &ferrocad_stage::InteractionCommit,
+        object: &str,
+    ) -> Option<ApplyResult> {
+        let request = serde_json::json!({
+            "object": object,
+            "manipulator": commit.manipulator,
+            "action": commit.action,
+            "element": commit.element,
+            "values": commit.values,
+            "target": commit.target,
+            "readout": commit.readout,
+            "creates": commit.creates,
+            "host": commit.host.as_ref().map(|host| serde_json::json!({
+                "entity": host.entity,
+                "element": host.element,
+                "object": host.object,
+            })),
+        })
+        .to_string();
+        let answer = self.page.apply_interaction(&request).ok()?;
+        serde_json::from_str::<Option<ApplyResult>>(&answer)
+            .ok()
+            .flatten()
+    }
+
+    /// The value range the page's kernel accepts for one manipulator.
+    fn manipulator_probe(
+        &self,
+        object: &str,
+        element: Option<&str>,
+        manipulator: &str,
+    ) -> Option<Result<Option<ManipulatorProbe>, String>> {
+        let request = serde_json::json!({
+            "object": object,
+            "element": element,
+            "manipulator": manipulator,
+        })
+        .to_string();
+        let answer = self.page.manipulator_probe(&request).ok()?;
+        Some(
+            serde_json::from_str::<Option<ManipulatorProbe>>(&answer)
+                .map_err(|error| format!("manipulatorProbe: {error}")),
+        )
     }
 
     fn commands(&self) -> Vec<CommandInfo> {
@@ -899,6 +1010,27 @@ mod web {
 
         #[wasm_bindgen(
             js_namespace = ["window", "__ferrocadJs"],
+            js_name = manipulatorSpecs,
+            catch
+        )]
+        fn js_manipulator_specs(request: &str) -> Result<String, JsValue>;
+
+        #[wasm_bindgen(
+            js_namespace = ["window", "__ferrocadJs"],
+            js_name = applyInteraction,
+            catch
+        )]
+        fn js_apply_interaction(request: &str) -> Result<String, JsValue>;
+
+        #[wasm_bindgen(
+            js_namespace = ["window", "__ferrocadJs"],
+            js_name = manipulatorProbe,
+            catch
+        )]
+        fn js_manipulator_probe(request: &str) -> Result<String, JsValue>;
+
+        #[wasm_bindgen(
+            js_namespace = ["window", "__ferrocadJs"],
             js_name = onDialogAccept,
             catch
         )]
@@ -1079,6 +1211,18 @@ mod web {
 
         fn stage_meshes(&self, have: &str) -> Result<String, String> {
             js_stage_meshes(have).map_err(js_error)
+        }
+
+        fn manipulator_specs(&self, request: &str) -> Result<String, String> {
+            js_manipulator_specs(request).map_err(js_error)
+        }
+
+        fn apply_interaction(&self, request: &str) -> Result<String, String> {
+            js_apply_interaction(request).map_err(js_error)
+        }
+
+        fn manipulator_probe(&self, request: &str) -> Result<String, String> {
+            js_manipulator_probe(request).map_err(js_error)
         }
 
         fn dialog_accept(&self, token: &str, values: &str) -> Result<String, String> {

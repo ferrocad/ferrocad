@@ -751,6 +751,26 @@ export interface MeshFacade {
    */
   getSegment(mesh: MeshHandle, index: number): unknown;
   /**
+   * The number of connected components over shared points.
+   * @returns {unknown} `{"count": number}`
+   */
+  countComponents(mesh: MeshHandle): unknown;
+  /**
+   * One mesh per connected component, each parked as its own handle.
+   * @returns {unknown} `{"meshes": [handle, …]}`
+   */
+  separateComponents(mesh: MeshHandle): unknown;
+  /**
+   * Groups of adjacent coplanar facets, within a distance deviation.
+   * @returns {unknown} `{"segments": [[facet, …], …]}`
+   */
+  planarSegments(mesh: MeshHandle, deviation: number, minFacets?: number): unknown;
+  /**
+   * The intersecting facet pairs and a point on each intersection segment.
+   * @returns {unknown} `{"intersections": [{first, second, points: [[x, y, z], [x, y, z]]}, …]}`
+   */
+  getSelfIntersections(mesh: MeshHandle): unknown;
+  /**
    * Whether an edge is shared by more than two facets.
    * @returns {unknown} `{"flag": boolean}`
    */

@@ -167,3 +167,10 @@ print(
     mesh.hasNonUniformOrientedFacets(),
     mesh.hasSelfIntersections(),
 )
+
+# Topology and the component/segment queries are values, not handles.
+points, facets = clean.Topology
+print(len(points), len(facets), len(clean))
+print(clean.countComponents(), len(clean.separateComponents()))
+print(sorted(len(group) for group in clean.planarSegments(0.5)))
+print(clean.getSelfIntersections())

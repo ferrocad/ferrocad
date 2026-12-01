@@ -19,3 +19,7 @@ moved 5.0 15.0
 copy 5.0 1.0
 segments 6 [2, 2, 2, 2, 2, 2]
 flags False False False
+8 12 12
+1 1
+[2, 2, 2, 2, 2, 2]
+[]

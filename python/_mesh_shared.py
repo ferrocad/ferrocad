@@ -289,6 +289,50 @@ class Mesh:
         """Whether two facets cross each other."""
         return _call(call="hasSelfIntersections", mesh=self._handle)["flag"]
 
+    def countComponents(self):
+        """The number of connected components over shared points."""
+        return _call(call="countComponents", mesh=self._handle)["count"]
+
+    def separateComponents(self):
+        """One `Mesh` per connected component."""
+        return [
+            Mesh._from_handle(handle)
+            for handle in _call(call="separateComponents", mesh=self._handle)["meshes"]
+        ]
+
+    def planarSegments(self, deviation, minFacets=0):
+        """Groups of adjacent coplanar facets within `deviation`."""
+        return _call(
+            call="planarSegments",
+            mesh=self._handle,
+            deviation=float(deviation),
+            minFacets=int(minFacets),
+        )["segments"]
+
+    def getSelfIntersections(self):
+        """Intersecting facet pairs as `(first, second, point, point)`."""
+        facade = _facade()
+        return [
+            (
+                entry["first"],
+                entry["second"],
+                facade.Vector(*entry["points"][0]),
+                facade.Vector(*entry["points"][1]),
+            )
+            for entry in _call(call="getSelfIntersections", mesh=self._handle)[
+                "intersections"
+            ]
+        ]
+
+    @property
+    def Topology(self):
+        """The point list and facet triples, as upstream's `Topology`."""
+        return (self.Points, self.Facets)
+
+    def __len__(self):
+        """The facet count, as upstream's `len(mesh)`."""
+        return self.countFacets()
+
 
 class MeshPart:
     """The Part → Mesh bridge, over the mesh doorway.

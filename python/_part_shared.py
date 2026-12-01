@@ -65,6 +65,9 @@ __all__ = [
     "makeRuledSurface",
     "makeFilledFace",
     "makeShellFromWires",
+    "makeFace",
+    "makeShell",
+    "makeSolid",
     "show",
     "install",
 ]
@@ -117,6 +120,9 @@ def install(module):
         "makeRuledSurface",
         "makeFilledFace",
         "makeShellFromWires",
+        "makeFace",
+        "makeShell",
+        "makeSolid",
         "show",
     ):
         if not hasattr(module, name):
@@ -1257,6 +1263,10 @@ class Point:
         """The `Vertex` at this point (`makeVertex`)."""
         return Vertex([self.X, self.Y, self.Z])
 
+    def copy(self):
+        """An independent copy (`Geometry.copy`)."""
+        return Point(self.X, self.Y, self.Z)
+
 
 class GeometryCurve(Curve):
     """A standalone analytic curve (upstream's `Part.GeometryCurve`).
@@ -1274,6 +1284,14 @@ class GeometryCurve(Curve):
     def __init__(self, curve):
         self._curve = curve
         Curve.__init__(self, None, curve)
+
+    def copy(self):
+        """An independent copy of this curve (`Geometry.copy`)."""
+        clone = type(self).__new__(type(self))
+        clone._curve = dict(self._curve)
+        clone._payload = clone._curve
+        clone._shape = None
+        return clone
 
     def _handle(self, first=None, last=None):
         """The edge handle this curve bounds (`makeEdge`)."""
@@ -1536,6 +1554,21 @@ def makeShellFromWires(wires):
     return _shape_from_handle(
         _call(call="makeShellFromWires", wires=_handles(wires))["shape"]
     )
+
+
+def makeFace(wires):
+    """Build a face from boundary wires (`Part.makeFace`)."""
+    return _shape_from_handle(_call(call="makeFace", wires=_handles(wires))["shape"])
+
+
+def makeShell(faces):
+    """Sew faces into a shell (`Part.makeShell`)."""
+    return _shape_from_handle(_call(call="makeShell", faces=_handles(faces))["shape"])
+
+
+def makeSolid(shell):
+    """Turn one closed shell into a solid (`Part.makeSolid`)."""
+    return _shape_from_handle(_call(call="makeSolid", shell=_handle_of(shell))["shape"])
 
 
 def _placed(request, pnt, dir, base, direction):

@@ -30,35 +30,21 @@ impl NamespaceHandler for MeshNamespace {
     }
 
     fn verbs(&self) -> &'static [Verb] {
-        const VERBS: &[Verb] = &[
-            Verb { name: "empty", writes: false },
-            Verb { name: "fromFacets", writes: false },
-            Verb { name: "fromTessellation", writes: false },
-            Verb { name: "fromSegmentedTessellation", writes: false },
-            Verb { name: "points", writes: false },
-            Verb { name: "facets", writes: false },
-            Verb { name: "area", writes: false },
-            Verb { name: "volume", writes: false },
-            Verb { name: "boundBox", writes: false },
-            Verb { name: "countPoints", writes: false },
-            Verb { name: "countFacets", writes: false },
-            Verb { name: "isSolid", writes: false },
-            Verb { name: "isValid", writes: false },
-            Verb { name: "harmonizeNormals", writes: false },
-            Verb { name: "decimate", writes: false },
-            Verb { name: "removeDuplicatedPoints", writes: false },
-            Verb { name: "removeDuplicatedFacets", writes: false },
-            Verb { name: "fixDegenerations", writes: false },
-            Verb { name: "copy", writes: false },
-            Verb { name: "placement", writes: false },
-            Verb { name: "setPlacement", writes: false },
-            Verb { name: "countSegments", writes: false },
-            Verb { name: "getSegment", writes: false },
-            Verb { name: "hasNonManifolds", writes: false },
-            Verb { name: "hasNonUniformOrientedFacets", writes: false },
-            Verb { name: "hasSelfIntersections", writes: false },
-        ];
-        VERBS
+        // The schema is the single source: the names and write flags the router and
+        // the sandbox ask about are the descriptors the generators read.
+        static VERBS: std::sync::OnceLock<&'static [Verb]> = std::sync::OnceLock::new();
+        VERBS.get_or_init(|| {
+            let verbs: Vec<Verb> = crate::schema::mesh()
+                .verbs
+                .iter()
+                .map(|spec| Verb {
+                    name: spec.name,
+                    writes: spec.writes,
+                })
+                .collect();
+            let verbs: &'static [Verb] = Box::leak(verbs.into_boxed_slice());
+            verbs
+        })
     }
 }
 
@@ -184,6 +170,47 @@ pub(crate) fn dispatch(request: &Value) -> Result<Value, String> {
             Ok(park(mesh))
         }
         "countSegments" => with_mesh(request, |mesh| json!({ "count": mesh.count_segments() })),
+        "countComponents" => {
+            with_mesh(request, |mesh| json!({ "count": mesh.count_components() }))
+        }
+        "separateComponents" => {
+            let mesh = mesh_of(request)?;
+            let meshes: Vec<Value> = mesh
+                .separate_components()
+                .into_iter()
+                .map(|component| park(component)["mesh"].clone())
+                .collect();
+            Ok(json!({ "meshes": meshes }))
+        }
+        "planarSegments" => {
+            let mesh = mesh_of(request)?;
+            let deviation = request
+                .get("deviation")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| "planarSegments needs `deviation`".to_string())?;
+            let min_facets = request
+                .get("minFacets")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize;
+            Ok(json!({ "segments": mesh.planar_segments(deviation, min_facets) }))
+        }
+        "getSelfIntersections" => with_mesh(request, |mesh| {
+            let intersections: Vec<Value> = mesh
+                .self_intersections()
+                .iter()
+                .map(|hit| {
+                    json!({
+                        "first": hit.first,
+                        "second": hit.second,
+                        "points": [
+                            [hit.points[0].x, hit.points[0].y, hit.points[0].z],
+                            [hit.points[1].x, hit.points[1].y, hit.points[1].z],
+                        ],
+                    })
+                })
+                .collect();
+            json!({ "intersections": intersections })
+        }),
         "getSegment" => {
             let mesh = mesh_of(request)?;
             let index = request

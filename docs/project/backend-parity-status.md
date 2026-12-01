@@ -139,16 +139,19 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
 - **`Mesh`** — done: construction (including the upstream `(points, facets)` form),
   copy-on-write mutators (`decimate`, `harmonizeNormals`, `removeDuplicatedPoints`,
   `removeDuplicatedFacets`, `fixDegenerations`, `copy`), `Placement`, `countSegments`,
-  `getSegment` and the validity flags. Pinned by `contracts/python-api/mesh_class.py`
-  on both engines.
+  `getSegment`, the validity flags, `Topology`/`len`, and the topology queries
+  (`countComponents`, `separateComponents`, `planarSegments`, `getSelfIntersections`).
+  Pinned by `contracts/python-api/mesh_class.py` on both engines.
 - **`Part` geometry value classes** — done: `Point`, `LineSegment`, `Circle`,
   `ArcOfCircle` (including the three-point `(p1, p2, p3)` form), `Ellipse`,
   `ArcOfEllipse` and `BSplineCurve`, each with `toShape()`, plus
-  `makeLine`/`makeCircle`/`makeEllipse`. They describe a curve with the object the
-  `curve` read answers, and the doorway's one new `makeEdge` verb builds the edge, so
-  the read and the write are one shape. `Point` builds a `Vertex` through `makeVertex`,
-  and a vertex reads it back as `Shape.Point`. The contract pins real `FreeCAD.Vector`
-  answers, trimming, the three-point circumcircle, and the unbounded-line refusal.
+  `makeLine`/`makeCircle`/`makeEllipse`, the module-level `makeFace`/`makeShell`/
+  `makeSolid`, and a `copy()` on every geometry value. They describe a curve with the
+  object the `curve` read answers, and the doorway's one new `makeEdge` verb builds the
+  edge, so the read and the write are one shape. `Point` builds a `Vertex` through
+  `makeVertex`, and a vertex reads it back as `Shape.Point`. The contract pins real
+  `FreeCAD.Vector` answers, trimming, the three-point circumcircle, and the
+  unbounded-line refusal.
 - **`Part` shape surface** — done: the shared `Shape` now wraps every remaining verb
 - **`Part` shape surface** — done: the shared `Shape` now wraps every remaining verb
   one-for-one — `toNurbs`, `sewShape`, `makeWires`, `connectEdgesToWires`,

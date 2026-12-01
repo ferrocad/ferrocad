@@ -406,6 +406,80 @@
           "summary": "a mesh handle from an earlier verb"
         }
       ],
+      "name": "countComponents",
+      "result": "`{\"count\": number}`",
+      "summary": "The number of connected components over shared points.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "separateComponents",
+      "result": "`{\"meshes\": [handle, …]}`",
+      "summary": "One mesh per connected component, each parked as its own handle.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "deviation",
+          "required": true,
+          "summary": "the largest distance from a group's plane"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "minFacets",
+          "required": false,
+          "summary": "drop groups smaller than this"
+        }
+      ],
+      "name": "planarSegments",
+      "result": "`{\"segments\": [[facet, …], …]}`",
+      "summary": "Groups of adjacent coplanar facets, within a distance deviation.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "getSelfIntersections",
+      "result": "`{\"intersections\": [{first, second, points: [[x, y, z], [x, y, z]]}, …]}`",
+      "summary": "The intersecting facet pairs and a point on each intersection segment.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
       "name": "hasNonManifolds",
       "result": "`{\"flag\": boolean}`",
       "summary": "Whether an edge is shared by more than two facets.",

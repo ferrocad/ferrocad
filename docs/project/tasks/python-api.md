@@ -261,7 +261,7 @@ Python surface only.
 | 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | browser `Document`/`DocumentObject`/`Part` done; desktop `Part` pending | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
 | 12 | A member/signature manifest as a second gate | done | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` (all three shared modules) |
 | 13 | Geometry value classes over one `makeEdge` verb (`Point`, `LineSegment`, `Circle`, `ArcOfCircle` incl. the three-point form, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`, plus `makeLine`/`makeCircle`/`makeEllipse`) and a shared `Shape` wrapper for every producer/read verb (`toNurbs`, `sewShape`, `makeWires`, `makeLoft`, `revolve`, `scale`, `mirror`, tolerances, sampling) | done | `ferrocad_part::edge`, `python/_part_shared.py` |
-| 14 | `Mesh` copy-on-write mutators, `Placement`, segments and the `(points, facets)` constructor | done | `ferrocad_mesh::doorway`, `python/_mesh_shared.py` |
+| 14 | `Mesh` copy-on-write mutators, `Placement`, segments, topology/component queries (`Topology`, `countComponents`, `separateComponents`, `planarSegments`, `getSelfIntersections`) and the `(points, facets)` constructor | done | `ferrocad_mesh::doorway`, `python/_mesh_shared.py` |
 
 Items 3–6 and 13–14 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
 `isNull`, `surfaceType`, `surface`, `curveType`, `curve` and the `faces`/`edges`/

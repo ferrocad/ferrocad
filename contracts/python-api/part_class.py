@@ -436,3 +436,15 @@ except ValueError:
     print("collinear arc refused")
 else:
     print("collinear arc built")
+
+# The module-level topology factories are the classes' verbs, and a geometry value
+# answers an independent copy.
+made_face = shared.makeFace([polygon])
+made_shell = shared.makeShell(box.Faces)
+made_solid = shared.makeSolid(box.Shells[0])
+print(made_face.ShapeType, made_shell.ShapeType, made_solid.ShapeType)
+print(
+    isinstance(
+        shared.LineSegment([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]).copy(), shared.LineSegment
+    )
+)

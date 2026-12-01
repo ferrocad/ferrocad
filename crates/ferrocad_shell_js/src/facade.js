@@ -1334,6 +1334,40 @@
       return send("mesh", "getSegment", { mesh: mesh, index: index });
     },
     /**
+     * The number of connected components over shared points.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"count": number}`
+     */
+    countComponents: function (mesh) {
+      return send("mesh", "countComponents", { mesh: mesh });
+    },
+    /**
+     * One mesh per connected component, each parked as its own handle.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"meshes": [handle, …]}`
+     */
+    separateComponents: function (mesh) {
+      return send("mesh", "separateComponents", { mesh: mesh });
+    },
+    /**
+     * Groups of adjacent coplanar facets, within a distance deviation.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @param {number} deviation the largest distance from a group's plane
+     * @param {number} minFacets drop groups smaller than this (default 0)
+     * @returns {unknown} `{"segments": [[facet, …], …]}`
+     */
+    planarSegments: function (mesh, deviation, minFacets) {
+      return send("mesh", "planarSegments", { mesh: mesh, deviation: deviation, minFacets: minFacets });
+    },
+    /**
+     * The intersecting facet pairs and a point on each intersection segment.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"intersections": [{first, second, points: [[x, y, z], [x, y, z]]}, …]}`
+     */
+    getSelfIntersections: function (mesh) {
+      return send("mesh", "getSelfIntersections", { mesh: mesh });
+    },
+    /**
      * Whether an edge is shared by more than two facets.
      * @param {MeshHandle} mesh a mesh handle from an earlier verb
      * @returns {unknown} `{"flag": boolean}`

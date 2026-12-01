@@ -40,18 +40,19 @@ was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 107, mesh 30** (155 total, one schema each) |
-| Shared modules | `Part._shared` **23 classes / 19 functions / 147 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
-| Shared `Part.Shape` | **89 members**, **66 of the 107 upstream `Part::Shape` names (61.7%)** |
+| Doorway verbs | **doc 18, part 109, mesh 30** (157 total, one schema each) |
+| Shared modules | `Part._shared` **23 classes / 19 functions / 151 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
+| Shared `Part.Shape` | **93 members**, **70 of the 107 upstream `Part::Shape` names (65.4%)** |
 | Shared `Mesh.Mesh` | **30 members**, **26 of the 28 native names** (missing only `read`/`write`) |
 | Desktop Part audit | **254 / 408 methods (62.3%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
 | Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 93, `ferrocad_doc_api` 28, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 387, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
 
-The `Part.Shape` figure includes the aggregates and whole-shape edits of the last two
-rounds: `SubShapes`, `Compounds`, `CompSolids`, `countElement`, `transformShape`,
-`reverse`, `clearCache` and `hashCode` (the last over the backend's `shape_hash`).
+The `Part.Shape` figure includes the aggregates, whole-shape edits and the BREP text
+round trip of the last rounds: `SubShapes`, `Compounds`, `CompSolids`, `countElement`,
+`transformShape`, `reverse`, `clearCache`, `hashCode` (over the backend's `shape_hash`),
+and `dumps`/`loads`/`exportBrepToString`/`importBrepFromString`.
 
 These are **surface sizes, not a quality score**. The shared `Part.Shape` deliberately
 does not carry the desktop's filesystem I/O, `ElementMap`, or the in-place mutation
@@ -171,7 +172,11 @@ The closed detail is in
   shape), `reverse()` (in place, answering `None`; `Volume` is signed from the
   orientation, as upstream's `BRepGProp` mass is), `clearCache()` and `hashCode(upper)`
   over the backend's `shape_hash` — the bound is accepted and ignored, as upstream's
-  binding does.
+  binding does. The BREP text round trip is there too: `dumps()`/`exportBrepToString()`
+  answer the same OCCT text, and `loads(text)`/`importBrepFromString(text)` replace a
+  shape in place from it (a text the kernel cannot read raises and leaves the shape
+  alone). That is what lets a script persist and restore geometry on a host with no
+  filesystem, which is the browser's normal case.
   Still missing from the shared class: upstream's `mapShapes(generated, modified, op)`
   and `mapSubElement` (both *build* an element map from relation pairs, which the
   doorway does not carry — `shapesByName` is deliberately named differently so no
@@ -181,17 +186,17 @@ The closed detail is in
   `limitTolerance`, `check`, `isCoplanar`, `isInfinite`), the query family
   (`childShapes`, `ancestorsOfType`, `findSubShape`, `findSubShapesWithSharedVertex`,
   `findPlane`, `proximity`, `reflectLines`, `slices`, `removeShape`/`replaceShape`),
-  the string/binary form (`dumps`/`loads`, `exportBrepToString`,
-  `importBrepFromString`, `exportBinary`/`importBinary`, `dumpToString`), and the
-  filesystem I/O.
+  the string/binary form (`exportBinary`/`importBinary`, `dumpToString`) and the
+  filesystem I/O (`read`, `exportStl`, `exportStep`/`exportIges`, `importBrep`).
 - **Operation history across the doorway** — `getElementHistory` answers `None` for a
   boolean result on *every* runtime, because the doorway's boolean verbs park the fused
   shape and drop `OpResult.history`; the desktop keeps the lineage on `Part::Feature`.
   Closing this means parking the lineage beside the handle (a handle-payload change),
   not adding a verb.
-- **`Part` remaining long tail**: STEP/IGES/BREP I/O (needs a filesystem the browser
-  lacks), full `ElementMap` queries, and the helix/thread factories. Pull each in when a
-  browser or JS workbench needs it.
+- **`Part` remaining long tail**: the binary BREP form and `dumpToString`, STEP/IGES I/O
+  (needs either a filesystem or a stream binding the fork does not expose yet), full
+  `ElementMap` queries, and the helix/thread factories. Pull each in when a browser or
+  JS workbench needs it.
 
 ### C. Cross-language gaps (JS & Wasm) — closed
 

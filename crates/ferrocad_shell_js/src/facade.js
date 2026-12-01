@@ -827,6 +827,22 @@
       return send("part", "hashCode", { shape: shape });
     },
     /**
+     * Serialise a shape to the kernel's ASCII BREP text.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {brep}
+     */
+    dumps: function (shape) {
+      return send("part", "dumps", { shape: shape });
+    },
+    /**
+     * Read a shape from ASCII BREP text and park the result.
+     * @param {string} brep BREP text, as `dumps` answered it
+     * @returns {unknown} {shape}
+     */
+    loads: function (brep) {
+      return send("part", "loads", { brep: brep });
+    },
+    /**
      * Whether two shapes are the same body (partners across a move).
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @param {ShapeHandle} other the other shape handle

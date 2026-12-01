@@ -577,3 +577,18 @@ print(reversible.reverse(), reversible.Orientation, round(reversible.Volume, 1))
 print(box.clearCache() is box, round(box.Volume, 1))
 edge1 = box.Edges[0]
 print(edge1.hashCode() == box.Edges[0].hashCode(), box.hashCode(100) == box.hashCode())
+
+# `dumps`/`exportBrepToString` answer the same BREP text, and `loads` /
+# `importBrepFromString` replace a shape in place from it, so a round trip
+# restores the geometry. A text the kernel cannot read raises and leaves the
+# shape as it was.
+brep_text = box.dumps()
+print(len(brep_text) > 100, brep_text == box.exportBrepToString())
+reloaded = shared.makeBox(1.0, 1.0, 1.0)
+print(reloaded.loads(brep_text), round(reloaded.Volume, 1), reloaded.ShapeType)
+imported = shared.makeBox(1.0, 1.0, 1.0)
+print(imported.importBrepFromString(brep_text), round(imported.Volume, 1))
+try:
+    imported.loads("this is not brep")
+except ValueError:
+    print("bad brep refused", round(imported.Volume, 1))

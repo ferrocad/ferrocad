@@ -168,6 +168,25 @@ fn hash_code(request: &Value) -> Result<Value, String> {
     Ok(serde_json::json!({ "hash": hash }))
 }
 
+fn dumps(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let brep = backend()?
+        .brep_string(&shape)
+        .map_err(|error| format!("dumps failed: {error}"))?;
+    Ok(serde_json::json!({ "brep": brep }))
+}
+
+fn loads(request: &Value) -> Result<Value, String> {
+    let brep = request
+        .get("brep")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "request has no `brep` string".to_string())?;
+    let shape = backend()?
+        .from_brep_string(brep)
+        .map_err(|error| format!("loads failed: {error}"))?;
+    Ok(handle_of_shape(shape))
+}
+
 fn is_equal(request: &Value) -> Result<Value, String> {
     let shape = shape_by_id(handle_id(request, "shape")?)?;
     let other = shape_by_id(handle_id(request, "other")?)?;
@@ -359,6 +378,16 @@ verb_group! {
     args: [ SHAPE ],
     result: "{hash}",
     handler: hash_code,
+
+    "dumps": "Serialise a shape to the kernel's ASCII BREP text.", writes: false,
+    args: [ SHAPE ],
+    result: "{brep}",
+    handler: dumps,
+
+    "loads": "Read a shape from ASCII BREP text and park the result.", writes: false,
+    args: [ arg("brep", Kind::String, true, None, "BREP text, as `dumps` answered it") ],
+    result: "{shape}",
+    handler: loads,
 
     "isPartner": "Whether two shapes are the same body (partners across a move).",
     writes: false,

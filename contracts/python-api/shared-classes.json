@@ -578,6 +578,16 @@
             },
             {
               "decorators": [],
+              "name": "dumps",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "exportBrepToString",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
               "name": "fuse",
               "signature": "(tool)"
             },
@@ -615,6 +625,11 @@
               "decorators": [],
               "name": "hashCode",
               "signature": "(upper=0)"
+            },
+            {
+              "decorators": [],
+              "name": "importBrepFromString",
+              "signature": "(brep, displayProgressBar=True)"
             },
             {
               "decorators": [],
@@ -660,6 +675,11 @@
               "decorators": [],
               "name": "isValid",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "loads",
+              "signature": "(brep)"
             },
             {
               "decorators": [],

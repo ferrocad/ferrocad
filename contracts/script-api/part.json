@@ -1514,6 +1514,36 @@
           "name": "shape",
           "required": true,
           "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "dumps",
+      "result": "{brep}",
+      "summary": "Serialise a shape to the kernel's ASCII BREP text.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "brep",
+          "required": true,
+          "summary": "BREP text, as `dumps` answered it"
+        }
+      ],
+      "name": "loads",
+      "result": "{shape}",
+      "summary": "Read a shape from ASCII BREP text and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
         },
         {
           "default": null,

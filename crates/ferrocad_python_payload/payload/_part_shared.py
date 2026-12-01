@@ -1038,6 +1038,32 @@ class Shape:
         self._mass_cache = None
         return self
 
+    def dumps(self):
+        """The shape as OCCT BREP text (`dumps`)."""
+        return _call(call="dumps", shape=self._handle)["brep"]
+
+    def loads(self, brep):
+        """Replace this shape with one read from BREP text (`loads`).
+
+        Upstream mutates in place and answers ``None``. A text the kernel cannot
+        read raises, and this wrapper keeps the shape it had.
+        """
+        self._handle = _call(call="loads", brep=brep)["shape"]
+        self._mass_cache = None
+
+    def exportBrepToString(self):
+        """The shape as BREP text (`exportBrepToString`); upstream aliases `dumps`."""
+        return self.dumps()
+
+    def importBrepFromString(self, brep, displayProgressBar=True):
+        """Replace this shape from BREP text (`importBrepFromString`).
+
+        ``displayProgressBar`` is accepted and ignored: the doorway has no
+        progress bar, and upstream's one-argument form is the common one.
+        """
+        del displayProgressBar
+        self.loads(brep)
+
     def cleaned(self):
         """Unify redundant edges (`clean`)."""
         return _shape_from_handle(_call(call="clean", shape=self._handle)["shape"])

@@ -1549,6 +1549,21 @@ pub trait GeometryBackend: Send + Sync {
         Err(unsupported("shape_hash"))
     }
 
+    /// Serialise `shape` to the kernel's ASCII BREP text (`Shape.dumps`).
+    ///
+    /// The default reports the operation as unsupported, so a backend that cannot
+    /// round-trip a shape refuses by name rather than answering empty text.
+    fn brep_string(&self, _shape: &Shape) -> Result<String, GeomError> {
+        Err(unsupported("brep_string"))
+    }
+
+    /// Read a shape from ASCII BREP text (`Shape.loads`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn from_brep_string(&self, _brep: &str) -> Result<Shape, GeomError> {
+        Err(unsupported("from_brep_string"))
+    }
+
     /// The number of sub-shapes of `kind` (`Shape.countElement`).
     ///
     /// `kind` is upstream's shape-type spelling (`Face`, `Edge`, `Vertex`,

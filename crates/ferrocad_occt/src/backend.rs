@@ -3030,6 +3030,23 @@ impl GeometryBackend for OcctBackend {
         Ok(hash)
     }
 
+    fn brep_string(&self, shape: &Shape) -> Result<String, GeomError> {
+        let bytes = crate::shape::write_brep(shape)
+            .ok_or(OcctError::InvalidInput { what: "BRep serialisation" })?;
+        String::from_utf8(bytes).map_err(|_| {
+            OcctError::Exception {
+                operation: "brep_string",
+                message: "the kernel answered BREP text that is not UTF-8".to_string(),
+            }
+            .into()
+        })
+    }
+
+    fn from_brep_string(&self, brep: &str) -> Result<Shape, GeomError> {
+        crate::shape::read_brep(brep.as_bytes())
+            .ok_or_else(|| OcctError::InvalidInput { what: "BRep text" }.into())
+    }
+
     fn orientation(&self, shape: &Shape) -> Option<&'static str> {
         let occt = downcast(shape).ok()?;
         let guard = occt.borrow();

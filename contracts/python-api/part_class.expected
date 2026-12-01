@@ -114,3 +114,7 @@ True 2000.0
 None Reversed -1000.0
 True 12000.0
 True True
+True True
+None 12000.0 Solid
+None 12000.0
+bad brep refused 12000.0

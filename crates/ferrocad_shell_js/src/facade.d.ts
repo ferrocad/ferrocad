@@ -457,6 +457,16 @@ export interface PartFacade {
    */
   hashCode(shape: ShapeHandle): unknown;
   /**
+   * Serialise a shape to the kernel's ASCII BREP text.
+   * @returns {unknown} {brep}
+   */
+  dumps(shape: ShapeHandle): unknown;
+  /**
+   * Read a shape from ASCII BREP text and park the result.
+   * @returns {unknown} {shape}
+   */
+  loads(brep: string): unknown;
+  /**
    * Whether two shapes are the same body (partners across a move).
    * @returns {unknown} {partner: boolean}
    */

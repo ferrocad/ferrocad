@@ -13,9 +13,9 @@ Companion to [`script-api.md`](script-api.md) (the cross-runtime doorway),
 ## Scope and parity
 
 The browser is a **subset by construction**, not a smaller copy of upstream's API. Both
-engines run the same shared Python source (`python/FreeCAD`, `python/Part`) over the same
-doorway; the browser's Rust is the interpreter bridge and the typed hooks, not a second
-API.
+engines run the same shared Python source (`python/FreeCAD`, `python/_part_shared.py`) over
+the same doorway; the browser's Rust is the interpreter bridge and the typed hooks, not a
+second API.
 
 Three parity questions are easy to conflate:
 
@@ -50,7 +50,7 @@ The design is one facade and one class set in shared Python over two Rust doorwa
 each engine keeping only its bridge and the typed hooks:
 
 ```text
-python/Part/__init__.py          one class, both engines
+python/_part_shared.py           one class set, both engines
 python/FreeCAD/__init__.py       one facade, both engines
         │
         │  ferrocad.call / ferrocad.dispatch   document doorway
@@ -151,9 +151,17 @@ parameter workbench needs: `addObject`, `getObject`, `Objects`, `removeObject`,
 `recompute`, `addProperty`, `PropertiesList`, `Label`, `TypeId`, `State`,
 `getStatusString`, typed property reads and writes.
 
+`python/_part_shared.py` defines `Shape`, `Surface`, `Curve` and the module functions
+(`makeBox`, `makeCylinder`, …) once, over `Part.call`. It is proved on both engines today
+the same way: each contract harness installs it as `Part._shared` — CPython imports the
+source from disk, RustPython gets the same source embedded — and
+`contracts/python-api/part_class.py` prints one expected answer for both.
+
 `Document`, `DocumentObject` and `Part` are shared Python source over the doorways; each
 engine installs the same classes, and its bridge keeps only the typed hooks a class
-cannot express.
+cannot express. `Part` is not installed by either engine's product build yet; the
+harnesses are what install it, and adopting it is the step that lets the native
+`Part.Shape` classes go.
 
 ## 7. The guard
 
@@ -165,6 +173,9 @@ The guard proves both engines agree on the same script:
 - `contracts/python-api/part_api.py` is the geometry script, run by
   `ferrocad_part_py/tests/part_api_contract.rs` and
   `ferrocad_shell_pywasm/tests/part_api_contract.rs`.
+- `contracts/python-api/part_class.py` is the shared `Part` class, run by
+  `ferrocad_part_py/tests/part_class_contract.rs` and
+  `ferrocad_shell_pywasm/tests/part_class_contract.rs`.
 - `object_api.py` also asserts that `ferrocad.call` and `ferrocad.dispatch` answer the
   same request identically.
 

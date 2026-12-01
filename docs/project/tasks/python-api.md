@@ -1,7 +1,8 @@
 # Task — one Python API over two bindings
 
-Status: design record, implementation open (2026-12-01). Items 1, 2, 7 and 12 of §4
-landed; the rest remain. Design authority:
+Status: design record, implementation open (2026-12-01). Items 1–8 and 12 of §4 landed
+(the geometry doorway is complete and the shared `Part` class exists); what remains is
+adoption — installing the shared classes and deleting the native ones. Design authority:
 [`../../developer/architecture/python-api.md`](../../developer/architecture/python-api.md)
 — read that for the current architecture, this for the decisions, the remaining work and
 the measurements.
@@ -21,7 +22,7 @@ cross-runtime doorway these classes stand on),
 | **D2** | **Shared document operations live in `ferrocad_core::ops`**, re-exported as `ferrocad_doc_api::ops`. The JSON verbs and the desktop binding compose them with their own policy. | The App-only `ferrocad_py` extension must not pull the shell/graphics seam merely to share a function that needs only the core. |
 | **D3** | **One typed property protocol, in `ops::value_to_property`.** A binding only marshals a Python value to generic JSON plus the `$` tags; it does not know what an array means for a property. | `obj.DisplayMode = list(...)`, `obj.Color = [rgba]` and `obj.Placement = …` were impossible when the write was text. |
 | **D4** | **A shared registry handle.** The desktop document is the registry's `DocumentHandle`, and every verb takes an optional `"document"` selector. | A desktop session holds several documents; a shared class must address one that is not active. |
-| **D5** | **Shared classes over the doorways.** `Document`, `DocumentObject` and (to come) `Part` are Python source over `ferrocad.call`/`dispatch` and `Part.call`, installed by both engines. Adoption is incremental; the native classes stay until the shared ones own the behaviour. | One implementation instead of two; the native typed identity and undo survive the migration. |
+| **D5** | **Shared classes over the doorways.** `Document`, `DocumentObject` and `Part` are Python source over `ferrocad.call`/`dispatch` and `Part.call`, installed by both engines. Adoption is incremental; the native classes stay until the shared ones own the behaviour. | One implementation instead of two; the native typed identity and undo survive the migration. |
 | **D6** | **A shape handle is a property value.** `ops::tagged_to_property` accepts `{"$": "shape", "id": N}` for a `Property::Extension`; the document stores a clone, so the handle reads back. | `obj.Shape = shape` must not smuggle a kernel type through core or JSON. |
 | **D7** | **A behavioural guard.** `contracts/python-api/object_api.py` and `part_api.py` run under CPython and RustPython and must print the same `*.expected`. | A shared class one engine cannot run is a red test, not a browser report. |
 | **D8** | **A signature manifest as a second gate.** `contracts/python-api-manifest.json`, generated from the doorway schema. | A behavioural script cannot catch *presence* drift. |
@@ -187,6 +188,12 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   `facets` beside the counts, so a `Shape.tessellate` wrapper is a rename rather than a
   second tessellation;
 - the first shared class, `FreeCAD._shared` (§2.6);
+- the shared `Part` class, `python/_part_shared.py` (550 lines): `Shape`, `Surface`,
+  `Curve` and the eight module functions over `Part.call`. Both engines run it and
+  print the same `contracts/python-api/part_class.expected` — CPython imports the
+  source from `PYTHON_DIR`, RustPython gets it embedded — so the class is proved to
+  work on both interpreters before either installs it. It answers raw protocol values
+  (lists and dicts, not `Base.Vector`), which is the adoption-time gap;
 - the signature manifest (item 12), generated from the doorway schema by
   `tools/script_api.py` and checked in CI. The schema and generation are the doorway's
   design record: [`../record/tasks/script-api.md`](../record/tasks/script-api.md) D5–D6.
@@ -208,7 +215,7 @@ Python surface only.
 | 5 | Shape edits: `cut`, `fuse`, `common`, `translate`, `rotate`, `Placement` (read **and** write) | done | same |
 | 6 | The tessellation payload: `positions`/`normals`/`facets`, beside the counts | done | `ferrocad_part::geometry` |
 | 7 | `obj.Shape = shape`: `{"$":"shape","id":N}` in `ops::value_to_property` for `Property::Extension`, and the reverse in `property_to_value` | done | `ferrocad_core::ops` |
-| 8 | The shared `Part` class over `Part.call` | missing | `python/Part/` |
+| 8 | The shared `Part` class over `Part.call` — **class and both-engine contract done; neither engine installs it yet** | done, pending adoption | `python/_part_shared.py` |
 | 9 | The facade hands out `_shared.Document`/`DocumentObject` | missing | `python/FreeCAD/__init__.py` |
 | 10 | Gaps before adoption: `ViewObject`/`Visibility`, undo/redo and transactions, `save`/`open`/`FileName`, object identity (`obj is doc.getObject(…)`), proxies in `addObject` | missing | `python/FreeCAD/__init__.py` |
 | 11 | Delete the native `Document`/`DocumentObject`/`Part` classes | missing | `native.rs`, `native_shapes.rs`, `ferrocad_part_py` |
@@ -240,7 +247,7 @@ Measured 2026-12-01.
 | Signature manifest | 1, generated index | `contracts/python-api-manifest.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
 | Write policy | 1 | `namespace::is_write` |
-| Python `Part` | **2** — browser 43 methods / 1,344 lines; desktop 129 / 4,912 | `native_shapes.rs`, `ferrocad_part_py/src/lib.rs` |
+| Python `Part` | **2 native + 1 shared source** — browser 43 methods / 1,344 lines; desktop 129 / 4,912; shared 550 lines, installed by neither engine yet | `native_shapes.rs`, `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
 | Python `Document`/`DocumentObject` | **2** — a shared source not yet handed out, plus the native pair | `FreeCAD._shared` (item 9), `native.rs` (item 11) |
 
 What the doorway already covers:
@@ -258,23 +265,27 @@ What the doorway already covers:
   crate; what is left is binary (`stlBytes`), element-map bookkeeping and in-place
   tolerance mutation.
 
-So the distance is one class plus two adoptions, not more verbs:
+So the distance is two adoptions, not more surface:
 
-1. `python/Part/` over `Part.call` (item 8) — one file replacing the browser's 1,344-line
-   class and the shared subset of the desktop's 4,912.
+1. Install `python/_part_shared.py` as `Part._shared` in both engines (the payload for
+   the browser, the extension init for the desktop), then delete the native classes
+   (item 11) — 550 lines replacing the browser's 1,344 and the shared subset of the
+   desktop's 4,912.
 2. The facade hands out `_shared.Document` (item 9) and the adoption gaps close (item 10).
-3. Delete the native classes (item 11).
 
 ### Phasing
 
 1. ~~**Shape registry + a minimal geometry doorway** (`makeBox`/`makeCylinder`/`volume`/
    `boundBox`/`tessellate`) and a conformance test that the same calls answer identically
    from both engines.~~ Done — `contracts/python-api/part_api.py`.
-2. **Move the `Part` subset the browser ships** into `python/Part/`: the doorway now
-   covers it (items 3–7). `native_shapes.rs` was the list to measure against — six
-   `make*`, six element lists, booleans, transforms and `tessellate`. The desktop's fuller
-   `ferrocad_part_py` keeps its extra methods; the shared class is the single source for
-   the overlap, and the desktop module re-exports it for the rest.
+2. ~~**Move the `Part` subset the browser ships** into `python/Part/`.~~ Started, as
+   `python/_part_shared.py` (550 lines, `contracts/python-api/part_class.py`): the
+   doorway covers the browser's whole `Shape` surface (items 3–7), and the class runs on
+   both engines today. It is named `_part_shared` rather than `python/Part/` because
+   `Part` is a builtin module in both hosts, so a package would never be imported;
+   installing the module as `Part._shared` is the remaining step, then the native
+   classes go. The desktop's fuller `ferrocad_part_py` keeps its extra methods; the
+   shared class is the single source for the overlap.
 3. **Move `Document`/`DocumentObject`** onto the existing document doorway. *(Started:
    `FreeCAD._shared` is that class; the facade has yet to hand it out.)* The gaps in item
    10 come first: a game script reads `Visibility` and saves, and a parameter script

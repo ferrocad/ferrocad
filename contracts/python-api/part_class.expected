@@ -1,0 +1,29 @@
+12000.0 5800.0
+[30.0, 20.0, 2.5]
+[0.0, 0.0, 0.0] [60.0, 40.0, 5.0]
+Solid
+6 12 8 1 1 6
+True False True
+True Part::GeomPlane
+[1.0, 0.0, 0.0] [0.0, 0.0, 0.0]
+6283.2
+Part::GeomCylinder 10.0 [0.0, 0.0, 1.0]
+True Part::GeomLine
+True True True
+[0.0, 5.0]
+[0.0, 0.0, 0.0] [0.0, 0.0, 5.0]
+[0.0, 0.0, 1.0]
+Part::GeomArcOfCircle [4.712, 7.854]
+[0.0, 0.0, -10.0] [1.0, 0.0, 0.0]
+12000.0 12000.0 11607.3 True
+56 12 True True True
+True False
+5.0
+12000.0 12000.0 12000.0 -12000.0
+[10.0, 20.0, 30.0] [1.0, 0.0, 0.0, 0.0]
+4188.8 2094.4
+24000.0
+Wire Face True
+ValueError
+<Shape id=7>
+True True

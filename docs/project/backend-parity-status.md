@@ -50,7 +50,7 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 | **Fast display tessellation** | `Shape.mesh(binary=True)` + `Part._mesh_binary` (memoised `TessellationCache`) | Same `Part._mesh_binary` over `TessellationCache` | `stageMeshes` / `overlay()` JSON | `stage_meshes` JSON |
 | **`Mesh` & `MeshPart`** | Full mutable `Mesh` (`decimate`, `harmonizeNormals`, segments, I/O) + `MeshPart` | `_mesh_shared`: construction, queries, `obj.Mesh` handles, `MeshPart.meshFromShape` (shared weld) | `ferrocad.Mesh.*` (generated: every `mesh` verb); `MeshPart.meshFromShape` is the shared Python helper | Same doorway |
 | **View state (`ViewObject`)** | Native `ViewObject` + `python/FreeCAD/_view_style.py` | Native `PyViewObject` owned by `_shared` via weakref + property forwarding (`box.Visibility = False`) + `_view_style.py` | Not exposed as object API | Not exposed |
-| **Viewport `Tool`s & snapping** | Full (`ferrocad_stage_py` + `FreeCADGui.Snapper`) | Full (`native_stage.rs` + shared `draft.py` + `RemoteTool`) | Not supported | Not supported |
+| **Viewport `Tool`s & snapping** | Full (`ferrocad_stage_py` + `FreeCADGui.Snapper`) | Full (`native_stage.rs` + shared `draft.py` + `RemoteTool`) | Page tool hooks (`tool`/`toolEvent`/`toolKey`/`toolCommand` behind a `js:<name>` id); snapping is the shell's | Not supported |
 | **Manipulator commits (`apply_interaction`)** | Full via `FerroCAD.register_interaction_provider` | Full via same shared `FerroCAD` hooks | `manipulatorSpecs` / `applyInteraction` / `manipulatorProbe` on the page object, the same JSON wire form a Python mod declares | Not supported |
 | **Commands, dialogs, providers, `Settings/*`** | Full shared `FreeCADGui` / `FerroCADGui` | Full shared `FreeCADGui` / `FerroCADGui` | Commands, dialogs, view requests, providers (`HostChain` merged) | Commands only; no provider/grid hooks |
 | **Qt `.ui` forms** | Full (`ferrocad_ui_py` over `ferrocad_ui::state`) | Full (`native_ui.rs` over same `ferrocad_ui::state`) | Not supported | Not supported |
@@ -152,11 +152,14 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
   kernel, so an addon writes `ferrocad.Part.makeCylinder(4, 10)` (a call answers the
   verb's `result` and a refusal throws). `ferrocad.call`/`.dispatch` remain for bundled
   clients and Wasm addons.
-- **Interactive & parametric hooks.** JS pages own manipulable elements and apply their
-  commits: `manipulatorSpecs`, `applyInteraction` and `manipulatorProbe` take and answer
-  the JSON wire form a Python mod declares, so the shell validates both with one code
-  path. Still missing: scripted viewport `Tool`s and custom recompute callbacks in JS, and
-  all three in Wasm addons (the sandboxed ABI has no such import).
+- **Interactive & parametric hooks.** JS pages own both halves of the parametric loop:
+  manipulable elements and their commits (`manipulatorSpecs` / `applyInteraction` /
+  `manipulatorProbe`, the JSON wire form a Python mod declares), and viewport tools
+  (`tool` / `toolEvent` / `toolKey` / `toolCommand`, resolved by a `js:<name>` id and
+  sharing the shell's scripted-tool path). A JS tool commits through the doorway, the
+  same way a `Draft` tool does, so the model refresh is the shell's. Still missing:
+  custom recompute callbacks in JS, and all of these in Wasm addons (the sandboxed ABI
+  has no such import).
 - **Mod events & desktop Wasm runner**: `mod-events` is still open across all runtimes,
   and the desktop `wasmi` host for Wasm addons is planned but not built.
 

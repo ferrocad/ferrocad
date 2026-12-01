@@ -403,3 +403,137 @@ fn a_page_without_interaction_hooks_owns_nothing() {
     );
     assert_eq!(host.manipulator_probe("Box", None, "toy.height"), None);
 }
+
+/// A workbench with a drawing tool: clicks become a polyline, ctrl+Z drops the last
+/// point, and the strip reports the count.
+const PAGE_TOOL: &str = r#"
+const placed = [];
+
+export function install() {
+  window.__ferrocadJs = {
+    active: () => true,
+    commands: () => "[]",
+    evaluate: (code) => String(eval(code)),
+    runCommand: () => false,
+    tool(name) {
+      if (name !== "polyline") throw new Error("no such tool " + name);
+      return JSON.stringify({
+        picksWorkplane: true,
+        status: { label: "Polyline JS", hint: "Click points" },
+      });
+    },
+    toolEvent(name, request) {
+      const { event, snap } = JSON.parse(request);
+      if (event.kind === "down") {
+        placed.push(snap ? snap.point : (event.world ?? [0, 0, 0]));
+      }
+      return JSON.stringify({
+        items:
+          placed.length === 0
+            ? []
+            : [
+                {
+                  positions: placed,
+                  edges: placed.length > 1 ? [0, 1] : [],
+                  mode: "wireframe",
+                  color: [0.2, 0.6, 1.0, 1.0],
+                },
+              ],
+        status: {
+          label: "Polyline JS",
+          points: placed.length,
+          hint: placed.length > 0 ? "Enter to finish" : "Click points",
+        },
+        completed: false,
+      });
+    },
+    toolKey(name, key, ctrl) {
+      if (key === "z" && ctrl) {
+        placed.pop();
+        return true;
+      }
+      return false;
+    },
+    toolCommand(name, verb) {
+      if (verb === "cancel") {
+        placed.length = 0;
+        return JSON.stringify({ cancelled: true, items: [] });
+      }
+      return JSON.stringify({ finished: true });
+    },
+  };
+}
+"#;
+
+#[test]
+fn a_page_tool_receives_pointer_events_and_drives_the_strip() {
+    use ferrocad_stage::{MouseButton, PointerEvent, PointerKind, Snap, SnapKind};
+
+    let (_temp, entry) = workbench("Toy", PAGE_TOOL);
+    let host = JsScriptHost::with_kernel(
+        page(entry),
+        Arc::new(Echo::default()) as Arc<dyn DocumentApi>,
+    );
+
+    let mut tool = host.tool("polyline").expect("the page declares the tool");
+    assert!(tool.picks_workplane(), "the declaration reached the stage");
+    assert_eq!(tool.status().label, "Polyline JS");
+    assert!(tool.status().active, "a resolved tool is active");
+    assert!(tool.items().is_empty());
+
+    let press = |x: i32, y: i32| PointerEvent {
+        kind: PointerKind::Down,
+        position: [x, y],
+        button: Some(MouseButton::Left),
+        hit: None,
+        projection: None,
+    };
+    let snap = Snap {
+        point: [10.0, 0.0, 0.0],
+        kind: SnapKind::Grid,
+        local: Some([10.0, 0.0]),
+        major: false,
+    };
+
+    tool.on_event(&press(100, 100), Some(snap));
+    assert_eq!(tool.items().len(), 1, "one preview item");
+    assert_eq!(tool.items()[0].draw_mode(), ferrocad_stage::DrawMode::Wireframe);
+    assert_eq!(tool.items()[0].surface_color(), [0.2, 0.6, 1.0, 1.0]);
+    assert!(!tool.items()[0].selectable(), "a preview cannot be picked");
+    assert_eq!(tool.status().points, 1);
+    assert_eq!(tool.status().hint, "Enter to finish");
+
+    // The second click comes from the pointer's world point, not a snap.
+    tool.on_event(&press(200, 120), None);
+    assert_eq!(tool.status().points, 2);
+
+    // An editing key the page consumed, and one it left to the host.
+    assert!(tool.on_key("z", true));
+    assert!(!tool.on_key("x", false));
+
+    // Ending the session clears the visuals from the page's own answer.
+    assert!(tool.cancel());
+    assert!(tool.items().is_empty());
+    assert!(host.tool_command("polyline", "finish"), "the page finishes");
+}
+
+#[test]
+fn a_tool_the_page_does_not_declare_is_refused() {
+    let (_temp, entry) = workbench("Toy", PAGE_TOOL);
+    let host = JsScriptHost::with_kernel(
+        page(entry),
+        Arc::new(Echo::default()) as Arc<dyn DocumentApi>,
+    );
+    assert!(host.tool("fillet").is_err());
+}
+
+#[test]
+fn a_page_without_tool_hooks_has_no_tools() {
+    let (_temp, entry) = workbench("Toy", CONSOLE);
+    let host = JsScriptHost::with_kernel(
+        page(entry),
+        Arc::new(Echo::default()) as Arc<dyn DocumentApi>,
+    );
+    assert!(host.tool("polyline").is_err());
+    assert!(!host.tool_command("polyline", "cancel"));
+}

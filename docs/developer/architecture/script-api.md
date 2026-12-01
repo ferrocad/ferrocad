@@ -232,6 +232,16 @@ what the checks cover.
   edit is applied by the page through the doorway. A page without them hands the commit
   back to the document half, exactly as a Python half without an interaction contract
   does.
+- **A JS page can own a viewport tool.** A `js:<name>` tool id resolves through the same
+  `ScriptHost::tool` bridge the Python half uses, and four more page hooks describe the
+  session: `tool(name)` declares it (`picksWorkplane`, the initial strip status),
+  `toolEvent` receives each pointer event (device position, button, hit point/normal/part,
+  and the resolved snap) and answers the transient visuals, the strip and `completed`,
+  `toolKey` takes editing keys, and `toolCommand` runs `cancel`/`finish`. The wire is
+  turned into the stage's `ShapeItem`/`ToolStatus` in `ferrocad_shell_js::tool`, so the
+  page never sees them. The page commits its own work through the doorway in
+  `toolCommand("finish")` — or in `toolEvent` when it completes itself — which is the same
+  shape a Python `Draft` tool has, so the shell's refresh path is unchanged.
 - **Wasm addons** (`ferrocad_shell_wasm`) reach a `DocumentApi` through the imported
   `ferrocad.call`; a read-only bundle is the same object with `is_write` refused before
   the request reaches the document.

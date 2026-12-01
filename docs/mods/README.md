@@ -79,6 +79,16 @@ for a `{"view": …}` request, and `.dialog(spec)` for a declarative dialog. The
 one function per doorway verb, generated from `contracts/script-api/*.json`
 (`docs/developer/architecture/script-api.md` §5); `ferrocad.call(request)` (JSON text) and
 `.dispatch(request)` (a value) stay available for a bundle or a generated client. It may
+also own a **viewport tool**: a command that answers `{"tool": "js:<name>"}` starts it,
+and the page implements four hooks on the page object — `tool(name)` declares it
+(`picksWorkplane`, the strip's first status), `toolEvent(name, request)` receives each
+pointer event (device position, button, the hit's point/normal/part, and the resolved
+snap) and answers `{items, status, completed}`, `toolKey(name, key, ctrl)` takes editing
+keys, and `toolCommand(name, "cancel"|"finish")` ends the session. One `items` entry is a
+mesh plus a draw mode and colours (`{positions, normals, triangles, edges, mode,
+color}`). The tool commits through the same facade (`ferrocad.doc`, `ferrocad.Part`), so
+`finish` — or the `toolEvent` that completes it — is where a scripted tool creates its
+objects. It may
 also register a feature
 provider by exposing `providers`, `setProvider`, `releaseProvider`, `refreshProvider`,
 `providerSummary` and `providerSkin` on the page object; `JsScriptHost` forwards the

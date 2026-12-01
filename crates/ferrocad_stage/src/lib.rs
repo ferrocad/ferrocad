@@ -129,6 +129,9 @@ pub use session::{TransformSession, TransformTape};
 pub use shape::{DrawMode, ShapeGeometry, ShapeItem};
 /// The GPU-side visual tokens (also available as `ferrocad_graphics::theme`).
 pub use ferrocad_graphics::{DepthState, ShaderProgram, theme};
+/// The mesh a transient item is built from. Re-exported so a bridge (the JS page's
+/// tool wire form) can build one without depending on the geometry crate directly.
+pub use ferrocad_geom::Tessellation;
 pub use snap::{
     Snap, SnapCandidate, SnapContext, SnapKind, nearest_feature, snap_to_geometry,
     snap_to_geometry_with,

@@ -63,6 +63,8 @@ use serde::Deserialize;
 
 pub mod overlay;
 
+mod tool;
+
 pub use overlay::Spec;
 
 /// The generated language facade: `ferrocad.doc`, `ferrocad.Part` and
@@ -277,6 +279,39 @@ pub trait Page: Send + Sync {
     /// means the page has no opinion, which keeps the range the host derived.
     fn manipulator_probe(&self, _request: &str) -> Result<String, String> {
         Err("the page has no manipulatorProbe hook".to_string())
+    }
+
+    /// Resolve one of the page's interactive tools.
+    ///
+    /// `name` is what the `js:` tool id carried (`js:polyline` → `polyline`). The answer
+    /// is the tool's declaration — `{"picksWorkplane": bool, "status": {...}}` — or
+    /// `Err` when the page has no such tool, which is what makes the shell refuse the
+    /// id.
+    fn tool(&self, _name: &str) -> Result<String, String> {
+        Err("the page has no tool hook".to_string())
+    }
+
+    /// One pointer event for a page tool.
+    ///
+    /// `request` is `{"event": {kind, x, y, button, world, normal, part}, "snap": …}`;
+    /// the answer is `{"items": [...], "status": {...}, "completed": bool}`.
+    fn tool_event(&self, _name: &str, _request: &str) -> Result<String, String> {
+        Err("the page has no toolEvent hook".to_string())
+    }
+
+    /// An editing key the host did not consume: whether the page's tool took it.
+    fn tool_key(&self, _name: &str, _key: &str, _ctrl: bool) -> Result<bool, String> {
+        Err("the page has no toolKey hook".to_string())
+    }
+
+    /// A session verb (`cancel`/`finish`) for a page tool.
+    ///
+    /// The answer is `{"cancelled": bool, "items": [...], "status": {...}}` (extra keys
+    /// ignored), so the tool's cached visuals follow the answer. The page commits its
+    /// own work in `finish`; the shell reloads the model afterwards, as it does for a
+    /// Python tool.
+    fn tool_command(&self, _name: &str, _verb: &str) -> Result<String, String> {
+        Err("the page has no toolCommand hook".to_string())
     }
 
     /// Hand the page the host's channels: the document API and the three presentation
@@ -516,11 +551,16 @@ impl ScriptHost for JsScriptHost {
     }
 
     fn tool(&self, name: &str) -> Result<Box<dyn ferrocad_stage::Tool>, String> {
-        Err(format!("js: no tool {name} in the spike"))
+        let declaration = self.page.tool(name)?;
+        Ok(Box::new(tool::JsTool::new(
+            Arc::clone(&self.page),
+            name,
+            &declaration,
+        )?))
     }
 
-    fn tool_command(&self, _name: &str, _verb: &str) -> bool {
-        false
+    fn tool_command(&self, name: &str, verb: &str) -> bool {
+        self.page.tool_command(name, verb).is_ok()
     }
 
     fn inventor_scene(&self) -> Result<Scene, String> {
@@ -1029,6 +1069,26 @@ mod web {
         )]
         fn js_manipulator_probe(request: &str) -> Result<String, JsValue>;
 
+        #[wasm_bindgen(js_namespace = ["window", "__ferrocadJs"], js_name = tool, catch)]
+        fn js_tool(name: &str) -> Result<String, JsValue>;
+
+        #[wasm_bindgen(
+            js_namespace = ["window", "__ferrocadJs"],
+            js_name = toolEvent,
+            catch
+        )]
+        fn js_tool_event(name: &str, request: &str) -> Result<String, JsValue>;
+
+        #[wasm_bindgen(js_namespace = ["window", "__ferrocadJs"], js_name = toolKey, catch)]
+        fn js_tool_key(name: &str, key: &str, ctrl: bool) -> Result<bool, JsValue>;
+
+        #[wasm_bindgen(
+            js_namespace = ["window", "__ferrocadJs"],
+            js_name = toolCommand,
+            catch
+        )]
+        fn js_tool_command(name: &str, verb: &str) -> Result<String, JsValue>;
+
         #[wasm_bindgen(
             js_namespace = ["window", "__ferrocadJs"],
             js_name = onDialogAccept,
@@ -1223,6 +1283,22 @@ mod web {
 
         fn manipulator_probe(&self, request: &str) -> Result<String, String> {
             js_manipulator_probe(request).map_err(js_error)
+        }
+
+        fn tool(&self, name: &str) -> Result<String, String> {
+            js_tool(name).map_err(js_error)
+        }
+
+        fn tool_event(&self, name: &str, request: &str) -> Result<String, String> {
+            js_tool_event(name, request).map_err(js_error)
+        }
+
+        fn tool_key(&self, name: &str, key: &str, ctrl: bool) -> Result<bool, String> {
+            js_tool_key(name, key, ctrl).map_err(js_error)
+        }
+
+        fn tool_command(&self, name: &str, verb: &str) -> Result<String, String> {
+            js_tool_command(name, verb).map_err(js_error)
         }
 
         fn dialog_accept(&self, token: &str, values: &str) -> Result<String, String> {

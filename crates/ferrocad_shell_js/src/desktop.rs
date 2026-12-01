@@ -142,6 +142,27 @@ enum Job {
     ApplyInteraction(String, Sender<Result<String, String>>),
     /// The value range the page's kernel accepts for one manipulator.
     ManipulatorProbe(String, Sender<Result<String, String>>),
+    /// One of the page's interactive tools, when it has one by this name.
+    Tool(String, Sender<Result<String, String>>),
+    /// One pointer event for a page tool.
+    ToolEvent {
+        name: String,
+        request: String,
+        reply: Sender<Result<String, String>>,
+    },
+    /// An editing key for a page tool: whether it consumed the key.
+    ToolKey {
+        name: String,
+        key: String,
+        ctrl: bool,
+        reply: Sender<Result<bool, String>>,
+    },
+    /// A session verb (`cancel`/`finish`) for a page tool.
+    ToolCommand {
+        name: String,
+        verb: String,
+        reply: Sender<Result<String, String>>,
+    },
     /// Hand the page the host's channels. No reply: the functions are set up and the
     /// call returns, which is all the caller needs to know.
     InstallKernel(super::Kernel),
@@ -333,6 +354,35 @@ impl Page for EnginePage {
         self.round_trip(|reply| Job::ManipulatorProbe(request.to_string(), reply))
     }
 
+    fn tool(&self, name: &str) -> Result<String, String> {
+        self.round_trip(|reply| Job::Tool(name.to_string(), reply))
+    }
+
+    fn tool_event(&self, name: &str, request: &str) -> Result<String, String> {
+        self.round_trip(|reply| Job::ToolEvent {
+            name: name.to_string(),
+            request: request.to_string(),
+            reply,
+        })
+    }
+
+    fn tool_key(&self, name: &str, key: &str, ctrl: bool) -> Result<bool, String> {
+        self.round_trip(|reply| Job::ToolKey {
+            name: name.to_string(),
+            key: key.to_string(),
+            ctrl,
+            reply,
+        })
+    }
+
+    fn tool_command(&self, name: &str, verb: &str) -> Result<String, String> {
+        self.round_trip(|reply| Job::ToolCommand {
+            name: name.to_string(),
+            verb: verb.to_string(),
+            reply,
+        })
+    }
+
     fn dialog_accept(&self, token: &str, values: &str) -> Result<String, String> {
         self.round_trip(|reply| Job::DialogAccept {
             token: token.to_string(),
@@ -467,6 +517,33 @@ fn run(modules: Vec<PathBuf>, inbox: Receiver<Job>, ready: Sender<Result<(), Str
             Job::ManipulatorProbe(request, reply) => {
                 let _ =
                     reply.send(context.with(|ctx| call_page(&ctx, "manipulatorProbe", (request,))));
+            }
+            Job::Tool(name, reply) => {
+                let _ = reply.send(context.with(|ctx| call_page(&ctx, "tool", (name,))));
+            }
+            Job::ToolEvent {
+                name,
+                request,
+                reply,
+            } => {
+                let _ = reply
+                    .send(context.with(|ctx| call_page(&ctx, "toolEvent", (name, request))));
+            }
+            Job::ToolKey {
+                name,
+                key,
+                ctrl,
+                reply,
+            } => {
+                let _ = reply.send(context.with(|ctx| call_page(&ctx, "toolKey", (name, key, ctrl))));
+            }
+            Job::ToolCommand {
+                name,
+                verb,
+                reply,
+            } => {
+                let _ = reply
+                    .send(context.with(|ctx| call_page(&ctx, "toolCommand", (name, verb))));
             }
             Job::DialogAccept {
                 token,

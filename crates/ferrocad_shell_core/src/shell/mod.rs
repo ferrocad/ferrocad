@@ -1446,7 +1446,7 @@ impl Shell {
         if self
             .active_tool
             .as_deref()
-            .is_some_and(|id| id.starts_with(dispatch::PYTHON_TOOL_PREFIX))
+            .is_some_and(|id| dispatch::script_tool_name(id).is_some())
         {
             return self.finish_tool(cx);
         }

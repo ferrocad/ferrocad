@@ -12,6 +12,18 @@ use crate::shell::*;
 /// registry and the scripted bridge share one lookup.
 pub(in crate::shell) const PYTHON_TOOL_PREFIX: &str = "python:";
 
+/// The prefix a page-owned tool's id carries (`js:polyline`).
+///
+/// The shell routes a `js:` id to the same `ScriptHost::tool` bridge the Python one
+/// uses; the script half decides whether its page has that tool.
+pub(in crate::shell) const JS_TOOL_PREFIX: &str = "js:";
+
+/// The scripted tool's name, when `id` names one (`python:<name>` or `js:<name>`).
+pub(in crate::shell) fn script_tool_name(id: &str) -> Option<&str> {
+    id.strip_prefix(PYTHON_TOOL_PREFIX)
+        .or_else(|| id.strip_prefix(JS_TOOL_PREFIX))
+}
+
 /// The edition's `App_SaveDatumPlane` command id.
 ///
 /// The document object belongs to the engine backend (`add_datum_plane`); the frame
@@ -781,7 +793,7 @@ impl Shell {
         cx: &App,
         id: &str,
     ) -> Result<Box<dyn ferrocad_stage::Tool>, String> {
-        if let Some(name) = id.strip_prefix(PYTHON_TOOL_PREFIX) {
+        if let Some(name) = script_tool_name(id) {
             return crate::app::tool(cx, name).map_err(|error| format!("tool {id}: {error}"));
         }
         self.contributions
@@ -800,7 +812,7 @@ impl Shell {
         if let Some(name) = self
             .active_tool
             .as_deref()
-            .and_then(|id| id.strip_prefix(PYTHON_TOOL_PREFIX))
+            .and_then(script_tool_name)
         {
             crate::app::tool_command(cx, name, "cancel");
         }
@@ -835,7 +847,7 @@ impl Shell {
         let Some(name) = self
             .active_tool
             .as_deref()
-            .and_then(|id| id.strip_prefix(PYTHON_TOOL_PREFIX))
+            .and_then(script_tool_name)
             .map(str::to_string)
         else {
             return false;
@@ -867,4 +879,18 @@ impl Shell {
         true
     }
 
+}
+
+#[cfg(test)]
+mod scripted_tool_ids {
+    use super::*;
+
+    #[test]
+    fn a_scripted_tool_id_names_the_half_that_owns_it() {
+        assert_eq!(script_tool_name("python:draft"), Some("draft"));
+        assert_eq!(script_tool_name("js:polyline"), Some("polyline"));
+        // An id the edition's own registry owns is not a scripted tool.
+        assert_eq!(script_tool_name("box"), None);
+        assert_eq!(script_tool_name(""), None);
+    }
 }

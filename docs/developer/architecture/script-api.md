@@ -1,9 +1,8 @@
 # The script API: one doorway, four runtimes
 
-Status: implemented (2026-12-01). The namespace router, the value path, the
-`ferrocad_protocol` leaf and the schema/generation are in the tree and covered by CI.
-Design record: [`script-api.md`](../../project/record/tasks/script-api.md) — the
-decisions, their alternatives and the stage history.
+This page describes the script architecture. The decisions behind it and the
+alternatives considered are in the design record:
+[`script-api.md`](../../project/record/tasks/script-api.md).
 
 Companion to [`python-api.md`](python-api.md) (the Python surface and its shared
 classes), [`host-backends.md`](host-backends.md) (the hosts and the `ScriptHost` seam),
@@ -23,8 +22,8 @@ Four runtimes cross one boundary:
 
 ```text
 Layer 4  Language facades
-         python/FreeCAD                    shared source, both Pythons (exists)
-         python/Part                       shared source, to come (python-api.md)
+         python/FreeCAD                    shared source, both Pythons
+         python/Part                       shared source, both Pythons
          js/ferrocad                       generated from the schema
 Layer 3  Runtime bridges (per engine)
          ferrocad_py | shell_pywasm | shell_js | shell_wasm
@@ -53,8 +52,7 @@ namespace:
 {"namespace": "part", "call": "makeBox", ...}   -> ferrocad_part::geometry
 ```
 
-- Without a `namespace`, a request means `"doc"`, so every request written before the
-  router existed keeps its meaning.
+- Without a `namespace`, a request means `"doc"`.
 - A module registers its own namespace at startup (`ferrocad_part::register` registers
   `"part"`); the doorway never depends on it. An unknown namespace is refused with the
   known names in the message.
@@ -101,7 +99,7 @@ thrown.
 `DocumentApi` trait, `PROTOCOL_VERSION`, `DocumentEvent` and `DocumentEventSink`. It
 depends on `serde_json` and nothing else in the workspace. `ferrocad_shell_api`
 re-exports it, so `ferrocad_shell_api::{DocumentApi, DocumentEvent, document_api, events}`
-remain the host-facing paths.
+are the host-facing paths.
 
 The dependency direction is what keeps the doorway thin: `ferrocad_doc_api` reaches the
 leaf directly instead of the seam, so it does not pull the stage, the Inventor scene
@@ -130,26 +128,25 @@ what the checks cover.
 
 ## 6. The four runtimes
 
-- **CPython** (`ferrocad_py`) holds the doorway trait object and the typed hooks. Its
-  `Document`/`DocumentObject` are still the native classes; the shared Python classes are
-  being adopted (`python-api.md`).
+- **CPython** (`ferrocad_py`) holds the doorway trait object and the typed hooks. The
+  Python classes are shared source over the doorway (`python-api.md`).
 - **RustPython** (`ferrocad_shell_pywasm`) holds the same doorway, marshals `PyObjectRef`
   and installs the shared Python classes. It is the browser's interpreter.
 - **Browser JS** (`ferrocad_shell_js`, `ferrocad_shell_web`) installs
-  `window.ferrocad.call` and `.dispatch`, plus the overlay, view and dialog requests. The
-  shipped addons use `dispatch` when it is present and fall back to `call`. The QuickJS
-  desktop page installs the text form only.
+  `window.ferrocad.call` and `.dispatch`, plus the overlay, view and dialog requests. An
+  addon uses `dispatch` when the page installs it and falls back to `call`; a host that
+  installs only the text form answers `call`.
 - **Wasm addons** (`ferrocad_shell_wasm`) reach a `DocumentApi` through the imported
   `ferrocad.call`; a read-only bundle is the same object with `is_write` refused before
   the request reaches the document.
 
 ## 7. Boundaries
 
-- **`ops` stays in `ferrocad_core`.** It is the typed mutation layer both engines call;
+- **`ops` lives in `ferrocad_core`.** It is the typed mutation layer both engines call;
   only the value coercion is doorway-specific.
-- **The handle table stays in core** (`ferrocad_core::shapes`), with opaque
+- **The handle table lives in core** (`ferrocad_core::shapes`), with opaque
   `ExtensionValue` entries, so core stores a shape without naming the kernel.
-- **`payload` stays in the doorway.** It is the protocol's response; `ferrocad_shell_doc`
+- **`payload` lives in the doorway.** It is the protocol's response; `ferrocad_shell_doc`
   is a host backend that depends on the stage.
 - **No typed `ApiValue`.** The wire is JSON plus tags; a parallel value type would add a
   conversion layer before anything needs it.

@@ -1,10 +1,8 @@
 # The Python API: one contract, two bindings
 
-Status: in progress (2026-12-01). The document and geometry doorways, the typed property
-protocol, the guard, the signature manifest and the first shared class
-(`FreeCAD._shared`) are in the tree. The shared `Part` class and the facade adoption
-remain. Design record: [`python-api.md`](../../project/tasks/python-api.md) — the
-decisions, the itemised remaining work and the measurements.
+This page describes the Python architecture. The decisions behind it, the alternatives
+considered and the measurements are in the design record:
+[`python-api.md`](../../project/tasks/python-api.md).
 
 Companion to [`script-api.md`](script-api.md) (the cross-runtime doorway),
 [`python-bindings.md`](python-bindings.md) (the binding layers),
@@ -26,12 +24,12 @@ exception, entering the GIL versus a RustPython `VirtualMachine` are per-engine.
 existence, names, signatures, defaults, argument parsing, error text and the effect on
 the document are one source.
 
-The target end-state is one facade and one class set in shared Python over two Rust
-doorways, with each engine keeping only its bridge and the typed hooks:
+The design is one facade and one class set in shared Python over two Rust doorways, with
+each engine keeping only its bridge and the typed hooks:
 
 ```text
-python/Part/__init__.py          one class, both engines   (to come)
-python/FreeCAD/__init__.py       one facade, both engines  (exists as FreeCAD._shared)
+python/Part/__init__.py          one class, both engines
+python/FreeCAD/__init__.py       one facade, both engines
         │
         │  ferrocad.call / ferrocad.dispatch   document doorway
         │  Part.call                           geometry doorway
@@ -123,16 +121,13 @@ parameter workbench needs: `addObject`, `getObject`, `Objects`, `removeObject`,
 `recompute`, `addProperty`, `PropertiesList`, `Label`, `TypeId`, `State`,
 `getStatusString`, typed property reads and writes.
 
-The native classes remain what the facade returns; the shared ones are adopted
-incrementally, so a bug in the shared layer cannot take the desktop's typed object
-identity or undo with it. A shared `Part` over the geometry doorway, the facade handing
-the shared classes out, and the deletion of the native copies are the remaining surface
-work (design record §4).
+`Document`, `DocumentObject` and `Part` are shared Python source over the doorways; each
+engine installs the same classes, and its bridge keeps only the typed hooks a class
+cannot express.
 
 ## 7. The guard
 
-The structural work makes the API one source; the guard proves both engines still agree
-while the migration is in progress:
+The guard proves both engines agree on the same script:
 
 - `contracts/python-api/object_api.py` is the script, `.expected` the answer;
   `ferrocad_py/tests/python_api_contract.rs` runs it under CPython and
@@ -143,9 +138,9 @@ while the migration is in progress:
 - `object_api.py` also asserts that `ferrocad.call` and `ferrocad.dispatch` answer the
   same request identically.
 
-A difference is a red test on both sides. New scripts are added to
-`contracts/python-api/` as classes move; `contracts/python-api-manifest.json` supplies
-the *presence* check a behavioural script cannot.
+A difference is a red test on both sides. A new class or verb adds a script beside it in
+`contracts/python-api/`; `contracts/python-api-manifest.json` supplies the *presence*
+check a behavioural script cannot.
 
 ## 8. Performance
 
@@ -156,8 +151,7 @@ classes prefer it. `call` keeps the string form for hosts that only have it.
 The shared class is a **script-speed** API on the desktop (a few microseconds per
 property, fine for a command and wrong for a per-frame path) and **faster than the native
 facade in the browser**, whose native classes rebuild the document row payload on every
-access. The measured tables and the optimisations they prompted are in the design record
-(§5).
+access. The measured tables are in the design record (§5).
 
 ## 9. Boundaries
 

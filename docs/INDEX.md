@@ -141,7 +141,7 @@ here.
 - [developer/architecture/property-types.md](developer/architecture/property-types.md) — the C++ property registry and what it demands of the document-object SPI.
 - [developer/architecture/property-value-extension.md](developer/architecture/property-value-extension.md) — how a module holds its own property value.
 - [developer/architecture/python-bindings.md](developer/architecture/python-bindings.md) — the PyO3 binding design.
-- [developer/architecture/python-api.md](developer/architecture/python-api.md) — one Python API, two interpreters: the shared doorways, the typed property protocol and the shared classes over them. Design record: [project/tasks/python-api.md](project/tasks/python-api.md).
+- [developer/architecture/python-api.md](developer/architecture/python-api.md) — one Python API, two interpreters: the shared doorways, the typed property protocol and the shared classes over them. The browser is a subset by construction, not an upstream parity target. Design record: [project/tasks/python-api.md](project/tasks/python-api.md).
 - [developer/architecture/releasing.md](developer/architecture/releasing.md) — how a release is cut: crates.io, the tag and the artifacts.
 - [developer/architecture/script-api.md](developer/architecture/script-api.md) — one doorway for four runtimes: the handle table, the namespace router, the value path, the protocol leaf and the schema/generation. Design record: [project/record/tasks/script-api.md](project/record/tasks/script-api.md).
 - [developer/architecture/repackaging.md](developer/architecture/repackaging.md) — the one-shell/many-editions repackaging strategy.

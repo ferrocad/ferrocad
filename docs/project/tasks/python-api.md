@@ -246,6 +246,23 @@ draws through the typed display hook and does not need it.
 - **Migration size.** A multi-release change, not a bug fix. Each phase must keep the
   desktop's typed behaviour and the browser's boot green.
 
+### Surface: the subset, measured
+
+The browser is a subset of the desktop, and the geometry overlap is the shared doorway,
+not a second API. As of 2026-12-01:
+
+| Surface | Size |
+| --- | --- |
+| Browser `native*.rs` (document, GUI, stage, UI, Coin, shapes) | ~10,000 lines, 594 bindings |
+| Browser geometry `native_shapes.rs` | 1,344 lines, 64 bindings |
+| Shared doorway | 49 `part` + 10 `doc` verbs |
+| Desktop `ferrocad_part_py` | ~28,600 lines |
+
+The numbers are the point: the browser's geometry side is about the size of the shared
+subset replacing it, while the desktop's Part module is where the upstream-shaped
+breadth lives. Growing the doorway moves *coverage* of the common subset; it does not
+turn the browser into a port of upstream's API.
+
 Measured on 2026-11-30 (Linux, release build; the absolute numbers belong to the machine,
 the ratios are the point):
 
@@ -312,3 +329,9 @@ marshalling for the paths that are measured.
 - **Shapes as JSON.** A `TopoDS_Shape` is not a value; the doorway passes a handle and
   the registry keeps the geometry. Serialising BREP into the request would be slower and
   is not planned.
+- **Full upstream API parity in the browser.** The browser runs the shared subset; the
+  desktop is the superset. The doorway is flatter than upstream's class hierarchy, and
+  coverage grows for the shipped mods and workflows rather than by porting the ~46k-line
+  Part API. “Parity” here means the shared subset matches the desktop's common
+  behaviour, never that either matches all of upstream. See “Scope and parity” in the
+  architecture page.

@@ -10,6 +10,28 @@ Companion to [`script-api.md`](script-api.md) (the cross-runtime doorway),
 [`property-types.md`](property-types.md) (the property registry) and
 [`property-value-extension.md`](property-value-extension.md) (extension property values).
 
+## Scope and parity
+
+The browser is a **subset by construction**, not a smaller copy of upstream's API. Both
+engines run the same shared Python source (`python/FreeCAD`, `python/Part`) over the same
+doorway; the browser's Rust is the interpreter bridge and the typed hooks, not a second
+API.
+
+Three parity questions are easy to conflate:
+
+- **Shared-contract parity.** CPython and RustPython expose the same shared subset,
+  identically. The cross-engine contracts (`object_api.py`, `part_api.py`) enforce it.
+- **Backend parity.** The browser *application* behaves like the desktop application —
+  commands, document, providers. That is a product goal tracked by
+  [`backend-parity.md`](../../project/record/tasks/backend-parity.md); it is about the
+  app, not the completeness of the Python API.
+- **Upstream API parity.** Our Python surface equalling FreeCAD's full API. It is not
+  the design: the desktop is the superset, the shared class owns the common subset, and
+  the geometry doorway is deliberately flatter than upstream's class hierarchy
+  (`makeSphere`/`cut`/`area` rather than `Part.Shape` methods and `Geometry` classes).
+  Coverage grows where the shipped mods and workflows need it, not by porting the
+  upstream API wholesale.
+
 ## 1. The model
 
 FerroCAD runs Python on two interpreters:

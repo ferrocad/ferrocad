@@ -36,7 +36,7 @@ public surface is [`../user/`](../user/README.md), [`../mods/`](../mods/README.m
   and upgrade, JS/wasm addons, and the web/wasm host.
 - [record/](record/) — closed history: compact milestones, closed backlogs, round logs,
   closed task specs, incidents, and `archive/` for the full detail. The latest round is
-  [2026-11-13-november-round.md](record/2026-11-13-november-round.md).
+  [2026-12-01-runtime-parity-round.md](record/2026-12-01-runtime-parity-round.md).
 - [tasks/](tasks/) — active task specs (the SimpleCAD cut, the UX research plan, the
   creation-tool ownership decision, the workplane hierarchy, the polyline/HUD spec, the
   stroke-unit decision, the mod event contract, the large-model budget and the failure

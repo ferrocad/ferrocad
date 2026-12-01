@@ -293,14 +293,14 @@ class Mesh:
         """The number of connected components over shared points."""
         return _call(call="countComponents", mesh=self._handle)["count"]
 
-    def separateComponents(self):
+    def getSeparateComponents(self):
         """One `Mesh` per connected component."""
         return [
             Mesh._from_handle(handle)
             for handle in _call(call="separateComponents", mesh=self._handle)["meshes"]
         ]
 
-    def planarSegments(self, deviation, minFacets=0):
+    def getPlanarSegments(self, deviation, minFacets=0):
         """Groups of adjacent coplanar facets within `deviation`."""
         return _call(
             call="planarSegments",

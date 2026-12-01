@@ -1120,12 +1120,22 @@
             },
             {
               "decorators": [],
+              "name": "getPlanarSegments",
+              "signature": "(deviation, minFacets=0)"
+            },
+            {
+              "decorators": [],
               "name": "getSegment",
               "signature": "(index)"
             },
             {
               "decorators": [],
               "name": "getSelfIntersections",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "getSeparateComponents",
               "signature": "()"
             },
             {
@@ -1160,22 +1170,12 @@
             },
             {
               "decorators": [],
-              "name": "planarSegments",
-              "signature": "(deviation, minFacets=0)"
-            },
-            {
-              "decorators": [],
               "name": "removeDuplicatedFacets",
               "signature": "()"
             },
             {
               "decorators": [],
               "name": "removeDuplicatedPoints",
-              "signature": "()"
-            },
-            {
-              "decorators": [],
-              "name": "separateComponents",
               "signature": "()"
             }
           ],

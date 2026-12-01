@@ -1,25 +1,21 @@
 # Backend parity status: scripting runtimes and API surface
 
-Status: reference (2026-12-01). Companion to [`../architecture.md`](../architecture.md),
-[`host-backends.md`](host-backends.md), [`python-api.md`](python-api.md), and
-[`script-api.md`](script-api.md).
+Status: reference (measured 2026-12-01). Companion to
+[`../developer/architecture.md`](../developer/architecture.md),
+[`../developer/architecture/host-backends.md`](../developer/architecture/host-backends.md),
+[`../developer/architecture/python-api.md`](../developer/architecture/python-api.md), and
+[`../developer/architecture/script-api.md`](../developer/architecture/script-api.md).
+
+This page is the **current** status. The closed detail (the structural and
+cross-language gaps that landed) and the round measurement are archived in
+[`record/2026-12-01-runtime-parity-round.md`](record/2026-12-01-runtime-parity-round.md).
 
 FerroCAD does **not** have full feature parity across its four scripting runtimes, and
-does not target parity on legacy desktop-only surfaces (such as Coin/`pivy`). What has
-landed is **architectural alignment and single-contract parity on the shared spine**:
-
-- **Document and handle semantics live once** in `ferrocad_core` (pure typed Rust) and
-  `ferrocad_doc_api` (`core` + `protocol` + `serde_json`, shell-free).
-- **Browser duplication is gone**: `ferrocad_shell_pywasm/src/native_shapes.rs` has zero
-  `pyclass` definitions left, and `native.rs` dropped `PyDocument`/`PyDocumentObject`
-  (−1,134 lines) in favour of `FreeCAD._shared` over `ferrocad.dispatch`.
-- **CPython vs. RustPython** is now a demand-driven surface-area gap (the desktop's
-  long tail of upstream FreeCAD methods), not two diverging implementations.
-- **Python vs. JS / Wasm** is now a runtime-capability gap, not a facade one: the
-  generated JS facade (`ferrocad.doc` / `.Part` / `.Mesh`, one function per schema verb)
-  is installed by both JS hosts, so an addon no longer spells request objects. What JS
-  and Wasm still lack is interactive tools, manipulators, custom recompute hooks and
-  event subscriptions.
+does not target parity on legacy desktop-only surfaces (such as Coin/`pivy`). What it
+has is **architectural alignment and single-contract parity on the shared spine**: one
+domain model, one doorway, one shared Python/JS facade per concept, and cross-engine
+contracts that fail CI when they drift. The remaining difference is surface area — the
+desktop's long tail of upstream FreeCAD methods — and intentional runtime limits.
 
 ---
 
@@ -37,7 +33,29 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 
 ---
 
-## 2. Capability matrix
+## 2. The measurement (2026-12-01)
+
+Set against tree `ea347bd` plus the surface additions of this round; every number was
+re-run, not inferred.
+
+| Measure | Value |
+| --- | --- |
+| Doorway verbs | **doc 18, part 103, mesh 30** (151 total, one schema each) |
+| Shared modules | `Part._shared` **23 classes / 19 functions / 131 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
+| Shared `Part.Shape` | **73 members**, **51 of the 107 upstream `Part::Shape` names (47.7%)** |
+| Shared `Mesh.Mesh` | **30 members**, **26 of the 28 native names** (missing only `read`/`write`) |
+| Desktop Part audit | **254 / 408 methods (62.3%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
+| Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
+| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 89, `ferrocad_doc_api` 28, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 387, `ferrocad_mesh_py` 14 |
+| Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
+
+These are **surface sizes, not a quality score**. The shared `Part.Shape` deliberately
+does not carry the desktop's filesystem I/O, `ElementMap`, or the in-place mutation
+family, which is why 51/107 is the honest figure rather than a near-100% claim.
+
+---
+
+## 3. Capability matrix
 
 | Capability | CPython (Desktop) | RustPython (Browser / `pywasm`) | JS (`WebPage` / QuickJS) | Wasm Addons |
 | --- | --- | --- | --- | --- |
@@ -46,9 +64,9 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 | **Undo / transactions** | Grouped `openTransaction` / `commitTransaction` / `abortTransaction`; `undo`/`redo`; undo names | Grouped `openTransaction` / `commitTransaction` / `abortTransaction` over the same core stack; `undo`/`redo`; one undo step per group | 1 undo step per write | 1 undo step per write |
 | **DAG & object helpers** | `InList`, `OutList`, `touch`, `purgeTouched`, `ActiveObject` | `InList`/`OutList` (`links`), `touch()`/`purgeTouched()`; `ActiveObject` is host selection state (`None`) | Not exposed | Not exposed |
 | **Custom recompute (`FeaturePython`)** | Full (`proxy.execute(obj)`) | Full (`proxy.execute(obj)` via `_recompute` hook) | `onRecompute(names)` between doorway passes (`Part::FeaturePython` is a registered script feature; bounded at 64, like the Python halves) | `ferrocad_on_recompute(names)` in the same loop |
-| **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show`, the geometry value classes (`Point`, `LineSegment`, `Circle`, `ArcOfCircle` incl. the three-point form, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`, `Plane`, `Cylinder`, `Sphere`) with `toShape()`, and a `Shape` wrapper for every producer/read verb (`toNurbs`, `sewShape`, `makeWires`, `makeLoft`, `revolve`, `scale`, `mirror`, tolerances, sampling) | `ferrocad.Part.*` (generated: every `part` verb, handles as `{$:"shape",id}`) | Same doorway; no Wasm `Part` SDK yet |
+| **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show`, the geometry value classes (`Point`, `LineSegment`, `Circle`, `ArcOfCircle` incl. the three-point form, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`, `Plane`, `Cylinder`, `Sphere`) with `toShape()`, module-level `makeFace`/`makeShell`/`makeSolid`/`makeSweepSurface`, and a `Shape` wrapper for every producer/read verb (`toNurbs`, `sewShape`, `makeWires`, `makeLoft`, `revolve`, `scale`, `mirror`, tolerances, sampling) | `ferrocad.Part.*` (generated: every `part` verb, handles as `{$:"shape",id}`) | Same doorway; no Wasm `Part` SDK yet |
 | **Fast display tessellation** | `Shape.mesh(binary=True)` + `Part._mesh_binary` (memoised `TessellationCache`) | Same `Part._mesh_binary` over `TessellationCache` | `stageMeshes` / `overlay()` JSON | `stage_meshes` JSON |
-| **`Mesh` & `MeshPart`** | Full mutable `Mesh` (`decimate`, `harmonizeNormals`, segments, I/O) + `MeshPart` | `_mesh_shared`: construction (incl. `(points, facets)`), queries, copy-on-write mutators (`decimate`, `harmonizeNormals`, dedup, `fixDegenerations`), `Placement`, segments, validity flags, `obj.Mesh` handles, `MeshPart.meshFromShape` (shared weld) | `ferrocad.Mesh.*` (generated: every `mesh` verb); `MeshPart.meshFromShape` is the shared Python helper | Same doorway |
+| **`Mesh` & `MeshPart`** | Full mutable `Mesh` (`decimate`, `harmonizeNormals`, segments, I/O) + `MeshPart` | `_mesh_shared`: construction (incl. `(points, facets)`), queries, copy-on-write mutators (`decimate`, `harmonizeNormals`, dedup, `fixDegenerations`), `Placement`, segments, validity flags, `Topology`/`len`, topology/component queries (`countComponents`, `getSeparateComponents`, `getPlanarSegments`, `getSelfIntersections`), `obj.Mesh` handles, `MeshPart.meshFromShape` (shared weld) | `ferrocad.Mesh.*` (generated: every `mesh` verb); `MeshPart.meshFromShape` is the shared Python helper | Same doorway |
 | **View state (`ViewObject`)** | Native `ViewObject` + `python/FreeCAD/_view_style.py` | Native `PyViewObject` owned by `_shared` via weakref + property forwarding (`box.Visibility = False`) + `_view_style.py` | Not exposed as object API | Not exposed |
 | **Viewport `Tool`s & snapping** | Full (`ferrocad_stage_py` + `FreeCADGui.Snapper`) | Full (`native_stage.rs` + shared `draft.py` + `RemoteTool`) | Page tool hooks (`tool`/`toolEvent`/`toolKey`/`toolCommand` behind a `js:<name>` id); snapping is the shell's | Bundle tool exports (`ferrocad_tool*` behind a `wasm:<name>` id), through the same shared JSON tool |
 | **Manipulator commits (`apply_interaction`)** | Full via `FerroCAD.register_interaction_provider` | Full via same shared `FerroCAD` hooks | `manipulatorSpecs` / `applyInteraction` / `manipulatorProbe` on the page object, the same JSON wire form a Python mod declares | `ferrocad_manipulator_specs` / `ferrocad_apply_interaction` / `ferrocad_manipulator_probe` (same wire form) |
@@ -59,7 +77,7 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 
 ---
 
-## 3. What is one implementation (guaranteed parity)
+## 4. What is one implementation (guaranteed parity)
 
 These layers cannot drift across runtimes without failing CI:
 
@@ -70,9 +88,7 @@ These layers cannot drift across runtimes without failing CI:
   `value_to_property`/`property_to_handle_value`, the type-checked `HandleId` registry
   (per-read fresh handles so `__del__`/`_release` cannot alias a stored property;
   mismatched `shape`/`mesh` handle assignments fail with a type error), the transaction
-  scope (`openTransaction`/`commitTransaction`/`abortTransaction` around the core stack,
-  with events buffered until commit), and the DAG/touch reads (`links`, `touch`,
-  `purgeTouched`).
+  scope, and the DAG/touch reads (`links`, `touch`, `purgeTouched`).
 - **Shared geometry helpers**: `ferrocad_part::geometry` (`makeFillet`/`makeChamfer`,
   primitives, booleans, transforms, tessellation) and `ferrocad_mesh::{doorway,
   Mesh::from_tessellation}` are called by both the doorways and the desktop PyO3 crates.
@@ -87,117 +103,67 @@ These layers cannot drift across runtimes without failing CI:
 - **Cross-engine CI contracts**:
   - `contracts/python-api/object_api.py` (document doorway + `call`/`dispatch` equivalence)
   - `contracts/python-api/part_api.py` and `part_class.py` (`Part` verbs, 8 topology
-    subclasses, `makeFillet`/`makeChamfer`, `Vector`/`Placement`/`BoundBox` wrapping)
-  - `contracts/python-api/mesh_class.py` (`Mesh` queries, `MeshPart.meshFromShape`
-    parity, `obj.Mesh` round-trip, mismatched handle refusals, `__del__`/`_release`)
+    subclasses, `makeFillet`/`makeChamfer`, value classes and surfaces, `Vector`/
+    `Placement`/`BoundBox` wrapping)
+  - `contracts/python-api/mesh_class.py` (`Mesh` queries, topology components/segments,
+    `MeshPart.meshFromShape` parity, `obj.Mesh` round-trip, mismatched handle refusals,
+    `__del__`/`_release`)
   - `contracts/script-api/*.json` + `tools/script_api.py --check` (schema and manifest
     gates)
   - `contracts/python-api/shared-classes.json` (presence gate: the members and
     signatures `Part._shared`, `Mesh._shared` and `FreeCAD`'s shared classes declare)
 
-Measured browser impact of adopting `FreeCAD._shared` (release, 2026-12-01): `doc.Objects`
-dropped from ~734 µs to **11.3 µs**, `doc.getObject` to **9.9 µs**, property reads to
-**18.2 µs**, and property writes from ~647 µs to **36.7 µs**.
+Measured browser impact of adopting `FreeCAD._shared` (release, 2026-12-01):
+`doc.Objects` **11.3 µs** (from ~734 µs), `doc.getObject` **9.9 µs**, property reads
+**18.2 µs**, property writes **36.7 µs** (from ~647 µs).
 
 ---
 
-## 4. Remaining gaps
+## 5. Remaining gaps
 
-### A. Structural parity gaps (Python)
+### A. Structural Python gaps — closed
 
-1. ~~**Macro-level transactions in `ferrocad_doc_api`.**~~ Done: `openTransaction`
-   books the core transaction, write verbs join it (no per-verb commit), and
-   `commitTransaction` releases one undo step; `abortTransaction` reverts it. Events are
-   buffered until commit so an aborted edit is never announced. `undo`/`redo` and
-   `UndoNames`/`RedoNames` are exposed too (the shell's `App_Undo`/`App_Redo` need them).
-   A verb that fails inside a group leaves the group open for the caller's error path; the
-   grouping controls are non-writes, so a read-only host refuses the *edit*, not the
-   group. `object_api.py` pins grouping + undo/redo on both engines; `doc_api/tests/
-   transactions.rs` covers the doorway.
-2. ~~**DAG & object helpers.**~~ Done: `links` answers `obj.InList`/`obj.OutList`
-   from the core dependency edges (links and expressions both count), and `touch` /
-   `purgeTouched` are write verbs (`touch("")` marks without scheduling a rebuild, as on
-   the desktop). `ActiveObject` stays host selection state (`None` in the doorway), and a
-   fixed payload cannot answer `links` (no dependency graph).
-3. ~~**`UndoCount` / `RedoCount` cost.**~~ Done in `77c55f8`: the `document` verb takes
-   `objects: false`, so a history read answers the header alone (11.0 µs, was 188 µs).
-4. ~~**Presence manifest scope.**~~ Done: `shared-classes.json` (schema 2) covers every
-   shared module, not only `_part_shared` — `Part._shared`, `Mesh._shared`, and
-   `FreeCAD`'s `_SharedObject`/`_SharedDocument` (plus `ParameterGrp` and the facade's
-   own functions). A member renamed or removed in any of them fails
-   `tools/script_api.py --check` even when no behavioural contract exercises it, and the
-   tool refuses a source whose declared `extra` class has vanished from the module.
-
-All four are closed. What remains is demand-driven surface area (§B, the desktop's
-native `Part`/`Mesh` long tail); §C is closed too.
+Macro-level transactions, the DAG/object helpers, the `UndoCount` cost and the
+presence-manifest scope all landed and are pinned by `object_api.py` on both engines.
+The closed detail is in
+[`record/2026-12-01-runtime-parity-round.md`](record/2026-12-01-runtime-parity-round.md#the-structural-gaps-that-closed-moved-from-the-status-doc).
 
 ### B. Demand-driven surface area (Strangler Fig backlog)
 
-These live natively in desktop `ferrocad_part_py` and `ferrocad_mesh_py` and are pulled
-into the shared doorways only when a browser, JS, or Wasm workbench needs them:
-
-- **`Mesh`** — done: construction (including the upstream `(points, facets)` form),
-  copy-on-write mutators (`decimate`, `harmonizeNormals`, `removeDuplicatedPoints`,
-  `removeDuplicatedFacets`, `fixDegenerations`, `copy`), `Placement`, `countSegments`,
-  `getSegment`, the validity flags, `Topology`/`len`, and the topology queries
-  (`countComponents`, `separateComponents`, `planarSegments`, `getSelfIntersections`).
-  Pinned by `contracts/python-api/mesh_class.py` on both engines.
+- **`Mesh`** — done for the shared surface: construction (including `(points, facets)`),
+  copy-on-write mutators (`decimate`, `harmonizeNormals`, dedup, `fixDegenerations`,
+  `copy`), `Placement`, segments, validity flags, `Topology`/`len`, and the
+  topology/component queries (`countComponents`, `getSeparateComponents`,
+  `getPlanarSegments`, `getSelfIntersections`). Pinned by `mesh_class.py` on both
+  engines. What is left is the filesystem formats (`write`/`read`) and mesh
+  boolean/editing support, which `ferrocad_mesh` does not implement yet.
 - **`Part` geometry value classes** — done: `Point`, `LineSegment`, `Circle`,
   `ArcOfCircle` (including the three-point `(p1, p2, p3)` form), `Ellipse`,
   `ArcOfEllipse`, `BSplineCurve`, and the elementary surfaces `Plane`, `Cylinder`,
-  `Sphere` (whose `toShape(u1, u2, v1, v2)` uses `makeFaceOnBand`), each with `toShape()`,
-  plus `makeLine`/`makeCircle`/`makeEllipse`, the module-level `makeFace`/`makeShell`/
-  `makeSolid`/`makeSweepSurface`, and a `copy()` on every geometry value. They describe
-  a curve with the
-  object the `curve` read answers, and the doorway's one new `makeEdge` verb builds the
-  edge, so the read and the write are one shape. `Point` builds a `Vertex` through
-  `makeVertex`, and a vertex reads it back as `Shape.Point`. The contract pins real
-  `FreeCAD.Vector` answers, trimming, the three-point circumcircle, the surface areas,
-  and the unbounded-line refusal.
-- **`Part` shape surface** — done: the shared `Shape` now wraps every remaining verb
-- **`Part` shape surface** — done: the shared `Shape` now wraps every remaining verb
-  one-for-one — `toNurbs`, `sewShape`, `makeWires`, `connectEdgesToWires`,
-  `makeOffsetShape`, `makeThickness`, `revolve`, `scale`, `mirror`,
-  `globalTolerance`, `inTolerance`/`overTolerance`, `Orientation`, `discretize`,
-  `splitEdge`, `outerWire`, `shellFreeEdges`, `subShapesOfType`, `isSeam`,
-  `isPartner` — plus module-level `makeLoft`, `makeRuledSurface`, `makeFilledFace`,
-  `makeShellFromWires`. Pinned on both engines by `part_class.py`.
+  `Sphere` (whose `toShape(u1, u2, v1, v2)` uses `makeFaceOnBand`), each with
+  `toShape()`, plus `makeLine`/`makeCircle`/`makeEllipse`, the module-level
+  `makeFace`/`makeShell`/`makeSolid`/`makeSweepSurface`, and a `copy()` on every
+  geometry value. The contract pins real `FreeCAD.Vector` answers, trimming, the
+  three-point circumcircle, the surface areas, and the unbounded-line refusal.
+- **`Part` shape surface** — done for the producers and reads the doorway serves:
+  `toNurbs`, `sewShape`, `makeWires`, `connectEdgesToWires`, `makeOffsetShape`,
+  `makeThickness`, `revolve`, `scale`, `mirror`, `globalTolerance`,
+  `inTolerance`/`overTolerance`, `Orientation`, `discretize`, `splitEdge`, `outerWire`,
+  `shellFreeEdges`, `subShapesOfType`, `isSeam`, `isPartner` — plus module-level
+  `makeLoft`, `makeRuledSurface`, `makeFilledFace`, `makeShellFromWires`. Still
+  missing from the shared class: `generalFuse`/`multiFuse` (the verb exists), the
+  matrix `transformGeometry`/`transformed`, `removeInternalWires`, the `ElementMap`
+  family (`getElement`/`mapShapes`/`getElementHistory`), and the filesystem I/O.
 - **`Part` remaining long tail**: STEP/IGES/BREP I/O (needs a filesystem the browser
   lacks), full `ElementMap` queries, and the helix/thread factories. Pull each in when a
   browser or JS workbench needs it.
 
 ### C. Cross-language gaps (JS & Wasm) — closed
 
-- ~~**Generated JS/TS facades.**~~ Done: `tools/script_api.py` writes
-  `crates/ferrocad_shell_js/src/{facade.js,facade.d.ts}` from the namespace schemas and
-  `--check` gates them. Both JS hosts evaluate the script right after installing the
-  kernel, so an addon writes `ferrocad.Part.makeCylinder(4, 10)` (a call answers the
-  verb's `result` and a refusal throws). `ferrocad.call`/`.dispatch` remain for bundled
-  clients.
-- ~~**Interactive & parametric hooks.**~~ Done for JS and Wasm. A JS page owns
-  manipulable elements and their commits (`manipulatorSpecs` / `applyInteraction` /
-  `manipulatorProbe`, the JSON wire form a Python mod declares) and viewport tools
-  (`tool` / `toolEvent` / `toolKey` / `toolCommand`, started by a `js:<name>` id). A wasm
-  bundle reaches the same surface through optional `(ptr, len)` exports
-  (`ferrocad_manipulator_*`, `ferrocad_tool*`, started by `wasm:<name>`), driven through
-  the shared `ferrocad_shell_api::tool::JsonTool` and the declarative-handle wire form.
-  A missing hook is "no provider" on both.
-- ~~**Custom recompute callbacks.**~~ Done for JS and Wasm. The doorway registers
-  `Part::FeaturePython` (a type whose `execute` only records a request) and drives the
-  loop the Python halves run in their own `recompute()`: drain
-  `Document::take_python_pending`, call the page's `onRecompute(names)` or the bundle's
-  `ferrocad_on_recompute`, recompute again, and refuse after 64 passes. The runner is
-  late-bound (`DocumentApi::set_pending_runner`), which is how `boot_chain` installs it
-  for bundles loaded with the document.
-- ~~**Mod events.**~~ Done for all four runtimes. The vocabulary is fixed in
-  `ferrocad_protocol::events` — `document.edited`, `document.recomputed`,
-  `selection.changed`, `transform.committed` — and every id is emitted synchronously
-  after the host state is consistent (the document backend announces a selection change
-  and a transform session boundary; edits and recomputes already announced). Delivery:
-  `FerroCAD.subscribe` on both Pythons, `onDocumentEvent` in JS, `ferrocad_on_event` in
-  a bundle. A raising handler is recorded once and stays subscribed.
-
-What is left is demand-driven (§B) and intentional (§D).
+The generated JS/TS facade, the interactive hooks (manipulators, viewport tools), the
+scripted recompute loop, and mod events are all in place on JS and Wasm. The closed
+detail is in
+[`record/2026-12-01-runtime-parity-round.md`](record/2026-12-01-runtime-parity-round.md#the-cross-language-gaps-that-closed-moved-from-the-status-doc).
 
 ### D. Intentional non-goals (not parity bugs)
 
@@ -224,7 +190,7 @@ What is left is demand-driven (§B) and intentional (§D).
 
 ---
 
-## 5. How parity grows (the Strangler Fig rule)
+## 6. How parity grows (the Strangler Fig rule)
 
 When a workbench needs a desktop-only `Part`, `Mesh`, or `Document` feature on another
 runtime:

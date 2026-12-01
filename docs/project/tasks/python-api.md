@@ -169,7 +169,11 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
 - a curve and whole-shape batch: `makeRevolution`, `makeBSplineEdge`,
   `makeBSplinePoles`, `copyShape`, `toNurbs`, `clean`, `refine`, `generalFuse`, and the
   `isClosed`, `getTolerance`, `isInside`, `distToShape`, `optimalBoundBox`, `slice`
-  reads. The `"part"` namespace is now 63 verbs, every one a declaration;
+  reads;
+- the evaluation verbs `parameterRange`, `valueAt`, `faceValueAt` and `tangent`, plus the
+  `curve` payload's ellipse/Bezier/B-spline frames, so the browser's `Shape` property
+  reads (`Radius`, `Center`, `Axis`, `StartPoint`, `value`, …) come from one value. The
+  `"part"` namespace is now 67 verbs, every one a declaration;
 - the tessellation payload (item 6): `tessellate` answers `positions`, `normals` and
   `facets` beside the counts, so a `Shape.tessellate` wrapper is a rename rather than a
   second tessellation;
@@ -180,11 +184,11 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
 
 ## 4. What remains
 
-The two doorways exist and the shared classes are written over them. What is left is the
-*surface*: handing those classes out from the facade, growing the geometry verbs the
-shared `Part` needs, and deleting the native copies (states as of 2026-12-01). The
-cross-runtime mechanism is done and is [`../record/tasks/script-api.md`](../record/tasks/script-api.md);
-the table below is the Python surface only.
+The two doorways exist and the shared classes are written over them. What is left is
+*adoption*: handing those classes out from the facade and deleting the native copies
+(states as of 2026-12-01). The cross-runtime mechanism is done and is
+[`../record/tasks/script-api.md`](../record/tasks/script-api.md); the table below is the
+Python surface only.
 
 | # | Item | State | Where |
 | --- | --- | --- | --- |
@@ -215,6 +219,40 @@ already rebuild the document payload on every access, so the shared class is fas
 `native_shapes.rs` covers** — items 3–6. That coverage is now in the doorway: a handle
 can be built, meshed and measured, and assignment stores it. The remaining gap is the
 document side, not the geometry one: items 9–11.
+
+### How far from one implementation
+
+Measured 2026-12-01.
+
+| Layer | Implementations | Where |
+| --- | --- | --- |
+| Verb behaviour | **1** — 67 `part` + 10 `doc`, one `verb_group!` each | `ferrocad_part`, `ferrocad_doc_api` |
+| Schema | 1, generated | `contracts/script-api/*.json`, freshness test per crate |
+| Signature manifest | 1, generated index | `contracts/python-api-manifest.json` |
+| JS facade | 1, generated on demand | `js/ferrocad` |
+| Write policy | 1 | `namespace::is_write` |
+| Python `Part` | **2** — browser 43 methods / 1,344 lines; desktop 131 / 4,912 | `native_shapes.rs`, `ferrocad_part_py/src/lib.rs` |
+| Python `Document`/`DocumentObject` | **2** — a shared source not yet handed out, plus the native pair | `FreeCAD._shared` (item 9), `native.rs` (item 11) |
+
+What the doorway already covers:
+
+- **Browser `Part.Shape`: 43 of 43 methods.** Twenty-six match a verb by name; the other
+  seventeen are payload reads: `Radius`/`Center`/`Axis`/`Location`/`TypeId` from
+  `surface` and `curve`, `Points`/`Facets`/`countPoints`/`countFacets` from `tessellate`,
+  `StartPoint`/`EndPoint` from `curve`, `isSolid` from `shapeType`, and
+  `value`/`ParameterRange` from the evaluation verbs. The browser class can therefore move
+  to shared Python with **no new verb**.
+- **Desktop `Part.Shape`: 131 methods**, of which 34 are verb-shaped. The rest is the
+  declared superset that stays typed (`exportBrep`, `ElementMap`, `mesh`, `makeFillet`, …).
+- The seam still has headroom — about 68 of `GeometryBackend`'s 113 methods are named by
+  the part crate — but that is no longer what blocks adoption.
+
+So the distance is one class plus two adoptions, not more verbs:
+
+1. `python/Part/` over `Part.call` (item 8) — one file replacing the browser's 1,344-line
+   class and the shared subset of the desktop's 4,912.
+2. The facade hands out `_shared.Document` (item 9) and the adoption gaps close (item 10).
+3. Delete the native classes (item 11).
 
 ### Phasing
 
@@ -261,7 +299,7 @@ not a second API. As of 2026-12-01:
 | --- | --- |
 | Browser `native*.rs` (document, GUI, stage, UI, Coin, shapes) | ~10,000 lines, 594 bindings |
 | Browser geometry `native_shapes.rs` | 1,344 lines, 64 bindings |
-| Shared doorway | 63 `part` + 10 `doc` verbs |
+| Shared doorway | 67 `part` + 10 `doc` verbs |
 | Desktop `ferrocad_part_py` | ~28,600 lines |
 
 The numbers are the point: the browser's geometry side is about the size of the shared

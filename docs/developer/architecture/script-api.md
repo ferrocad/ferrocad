@@ -77,7 +77,8 @@ The geometry verbs build (`makeBox`, `makeCylinder`, `makeSphere`, `makeCone`,
 `clean`, `refine`, `toNurbs`, `copyShape`), measure (`volume`, `massProperties`, `area`,
 `centerOfMass`, `shapeType`, `isValid`, `isNull`, `isClosed`, `getTolerance`,
 `isInside`, `distToShape`, `surfaceType`, `surface`, `curveType`, `curve`,
-`vertexPoint`, `boundBox`, `optimalBoundBox`, `slice`, `tessellate`), enumerate
+`vertexPoint`, `boundBox`, `optimalBoundBox`, `slice`, `tessellate`), evaluate
+(`parameterRange`, `valueAt`, `faceValueAt`, `tangent`), enumerate
 (`faces`, `edges`, `vertexes`, `solids`, `shells`, `wires`, `outerWire`) and release
 (`release`).
 
@@ -143,9 +144,10 @@ description with them.
 document events. Each declares a verb's name, arguments and handler once and emits both
 its schema entry and its dispatch arm.
 
-- `"part"` is ten value groups (`primitives`, `constructors`, `curves`, `solids`,
-  `booleans`, `transforms`, `reads`, `shapes`, `elements`, `handles`); `schema::part()`
-  concatenates their `SPECS` and `geometry::dispatch` asks their `handle`.
+- `"part"` is eleven value groups (`primitives`, `constructors`, `curves`, `solids`,
+  `booleans`, `transforms`, `reads`, `evaluate`, `shapes`, `elements`, `handles`);
+  `schema::part()` concatenates their `SPECS` and `geometry::dispatch` asks their
+  `handle`.
 - `"doc"` is one event group (`doc_groups`); `schema::doc()` uses its `SPECS` and
   `dispatch_doc` asks its `handle`, which carries the verb's `DocumentEvent`s.
 

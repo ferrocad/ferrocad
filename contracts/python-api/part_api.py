@@ -118,6 +118,21 @@ print(call(call="curve", shape=edge)["curve"]["type"])
 pl = call(call="placement", shape=moved)["placement"]
 print([round(v, 3) for v in pl["base"]], [round(v, 1) for v in pl["rotation"]])
 
+# A shape is evaluable: an edge's range, a point at a parameter and its tangent, and a
+# face's UV range with the point at a corner.
+edge_range = call(call="parameterRange", shape=edge)["range"]
+print([round(v, 3) for v in edge_range])
+midpoint = call(
+    call="valueAt", shape=edge, parameter=(edge_range[0] + edge_range[1]) / 2.0
+)["point"]
+print([round(v, 3) for v in midpoint])
+print([round(v, 3) for v in call(call="tangent", shape=edge, parameter=edge_range[0])["tangent"]])
+
+face_range = call(call="parameterRange", shape=face)["range"]
+print(len(face_range), face_range[0] <= face_range[1], face_range[2] <= face_range[3])
+corner = call(call="faceValueAt", shape=face, u=face_range[0], v=face_range[2])["point"]
+print([round(v, 3) for v in corner])
+
 # The solid builders share the same doorway: a vertex round-trips its point.
 vertex = call(call="makeVertex", point=[1.0, 2.0, 3.0])["shape"]
 print(call(call="vertexPoint", shape=vertex)["point"])
@@ -222,6 +237,11 @@ poles = call(
     degree=2,
 )["shape"]
 print(call(call="shapeType", shape=poles)["shapeType"])
+
+# The analytic curve behind a B-spline edge carries its degree and poles, so a shared
+# class reads `Curve.Degree`/`Curve.NbPoles` off the same value.
+bspline_curve = call(call="curve", shape=interpolated)["curve"]
+print(bspline_curve["type"], bspline_curve["degree"], len(bspline_curve["poles"]))
 
 # A profile revolved about the Z axis is the `Part.makeRevolution` workflow.
 profile = call(

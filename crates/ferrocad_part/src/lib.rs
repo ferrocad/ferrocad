@@ -36,6 +36,7 @@ mod booleans;
 mod constructors;
 mod curves;
 mod elements;
+mod evaluate;
 mod handles;
 mod partdesign;
 mod placement;

@@ -975,6 +975,94 @@
           "summary": "a shape handle from an earlier verb"
         }
       ],
+      "name": "parameterRange",
+      "result": "{range: [..]}",
+      "summary": "An edge's (first, last) or a face's (u0, u1, v0, v1) parameter range.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "parameter",
+          "required": true,
+          "summary": "a parameter in `parameterRange`"
+        }
+      ],
+      "name": "valueAt",
+      "result": "{point: [x, y, z]}",
+      "summary": "The point on an edge at a parameter.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "u",
+          "required": true,
+          "summary": "the u parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "v",
+          "required": true,
+          "summary": "the v parameter"
+        }
+      ],
+      "name": "faceValueAt",
+      "result": "{point: [x, y, z]}",
+      "summary": "The point on a face at (u, v).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "parameter",
+          "required": true,
+          "summary": "a parameter in `parameterRange`"
+        }
+      ],
+      "name": "tangent",
+      "result": "{tangent: [x, y, z]}",
+      "summary": "The unit tangent of an edge's curve at a parameter.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
       "name": "copyShape",
       "result": "{shape}",
       "summary": "Copy a shape and park the copy.",

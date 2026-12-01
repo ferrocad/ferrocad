@@ -105,6 +105,42 @@ fn curve_to_json(curve: &EdgeCurve) -> Value {
                 "last": arc.last(),
             })
         }
+        EdgeCurve::Ellipse(ellipse) => json!({
+            "type": curve_type_id(curve),
+            "center": point(&ellipse.center()),
+            "normal": point(&ellipse.normal()),
+            "xAxis": point(&ellipse.x_axis()),
+            "majorRadius": ellipse.major_radius(),
+            "minorRadius": ellipse.minor_radius(),
+        }),
+        EdgeCurve::EllipticalArc(arc) => {
+            let ellipse = arc.ellipse();
+            json!({
+                "type": curve_type_id(curve),
+                "center": point(&ellipse.center()),
+                "normal": point(&ellipse.normal()),
+                "xAxis": point(&ellipse.x_axis()),
+                "majorRadius": ellipse.major_radius(),
+                "minorRadius": ellipse.minor_radius(),
+                "first": arc.first(),
+                "last": arc.last(),
+            })
+        }
+        EdgeCurve::BezierCurve(bezier) => json!({
+            "type": curve_type_id(curve),
+            "degree": bezier.degree(),
+            "poles": bezier.poles().iter().map(point).collect::<Vec<_>>(),
+            "first": bezier.first(),
+            "last": bezier.last(),
+        }),
+        EdgeCurve::BSplineCurve(bspline) => json!({
+            "type": curve_type_id(curve),
+            "degree": bspline.degree(),
+            "poles": bspline.poles().iter().map(point).collect::<Vec<_>>(),
+            "periodic": bspline.is_periodic(),
+            "first": bspline.first(),
+            "last": bspline.last(),
+        }),
         other => json!({ "type": curve_type_id(other) }),
     }
 }

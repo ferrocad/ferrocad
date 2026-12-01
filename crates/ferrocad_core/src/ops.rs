@@ -502,7 +502,7 @@ pub fn property_to_value(value: &Property) -> Value {
         // reading it back answers the same id; a shape the kernel built is a new
         // identity and answers `null`.
         Property::Extension(value) => match crate::shapes::id_of(value) {
-            Some(id) => json!({ "$": "shape", "id": id }),
+            Some(id) => shape_handle(id, value.data().shape_type()),
             None => Value::Null,
         },
         other => json!(present::format(other)),
@@ -520,14 +520,26 @@ pub fn property_to_value(value: &Property) -> Value {
 /// keeps [`property_to_value`]: its answer costs no registry entry, and nothing would
 /// release one.
 pub fn property_to_handle_value(property: &Property) -> Value {
-    use serde_json::json;
-
     match property {
         Property::Extension(value) => {
+            let kind = value.data().shape_type();
             let id = crate::shapes::insert(value.clone());
-            json!({ "$": "shape", "id": id })
+            shape_handle(id, kind)
         }
         other => property_to_value(other),
+    }
+}
+
+/// A shape handle value, carrying the topological kind when the extension knows it.
+///
+/// `shapeType` lets a facade choose `Part.Face`/`Part.Wire`/… from the handle itself,
+/// so wrapping a sub-shape costs no extra doorway call. An extension that is not a
+/// shape (or a host with no kernel) omits it and the facade falls back to `Shape`.
+fn shape_handle(id: u64, shape_type: Option<&str>) -> Value {
+    use serde_json::json;
+    match shape_type {
+        Some(kind) => json!({ "$": "shape", "id": id, "shapeType": kind }),
+        None => json!({ "$": "shape", "id": id }),
     }
 }
 

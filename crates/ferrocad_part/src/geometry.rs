@@ -520,13 +520,21 @@ pub(crate) fn placement_of(id: u64) -> Placement {
 }
 
 /// Park `shape` with the `placement` it was produced by.
+///
+/// The handle carries the kernel's topological kind (`"shapeType"`) so a language
+/// facade picks `Part.Face`/`Part.Wire`/… from the handle alone: wrapping a sub-shape
+/// then costs no second verb call.
 pub(crate) fn handle_of_placed(shape: Shape, placement: Placement) -> Value {
+    let kind = crate::registered_backend().and_then(|backend| backend.shape_type(&shape));
     let id = shapes::insert(ExtensionValue::new(Box::new(ShapeProperty::new(shape))));
     placements()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .insert(id, placement);
-    json!({ "$": "shape", "id": id })
+    match kind {
+        Some(kind) => json!({ "$": "shape", "id": id, "shapeType": kind }),
+        None => json!({ "$": "shape", "id": id }),
+    }
 }
 
 pub(crate) fn handle_of(shape: Shape) -> Value {

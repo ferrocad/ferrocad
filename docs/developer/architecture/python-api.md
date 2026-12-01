@@ -160,6 +160,13 @@ objects are accepted back, so a script that reads `shape.CenterOfMass.x` or assi
 `Vector` objects is a real cost.) The `FreeCAD` import is lazy and its failure is an
 error — there is no silent fallback to lists.
 
+The class hierarchy is shared too: `_part_shared` defines `Shape` plus the eight
+topology subclasses (`Vertex`, `Edge`, `Wire`, `Face`, `Shell`, `Solid`, `CompSolid`,
+`Compound`). A handle carries `shapeType` (the kernel's kind), so `_from_handle`
+chooses the class in O(1) and `isinstance(box.Faces[0], Part.Face)` no longer needs a
+doorway call. The constructors (`Wire(edges)`, `Face(wires)`, `Compound(shapes)`, …)
+build through the same verbs.
+
 Both engines run it in the guard — CPython imports the source from disk, RustPython
 gets the same source embedded — and `contracts/python-api/part_class.py` prints one
 expected answer for both, type assertions included.

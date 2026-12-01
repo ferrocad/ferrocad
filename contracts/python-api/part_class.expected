@@ -6,6 +6,7 @@ True True [0.0, 0.0, 0.0]
 Solid
 6 12 8 1 1 6
 True False True
+True True True True True True
 True Part::GeomPlane
 True True True [1.0, 0.0, 0.0] [0.0, 0.0, 0.0]
 6283.2 -5.0 15.0
@@ -28,8 +29,9 @@ True True 5.0
 12000.0 12000.0 12000.0 -12000.0
 True 5.0
 4188.8 2094.4
-24000.0
+24000.0 True
 Wire Face True
+True True True 50.0
 Part::GeomLine False False
 True [1.0, 2.0, 3.0] [4.0, 5.0, 6.0]
 TypeError

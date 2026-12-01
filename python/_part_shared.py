@@ -31,6 +31,14 @@ _TAU = math.tau
 
 __all__ = [
     "Shape",
+    "Vertex",
+    "Edge",
+    "Wire",
+    "Face",
+    "Shell",
+    "Solid",
+    "CompSolid",
+    "Compound",
     "Surface",
     "Curve",
     "makeBox",
@@ -39,8 +47,6 @@ __all__ = [
     "makeCone",
     "makeCompound",
     "makePolygon",
-    "Wire",
-    "Face",
     "install",
 ]
 
@@ -58,6 +64,14 @@ def install(module):
     module._shared = sys.modules[__name__]
     for name in (
         "Shape",
+        "Vertex",
+        "Edge",
+        "Wire",
+        "Face",
+        "Shell",
+        "Solid",
+        "CompSolid",
+        "Compound",
         "Surface",
         "Curve",
         "makeBox",
@@ -66,8 +80,6 @@ def install(module):
         "makeCone",
         "makeCompound",
         "makePolygon",
-        "Wire",
-        "Face",
     ):
         if not hasattr(module, name):
             setattr(module, name, globals()[name])
@@ -100,6 +112,25 @@ def _handles(values):
     if isinstance(values, (Shape, dict)):
         values = [values]
     return [_handle_of(value) for value in values]
+
+
+def _is_handle(value):
+    """Whether ``value`` is a protocol shape handle, not a shape or a sequence."""
+    return isinstance(value, dict) and value.get("$") == "shape"
+
+
+#: ``shapeType`` → the topology class. Filled once the classes below exist.
+_KINDS = {}
+
+
+def _shape_from_handle(handle):
+    """Wrap ``handle`` in the class its ``shapeType`` names (``Shape`` when absent).
+
+    The handle carries the kind the kernel reported when it was parked, so a
+    sub-shape list (`box.Faces`) wraps every element in `Face` with no extra
+    doorway call. A host that predates the tag omits it and gets the base class.
+    """
+    return _KINDS.get(handle.get("shapeType"), Shape)._wrap(handle)
 
 
 def _facade():
@@ -152,6 +183,21 @@ class Shape:
         self._handle = handle
         self._mass_cache = None
 
+    @classmethod
+    def _wrap(cls, handle):
+        """Wrap an existing handle without running a constructor."""
+        obj = cls.__new__(cls)
+        obj._handle = handle
+        obj._mass_cache = None
+        return obj
+
+    @classmethod
+    def _from_handle(cls, handle):
+        """Wrap ``handle``; on the base class, pick the topology subclass by shapeType."""
+        if cls is Shape:
+            return _shape_from_handle(handle)
+        return cls._wrap(handle)
+
     def __del__(self, _release=getattr(Part, "_release", None)):
         """Release the handle.
 
@@ -189,7 +235,7 @@ class Shape:
     def _sub_shapes(self, call):
         """The ``shapes`` of a sub-shape verb, each wrapped in a `Shape`."""
         answer = _call(call=call, shape=self._handle)
-        return [Shape(handle) for handle in answer["shapes"]]
+        return [_shape_from_handle(handle) for handle in answer["shapes"]]
 
     @property
     def Volume(self):
@@ -298,25 +344,25 @@ class Shape:
 
     def cut(self, tool):
         """Remove ``tool`` from this shape (`cut`)."""
-        return Shape(
+        return _shape_from_handle(
             _call(call="cut", shape=self._handle, tool=_handle_of(tool))["shape"]
         )
 
     def fuse(self, tool):
         """Union this shape with ``tool`` (`fuse`)."""
-        return Shape(
+        return _shape_from_handle(
             _call(call="fuse", shape=self._handle, tool=_handle_of(tool))["shape"]
         )
 
     def common(self, tool):
         """The intersection with ``tool`` (`common`)."""
-        return Shape(
+        return _shape_from_handle(
             _call(call="common", shape=self._handle, tool=_handle_of(tool))["shape"]
         )
 
     def translate(self, vector):
         """Move by ``vector`` (`translate`); answers a new shape."""
-        return Shape(
+        return _shape_from_handle(
             _call(
                 call="translate", shape=self._handle, vector=_vector(vector)
             )["shape"]
@@ -335,7 +381,7 @@ class Shape:
             "angle": angle,
             "center": _vector(center),
         }
-        return Shape(_call(**request)["shape"])
+        return _shape_from_handle(_call(**request)["shape"])
 
     def tessellate(self, tolerance=0.5):
         """Mesh the shape (`tessellate`) as ``(positions, facets)``.
@@ -423,11 +469,11 @@ class Shape:
             direction=_vector(direction),
             distance=distance,
         )
-        return [Shape(handle) for handle in answer["shapes"]]
+        return [_shape_from_handle(handle) for handle in answer["shapes"]]
 
     def section(self, other):
         """The common section with ``other`` (`section`)."""
-        return Shape(
+        return _shape_from_handle(
             _call(call="section", shape=self._handle, other=_handle_of(other))[
                 "shape"
             ]
@@ -435,7 +481,7 @@ class Shape:
 
     def project(self, tools):
         """Project onto ``tools`` (`project`)."""
-        return Shape(
+        return _shape_from_handle(
             _call(call="project", shape=self._handle, tools=_handles(tools))[
                 "shape"
             ]
@@ -443,7 +489,7 @@ class Shape:
 
     def generalTransform(self, matrix):
         """Apply ``matrix`` (`generalTransform`)."""
-        return Shape(
+        return _shape_from_handle(
             _call(
                 call="generalTransform", shape=self._handle, matrix=matrix
             )["shape"]
@@ -451,23 +497,23 @@ class Shape:
 
     def copy(self):
         """A copy of the shape (`copyShape`)."""
-        return Shape(_call(call="copyShape", shape=self._handle)["shape"])
+        return _shape_from_handle(_call(call="copyShape", shape=self._handle)["shape"])
 
     def cleaned(self):
         """Unify redundant edges (`clean`)."""
-        return Shape(_call(call="clean", shape=self._handle)["shape"])
+        return _shape_from_handle(_call(call="clean", shape=self._handle)["shape"])
 
     def removeSplitter(self):
         """Remove splitter edges (`refine`)."""
-        return Shape(_call(call="refine", shape=self._handle)["shape"])
+        return _shape_from_handle(_call(call="refine", shape=self._handle)["shape"])
 
     def reversed(self):
         """The same geometry, reversed (`reversed`)."""
-        return Shape(_call(call="reversed", shape=self._handle)["shape"])
+        return _shape_from_handle(_call(call="reversed", shape=self._handle)["shape"])
 
     def withOrientation(self, orientation):
         """The same geometry with ``orientation`` (`withOrientation`)."""
-        return Shape(
+        return _shape_from_handle(
             _call(
                 call="withOrientation",
                 shape=self._handle,
@@ -477,7 +523,7 @@ class Shape:
 
     def complement(self):
         """The complement of the shape (`complement`)."""
-        return Shape(_call(call="complement", shape=self._handle)["shape"])
+        return _shape_from_handle(_call(call="complement", shape=self._handle)["shape"])
 
     def valueAt(self, parameter):
         """The point at ``parameter`` (`valueAt`) as ``FreeCAD.Vector``."""
@@ -753,10 +799,118 @@ def _placed(request, pnt, dir, base, direction):
     return request
 
 
+class Vertex(Shape):
+    """A topological vertex (`Part.Vertex`), built from a point."""
+
+    def __init__(self, point):
+        if _is_handle(point):
+            Shape.__init__(self, point)
+            return
+        Shape.__init__(self, _call(call="makeVertex", point=_vector(point))["shape"])
+
+
+class Edge(Shape):
+    """A topological edge (`Part.Edge`).
+
+    The doorway builds an edge from a curve only through its curve verbs, not a
+    generic `makeEdge`, so this accepts an existing edge shape (or its handle).
+    """
+
+    def __init__(self, value):
+        if _is_handle(value):
+            Shape.__init__(self, value)
+        elif isinstance(value, Shape):
+            Shape.__init__(self, value._handle)
+        else:
+            raise TypeError("Part.Edge needs an edge shape or a shape handle")
+
+
+class Wire(Shape):
+    """A topological wire (`Part.Wire`), built from edges (`makeWire`)."""
+
+    def __init__(self, value):
+        if _is_handle(value):
+            Shape.__init__(self, value)
+            return
+        Shape.__init__(self, _call(call="makeWire", edges=_handles(value))["shape"])
+
+
+class Face(Shape):
+    """A topological face (`Part.Face`), built from boundary wires (`makeFace`)."""
+
+    def __init__(self, value):
+        if _is_handle(value):
+            Shape.__init__(self, value)
+            return
+        Shape.__init__(self, _call(call="makeFace", wires=_handles(value))["shape"])
+
+
+class Shell(Shape):
+    """A topological shell (`Part.Shell`), built from faces (`makeShell`)."""
+
+    def __init__(self, value):
+        if _is_handle(value):
+            Shape.__init__(self, value)
+            return
+        Shape.__init__(self, _call(call="makeShell", faces=_handles(value))["shape"])
+
+
+class Solid(Shape):
+    """A topological solid (`Part.Solid`), built from a closed shell (`makeSolid`)."""
+
+    def __init__(self, value):
+        if _is_handle(value):
+            Shape.__init__(self, value)
+            return
+        Shape.__init__(self, _call(call="makeSolid", shell=_handle_of(value))["shape"])
+
+
+class CompSolid(Shape):
+    """A compound solid (`Part.CompSolid`), built from solids (`makeCompSolid`)."""
+
+    def __init__(self, value):
+        if _is_handle(value):
+            Shape.__init__(self, value)
+            return
+        Shape.__init__(
+            self, _call(call="makeCompSolid", solids=_handles(value))["shape"]
+        )
+
+
+class Compound(Shape):
+    """A compound (`Part.Compound`), built from shapes (`makeCompound`)."""
+
+    def __init__(self, value=None):
+        if value is None:
+            value = []
+        if _is_handle(value):
+            Shape.__init__(self, value)
+            return
+        Shape.__init__(
+            self, _call(call="makeCompound", shapes=_handles(value))["shape"]
+        )
+
+
+#: The kind the kernel reports → the class a handle of that kind wraps. The base
+#: `Shape` answers kinds it does not name (a host that predates `shapeType`).
+_KINDS.update(
+    {
+        "Vertex": Vertex,
+        "Edge": Edge,
+        "Wire": Wire,
+        "Face": Face,
+        "Shell": Shell,
+        "Solid": Solid,
+        "CompSolid": CompSolid,
+        "Compound": Compound,
+    }
+)
+
+
 def makeBox(length, width, height, pnt=None, dir=None, base=None, direction=None):
     """Build a box (`makeBox`); `pnt`/`dir` place it, as upstream."""
     request = {"call": "makeBox", "length": length, "width": width, "height": height}
-    return Shape(_call(**_placed(request, pnt, dir, base, direction))["shape"])
+    return _shape_from_handle(_call(**_placed(request, pnt, dir, base, direction))["shape"])
 
 
 def makeCylinder(
@@ -768,7 +922,7 @@ def makeCylinder(
             "Part.makeCylinder: only a full 360° cylinder is bound in this build"
         )
     request = {"call": "makeCylinder", "radius": radius, "height": height}
-    return Shape(_call(**_placed(request, pnt, dir, base, direction))["shape"])
+    return _shape_from_handle(_call(**_placed(request, pnt, dir, base, direction))["shape"])
 
 
 def makeSphere(radius, center=None, dir=None, angle1=-90.0, angle2=90.0, angle3=360.0):
@@ -786,7 +940,7 @@ def makeSphere(radius, center=None, dir=None, angle1=-90.0, angle2=90.0, angle3=
     request = {"call": "makeSphere", "radius": radius}
     if center is not None:
         request["center"] = _vector(center)
-    return Shape(_call(**request)["shape"])
+    return _shape_from_handle(_call(**request)["shape"])
 
 
 def makeCone(
@@ -801,19 +955,19 @@ def makeCone(
         "radius2": radius2,
         "height": height,
     }
-    return Shape(_call(**_placed(request, pnt, dir, base, direction))["shape"])
+    return _shape_from_handle(_call(**_placed(request, pnt, dir, base, direction))["shape"])
 
 
 def makeCompound(shapes):
     """Join shapes into one compound (`makeCompound`)."""
-    return Shape(
+    return _shape_from_handle(
         _call(call="makeCompound", shapes=_handles(shapes))["shape"]
     )
 
 
 def makePolygon(points, closed=False):
     """Build a wire of straight segments through points (`makePolygon`)."""
-    return Shape(
+    return _shape_from_handle(
         _call(
             call="makePolygon",
             points=[_vector(point) for point in points],
@@ -821,12 +975,3 @@ def makePolygon(points, closed=False):
         )["shape"]
     )
 
-
-def Wire(edges):
-    """Join edges into one wire (`makeWire`)."""
-    return Shape(_call(call="makeWire", edges=_handles(edges))["shape"])
-
-
-def Face(wires):
-    """Build a face from boundary wires (`makeFace`)."""
-    return Shape(_call(call="makeFace", wires=_handles(wires))["shape"])

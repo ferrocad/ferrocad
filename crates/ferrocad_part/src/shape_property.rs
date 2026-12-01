@@ -408,6 +408,11 @@ impl ExtensionData for ShapeProperty {
         TYPE_NAME
     }
 
+    fn shape_type(&self) -> Option<&'static str> {
+        let shape = self.shape.as_ref()?;
+        crate::registered_backend()?.shape_type(shape)
+    }
+
     fn clone_box(&self) -> Box<dyn ExtensionData> {
         Box::new(ShapeProperty {
             shape: self.shape.clone(),

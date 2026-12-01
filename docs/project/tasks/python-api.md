@@ -282,6 +282,15 @@ native constructors used to do it on the first call). The remaining class deleti
 browser's `Document`/`DocumentObject` and the desktop's `Part`, which waits on the
 typed-only methods the doorway does not carry.
 
+The shared hierarchy is now the eight topology classes (`Vertex`, `Edge`, `Wire`,
+`Face`, `Shell`, `Solid`, `CompSolid`, `Compound`) under `Shape`. A handle carries
+`shapeType` from both `Part.call` (the verbs' handle table) and `property_to_value` (a
+stored shape), so `_from_handle` picks the class in O(1) and `isinstance(box.Faces[0],
+Part.Face)` holds on the browser. `part_class.py` pins the subtype `isinstance` and the
+`Wire`/`Face`/`Compound` constructors on both engines. On the desktop those names are
+still the native classes (`install` does not overwrite them); step 2 moves the desktop
+onto the shared hierarchy and deletes the native one.
+
 The desktop's **input bridge** is in: `ferrocad_part_py` now recognises a shared
 `Part._shared.Shape` handle everywhere it takes a `Part.Shape`. `Part.Shape(shared)` lifts
 it to the native class, the shape-taking free functions (`Part.show`, `Part.getFacets`,
@@ -303,7 +312,7 @@ Measured 2026-12-01.
 | Signature manifest | 1, generated index | `contracts/python-api-manifest.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
 | Write policy | 1 | `namespace::is_write` |
-| Python `Part` | **1 native + 1 shared source** — the browser's native classes are deleted; desktop 129 methods / 4,912 lines; shared ~700 lines with facade types, installed by both engines | `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
+| Python `Part` | **1 native + 1 shared hierarchy** — the browser's native classes are deleted; desktop 129 methods / 4,912 lines; the shared `Shape` + 8 topology subclasses (~820 lines) with facade types, installed by both engines | `ferrocad_part_py/src/lib.rs`, `python/_part_shared.py` |
 | Python `Document`/`DocumentObject` | **2** — a shared source not yet handed out, plus the native pair | `FreeCAD._shared` (item 9), `native.rs` (item 11) |
 
 What the doorway already covers:

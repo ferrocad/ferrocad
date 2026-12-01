@@ -49,6 +49,17 @@ print(box.ShapeType)
 print(len(box.Faces), len(box.Edges), len(box.Vertexes), len(box.Solids), len(box.Shells), len(box.Wires))
 print(box.isValid(), box.isNull(), all(isinstance(face, shared.Shape) for face in box.Faces))
 
+# Every sub-shape is the topology subclass the handle's `shapeType` names, so
+# `isinstance` matches upstream (`Part.Face`, `Part.Edge`, …) with no extra call.
+print(
+    isinstance(box.Faces[0], shared.Face),
+    isinstance(box.Edges[0], shared.Edge),
+    isinstance(box.Vertexes[0], shared.Vertex),
+    isinstance(box.Solids[0], shared.Solid),
+    isinstance(box.Shells[0], shared.Shell),
+    isinstance(box.Wires[0], shared.Wire),
+)
+
 # A face's surface carries the kind and the frame the kind has: here a plane, so the
 # `Axis` normal and `Position` origin come back as `FreeCAD.Vector`s.
 face = box.Faces[0]
@@ -158,10 +169,19 @@ print(isinstance(placed.Placement, FreeCAD.Placement), round(placed.Placement.Ba
 # The other primitives, and the compound/polygon builders, share the same doorway.
 print(round(sphere.Volume, 1), round(shared.makeCone(10.0, 0.0, 20.0).Volume, 1))
 pair = shared.makeCompound([box, moved])
-print(round(pair.Volume, 1))
+print(round(pair.Volume, 1), isinstance(pair, shared.Compound))
 polygon = shared.makePolygon([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]], closed=True)
 profile = shared.Face([polygon])
 print(polygon.ShapeType, profile.ShapeType, profile.isValid())
+# The class constructors build the same topology as the factories.
+built_wire = shared.Wire(polygon.Edges)
+built_face = shared.Face(built_wire)
+print(
+    isinstance(polygon, shared.Wire),
+    isinstance(built_wire, shared.Wire),
+    isinstance(built_face, shared.Face),
+    round(built_face.Area, 3),
+)
 segment = polygon.Edges[0].Curve
 print(segment.TypeId, hasattr(segment, "StartPoint"), hasattr(segment, "EndPoint"))
 # The `curve` verb reports OCCT's basis curve, so no edge here supplies `start`/`end`,

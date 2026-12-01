@@ -104,9 +104,14 @@ between the bridge and the verb.
   `{"$": "object"}` and `{"$": "quantity"}`. `ops::value_to_property` interprets them
   against the target property type.
 - A kernel shape cannot travel as a value. `make*` parks it in `ferrocad_core::shapes`
-  and answers `{"$": "shape", "id": N}`; `volume`, `boundBox`, `tessellate` and
-  `release` take that handle back. A handle is also a property value: `obj.Shape = shape`
-  stores the payload, and the stored clone reads the same id back.
+  and answers `{"$": "shape", "id": N, "shapeType": "Solid"}`; `volume`, `boundBox`,
+  `tessellate` and `release` take that handle back. A handle is also a property value:
+  `obj.Shape = shape` stores the payload, and the stored clone reads the same id back.
+  `shapeType` is the kernel's own kind (`Solid`, `Face`, `Wire`, …), answered by the
+  extension (`ExtensionData::shape_type` → the backend) so core stays kernel-free. It
+  lets a language facade wrap a handle in the right topology class (`Part.Face`) with
+  no second doorway call per sub-shape. A stored property that is a shape carries it
+  from both `Part.call` and `property_to_value`.
 - `tessellate` answers the display mesh, not a count of it: `positions`, `normals` and
   `facets` (three indices per triangle) ride beside `triangles`, `edges` and `points`.
   It is the same mesh the viewport draws, and the arrays are what a `Shape.tessellate`

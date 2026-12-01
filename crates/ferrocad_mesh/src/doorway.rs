@@ -44,6 +44,19 @@ impl NamespaceHandler for MeshNamespace {
             Verb { name: "countFacets", writes: false },
             Verb { name: "isSolid", writes: false },
             Verb { name: "isValid", writes: false },
+            Verb { name: "harmonizeNormals", writes: false },
+            Verb { name: "decimate", writes: false },
+            Verb { name: "removeDuplicatedPoints", writes: false },
+            Verb { name: "removeDuplicatedFacets", writes: false },
+            Verb { name: "fixDegenerations", writes: false },
+            Verb { name: "copy", writes: false },
+            Verb { name: "placement", writes: false },
+            Verb { name: "setPlacement", writes: false },
+            Verb { name: "countSegments", writes: false },
+            Verb { name: "getSegment", writes: false },
+            Verb { name: "hasNonManifolds", writes: false },
+            Verb { name: "hasNonUniformOrientedFacets", writes: false },
+            Verb { name: "hasSelfIntersections", writes: false },
         ];
         VERBS
     }
@@ -123,6 +136,74 @@ pub(crate) fn dispatch(request: &Value) -> Result<Value, String> {
         "countFacets" => with_mesh(request, |mesh| json!({ "count": mesh.count_facets() })),
         "isSolid" => with_mesh(request, |mesh| json!({ "solid": mesh.is_solid() })),
         "isValid" => with_mesh(request, |mesh| json!({ "valid": mesh.is_valid() })),
+        // The mutators are copy-on-write: a handle's payload is shared, so an edit parks
+        // a new mesh and the wrapper swaps its handle (the same rule the shape
+        // transforms follow). `changed` says whether the op did anything.
+        "harmonizeNormals" => mutator(request, |mesh| mesh.harmonize_normals()),
+        "decimate" => {
+            let mut mesh = mesh_of(request)?;
+            let tolerance = request
+                .get("tolerance")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| "decimate needs `tolerance`".to_string())?;
+            let reduction = request
+                .get("reduction")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let changed = mesh.decimate(tolerance, reduction);
+            Ok(changed_park(mesh, changed))
+        }
+        "removeDuplicatedPoints" => mutator(request, |mesh| mesh.remove_duplicated_points()),
+        "removeDuplicatedFacets" => mutator(request, |mesh| mesh.remove_duplicated_facets()),
+        "fixDegenerations" => {
+            let mut mesh = mesh_of(request)?;
+            let epsilon = request.get("epsilon").and_then(Value::as_f64);
+            let changed = match epsilon {
+                Some(epsilon) => mesh.fix_degenerations_with(epsilon),
+                None => mesh.fix_degenerations(),
+            };
+            Ok(changed_park(mesh, changed))
+        }
+        "copy" => Ok(park(mesh_of(request)?)),
+        "placement" => with_mesh(request, |mesh| {
+            json!({ "placement": placement_value(mesh.placement()) })
+        }),
+        "setPlacement" => {
+            let mut mesh = mesh_of(request)?;
+            let value = request
+                .get("placement")
+                .ok_or_else(|| "setPlacement needs `placement`".to_string())?;
+            let property = ferrocad_doc_api::value::value_to_property(
+                &Property::Placement(mesh.placement()),
+                value,
+            )?;
+            let Property::Placement(placement) = property else {
+                return Err("setPlacement: the value is not a placement".to_string());
+            };
+            mesh.set_placement(placement);
+            Ok(park(mesh))
+        }
+        "countSegments" => with_mesh(request, |mesh| json!({ "count": mesh.count_segments() })),
+        "getSegment" => {
+            let mesh = mesh_of(request)?;
+            let index = request
+                .get("index")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "getSegment needs `index`".to_string())? as usize;
+            let facets = mesh
+                .segment(index)
+                .ok_or_else(|| format!("no segment {index}"))?;
+            Ok(json!({ "facets": facets }))
+        }
+        "hasNonManifolds" => {
+            with_mesh(request, |mesh| json!({ "flag": mesh.has_non_manifolds() }))
+        }
+        "hasNonUniformOrientedFacets" => with_mesh(request, |mesh| {
+            json!({ "flag": mesh.has_non_uniform_oriented_facets() })
+        }),
+        "hasSelfIntersections" => {
+            with_mesh(request, |mesh| json!({ "flag": mesh.has_self_intersections() }))
+        }
         _ => Err(format!("unknown mesh call {call:?}")),
     }
 }
@@ -156,6 +237,27 @@ fn with_mesh(
     f: impl FnOnce(&Mesh) -> Value,
 ) -> Result<Value, String> {
     Ok(f(&mesh_of(request)?))
+}
+
+/// A placement in the protocol's `{"$": "placement"}` form.
+fn placement_value(placement: ferrocad_types::Placement) -> Value {
+    ferrocad_doc_api::value::property_to_value(&Property::Placement(placement))
+}
+
+/// Run one copy-on-write mutator on the mesh and park the result.
+fn mutator(request: &Value, f: impl FnOnce(&mut Mesh) -> bool) -> Result<Value, String> {
+    let mut mesh = mesh_of(request)?;
+    let changed = f(&mut mesh);
+    Ok(changed_park(mesh, changed))
+}
+
+/// Park a mesh and report whether the op changed it.
+fn changed_park(mesh: Mesh, changed: bool) -> Value {
+    let mut value = park(mesh);
+    if let Value::Object(map) = &mut value {
+        map.insert("changed".to_string(), Value::Bool(changed));
+    }
+    value
 }
 
 /// Points in the request, as `Vector3`s.

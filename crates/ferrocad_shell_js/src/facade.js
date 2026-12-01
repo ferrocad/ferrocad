@@ -1239,6 +1239,115 @@
     isValid: function (mesh) {
       return send("mesh", "isValid", { mesh: mesh });
     },
+    /**
+     * Make the facet normals point outwards consistently; answers the new mesh.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"mesh": handle, "changed": boolean}`
+     */
+    harmonizeNormals: function (mesh) {
+      return send("mesh", "harmonizeNormals", { mesh: mesh });
+    },
+    /**
+     * Reduce the facet count within a tolerance; answers the new mesh.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @param {number} tolerance the largest tolerated deviation
+     * @param {number} reduction the fraction of facets to aim to remove (default 0)
+     * @returns {unknown} `{"mesh": handle, "changed": boolean}`
+     */
+    decimate: function (mesh, tolerance, reduction) {
+      return send("mesh", "decimate", { mesh: mesh, tolerance: tolerance, reduction: reduction });
+    },
+    /**
+     * Merge coincident points; answers the new mesh.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"mesh": handle, "changed": boolean}`
+     */
+    removeDuplicatedPoints: function (mesh) {
+      return send("mesh", "removeDuplicatedPoints", { mesh: mesh });
+    },
+    /**
+     * Drop repeated facets; answers the new mesh.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"mesh": handle, "changed": boolean}`
+     */
+    removeDuplicatedFacets: function (mesh) {
+      return send("mesh", "removeDuplicatedFacets", { mesh: mesh });
+    },
+    /**
+     * Remove degenerate (zero-area) facets; answers the new mesh.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @param {number} epsilon the area below which a facet is degenerate
+     * @returns {unknown} `{"mesh": handle, "changed": boolean}`
+     */
+    fixDegenerations: function (mesh, epsilon) {
+      return send("mesh", "fixDegenerations", { mesh: mesh, epsilon: epsilon });
+    },
+    /**
+     * An independent copy of the mesh.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"mesh": handle}`
+     */
+    copy: function (mesh) {
+      return send("mesh", "copy", { mesh: mesh });
+    },
+    /**
+     * The mesh's placement.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"placement": {$: placement, base, rotation}}`
+     */
+    placement: function (mesh) {
+      return send("mesh", "placement", { mesh: mesh });
+    },
+    /**
+     * The same mesh under a new placement, as a new handle.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @param {unknown} placement a Placement or a `{$: placement, base, rotation}` value
+     * @returns {unknown} `{"mesh": handle}`
+     */
+    setPlacement: function (mesh, placement) {
+      return send("mesh", "setPlacement", { mesh: mesh, placement: placement });
+    },
+    /**
+     * The number of facet groups (one per tessellated face).
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"count": number}`
+     */
+    countSegments: function (mesh) {
+      return send("mesh", "countSegments", { mesh: mesh });
+    },
+    /**
+     * One facet group's facet indices.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @param {number} index the segment index
+     * @returns {unknown} `{"facets": [a, b, c, …]}`
+     */
+    getSegment: function (mesh, index) {
+      return send("mesh", "getSegment", { mesh: mesh, index: index });
+    },
+    /**
+     * Whether an edge is shared by more than two facets.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"flag": boolean}`
+     */
+    hasNonManifolds: function (mesh) {
+      return send("mesh", "hasNonManifolds", { mesh: mesh });
+    },
+    /**
+     * Whether neighbouring facets disagree about which side is out.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"flag": boolean}`
+     */
+    hasNonUniformOrientedFacets: function (mesh) {
+      return send("mesh", "hasNonUniformOrientedFacets", { mesh: mesh });
+    },
+    /**
+     * Whether two facets cross each other.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"flag": boolean}`
+     */
+    hasSelfIntersections: function (mesh) {
+      return send("mesh", "hasSelfIntersections", { mesh: mesh });
+    },
   };
 
 })(typeof globalThis === "undefined" ? undefined : globalThis.ferrocad);

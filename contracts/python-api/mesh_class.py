@@ -111,3 +111,59 @@ released = shared.MeshPart.meshFromShape(box, 0.5)
 kept = shared.MeshPart.meshFromShape(box, 0.5)
 del released
 print(kept.CountFacets, kept.isValid())
+
+# The mutators are copy-on-write: the wrapper swaps its handle, and a handle someone
+# else holds stays valid. None of them writes the document.
+clean = shared.MeshPart.meshFromShape(box, 0.5)
+clean.harmonizeNormals()
+clean.removeDuplicatedPoints()
+clean.removeDuplicatedFacets()
+clean.fixDegenerations(0.0)
+print("clean", clean.CountPoints, clean.CountFacets, clean.isValid())
+
+# The upstream `(points, facets)` constructor, and the two removers doing their job.
+duplicate_points = [
+    FreeCAD.Vector(0.0, 0.0, 0.0),
+    FreeCAD.Vector(1.0, 0.0, 0.0),
+    FreeCAD.Vector(0.0, 1.0, 0.0),
+    FreeCAD.Vector(0.0, 0.0, 0.0),
+]
+duplicate_facets = [(0, 1, 2), (0, 1, 2)]
+dedup = shared.Mesh(duplicate_points, duplicate_facets)
+print("built", dedup.CountPoints, dedup.CountFacets)
+dedup.removeDuplicatedPoints()
+print("points", dedup.CountPoints, dedup.CountFacets)
+dedup.removeDuplicatedFacets()
+print("facets", dedup.CountPoints, dedup.CountFacets)
+
+# Placement is a value: reading it answers a `FreeCAD.Placement`, writing it moves the
+# mesh (the doorway parks the placed copy), and a copy is independent of its source.
+placed = shared.MeshPart.meshFromShape(box, 0.5)
+placed.Placement = FreeCAD.Placement(
+    FreeCAD.Vector(5.0, 0.0, 0.0), FreeCAD.Rotation()
+)
+print("placement", rounded(placed.Placement.Base.x), rounded(placed.Placement.Base.y))
+placed_bounds = placed.BoundBox
+print("moved", rounded(placed_bounds.XMin), rounded(placed_bounds.XMax))
+
+clone = placed.copy()
+clone.Placement = FreeCAD.Placement(
+    FreeCAD.Vector(1.0, 2.0, 3.0), FreeCAD.Rotation()
+)
+print("copy", rounded(placed.Placement.Base.x), rounded(clone.Placement.Base.x))
+
+# Segments: one facet group per tessellated face, each holding that face's triangles.
+segmented = shared.MeshPart.meshFromShape(box, 0.5, 0.5, False, True)
+print(
+    "segments",
+    segmented.CountSegments,
+    sorted(len(segmented.getSegment(index)) for index in range(segmented.CountSegments)),
+)
+
+# The validity flags a workbench checks before trusting a mesh.
+print(
+    "flags",
+    mesh.hasNonManifolds(),
+    mesh.hasNonUniformOrientedFacets(),
+    mesh.hasSelfIntersections(),
+)

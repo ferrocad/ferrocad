@@ -57,6 +57,26 @@ def _point(value):
         return [float(value[0]), float(value[1]), float(value[2])]
 
 
+def _placement(value):
+    """A ``FreeCAD.Placement`` or the protocol dict as a placement value."""
+    if isinstance(value, dict):
+        if value.get("$") == "placement":
+            return value
+    else:
+        try:
+            base = _point(value.Base)
+            x, y, z, w = value.Rotation.Q
+        except (AttributeError, TypeError, ValueError):
+            pass
+        else:
+            return {
+                "$": "placement",
+                "base": base,
+                "rotation": [float(w), float(x), float(y), float(z)],
+            }
+    raise TypeError("expected a Placement or a {$: placement, ...} dict, not %r" % (value,))
+
+
 def _tessellation(shape, linear, angular):
     """A shape's ``(points, facets)`` as protocol lists.
 
@@ -72,11 +92,18 @@ def _tessellation(shape, linear, angular):
 
 
 class Mesh:
-    """A triangle-mesh handle with the read-only mesh surface."""
+    """A triangle-mesh handle with the mesh surface a workbench edits."""
 
-    def __init__(self, value=None):
-        """``Mesh()`` (empty), ``Mesh(handle)`` or ``Mesh(shape)``."""
-        if value is None:
+    def __init__(self, value=None, facets=None):
+        """``Mesh()``, ``Mesh(handle)``, ``Mesh(shape)`` or ``Mesh(points, facets)``."""
+        if facets is not None:
+            # The upstream constructor form: points and index triples.
+            self._handle = _call(
+                call="fromFacets",
+                points=[_point(point) for point in value],
+                facets=[[int(index) for index in facet] for facet in facets],
+            )["mesh"]
+        elif value is None:
             self._handle = _call(call="empty")["mesh"]
         elif _is_handle(value):
             self._handle = value
@@ -171,6 +198,96 @@ class Mesh:
     def isValid(self):
         """Whether the mesh passes the kernel's validity check."""
         return _call(call="isValid", mesh=self._handle)["valid"]
+
+    def _replace(self, answer):
+        """Adopt the handle a copy-on-write verb answered.
+
+        A handle's payload is shared, so an edit parks a new mesh and this wrapper
+        swaps its handle — the same rule the shape transforms follow.
+        """
+        self._handle = answer["mesh"]
+        self._mass_cache = None
+
+    def harmonizeNormals(self):
+        """Orient the facet normals consistently (`harmonizeNormals`)."""
+        self._replace(_call(call="harmonizeNormals", mesh=self._handle))
+
+    def decimate(self, tolerance, reduction=0.0):
+        """Reduce the facet count within `tolerance` (`decimate`)."""
+        self._replace(
+            _call(
+                call="decimate",
+                mesh=self._handle,
+                tolerance=float(tolerance),
+                reduction=float(reduction),
+            )
+        )
+
+    def removeDuplicatedPoints(self):
+        """Merge coincident points (`removeDuplicatedPoints`)."""
+        self._replace(_call(call="removeDuplicatedPoints", mesh=self._handle))
+
+    def removeDuplicatedFacets(self):
+        """Drop repeated facets (`removeDuplicatedFacets`)."""
+        self._replace(_call(call="removeDuplicatedFacets", mesh=self._handle))
+
+    def fixDegenerations(self, epsilon=0.0):
+        """Remove zero-area facets (`fixDegenerations`)."""
+        self._replace(
+            _call(
+                call="fixDegenerations",
+                mesh=self._handle,
+                epsilon=float(epsilon),
+            )
+        )
+
+    def copy(self):
+        """An independent copy (`copy`)."""
+        return Mesh._from_handle(_call(call="copy", mesh=self._handle)["mesh"])
+
+    @property
+    def Placement(self):
+        """The mesh's placement as ``FreeCAD.Placement``."""
+        payload = _call(call="placement", mesh=self._handle)["placement"]
+        facade = _facade()
+        w, x, y, z = payload["rotation"]
+        return facade.Placement(
+            facade.Vector(*payload["base"]), facade.Rotation(x, y, z, w)
+        )
+
+    @Placement.setter
+    def Placement(self, value):
+        """Place the mesh (`setPlacement`); the answer's handle replaces this one."""
+        self._handle = _call(
+            call="setPlacement", mesh=self._handle, placement=_placement(value)
+        )["mesh"]
+
+    def countSegments(self):
+        """The number of facet groups, one per tessellated face."""
+        return _call(call="countSegments", mesh=self._handle)["count"]
+
+    @property
+    def CountSegments(self):
+        """The segment count, the upstream attribute form."""
+        return self.countSegments()
+
+    def getSegment(self, index):
+        """One facet group's facet indices (`getSegment`)."""
+        return list(
+            _call(call="getSegment", mesh=self._handle, index=int(index))["facets"]
+        )
+
+    def hasNonManifolds(self):
+        """Whether an edge is shared by more than two facets."""
+        return _call(call="hasNonManifolds", mesh=self._handle)["flag"]
+
+    def hasNonUniformOrientedFacets(self):
+        """Whether neighbouring facets disagree about which side is out."""
+        return _call(call="hasNonUniformOrientedFacets", mesh=self._handle)["flag"]
+
+    def hasSelfIntersections(self):
+        """Whether two facets cross each other."""
+        return _call(call="hasSelfIntersections", mesh=self._handle)["flag"]
 
 
 class MeshPart:

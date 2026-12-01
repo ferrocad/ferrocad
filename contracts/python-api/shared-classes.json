@@ -618,8 +618,29 @@
               "decorators": [
                 "property"
               ],
+              "name": "CountSegments",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
               "name": "Facets",
               "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "Placement",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "Placement.setter"
+              ],
+              "name": "Placement",
+              "signature": "(value)"
             },
             {
               "decorators": [
@@ -638,7 +659,12 @@
             {
               "decorators": [],
               "name": "__init__",
-              "signature": "(value=None)"
+              "signature": "(value=None, facets=None)"
+            },
+            {
+              "decorators": [],
+              "name": "copy",
+              "signature": "()"
             },
             {
               "decorators": [],
@@ -652,12 +678,62 @@
             },
             {
               "decorators": [],
+              "name": "countSegments",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "decimate",
+              "signature": "(tolerance, reduction=0.0)"
+            },
+            {
+              "decorators": [],
+              "name": "fixDegenerations",
+              "signature": "(epsilon=0.0)"
+            },
+            {
+              "decorators": [],
+              "name": "getSegment",
+              "signature": "(index)"
+            },
+            {
+              "decorators": [],
+              "name": "harmonizeNormals",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "hasNonManifolds",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "hasNonUniformOrientedFacets",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "hasSelfIntersections",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
               "name": "isSolid",
               "signature": "()"
             },
             {
               "decorators": [],
               "name": "isValid",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "removeDuplicatedFacets",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "removeDuplicatedPoints",
               "signature": "()"
             }
           ],

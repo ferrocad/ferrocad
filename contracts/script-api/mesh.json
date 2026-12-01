@@ -210,6 +210,236 @@
       "result": "`{\"valid\": boolean}`",
       "summary": "Whether the mesh passes the kernel's validity check.",
       "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "harmonizeNormals",
+      "result": "`{\"mesh\": handle, \"changed\": boolean}`",
+      "summary": "Make the facet normals point outwards consistently; answers the new mesh.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "tolerance",
+          "required": true,
+          "summary": "the largest tolerated deviation"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "reduction",
+          "required": false,
+          "summary": "the fraction of facets to aim to remove"
+        }
+      ],
+      "name": "decimate",
+      "result": "`{\"mesh\": handle, \"changed\": boolean}`",
+      "summary": "Reduce the facet count within a tolerance; answers the new mesh.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "removeDuplicatedPoints",
+      "result": "`{\"mesh\": handle, \"changed\": boolean}`",
+      "summary": "Merge coincident points; answers the new mesh.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "removeDuplicatedFacets",
+      "result": "`{\"mesh\": handle, \"changed\": boolean}`",
+      "summary": "Drop repeated facets; answers the new mesh.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "epsilon",
+          "required": false,
+          "summary": "the area below which a facet is degenerate"
+        }
+      ],
+      "name": "fixDegenerations",
+      "result": "`{\"mesh\": handle, \"changed\": boolean}`",
+      "summary": "Remove degenerate (zero-area) facets; answers the new mesh.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "copy",
+      "result": "`{\"mesh\": handle}`",
+      "summary": "An independent copy of the mesh.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "placement",
+      "result": "`{\"placement\": {$: placement, base, rotation}}`",
+      "summary": "The mesh's placement.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "value",
+          "name": "placement",
+          "required": true,
+          "summary": "a Placement or a `{$: placement, base, rotation}` value"
+        }
+      ],
+      "name": "setPlacement",
+      "result": "`{\"mesh\": handle}`",
+      "summary": "The same mesh under a new placement, as a new handle.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "countSegments",
+      "result": "`{\"count\": number}`",
+      "summary": "The number of facet groups (one per tessellated face).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "index",
+          "required": true,
+          "summary": "the segment index"
+        }
+      ],
+      "name": "getSegment",
+      "result": "`{\"facets\": [a, b, c, …]}`",
+      "summary": "One facet group's facet indices.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "hasNonManifolds",
+      "result": "`{\"flag\": boolean}`",
+      "summary": "Whether an edge is shared by more than two facets.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "hasNonUniformOrientedFacets",
+      "result": "`{\"flag\": boolean}`",
+      "summary": "Whether neighbouring facets disagree about which side is out.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "hasSelfIntersections",
+      "result": "`{\"flag\": boolean}`",
+      "summary": "Whether two facets cross each other.",
+      "writes": false
     }
   ]
 }

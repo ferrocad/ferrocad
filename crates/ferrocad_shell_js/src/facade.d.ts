@@ -695,6 +695,71 @@ export interface MeshFacade {
    * @returns {unknown} `{"valid": boolean}`
    */
   isValid(mesh: MeshHandle): unknown;
+  /**
+   * Make the facet normals point outwards consistently; answers the new mesh.
+   * @returns {unknown} `{"mesh": handle, "changed": boolean}`
+   */
+  harmonizeNormals(mesh: MeshHandle): unknown;
+  /**
+   * Reduce the facet count within a tolerance; answers the new mesh.
+   * @returns {unknown} `{"mesh": handle, "changed": boolean}`
+   */
+  decimate(mesh: MeshHandle, tolerance: number, reduction?: number): unknown;
+  /**
+   * Merge coincident points; answers the new mesh.
+   * @returns {unknown} `{"mesh": handle, "changed": boolean}`
+   */
+  removeDuplicatedPoints(mesh: MeshHandle): unknown;
+  /**
+   * Drop repeated facets; answers the new mesh.
+   * @returns {unknown} `{"mesh": handle, "changed": boolean}`
+   */
+  removeDuplicatedFacets(mesh: MeshHandle): unknown;
+  /**
+   * Remove degenerate (zero-area) facets; answers the new mesh.
+   * @returns {unknown} `{"mesh": handle, "changed": boolean}`
+   */
+  fixDegenerations(mesh: MeshHandle, epsilon?: number): unknown;
+  /**
+   * An independent copy of the mesh.
+   * @returns {unknown} `{"mesh": handle}`
+   */
+  copy(mesh: MeshHandle): unknown;
+  /**
+   * The mesh's placement.
+   * @returns {unknown} `{"placement": {$: placement, base, rotation}}`
+   */
+  placement(mesh: MeshHandle): unknown;
+  /**
+   * The same mesh under a new placement, as a new handle.
+   * @returns {unknown} `{"mesh": handle}`
+   */
+  setPlacement(mesh: MeshHandle, placement: unknown): unknown;
+  /**
+   * The number of facet groups (one per tessellated face).
+   * @returns {unknown} `{"count": number}`
+   */
+  countSegments(mesh: MeshHandle): unknown;
+  /**
+   * One facet group's facet indices.
+   * @returns {unknown} `{"facets": [a, b, c, …]}`
+   */
+  getSegment(mesh: MeshHandle, index: number): unknown;
+  /**
+   * Whether an edge is shared by more than two facets.
+   * @returns {unknown} `{"flag": boolean}`
+   */
+  hasNonManifolds(mesh: MeshHandle): unknown;
+  /**
+   * Whether neighbouring facets disagree about which side is out.
+   * @returns {unknown} `{"flag": boolean}`
+   */
+  hasNonUniformOrientedFacets(mesh: MeshHandle): unknown;
+  /**
+   * Whether two facets cross each other.
+   * @returns {unknown} `{"flag": boolean}`
+   */
+  hasSelfIntersections(mesh: MeshHandle): unknown;
 }
 
 /** The page object a host installs: the kernel and the facade. */

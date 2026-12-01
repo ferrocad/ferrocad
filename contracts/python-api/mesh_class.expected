@@ -10,3 +10,12 @@ True True
 refused a mesh as a shape
 refused a shape as a mesh
 12 True
+clean 8 12 True
+built 4 2
+points 3 2
+facets 3 1
+placement 5.0 0.0
+moved 5.0 15.0
+copy 5.0 1.0
+segments 6 [2, 2, 2, 2, 2, 2]
+flags False False False

@@ -11,17 +11,15 @@
 //! Adding a verb to a group is one entry here; adding a group is one module plus one
 //! line in each of those two places.
 //!
-//! The syntax is:
+//! An argument is the same `arg(...)` expression the schema types already use, so a
+//! shared descriptor (like `SHAPE`) is reused rather than respelled.
 //!
 //! ```text
 //! verb_group! {
 //!     "makeSphere": "Build a sphere.", writes: false,
-//!     args: [
-//!         "radius": Number, true, None, "the radius",
-//!         "center": Vector, false, Some("[0,0,0]"), "the centre",
-//!     ],
+//!     args: [ arg("radius", Kind::Number, true, None, "the radius") ],
 //!     result: "{shape}",
-//!     handler: make_sphere
+//!     handler: crate::geometry::make_sphere,
 //! }
 //! ```
 
@@ -29,10 +27,7 @@ macro_rules! verb_group {
     (
         $(
             $name:literal : $summary:literal, writes: $writes:literal,
-            args: [
-                $( $arg:literal : $kind:ident, $required:literal, $default:expr, $arg_summary:literal ),*
-                $(,)?
-            ],
+            args: [ $( $arg:expr ),* $(,)? ],
             result: $result:literal,
             handler: $handler:path
         ),* $(,)?
@@ -44,17 +39,7 @@ macro_rules! verb_group {
                     $name,
                     $summary,
                     $writes,
-                    &[
-                        $(
-                            ferrocad_doc_api::schema::arg(
-                                $arg,
-                                ferrocad_doc_api::schema::Kind::$kind,
-                                $required,
-                                $default,
-                                $arg_summary,
-                            )
-                        ),*
-                    ],
+                    &[ $( $arg ),* ],
                     $result,
                 )
             ),*

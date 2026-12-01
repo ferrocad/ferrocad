@@ -155,11 +155,11 @@ The geometry doorway is the other half a shared `Part` needs: `makeBox`,
   `makeCone`, `makeCompound`, `makeWire`, `makeFace`, `makePolygon`, `cut`/`fuse`/
   `common`, `translate`/`rotate`/`setPlacement`, `massProperties`/`area`/`centerOfMass`,
   `shapeType`/`isValid`/`isNull`/`surfaceType`/`surface`, and the `faces`/`edges`/
-  `vertexes`/`solids`/`shells`/`wires`/`outerWire` lists (items 3–5). Each is one verb in
-  `ferrocad_part` and one descriptor in its schema, so the generated JS facade and the
-  manifest gained them with no per-language code, and `part_api.py` exercises them on
-  both engines; `makePolygon`, `surface`/`surfaceType`/`outerWire` and `setPlacement`
-  were built in parallel in their own modules (`polygon.rs`, `surface.rs`,
+  `vertexes`/`solids`/`shells`/`wires`/`outerWire` lists (items 3–5). Each is one
+  `verb_group!` declaration, which emits both its schema entry and its dispatch arm, so
+  there is no per-language code and no hand-written descriptor; `part_api.py` exercises
+  them on both engines, and `makePolygon`, `surface`/`surfaceType`/`outerWire` and
+  `setPlacement` were built in parallel in their own modules (`polygon.rs`, `surface.rs`,
   `placement.rs`);
 - the first shared class, `FreeCAD._shared` (§2.6);
 - the signature manifest (item 12), generated from the doorway schema by

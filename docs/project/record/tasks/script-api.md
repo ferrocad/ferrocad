@@ -137,13 +137,14 @@ identity and reads `null`, which is what it answered before handles existed.
   `ferrocad_part::schema::part()` describe the verbs. A test in each crate fails when the
   dump (`contracts/script-api/<ns>.json`) is stale, and another fails when the schema and
   the dispatch/handler name different verbs. `tools/script_api.py` writes
-  `contracts/python-api-manifest.json`, `js/ferrocad/index.js` and `index.d.ts`; CI runs
-  its `--check` beside `api_docs.py --check`. Growing `"part"` from six verbs to thirty-three
+  `contracts/python-api-manifest.json` (an index of the dumps) and, on demand with
+  `--facades`, the JS facade; CI runs its `--check` beside `api_docs.py --check`. Growing `"part"` from six verbs to thirty-three
   needed no change to the generator: the JS facade and the manifest gained the new verbs
-  on the next run, and a test in `ferrocad_part` asserts a generated facade covers every
-  described verb. The handler's verb list and its unknown-call refusal now derive from
-  the schema, and `makeSphere` is declared once in `primitives.rs` through
-  `verb_group!`, which emits both the schema entry and the dispatch arm.
+  on the next run. Every `"part"` verb is now one `verb_group!` declaration
+  (`primitives`, `constructors`, `booleans`, `transforms`, `reads`, `elements`,
+  `handles`); `Geometry::verbs()` and the unknown-call refusal derive from the schema,
+  so the name and write flag live once. The manifest is an index of the dumps, and the
+  JS facade is generated with `--facades` and is not committed.
 
 ## 6. Deferrals and open questions
 
@@ -177,8 +178,8 @@ The doorway should end with each verb written once:
 - the schema is generated and the language facades are outputs of it; the committed
   JSON is a cache for the generator, not a second source.
 
-The seed is in place: `primitives.rs` declares `makeSphere` once and the base table no
-longer names it. The remaining steps are to migrate the base table into groups,
-collapse the redundant committed dumps (the manifest currently embeds them), and decide
-whether the shipped JS facade stays per-verb or becomes a schema-driven proxy over
-`ferrocad.dispatch`.
+The first two steps are done: every `"part"` verb is a declaration in a group, and the
+manifest is an index rather than an embedded copy of the dumps (the JS facade is
+generated on demand and ignored by git). The remaining question is whether the shipped
+JS facade stays per-verb or becomes a schema-driven proxy over `ferrocad.dispatch` for a
+much larger surface.

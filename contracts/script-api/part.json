@@ -73,6 +73,28 @@
         {
           "default": null,
           "kind": "number",
+          "name": "radius",
+          "required": true,
+          "summary": "the radius"
+        },
+        {
+          "default": "[0,0,0]",
+          "kind": "vector",
+          "name": "center",
+          "required": false,
+          "summary": "the centre"
+        }
+      ],
+      "name": "makeSphere",
+      "result": "{shape}",
+      "summary": "Build a sphere and park it as a shape handle.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "number",
           "name": "radius1",
           "required": true,
           "summary": "the radius at the base"
@@ -185,7 +207,7 @@
           "kind": "handle",
           "name": "shape",
           "required": true,
-          "summary": "the base shape"
+          "summary": "a shape handle from an earlier verb"
         },
         {
           "default": null,
@@ -214,7 +236,7 @@
           "kind": "handle",
           "name": "shape",
           "required": true,
-          "summary": "the first shape"
+          "summary": "a shape handle from an earlier verb"
         },
         {
           "default": null,
@@ -243,7 +265,7 @@
           "kind": "handle",
           "name": "shape",
           "required": true,
-          "summary": "the first shape"
+          "summary": "a shape handle from an earlier verb"
         },
         {
           "default": null,
@@ -272,7 +294,7 @@
           "kind": "handle",
           "name": "shape",
           "required": true,
-          "summary": "the shape to move"
+          "summary": "a shape handle from an earlier verb"
         },
         {
           "default": null,
@@ -294,29 +316,7 @@
           "kind": "handle",
           "name": "shape",
           "required": true,
-          "summary": "the shape to place"
-        },
-        {
-          "default": null,
-          "kind": "value",
-          "name": "placement",
-          "required": true,
-          "summary": "a {$: placement, base, rotation} value"
-        }
-      ],
-      "name": "setPlacement",
-      "result": "{shape}",
-      "summary": "Place a shape by a whole placement and park the result.",
-      "writes": false
-    },
-    {
-      "args": [
-        {
-          "default": null,
-          "kind": "handle",
-          "name": "shape",
-          "required": true,
-          "summary": "the shape to rotate"
+          "summary": "a shape handle from an earlier verb"
         },
         {
           "default": null,
@@ -343,6 +343,28 @@
       "name": "rotate",
       "result": "{shape}",
       "summary": "Rotate a shape about an axis and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "value",
+          "name": "placement",
+          "required": true,
+          "summary": "a {$: placement, base, rotation} value"
+        }
+      ],
+      "name": "setPlacement",
+      "result": "{shape}",
+      "summary": "Place a shape by a whole placement and park the result.",
       "writes": false
     },
     {
@@ -505,6 +527,43 @@
           "summary": "a shape handle from an earlier verb"
         }
       ],
+      "name": "boundBox",
+      "result": "{boundBox: {min, max, valid}}",
+      "summary": "Measure a shape's axis-aligned bounds.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the linear deflection"
+        }
+      ],
+      "name": "tessellate",
+      "result": "{triangles, edges, points}",
+      "summary": "Count a shape's triangles, segments and points.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
       "name": "faces",
       "result": "{shapes: [handle]}",
       "summary": "List a shape's faces as handles.",
@@ -595,68 +654,9 @@
           "summary": "a shape handle from an earlier verb"
         }
       ],
-      "name": "boundBox",
-      "result": "{boundBox: {min, max, valid}}",
-      "summary": "Measure a shape's axis-aligned bounds.",
-      "writes": false
-    },
-    {
-      "args": [
-        {
-          "default": null,
-          "kind": "handle",
-          "name": "shape",
-          "required": true,
-          "summary": "a shape handle from an earlier verb"
-        },
-        {
-          "default": null,
-          "kind": "number",
-          "name": "tolerance",
-          "required": false,
-          "summary": "the linear deflection"
-        }
-      ],
-      "name": "tessellate",
-      "result": "{triangles, edges, points}",
-      "summary": "Count a shape's triangles, segments and points.",
-      "writes": false
-    },
-    {
-      "args": [
-        {
-          "default": null,
-          "kind": "handle",
-          "name": "shape",
-          "required": true,
-          "summary": "a shape handle from an earlier verb"
-        }
-      ],
       "name": "release",
       "result": "{released: boolean}",
       "summary": "Drop a shape handle from the table.",
-      "writes": false
-    },
-    {
-      "args": [
-        {
-          "default": null,
-          "kind": "number",
-          "name": "radius",
-          "required": true,
-          "summary": "the radius"
-        },
-        {
-          "default": "[0,0,0]",
-          "kind": "vector",
-          "name": "center",
-          "required": false,
-          "summary": "the centre"
-        }
-      ],
-      "name": "makeSphere",
-      "result": "{shape}",
-      "summary": "Build a sphere and park it as a shape handle.",
       "writes": false
     }
   ]

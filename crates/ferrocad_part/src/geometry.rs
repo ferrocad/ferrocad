@@ -70,52 +70,31 @@ pub fn call(request: &str) -> String {
 }
 
 /// One request of this namespace; the doorway wraps the result.
+/// The verb groups, asked in order until one serves the call.
+const GROUPS: &[fn(&str, &Value) -> Option<Result<Value, String>>] = &[
+    crate::primitives::handle,
+    crate::constructors::handle,
+    crate::booleans::handle,
+    crate::transforms::handle,
+    crate::reads::handle,
+    crate::elements::handle,
+    crate::handles::handle,
+];
+
 pub fn dispatch(request: &Value) -> Result<Value, String> {
     let call = request
         .get("call")
         .and_then(Value::as_str)
         .ok_or_else(|| "request has no `call` name".to_string())?;
-    if let Some(result) = crate::primitives::handle(call, request) {
-        return result;
+    for group in GROUPS {
+        if let Some(result) = group(call, request) {
+            return result;
+        }
     }
-    match call {
-        "makeBox" => make_box(request),
-        "makeCylinder" => make_cylinder(request),
-        "makeCone" => make_cone(request),
-        "makeCompound" => make_compound(request),
-        "makeWire" => make_wire(request),
-        "makeFace" => make_face(request),
-        "makePolygon" => crate::polygon::make_polygon(request),
-        "cut" => boolean(request, Boolean::Cut),
-        "fuse" => boolean(request, Boolean::Fuse),
-        "common" => boolean(request, Boolean::Common),
-        "translate" => translate(request),
-        "rotate" => rotate(request),
-        "setPlacement" => crate::placement::set_placement(request),
-        "volume" => volume(request),
-        "massProperties" => mass_properties(request),
-        "area" => area(request),
-        "centerOfMass" => center_of_mass(request),
-        "shapeType" => shape_type(request),
-        "isValid" => is_valid(request),
-        "isNull" => is_null(request),
-        "surfaceType" => crate::surface::surface_type(request),
-        "surface" => crate::surface::surface(request),
-        "outerWire" => crate::surface::outer_wire(request),
-        "faces" => element_list(request, ElementKind::Face),
-        "edges" => element_list(request, ElementKind::Edge),
-        "vertexes" => element_list(request, ElementKind::Vertex),
-        "solids" => element_list(request, ElementKind::Solid),
-        "shells" => element_list(request, ElementKind::Shell),
-        "wires" => element_list(request, ElementKind::Wire),
-        "boundBox" => bound_box(request),
-        "tessellate" => tessellate(request),
-        "release" => release(request),
-        other => Err(format!("unknown call {other:?}; expected {}", expected_verbs())),
-    }
+    Err(format!("unknown call {call:?}; expected {}", expected_verbs()))
 }
 
-fn make_box(request: &Value) -> Result<Value, String> {
+pub(crate) fn make_box(request: &Value) -> Result<Value, String> {
     let shape = backend()?
         .make_box(
             number(request, "length")?,
@@ -126,7 +105,7 @@ fn make_box(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(shape))
 }
 
-fn make_cylinder(request: &Value) -> Result<Value, String> {
+pub(crate) fn make_cylinder(request: &Value) -> Result<Value, String> {
     let base = request
         .get("base")
         .map(vector)
@@ -160,7 +139,7 @@ pub(crate) fn make_sphere(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(shape))
 }
 
-fn make_cone(request: &Value) -> Result<Value, String> {
+pub(crate) fn make_cone(request: &Value) -> Result<Value, String> {
     let base = request
         .get("base")
         .map(vector)
@@ -183,7 +162,7 @@ fn make_cone(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(shape))
 }
 
-fn make_compound(request: &Value) -> Result<Value, String> {
+pub(crate) fn make_compound(request: &Value) -> Result<Value, String> {
     let parts = shape_list(request, "shapes")?;
     let shape = backend()?
         .make_compound(&parts)
@@ -191,7 +170,7 @@ fn make_compound(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(shape))
 }
 
-fn make_wire(request: &Value) -> Result<Value, String> {
+pub(crate) fn make_wire(request: &Value) -> Result<Value, String> {
     let edges = shape_list(request, "edges")?;
     let shape = backend()?
         .make_wire(&edges)
@@ -199,7 +178,7 @@ fn make_wire(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(shape))
 }
 
-fn make_face(request: &Value) -> Result<Value, String> {
+pub(crate) fn make_face(request: &Value) -> Result<Value, String> {
     let wires = shape_list(request, "wires")?;
     let shape = backend()?
         .make_face(&wires)
@@ -209,7 +188,7 @@ fn make_face(request: &Value) -> Result<Value, String> {
 
 /// The three two-shape booleans, so one function serves all of them.
 #[derive(Clone, Copy)]
-enum Boolean {
+pub(crate) enum Boolean {
     Cut,
     Fuse,
     Common,
@@ -239,7 +218,7 @@ impl Boolean {
     }
 }
 
-fn boolean(request: &Value, kind: Boolean) -> Result<Value, String> {
+pub(crate) fn boolean(request: &Value, kind: Boolean) -> Result<Value, String> {
     let shape = shape_by_id(handle_id(request, "shape")?)?;
     let tool = shape_by_id(handle_id(request, "tool")?)?;
     // `Shape.cut`/`fuse`/`common` default to an exact (zero) tolerance; a caller that
@@ -255,7 +234,7 @@ fn boolean(request: &Value, kind: Boolean) -> Result<Value, String> {
     Ok(handle_of_shape(result.shape))
 }
 
-fn translate(request: &Value) -> Result<Value, String> {
+pub(crate) fn translate(request: &Value) -> Result<Value, String> {
     let shape = shape_by_id(handle_id(request, "shape")?)?;
     let offset = request
         .get("vector")
@@ -268,7 +247,7 @@ fn translate(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(moved))
 }
 
-fn rotate(request: &Value) -> Result<Value, String> {
+pub(crate) fn rotate(request: &Value) -> Result<Value, String> {
     let shape = shape_by_id(handle_id(request, "shape")?)?;
     let axis = request
         .get("axis")
@@ -296,7 +275,7 @@ fn rotate(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(moved))
 }
 
-fn volume(request: &Value) -> Result<Value, String> {
+pub(crate) fn volume(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         backend
             .mass_properties(shape)
@@ -305,7 +284,7 @@ fn volume(request: &Value) -> Result<Value, String> {
     })
 }
 
-fn mass_properties(request: &Value) -> Result<Value, String> {
+pub(crate) fn mass_properties(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         let mass = backend
             .mass_properties(shape)
@@ -323,7 +302,7 @@ fn mass_properties(request: &Value) -> Result<Value, String> {
     })
 }
 
-fn area(request: &Value) -> Result<Value, String> {
+pub(crate) fn area(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         let mass = backend
             .mass_properties(shape)
@@ -332,7 +311,7 @@ fn area(request: &Value) -> Result<Value, String> {
     })
 }
 
-fn center_of_mass(request: &Value) -> Result<Value, String> {
+pub(crate) fn center_of_mass(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         let mass = backend
             .mass_properties(shape)
@@ -347,25 +326,25 @@ fn center_of_mass(request: &Value) -> Result<Value, String> {
     })
 }
 
-fn shape_type(request: &Value) -> Result<Value, String> {
+pub(crate) fn shape_type(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         // The kernel reports the topological kind; a null shape is a compound.
         Ok(json!({ "shapeType": backend.shape_type(shape).unwrap_or("Compound") }))
     })
 }
 
-fn is_valid(request: &Value) -> Result<Value, String> {
+pub(crate) fn is_valid(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| Ok(json!({ "valid": backend.is_valid(shape) })))
 }
 
-fn is_null(request: &Value) -> Result<Value, String> {
+pub(crate) fn is_null(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         Ok(json!({ "null": backend.shape_type(shape).is_none() }))
     })
 }
 
 /// Park every sub-shape of one kind and answer their handles.
-fn element_list(request: &Value, kind: ElementKind) -> Result<Value, String> {
+pub(crate) fn element_list(request: &Value, kind: ElementKind) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         let handles: Vec<Value> = backend
             .elements(shape, kind)
@@ -376,7 +355,7 @@ fn element_list(request: &Value, kind: ElementKind) -> Result<Value, String> {
     })
 }
 
-fn bound_box(request: &Value) -> Result<Value, String> {
+pub(crate) fn bound_box(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         Ok(match backend.bounds(shape) {
             Some((min, max)) => json!({
@@ -393,7 +372,7 @@ fn bound_box(request: &Value) -> Result<Value, String> {
     })
 }
 
-fn tessellate(request: &Value) -> Result<Value, String> {
+pub(crate) fn tessellate(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         let options = TessellationOptions {
             linear_deflection: request.get("tolerance").and_then(Value::as_f64),
@@ -410,7 +389,7 @@ fn tessellate(request: &Value) -> Result<Value, String> {
     })
 }
 
-fn release(request: &Value) -> Result<Value, String> {
+pub(crate) fn release(request: &Value) -> Result<Value, String> {
     let id = handle_id(request, "shape")?;
     Ok(json!({ "released": shapes::remove(id) }))
 }

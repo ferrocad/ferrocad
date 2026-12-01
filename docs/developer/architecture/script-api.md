@@ -121,23 +121,22 @@ description with them.
   namespace. A test in each crate fails when the dump is stale, and another fails when
   the schema and the dispatch/handler name different verbs.
 - `tools/script_api.py` reads the dumps and writes `contracts/python-api-manifest.json`,
-  `js/ferrocad/index.js` and `index.d.ts`. CI runs its `--check` beside
+  a small **index** of the namespaces and their dumps. It does not embed the schemas, so
+  it changes only when a namespace is added. CI runs its `--check` beside
   `api_docs.py --check`.
-- The JS facade is a thin wrapper over `ferrocad.dispatch`, so an addon writes
-  `Part.makeBox(10, 10, 10)` instead of spelling the request object.
+- `python3 tools/script_api.py --facades` generates the JS facade (`js/ferrocad`), a thin
+  wrapper over `ferrocad.dispatch`. It is **not committed**: it is a convenience for
+  addon authors, produced on demand from the dumps.
 
-Because the generator enumerates the descriptors, a new verb reaches `js/ferrocad`
-with no per-verb wrapper; a test in `ferrocad_part` fails if a generated file stops
-covering a described verb.
+**How it grows.** A verb is one declaration. A `verb_group!` in a group module declares
+its name, arguments and handler once, and the macro emits both its schema entry and its
+dispatch arm. `schema::part()` concatenates the groups' `SPECS` and `geometry::dispatch`
+asks their `handle`; `Geometry::verbs()` and the unknown-call refusal derive from the
+schema, so a name and its write flag live once. Adding a verb is one entry in a group;
+adding a group is one module plus one line in each of those two places.
 
-**How it grows.** The destination is one declaration per verb. A `verb_group!` declares
-a verb's name, arguments and handler once, and the macro emits both its schema entry
-and its dispatch arm; the namespace concatenates its groups' `SPECS` and asks their
-`handle` before its own table. The handler's verb list and the unknown-call refusal are
-derived from the schema, so a name is written once and the JSON is an output, not a
-second source. The seed is in `primitives.rs`: `makeSphere` is declared there once, and
-the base table no longer names it. Migrating the rest of the base table into groups, and
-turning the committed dumps into build outputs, are the remaining steps.
+The committed schema is the per-namespace dump under `contracts/script-api/`. The
+manifest is an index of those dumps, and the JS facade is generated on demand.
 
 A schema describes signatures, not behaviour: the verbs stay behind the doorway, so a
 generated facade cannot drift from the implementation — only from the schema, which is

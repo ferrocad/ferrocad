@@ -7,14 +7,13 @@ Each namespace dumps itself as JSON next to its implementation:
 * ``contracts/script-api/part.json`` — ``cargo run -p ferrocad_part --example schema``
 
 A Rust test in each crate fails when the checked-in dump is stale, so those two files
-are the schema. This tool reads them and writes the artifacts derived from them:
+are the schema. This tool reads them and writes:
 
-* ``contracts/python-api-manifest.json`` — the member/signature manifest
-  ``docs/developer/architecture/python-api.md`` item 12 proposes. It is the single place
-  a second gate can compare a surface against.
-* ``js/ferrocad/index.js`` — a thin JS facade over ``ferrocad.dispatch``, so an addon
-  writes ``Part.makeBox(10, 10, 10)`` instead of spelling the request object.
-* ``js/ferrocad/index.d.ts`` — the same facade's types.
+* ``contracts/python-api-manifest.json`` — a small **index**: the namespace names and
+  where each dump lives. It does not embed the schemas, so it changes only when a
+  namespace is added, not with every verb.
+* the JS facade (``js/ferrocad``) — generated on demand with ``--facades`` and **not
+  committed**; it is a convenience over ``ferrocad.dispatch`` for addon authors.
 
 A schema describes signatures, not behaviour: the verbs' implementations stay behind the
 doorway, so a generated facade cannot drift from the implementation — only from the
@@ -22,8 +21,9 @@ schema, which is what the Rust tests and this check cover.
 
 Usage::
 
-    python3 tools/script_api.py            # write the generated files
-    python3 tools/script_api.py --check    # exit 1 if any is stale (writes nothing)
+    python3 tools/script_api.py              # write the committed index
+    python3 tools/script_api.py --facades    # also write the JS facade (not committed)
+    python3 tools/script_api.py --check      # exit 1 if the index is stale
 """
 
 from __future__ import annotations
@@ -97,13 +97,15 @@ def load(name: str) -> dict:
     return schema
 
 
-def manifest(schemas: list[dict]) -> str:
-    """The manifest: every namespace's schema under one versioned envelope."""
+def manifest(names: list[str]) -> str:
+    """The manifest: an index of namespaces and the dump each one lives in."""
     return _encode(
         {
             "schema": SCHEMA_VERSION,
             "generated_by": "tools/script_api.py",
-            "namespaces": schemas,
+            "namespaces": [
+                {"name": name, "schema": f"script-api/{name}.json"} for name in names
+            ],
         }
     )
 
@@ -195,14 +197,14 @@ def ts_declarations(schemas: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build() -> dict[Path, str]:
-    """The generated files, keyed by where they go."""
+def build() -> tuple[str, dict[Path, str]]:
+    """The committed index, and the JS facade to write on demand."""
     schemas = [load(name) for name in NAMESPACES]
-    return {
-        MANIFEST: manifest(schemas),
+    facades = {
         JS / "index.js": js_module(schemas),
         JS / "index.d.ts": ts_declarations(schemas),
     }
+    return manifest(NAMESPACES), facades
 
 
 def main(argv: list[str]) -> int:
@@ -212,9 +214,17 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="exit 1 if the generated files are stale (writes nothing)",
     )
+    parser.add_argument(
+        "--facades",
+        action="store_true",
+        help="also write the generated JS facade (js/ferrocad is not committed)",
+    )
     args = parser.parse_args(argv)
 
-    outputs = build()
+    manifest_text, facades = build()
+    outputs: dict[Path, str] = {MANIFEST: manifest_text}
+    if args.facades:
+        outputs.update(facades)
 
     stale: list[Path] = []
     for target, text in outputs.items():

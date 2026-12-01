@@ -32,11 +32,17 @@ mod dress_up;
 mod extrusion;
 pub mod geometry;
 pub mod schema;
+mod booleans;
+mod constructors;
+mod elements;
+mod handles;
 mod partdesign;
 mod placement;
 mod polygon;
 mod primitives;
+mod reads;
 mod surface;
+mod transforms;
 mod verbs;
 mod shape_property;
 

@@ -35,18 +35,18 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 
 ## 2. The measurement (2026-12-01)
 
-Set against tree `9c9e798` plus the fused/matrix additions of this round; every number was
-re-run, not inferred.
+Set against tree `c0e0506` plus the ElementMap and dependency-rename round; every number
+was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 103, mesh 30** (151 total, one schema each) |
-| Shared modules | `Part._shared` **23 classes / 19 functions / 131 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
-| Shared `Part.Shape` | **75 members**, **53 of the 107 upstream `Part::Shape` names (49.5%)** |
+| Doorway verbs | **doc 18, part 106, mesh 30** (154 total, one schema each) |
+| Shared modules | `Part._shared` **23 classes / 19 functions / 139 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
+| Shared `Part.Shape` | **81 members**, **58 of the 107 upstream `Part::Shape` names (54.2%)** |
 | Shared `Mesh.Mesh` | **30 members**, **26 of the 28 native names** (missing only `read`/`write`) |
 | Desktop Part audit | **254 / 408 methods (62.3%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
-| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 89, `ferrocad_doc_api` 28, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 387, `ferrocad_mesh_py` 14 |
+| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 93, `ferrocad_doc_api` 28, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 387, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
 
 These are **surface sizes, not a quality score**. The shared `Part.Shape` deliberately
@@ -64,7 +64,7 @@ family, which is why 51/107 is the honest figure rather than a near-100% claim.
 | **Undo / transactions** | Grouped `openTransaction` / `commitTransaction` / `abortTransaction`; `undo`/`redo`; undo names | Grouped `openTransaction` / `commitTransaction` / `abortTransaction` over the same core stack; `undo`/`redo`; one undo step per group | 1 undo step per write | 1 undo step per write |
 | **DAG & object helpers** | `InList`, `OutList`, `touch`, `purgeTouched`, `ActiveObject` | `InList`/`OutList` (`links`), `touch()`/`purgeTouched()`; `ActiveObject` is host selection state (`None`) | Not exposed | Not exposed |
 | **Custom recompute (`FeaturePython`)** | Full (`proxy.execute(obj)`) | Full (`proxy.execute(obj)` via `_recompute` hook) | `onRecompute(names)` between doorway passes (`Part::FeaturePython` is a registered script feature; bounded at 64, like the Python halves) | `ferrocad_on_recompute(names)` in the same loop |
-| **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show`, the geometry value classes (`Point`, `LineSegment`, `Circle`, `ArcOfCircle` incl. the three-point form, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`, `Plane`, `Cylinder`, `Sphere`) with `toShape()`, module-level `makeFace`/`makeShell`/`makeSolid`/`makeSweepSurface`, and a `Shape` wrapper for every producer/read verb (`toNurbs`, `sewShape`, `makeWires`, `makeLoft`, `revolve`, `scale`, `mirror`, tolerances, sampling) | `ferrocad.Part.*` (generated: every `part` verb, handles as `{$:"shape",id}`) | Same doorway; no Wasm `Part` SDK yet |
+| **`Part` geometry** | Full ~46k-line superset (~182 members: curves, surfaces, loft, STEP/BREP I/O, `ElementMap`) | `_part_shared`: primitives, booleans, transforms, 8 topology subclasses, B-Rep explorer, `makeFillet`/`makeChamfer`, `Part.show`, the geometry value classes (`Point`, `LineSegment`, `Circle`, `ArcOfCircle` incl. the three-point form, `Ellipse`, `ArcOfEllipse`, `BSplineCurve`, `Plane`, `Cylinder`, `Sphere`) with `toShape()`, module-level `makeFace`/`makeShell`/`makeSolid`/`makeSweepSurface`, and a `Shape` wrapper for every producer/read verb (`toNurbs`, `sewShape`, `makeWires`, `makeLoft`, `revolve`, `scale`, `mirror`, `generalFuse`/`multiFuse`, `transformGeometry`/`transformed`, `removeInternalWires`, tolerances, sampling) plus the element reads (`getElement`, `shapesByName`, `getElementHistory`; the last answers `None` on a boolean result because the doorway parks the shape, not its operation history) | `ferrocad.Part.*` (generated: every `part` verb, handles as `{$:"shape",id}`) | Same doorway; no Wasm `Part` SDK yet |
 | **Fast display tessellation** | `Shape.mesh(binary=True)` + `Part._mesh_binary` (memoised `TessellationCache`) | Same `Part._mesh_binary` over `TessellationCache` | `stageMeshes` / `overlay()` JSON | `stage_meshes` JSON |
 | **`Mesh` & `MeshPart`** | Full mutable `Mesh` (`decimate`, `harmonizeNormals`, segments, I/O) + `MeshPart` | `_mesh_shared`: construction (incl. `(points, facets)`), queries, copy-on-write mutators (`decimate`, `harmonizeNormals`, dedup, `fixDegenerations`), `Placement`, segments, validity flags, `Topology`/`len`, topology/component queries (`countComponents`, `getSeparateComponents`, `getPlanarSegments`, `getSelfIntersections`), `obj.Mesh` handles, `MeshPart.meshFromShape` (shared weld) | `ferrocad.Mesh.*` (generated: every `mesh` verb); `MeshPart.meshFromShape` is the shared Python helper | Same doorway |
 | **View state (`ViewObject`)** | Native `ViewObject` + `python/FreeCAD/_view_style.py` | Native `PyViewObject` owned by `_shared` via weakref + property forwarding (`box.Visibility = False`) + `_view_style.py` | Not exposed as object API | Not exposed |
@@ -153,12 +153,24 @@ The closed detail is in
   `makeLoft`, `makeRuledSurface`, `makeFilledFace`, `makeShellFromWires`. The fused and
   matrix forms are there too: `generalFuse(shapes, fuzzy_value)` answers
   `(fused, splits)` with the backend's per-input images (the doorway's `general_fuse`
-  also returns the `images` split map), and `transformGeometry(matrix[, copy])` reads a
-  `FreeCAD.Matrix` (`A11`…`A44`, or `.A`, or a flat 16-sequence) and applies the affine
-  transform. Still missing from the shared class: `multiFuse` (the entity-wise form of
-  `generalFuse`), the matrix form of `transformed`, `removeInternalWires`, the
-  `ElementMap` family (`getElement`/`mapShapes`/`getElementHistory`), and the filesystem
-  I/O.
+  also returns the `images` split map); `multiFuse(tools, glue=False, tol=0.0)` is the
+  many-input union; and `transformGeometry(matrix[, copy])`/`transformed(matrix)` read a
+  `FreeCAD.Matrix` (`A11`…`A44`, or `.A`, or a flat 16-sequence) and apply the affine
+  transform. `removeInternalWires(minimalArea)` mutates in place and answers the
+  kernel's verdict, matching upstream's binding. The element reads landed as well:
+  `getElement(name, silent=False)` resolves a positional name, `shapesByName(kind)`
+  enumerates one kind as `{name: shape}`, and `getElementHistory(name)` answers
+  upstream's `(tag, original, [intermediates])`.
+  Still missing from the shared class: upstream's `mapShapes(generated, modified, op)`
+  and `mapSubElement` (both *build* an element map from relation pairs, which the
+  doorway does not carry — `shapesByName` is deliberately named differently so no
+  script reaches enumeration semantics by accident), the `ElementMap` property itself,
+  and the filesystem I/O.
+- **Operation history across the doorway** — `getElementHistory` answers `None` for a
+  boolean result on *every* runtime, because the doorway's boolean verbs park the fused
+  shape and drop `OpResult.history`; the desktop keeps the lineage on `Part::Feature`.
+  Closing this means parking the lineage beside the handle (a handle-payload change),
+  not adding a verb.
 - **`Part` remaining long tail**: STEP/IGES/BREP I/O (needs a filesystem the browser
   lacks), full `ElementMap` queries, and the helix/thread factories. Pull each in when a
   browser or JS workbench needs it.

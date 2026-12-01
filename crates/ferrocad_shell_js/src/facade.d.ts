@@ -627,6 +627,21 @@ export interface PartFacade {
    */
   wires(shape: ShapeHandle): unknown;
   /**
+   * Resolve an element name (Face1) to its sub-shape.
+   * @returns {unknown} {shape: handle|null}
+   */
+  getElement(shape: ShapeHandle, name: string, silent?: boolean): unknown;
+  /**
+   * Enumerate a shape's elements of one kind, keyed by name.
+   * @returns {unknown} {shapes: {name: handle}}
+   */
+  shapesByName(shape: ShapeHandle, kind: string): unknown;
+  /**
+   * Report the mapped-name history behind an element name.
+   * @returns {unknown} {history: {tag, original, intermediates}|null}
+   */
+  getElementHistory(shape: ShapeHandle, name: string): unknown;
+  /**
    * Drop a shape handle from the table.
    * @returns {unknown} {released: boolean}
    */

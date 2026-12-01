@@ -554,6 +554,55 @@ class Shape:
         """The wire sub-shapes (`wires`)."""
         return self._sub_shapes("wires")
 
+    def getElement(self, name, silent=False):
+        """The sub-shape named ``name``, such as ``Face1`` (`getElement`).
+
+        Upstream's ``silent`` asks for ``None`` instead of an exception when the
+        name does not exist. The result is the same wrapper the sub-shape lists
+        hand out, so it is a `Part.Face`/`Part.Edge`/… by its ``shapeType``.
+        """
+        answer = _call(
+            call="getElement",
+            shape=self._handle,
+            name=name,
+            silent=bool(silent),
+        )
+        handle = answer.get("shape")
+        return None if handle is None else _shape_from_handle(handle)
+
+    def shapesByName(self, kind):
+        """Every sub-element of ``kind``, as ``{name: shape}`` (`shapesByName`).
+
+        ``kind`` is the element prefix (``Face``, ``Edge``, ``Vertex``, ``Solid``,
+        ``Shell`` or ``Wire``). The names are the kernel's own, so
+        ``shapesByName("Face")["Face1"]`` is what ``getElement("Face1")`` answers.
+
+        This enumerates; it is **not** upstream's `mapShapes(generated, modified,
+        op)`, which builds an element map from relation pairs and is not
+        implemented over the doorway.
+        """
+        answer = _call(call="shapesByName", shape=self._handle, kind=kind)
+        return {
+            name: _shape_from_handle(handle)
+            for name, handle in answer["shapes"].items()
+        }
+
+    def getElementHistory(self, name):
+        """The mapped-name history behind ``name`` (`getElementHistory`).
+
+        Upstream's ``(tag, original, [intermediate names])``, or ``None`` when the
+        shape carries no operation history for that name. A primitive has only its
+        intrinsic positional names, which upstream reports as no history. The
+        doorway parks a bare shape, not the operation that made it, so a boolean
+        result answers ``None`` here too.
+        """
+        history = _call(
+            call="getElementHistory", shape=self._handle, name=name
+        ).get("history")
+        if history is None:
+            return None
+        return (history["tag"], history["original"], list(history["intermediates"]))
+
     @property
     def Surface(self):
         """The backing surface (`surface`), wrapped in `Surface`, or ``None``."""

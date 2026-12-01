@@ -514,3 +514,28 @@ print(before, removed, round(plate.Area, 1))
 # A shape with nothing to remove keeps its geometry and answers False.
 plain = shared.makeBox(10.0, 10.0, 10.0)
 print(plain.removeInternalWires(1.0), round(plain.Volume, 1))
+
+# --- ElementMap reads ----------------------------------------------------------
+# `getElement` resolves a positional name to the same wrapper the sub-shape lists
+# hand out; `shapesByName` enumerates one kind keyed by name (FerroCAD's read, not
+# upstream's `mapShapes` builder); `getElementHistory` is upstream's
+# `(tag, original, [intermediates])`, or `None` when the shape carries no operation
+# history. Only the set of names is promised across engines (the kernel's
+# enumeration order is not), so the names are sorted before printing.
+face1 = box.getElement("Face1")
+print(face1.ShapeType, round(face1.Area, 3), isinstance(face1, shared.Face))
+print(sorted(box.shapesByName("Face")))
+print(len(box.shapesByName("Edge")), sorted(box.shapesByName("Edge"))[0])
+print(round(box.getElement("Edge1").Length, 3))
+print(face1.isSame(box.getElement("Face1")))
+try:
+    box.getElement("Face99")
+except ValueError as error:
+    print("missing element named", "Face99" in str(error))
+print(box.getElement("Face99", silent=True) is None)
+print(box.getElementHistory("Face1"))
+
+# A boolean result held across the doorway carries no operation history: the
+# handle keeps the shape, not the operands' created/modified/deleted relations,
+# so the verb answers upstream's `None` rather than inventing one.
+print(cut.getElementHistory("Face1"))

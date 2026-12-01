@@ -1131,6 +1131,34 @@
       return send("part", "wires", { shape: shape });
     },
     /**
+     * Resolve an element name (Face1) to its sub-shape.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {string} name the element name, such as Face1 or Edge3
+     * @param {boolean} silent answer null instead of refusing a missing name (default false)
+     * @returns {unknown} {shape: handle|null}
+     */
+    getElement: function (shape, name, silent) {
+      return send("part", "getElement", { shape: shape, name: name, silent: silent });
+    },
+    /**
+     * Enumerate a shape's elements of one kind, keyed by name.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {string} kind Face, Edge, Vertex, Solid, Shell or Wire
+     * @returns {unknown} {shapes: {name: handle}}
+     */
+    shapesByName: function (shape, kind) {
+      return send("part", "shapesByName", { shape: shape, kind: kind });
+    },
+    /**
+     * Report the mapped-name history behind an element name.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {string} name the element name, such as Face1
+     * @returns {unknown} {history: {tag, original, intermediates}|null}
+     */
+    getElementHistory: function (shape, name) {
+      return send("part", "getElementHistory", { shape: shape, name: name });
+    },
+    /**
      * Drop a shape handle from the table.
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @returns {unknown} {released: boolean}

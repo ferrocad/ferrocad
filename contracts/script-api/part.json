@@ -2248,6 +2248,79 @@
           "name": "shape",
           "required": true,
           "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "name",
+          "required": true,
+          "summary": "the element name, such as Face1 or Edge3"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "silent",
+          "required": false,
+          "summary": "answer null instead of refusing a missing name"
+        }
+      ],
+      "name": "getElement",
+      "result": "{shape: handle|null}",
+      "summary": "Resolve an element name (Face1) to its sub-shape.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "kind",
+          "required": true,
+          "summary": "Face, Edge, Vertex, Solid, Shell or Wire"
+        }
+      ],
+      "name": "shapesByName",
+      "result": "{shapes: {name: handle}}",
+      "summary": "Enumerate a shape's elements of one kind, keyed by name.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "name",
+          "required": true,
+          "summary": "the element name, such as Face1"
+        }
+      ],
+      "name": "getElementHistory",
+      "result": "{history: {tag, original, intermediates}|null}",
+      "summary": "Report the mapped-name history behind an element name.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
         }
       ],
       "name": "release",

@@ -562,6 +562,16 @@
             },
             {
               "decorators": [],
+              "name": "getElement",
+              "signature": "(name, silent=False)"
+            },
+            {
+              "decorators": [],
+              "name": "getElementHistory",
+              "signature": "(name)"
+            },
+            {
+              "decorators": [],
               "name": "getTolerance",
               "signature": "()"
             },
@@ -731,6 +741,11 @@
               "decorators": [],
               "name": "sewShape",
               "signature": "(tolerance=1e-07)"
+            },
+            {
+              "decorators": [],
+              "name": "shapesByName",
+              "signature": "(kind)"
             },
             {
               "decorators": [],

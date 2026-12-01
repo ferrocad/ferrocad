@@ -97,3 +97,12 @@ Shell True 251.3
 72000.0
 75.4 True 78.5
 False 1000.0
+Face 200.0 True
+['Face1', 'Face2', 'Face3', 'Face4', 'Face5', 'Face6']
+12 Edge1
+5.0
+True
+missing element named True
+True
+None
+None

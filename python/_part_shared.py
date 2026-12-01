@@ -72,6 +72,7 @@ __all__ = [
     "makeFace",
     "makeShell",
     "makeSolid",
+    "makeSweepSurface",
     "show",
     "install",
 ]
@@ -131,6 +132,7 @@ def install(module):
         "makeFace",
         "makeShell",
         "makeSolid",
+        "makeSweepSurface",
         "show",
     ):
         if not hasattr(module, name):
@@ -1690,6 +1692,23 @@ def makeShell(faces):
 def makeSolid(shell):
     """Turn one closed shell into a solid (`Part.makeSolid`)."""
     return _shape_from_handle(_call(call="makeSolid", shell=_handle_of(shell))["shape"])
+
+
+def makeSweepSurface(path, profile, tolerance=0.0, fillMode=0):
+    """Sweep `profile` along `path` (`Part.makeSweepSurface`).
+
+    `fillMode` is accepted for upstream signature compatibility; the doorway runs the
+    plain pipe sweep.
+    """
+    del fillMode
+    return _shape_from_handle(
+        _call(
+            call="makePipe",
+            spine=_handle_of(path),
+            profile=_handle_of(profile),
+            tolerance=float(tolerance),
+        )["shape"]
+    )
 
 
 def _placed(request, pnt, dir, base, direction):

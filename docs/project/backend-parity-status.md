@@ -147,7 +147,8 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
   `ArcOfEllipse`, `BSplineCurve`, and the elementary surfaces `Plane`, `Cylinder`,
   `Sphere` (whose `toShape(u1, u2, v1, v2)` uses `makeFaceOnBand`), each with `toShape()`,
   plus `makeLine`/`makeCircle`/`makeEllipse`, the module-level `makeFace`/`makeShell`/
-  `makeSolid`, and a `copy()` on every geometry value. They describe a curve with the
+  `makeSolid`/`makeSweepSurface`, and a `copy()` on every geometry value. They describe
+  a curve with the
   object the `curve` read answers, and the doorway's one new `makeEdge` verb builds the
   edge, so the read and the write are one shape. `Point` builds a `Vertex` through
   `makeVertex`, and a vertex reads it back as `Shape.Point`. The contract pins real
@@ -161,8 +162,8 @@ into the shared doorways only when a browser, JS, or Wasm workbench needs them:
   `splitEdge`, `outerWire`, `shellFreeEdges`, `subShapesOfType`, `isSeam`,
   `isPartner` — plus module-level `makeLoft`, `makeRuledSurface`, `makeFilledFace`,
   `makeShellFromWires`. Pinned on both engines by `part_class.py`.
-- **`Part` remaining long tail**: `makeSweep` wrappers, STEP/IGES/BREP I/O (needs a
-  filesystem the browser lacks), and full `ElementMap` queries. Pull each in when a
+- **`Part` remaining long tail**: STEP/IGES/BREP I/O (needs a filesystem the browser
+  lacks), full `ElementMap` queries, and the helix/thread factories. Pull each in when a
   browser or JS workbench needs it.
 
 ### C. Cross-language gaps (JS & Wasm) — closed

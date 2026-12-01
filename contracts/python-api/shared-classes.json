@@ -985,6 +985,10 @@
           "signature": "(radius, center=None, dir=None, angle1=-90.0, angle2=90.0, angle3=360.0)"
         },
         {
+          "name": "makeSweepSurface",
+          "signature": "(path, profile, tolerance=0.0, fillMode=0)"
+        },
+        {
           "name": "show",
           "signature": "(shape, name='Shape')"
         }

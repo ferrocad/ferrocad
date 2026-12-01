@@ -467,3 +467,9 @@ patch = sphere_surface.toShape(
 )
 print(patch.ShapeType, patch.isValid(), round(patch.Area, 1))
 print(isinstance(plane.copy(), shared.Plane))
+
+# `makeSweepSurface` is the module-level pipe: a circular profile along a line spine.
+spine = shared.makeLine([0.0, 0.0, 0.0], [0.0, 0.0, 20.0])
+profile = shared.Circle([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 2.0).toShape()
+swept = shared.makeSweepSurface(spine, profile)
+print(swept.ShapeType, swept.isValid(), round(swept.Area, 1))

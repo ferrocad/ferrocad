@@ -663,6 +663,78 @@
         },
         {
           "default": null,
+          "kind": "number",
+          "name": "radius",
+          "required": true,
+          "summary": "the constant radius, or the start of a variable one"
+        },
+        {
+          "default": null,
+          "kind": "array",
+          "name": "edges",
+          "required": true,
+          "summary": "the edge handles to round"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "radius2",
+          "required": false,
+          "summary": "the end of a variable-radius fillet"
+        }
+      ],
+      "name": "makeFillet",
+      "result": "{shape}",
+      "summary": "Round edges of a shape and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "distance",
+          "required": true,
+          "summary": "the first chamfer distance"
+        },
+        {
+          "default": null,
+          "kind": "array",
+          "name": "edges",
+          "required": true,
+          "summary": "the edge handles to bevel"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "distance2",
+          "required": false,
+          "summary": "the second distance of an asymmetric chamfer"
+        }
+      ],
+      "name": "makeChamfer",
+      "result": "{shape}",
+      "summary": "Bevel edges of a shape and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
           "kind": "vector",
           "name": "vector",
           "required": true,

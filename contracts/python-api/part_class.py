@@ -136,6 +136,13 @@ print(round(moved.Volume, 1), round(moved.BoundBox.ZMin, 3))
 print(round(rotated.Volume, 1), round(rotated.Volume, 3) == round(box.Volume, 3))
 print(round(cut.Volume, 1), round(box.Volume, 1) == 12000.0)
 
+# A dress-up is a shared method: the doorway helper behind it is the one the
+# desktop's native `makeFillet`/`makeChamfer` call, so the class cannot drift.
+filleted = box.makeFillet(2.0, box.Edges[:1])
+print(round(filleted.Volume, 1) < round(box.Volume, 1), filleted.isValid())
+bevelled = box.makeChamfer(2.0, box.Edges[:1])
+print(round(bevelled.Volume, 1) < round(box.Volume, 1), bevelled.isValid())
+
 # The display mesh is the documented exception: `(positions, facets)` stays plain lists.
 positions, facets = box.tessellate(0.5)
 print(

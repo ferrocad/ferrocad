@@ -15,7 +15,7 @@ use std::sync::{Mutex, OnceLock};
 use ferrocad_core::{ExtensionValue, shapes};
 use ferrocad_doc_api::namespace::{NamespaceHandler, Verb};
 use ferrocad_geom::{
-    ElementKind, GeomError, GeometryBackend, OpResult, Shape, TessellationOptions,
+    ElementKind, ElementRef, GeomError, GeometryBackend, OpResult, Shape, TessellationOptions,
 };
 use ferrocad_types::{Placement, Rotation, Vector3};
 use serde_json::{Value, json};
@@ -80,6 +80,7 @@ const GROUPS: &[fn(&str, &Value) -> Option<Result<Value, String>>] = &[
     crate::curves::handle,
     crate::solids::handle,
     crate::booleans::handle,
+    crate::dress::handle,
     crate::transforms::handle,
     crate::reads::handle,
     crate::evaluate::handle,
@@ -558,6 +559,74 @@ pub(crate) fn with_shape<T>(
     let shape = shape_by_id(handle_id(request, "shape")?)?;
     let backend = backend()?;
     f(backend.as_ref(), &shape)
+}
+
+/// The target's own edge elements matching `edges`.
+///
+/// A dress-up must see the target's topology, not a foreign copy: an edge handed in
+/// from another shape is matched to the target's own `EdgeN` when the geometry is
+/// the same, and falls back to its position only when it is not. Shared by the
+/// doorway verb and `ferrocad_part_py`'s native `makeFillet`/`makeChamfer`, so the
+/// two cannot drift.
+pub fn edge_references(
+    backend: &dyn GeometryBackend,
+    target: &Shape,
+    edges: &[Shape],
+) -> Vec<ElementRef> {
+    let available = backend.elements(target, ElementKind::Edge);
+    edges
+        .iter()
+        .enumerate()
+        .map(|(position, edge)| {
+            available
+                .iter()
+                .find(|element| backend.same_shape(&element.shape, edge))
+                .cloned()
+                .unwrap_or_else(|| ElementRef {
+                    shape: edge.clone(),
+                    name: format!("Edge{}", position + 1),
+                })
+        })
+        .collect()
+}
+
+/// Round `edges` of `shape` at a constant `radius`.
+///
+/// The one implementation the doorway's `makeFillet` and the desktop binding's
+/// native `Shape.makeFillet` call.
+pub fn fillet(
+    backend: &dyn GeometryBackend,
+    shape: &Shape,
+    edges: &[Shape],
+    radius: f64,
+) -> Result<OpResult, GeomError> {
+    let references = edge_references(backend, shape, edges);
+    backend.fillet(shape, &references, radius)
+}
+
+/// Round `edges` with a radius running from `start` to `end` along each edge.
+pub fn fillet_variable(
+    backend: &dyn GeometryBackend,
+    shape: &Shape,
+    edges: &[Shape],
+    start: f64,
+    end: f64,
+) -> Result<Shape, GeomError> {
+    let start_radii = vec![start; edges.len()];
+    let end_radii = vec![end; edges.len()];
+    backend.fillet_variable(shape, edges, &start_radii, &end_radii)
+}
+
+/// Bevel `edges` with `distance` and an optional second distance.
+pub fn chamfer(
+    backend: &dyn GeometryBackend,
+    shape: &Shape,
+    edges: &[Shape],
+    distance: f64,
+    second: Option<f64>,
+) -> Result<OpResult, GeomError> {
+    let references = edge_references(backend, shape, edges);
+    backend.chamfer(shape, &references, distance, second)
 }
 
 /// The shape a handle id parks, cloned out of the table.

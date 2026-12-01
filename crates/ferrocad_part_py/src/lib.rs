@@ -56,8 +56,7 @@ use ferrocad_core::{
     Vector3,
 };
 use ferrocad_geom::{
-    ElementKind, ElementRef, Lineage, MapVersion, Shape, SurfaceData, TessellationOptions,
-    ToleranceKind,
+    ElementKind, Lineage, MapVersion, Shape, SurfaceData, TessellationOptions, ToleranceKind,
 };
 use ferrocad_occt::surface_ops;
 use ferrocad_occt::OcctBackend;
@@ -2801,20 +2800,29 @@ impl PartShape {
                         "makeFillet needs at least one edge",
                     ));
                 }
-                let references = edge_references(&shape, &edges);
-                let result = ferrocad_part::backend()
-                    .fillet(&shape, &references, radius)
-                    .map_err(kernel_error)?;
+                // The doorway's `makeFillet` calls the same helper, so the desktop and
+                // the shared class cannot answer a different shape.
+                let result = ferrocad_part::geometry::fillet(
+                    ferrocad_part::backend().as_ref(),
+                    &shape,
+                    &edges,
+                    radius,
+                )
+                .map_err(kernel_error)?;
                 Ok(PartShape::from_shape(result.shape))
             }
             3 => {
                 let start: f64 = args.get_item(0)?.extract()?;
                 let end: f64 = args.get_item(1)?.extract()?;
                 let edges = shape_sequence(&args.get_item(2)?)?;
-                let radii = vec![start; edges.len()];
-                let ends = vec![end; edges.len()];
-                let filleted = surface_ops::fillet_variable(&shape, &edges, &radii, &ends)
-                    .map_err(kernel_error)?;
+                let filleted = ferrocad_part::geometry::fillet_variable(
+                    ferrocad_part::backend().as_ref(),
+                    &shape,
+                    &edges,
+                    start,
+                    end,
+                )
+                .map_err(kernel_error)?;
                 Ok(PartShape::from_shape(filleted))
             }
             _ => Err(PyValueError::new_err(
@@ -2853,10 +2861,15 @@ impl PartShape {
                 "makeChamfer needs at least one edge",
             ));
         }
-        let references = edge_references(&shape, &edges);
-        let result = ferrocad_part::backend()
-            .chamfer(&shape, &references, distance1, distance2)
-            .map_err(kernel_error)?;
+        // The shared helper behind the doorway's `makeChamfer` too.
+        let result = ferrocad_part::geometry::chamfer(
+            ferrocad_part::backend().as_ref(),
+            &shape,
+            &edges,
+            distance1,
+            distance2,
+        )
+        .map_err(kernel_error)?;
         Ok(PartShape::from_shape(result.shape))
     }
 
@@ -3833,27 +3846,6 @@ fn shape_sequence(value: &Bound<'_, PyAny>) -> PyResult<Vec<Shape>> {
     Ok(shapes)
 }
 
-/// Edge references for a shape-level fillet or chamfer: each given shape is
-/// resolved to the matching `EdgeN` of `target` when it is one of its edges, so
-/// the operation sees the target's own topology rather than a foreign copy.
-fn edge_references(target: &Shape, edges: &[Shape]) -> Vec<ElementRef> {
-    let backend = ferrocad_part::backend();
-    let available = backend.elements(target, ElementKind::Edge);
-    edges
-        .iter()
-        .enumerate()
-        .map(|(position, edge)| {
-            available
-                .iter()
-                .find(|element| backend.same_shape(&element.shape, edge))
-                .cloned()
-                .unwrap_or_else(|| ElementRef {
-                    shape: edge.clone(),
-                    name: format!("Edge{}", position + 1),
-                })
-        })
-        .collect()
-}
 
 /// The unit normal of a planar face's *surface*, from two non-parallel tangent
 /// directions of its outer wire. The face orientation is deliberately ignored:

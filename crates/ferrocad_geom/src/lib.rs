@@ -1937,6 +1937,22 @@ pub trait GeometryBackend: Send + Sync {
         radius: f64,
     ) -> Result<OpResult, GeomError>;
 
+    /// Round `edges` with a radius that runs from `start_radii[i]` to
+    /// `end_radii[i]` along the i-th edge (upstream's variable-radius
+    /// `Shape.makeFillet`).
+    ///
+    /// The default refuses: a backend that cannot build a variable fillet must say
+    /// so rather than answer a constant-radius shape for a variable request.
+    fn fillet_variable(
+        &self,
+        _shape: &Shape,
+        _edges: &[Shape],
+        _start_radii: &[f64],
+        _end_radii: &[f64],
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("fillet_variable"))
+    }
+
     /// Apply a placement (transform) to `shape`.
     fn place(&self, shape: &Shape, placement: &Placement) -> Result<Shape, GeomError>;
 

@@ -21,6 +21,7 @@ pub fn part() -> &'static NamespaceSpec {
         crate::curves::SPECS,
         crate::solids::SPECS,
         crate::booleans::SPECS,
+        crate::dress::SPECS,
         crate::transforms::SPECS,
         crate::reads::SPECS,
         crate::evaluate::SPECS,

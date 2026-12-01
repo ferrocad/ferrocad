@@ -28,6 +28,7 @@
 
 mod containers;
 mod datum;
+mod dress;
 mod dress_up;
 mod extrusion;
 pub mod geometry;

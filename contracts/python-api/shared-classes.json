@@ -331,6 +331,16 @@
         },
         {
           "decorators": [],
+          "name": "makeChamfer",
+          "signature": "(*args)"
+        },
+        {
+          "decorators": [],
+          "name": "makeFillet",
+          "signature": "(*args)"
+        },
+        {
+          "decorators": [],
           "name": "mesh",
           "signature": "(deflection=0.1, angular=None, binary=False)"
         },

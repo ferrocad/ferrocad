@@ -252,7 +252,7 @@ Python surface only.
 | 2 | `makeBox`, `makeCylinder`, `volume`, `boundBox`, `tessellate`, `release` | done | `ferrocad_part::geometry` |
 | 3 | `makeSphere`, `makeCone`, `makeCompound`, `makePolygon`, `Wire`, `Face` | done | `ferrocad_part::geometry` |
 | 4 | Shape reads: `Area`, `CenterOfMass`, `ShapeType`, `Faces`/`Edges`/`Vertexes`/`Solids`/`Shells`/`Wires`, `Surface`, `Curve`, `isValid`, `isNull` | done | same |
-| 5 | Shape edits: `cut`, `fuse`, `common`, `translate`, `rotate`, `Placement` (read **and** write) | done | same |
+| 5 | Shape edits: `cut`, `fuse`, `common`, `translate`, `rotate`, `makeFillet`, `makeChamfer`, `Placement` (read **and** write) | done | same |
 | 6 | The tessellation payload: `positions`/`normals`/`facets`, beside the counts | done | `ferrocad_part::geometry` |
 | 7 | `obj.Shape = shape`: `{"$":"shape","id":N}` in `ops::value_to_property` for `Property::Extension`, and the reverse in `property_to_value` | done | `ferrocad_core::ops` |
 | 8 | The shared `Part` class over `Part.call` — class, facade types, both-engine contract and install on both hosts | done | `python/_part_shared.py`, `ferrocad_python_payload`, `ferrocad_shell_python` |
@@ -307,7 +307,7 @@ Measured 2026-12-01.
 
 | Layer | Implementations | Where |
 | --- | --- | --- |
-| Verb behaviour | **1** — 100 `part` + 10 `doc`, one `verb_group!` each | `ferrocad_part`, `ferrocad_doc_api` |
+| Verb behaviour | **1** — 102 `part` + 10 `doc`, one `verb_group!` each | `ferrocad_part`, `ferrocad_doc_api` |
 | Schema | 1, generated | `contracts/script-api/*.json`, freshness test per crate |
 | Signature manifest | 1, generated index + the shared-surface members | `contracts/python-api-manifest.json`, `contracts/python-api/shared-classes.json` |
 | JS facade | 1, generated on demand | `js/ferrocad` |
@@ -326,9 +326,13 @@ What the doorway already covers:
 - **Desktop `Part.Shape`: 129 methods**, of which 50 are verb-shaped. The rest is the
   declared superset that stays typed (`exportBrep`, `ElementMap`, `mesh`, `makeFillet`,
   `makeChamfer`, the element-map family, the fixed/limit tolerance mutators, …).
-- The seam is nearly spent — 99 of `GeometryBackend`'s 113 methods are named by the part
-  crate; what is left is binary (`stlBytes`), element-map bookkeeping and in-place
-  tolerance mutation.
+- The seam is nearly spent — 100 of `GeometryBackend`'s 114 methods are named by the
+  part crate; what is left is binary (`stlBytes`), element-map bookkeeping and in-place
+  tolerance mutation. `fillet_variable` joined it for the strangler's first absorption:
+  `makeFillet`/`makeChamfer` now live in `ferrocad_part::geometry` (`fillet`, `chamfer`,
+  `fillet_variable`, `edge_references`) behind the `"part"` verbs, `_part_shared` exposes
+  them, and `ferrocad_part_py`'s native `Shape.makeFillet`/`Shape.makeChamfer` call the
+  same Rust helpers — one implementation, both engines, no proxy.
 
 So the distance is one deletion, not more surface, and the order is chosen:
 
@@ -419,7 +423,7 @@ not a second API. As of 2026-12-01:
 | --- | --- |
 | Browser `native*.rs` (document, GUI, stage, UI, Coin, shapes) | ~10,000 lines, 594 bindings |
 | Browser geometry `native_shapes.rs` | 1,344 lines, 64 bindings |
-| Shared doorway | 100 `part` + 10 `doc` verbs |
+| Shared doorway | 102 `part` + 10 `doc` verbs |
 | Desktop `ferrocad_part_py` | ~28,600 lines |
 
 The numbers are the point: the browser's geometry side is about the size of the shared

@@ -64,6 +64,14 @@ pin = call(
 cut = call(call="cut", shape=box, tool=pin)["shape"]
 print(call(call="volume", shape=cut)["volume"] < 12000.0)
 
+# A dress-up is a verb over the same helper the desktop binding's native
+# `makeFillet`/`makeChamfer` call, so both engines answer the same shape.
+edges = call(call="edges", shape=box)["shapes"]
+filleted = call(call="makeFillet", shape=box, radius=2.0, edges=[edges[0]])["shape"]
+print(call(call="volume", shape=filleted)["volume"] < 12000.0)
+bevelled = call(call="makeChamfer", shape=box, distance=2.0, edges=[edges[0]])["shape"]
+print(call(call="volume", shape=bevelled)["volume"] < 12000.0)
+
 moved = call(call="translate", shape=box, vector=[0.0, 0.0, 10.0])["shape"]
 moved_bounds = call(call="boundBox", shape=moved)["boundBox"]
 print(

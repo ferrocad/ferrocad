@@ -360,6 +360,61 @@ class Shape:
             _call(call="common", shape=self._handle, tool=_handle_of(tool))["shape"]
         )
 
+    def makeFillet(self, *args):
+        """Round edges (`makeFillet`), at one radius or a variable one.
+
+        `(radius, edges)` rounds every edge at `radius`;
+        `(radius1, radius2, edges)` runs the radius from `radius1` to `radius2`
+        along each edge, as upstream's variable form does.
+        """
+        if len(args) == 2:
+            radius, edges = args
+            request = {
+                "call": "makeFillet",
+                "shape": self._handle,
+                "radius": radius,
+                "edges": _handles(edges),
+            }
+        elif len(args) == 3:
+            start, end, edges = args
+            request = {
+                "call": "makeFillet",
+                "shape": self._handle,
+                "radius": start,
+                "radius2": end,
+                "edges": _handles(edges),
+            }
+        else:
+            raise TypeError(
+                "makeFillet takes (radius, edges) or (radius1, radius2, edges)"
+            )
+        return _shape_from_handle(_call(**request)["shape"])
+
+    def makeChamfer(self, *args):
+        """Bevel edges (`makeChamfer`), symmetrically or with two distances."""
+        if len(args) == 2:
+            distance, edges = args
+            request = {
+                "call": "makeChamfer",
+                "shape": self._handle,
+                "distance": distance,
+                "edges": _handles(edges),
+            }
+        elif len(args) == 3:
+            first, second, edges = args
+            request = {
+                "call": "makeChamfer",
+                "shape": self._handle,
+                "distance": first,
+                "distance2": second,
+                "edges": _handles(edges),
+            }
+        else:
+            raise TypeError(
+                "makeChamfer takes (distance, edges) or (distance1, distance2, edges)"
+            )
+        return _shape_from_handle(_call(**request)["shape"])
+
     def translate(self, vector):
         """Move by ``vector`` (`translate`); answers a new shape."""
         return _shape_from_handle(

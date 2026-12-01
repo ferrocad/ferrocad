@@ -1742,6 +1742,16 @@ impl GeometryBackend for OcctBackend {
         topology::fillet(shape, edges, radius)
     }
 
+    fn fillet_variable(
+        &self,
+        shape: &Shape,
+        edges: &[Shape],
+        start_radii: &[f64],
+        end_radii: &[f64],
+    ) -> Result<Shape, GeomError> {
+        crate::surface_ops::fillet_variable(shape, edges, start_radii, end_radii)
+    }
+
     fn common(&self, a: &Shape, b: &Shape, tolerance: f64) -> Result<OpResult, GeomError> {
         boolean(a, b, CutOperation::Common, tolerance)
     }

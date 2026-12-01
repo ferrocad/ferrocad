@@ -5,35 +5,151 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FerroCAD · browser shell</title>
   <style>
+    /* The loader is a page surface, so it binds the same tokens the shell does
+       (`ferrocad_theme::ui`): the canvas void, the 1 px hairline, the text and
+       muted inks, and the cyan accent. Numbers are tabular mono, as in the HUD. */
+    :root {
+      color-scheme: dark;
+      --fc-void: #0f1218;
+      --fc-void-far: #161b22;
+      --fc-fg: #d8dbe0;
+      --fc-muted: #8b919a;
+      --fc-accent: #38bdf8;
+      --fc-chrome: #67d7ff;
+      --fc-line: rgba(255, 255, 255, 0.08);
+      --fc-error: #f87171;
+      --fc-sans: system-ui, -apple-system, "Segoe UI", Inter, sans-serif;
+      --fc-mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    }
     /* GPUI's web platform appends its own full-size canvas to `body`. */
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #101014; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fc-void); }
     canvas { display: block; }
     /* The boot overlay: wasm fetch progress before GPUI appends its canvas. */
     #boot {
       position: fixed; inset: 0; z-index: 10;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 14px; background: #101014; color: #cdd6f4;
-      font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      display: grid; place-items: center; padding: 32px;
+      background:
+        radial-gradient(ellipse 70% 55% at 50% 36%, rgba(103, 215, 255, 0.06), transparent 72%),
+        radial-gradient(130% 100% at 50% 0%, var(--fc-void-far), var(--fc-void) 60%);
+      color: var(--fc-fg); font: 13px/1.5 var(--fc-sans);
       transition: opacity .25s ease;
     }
     #boot.hidden { opacity: 0; pointer-events: none; }
-    #boot .spinner {
-      width: 44px; height: 44px; border-radius: 50%;
-      border: 3px solid rgba(205, 214, 244, .18); border-top-color: #89b4fa;
-      animation: boot-spin 900ms linear infinite;
+    .boot-inner {
+      display: flex; flex-direction: column; align-items: center;
+      width: min(100%, 520px); text-align: center;
     }
-    #boot.failed .spinner { animation: none; border-top-color: #f38ba8; }
-    #boot-progress { width: 220px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(205, 214, 244, .14); }
-    #boot-bar { width: 0; height: 100%; background: #89b4fa; transition: width .2s ease; }
-    #boot-status { max-width: 80vw; text-align: center; }
-    @keyframes boot-spin { to { transform: rotate(360deg); } }
+    .boot-mark {
+      width: 64px; height: 64px; display: block; margin-bottom: 24px;
+      filter: drop-shadow(0 0 18px rgba(103, 215, 255, 0.25));
+    }
+    .boot-wordmark {
+      margin: 0; font-size: 54px; line-height: 1; font-weight: 600;
+      letter-spacing: -0.035em;
+    }
+    .boot-wordmark .accent { color: var(--fc-chrome); }
+    .boot-stage {
+      margin: 28px 0 0; font-size: 11px; font-weight: 600;
+      letter-spacing: 0.28em; text-indent: 0.28em; text-transform: uppercase;
+      color: var(--fc-muted);
+    }
+    .boot-meter {
+      width: min(100%, 440px); height: 2px; margin-top: 18px;
+      background: var(--fc-line); overflow: hidden;
+    }
+    #boot-bar {
+      width: 0; height: 100%;
+      background: linear-gradient(90deg, var(--fc-accent), var(--fc-chrome));
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+      transition: width .18s ease;
+    }
+    /* No `content-length` (a chunked or file response): show motion instead of
+       a bar frozen at 0 until `init` starts. */
+    #boot.indeterminate #boot-bar {
+      width: 35% !important;
+      animation: boot-scan 1.2s ease-in-out infinite;
+    }
+    @keyframes boot-scan {
+      from { transform: translateX(-120%); }
+      to { transform: translateX(320%); }
+    }
+    .boot-readout {
+      display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center;
+      gap: 0 8px; margin-top: 12px;
+      font: 11px/1.45 var(--fc-mono); font-variant-numeric: tabular-nums;
+      letter-spacing: 0.03em; color: var(--fc-muted);
+    }
+    .boot-percent { color: var(--fc-fg); font-weight: 600; }
+    .boot-sep { color: rgba(139, 145, 154, 0.45); }
+    .boot-current {
+      max-width: 100%; margin: 6px 0 0;
+      font: 10.5px/1.45 var(--fc-mono);
+      color: rgba(139, 145, 154, 0.92);
+      overflow-wrap: anywhere;
+    }
+    .boot-blurb {
+      margin: 24px 0 0; max-width: 460px;
+      font-size: 14px; line-height: 1.6; color: var(--fc-muted);
+      text-wrap: balance;
+    }
+    .boot-meta {
+      margin: 30px 0 0; font: 10px/1 var(--fc-mono);
+      letter-spacing: 0.16em; text-transform: uppercase;
+      color: rgba(139, 145, 154, 0.66);
+    }
+    #boot.failed .boot-stage {
+      max-width: 460px; font-size: 13px; font-weight: 500; line-height: 1.5;
+      letter-spacing: 0; text-indent: 0; text-transform: none;
+      color: var(--fc-error);
+    }
+    #boot.failed .boot-meter { background: rgba(248, 113, 113, 0.24); }
+    #boot.failed #boot-bar { background: var(--fc-error); box-shadow: none; }
+    #boot.failed .boot-readout, #boot.failed .boot-current { display: none; }
+    @media (max-width: 520px) {
+      #boot { padding: 24px; }
+      .boot-wordmark { font-size: 42px; }
+      .boot-mark { width: 54px; height: 54px; }
+      .boot-blurb { font-size: 13px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #boot, #boot-bar { transition: none; }
+      #boot.indeterminate #boot-bar { animation: none; }
+    }
   </style>
 </head>
 <body>
   <div id="boot" role="status" aria-live="polite">
-    <div class="spinner"></div>
-    <div id="boot-status">Loading FerroCAD…</div>
-    <div id="boot-progress"><div id="boot-bar"></div></div>
+    <div class="boot-inner">
+      <svg class="boot-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="boot-mark-ink" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#67d7ff"/>
+            <stop offset="1" stop-color="#38bdf8"/>
+          </linearGradient>
+        </defs>
+        <g fill="none" stroke="url(#boot-mark-ink)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M32 5 54.5 18v28L32 59 9.5 46V18Z"/>
+          <path d="M32 32 54.5 18M32 32 9.5 18M32 32v27"/>
+        </g>
+      </svg>
+      <h1 class="boot-wordmark">Ferro<span class="accent">CAD</span></h1>
+      <p class="boot-stage" id="boot-status">Loading the engine</p>
+      <div class="boot-meter" id="boot-meter" role="progressbar" aria-label="Loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="boot-bar"></div>
+      </div>
+      <div class="boot-readout">
+        <span class="boot-percent" id="boot-count">—</span>
+        <span class="boot-sep" aria-hidden="true">·</span>
+        <span id="boot-total">0 B loaded</span>
+      </div>
+      <p class="boot-current" id="boot-current">ferrocad_web_gpui_bg.wasm</p>
+      <p class="boot-blurb">
+        FerroCAD is a parametric 3D CAD modeller compiled to WebAssembly. The
+        viewport, the OpenCASCADE geometry kernel and an embedded Python
+        interpreter run in this tab — nothing to install.
+      </p>
+      <p class="boot-meta">FerroCAD · WebAssembly</p>
+    </div>
   </div>
   <script type="module">
     // `--target web` glue. `init` instantiates the module, which runs the
@@ -43,14 +159,115 @@
     const boot = document.getElementById("boot");
     const bootStatus = document.getElementById("boot-status");
     const bootBar = document.getElementById("boot-bar");
+    const bootMeter = document.getElementById("boot-meter");
+    const bootPercent = document.getElementById("boot-count");
+    const bootTotal = document.getElementById("boot-total");
+    const bootCurrent = document.getElementById("boot-current");
 
-    const setBoot = (text, progress) => {
+    // Every boot transfer the page can account for: the engine wasm (streamed
+    // below), the static import glue (measured from resource timing), and the
+    // workbench/settings files (recorded when their fetch or import finishes).
+    const bootFiles = new Map();
+
+    const formatBytes = (bytes) => {
+      if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+      if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
+      if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
+      if (bytes >= 1e3) return `${(bytes / 1e3).toFixed(1)} KB`;
+      return `${Math.round(bytes)} B`;
+    };
+
+    const renderBoot = () => {
       if (!boot) return;
-      bootStatus.textContent = text;
-      // `content-length` describes the compressed transfer, so a gzip-encoded wasm
-      // can report more bytes received than it promised; a bar past 100% is a bug.
-      const clamped = Math.min(1, Math.max(0, progress ?? 0));
-      bootBar.style.width = `${Math.round(clamped * 100)}%`;
+      let loaded = 0;
+      let total = 0;
+      let unknown = false;
+      let active = null;
+      for (const file of bootFiles.values()) {
+        loaded += file.loaded;
+        if (file.total > 0) total += file.total;
+        else if (!file.done) unknown = true;
+        if (!file.done && (!active || file.total > active.total)) active = file;
+      }
+      // A stream without `content-length` cannot produce an honest percentage;
+      // the bar scans until its total is known.
+      const percent = total > 0 && !unknown
+        ? Math.round(Math.min(1, loaded / total) * 100)
+        : null;
+      bootBar.style.width = percent === null ? "" : `${percent}%`;
+      boot.classList.toggle("indeterminate", percent === null);
+      bootMeter?.setAttribute("aria-valuenow", percent === null ? "0" : String(percent));
+      bootPercent.textContent = percent === null ? "—" : `${percent}%`;
+      bootTotal.textContent = percent === null
+        ? `${formatBytes(loaded)} loaded`
+        : `${formatBytes(loaded)} / ${formatBytes(total)} total`;
+      if (bootCurrent) {
+        bootCurrent.hidden = !active;
+        if (active) {
+          const progress = active.total > 0
+            ? `${formatBytes(active.loaded)} / ${formatBytes(active.total)}`
+            : `${formatBytes(active.loaded)} loaded`;
+          bootCurrent.textContent = `${active.label} · ${progress}`;
+        }
+      }
+    };
+
+    const bootAdd = (url, label, total = 0, loaded = 0, done = false) => {
+      const key = String(url);
+      const file = bootFiles.get(key) ??
+        { url: key, label, total: 0, loaded: 0, done: false };
+      file.label = label;
+      if (total > 0) file.total = total;
+      file.loaded = Math.max(file.loaded, loaded);
+      file.done = done;
+      bootFiles.set(key, file);
+      renderBoot();
+      return file;
+    };
+
+    // A file the browser loaded through `import()` or an untracked `fetch()`: its
+    // bytes are only visible after the fact, so add it as already complete.
+    const recordBootFile = (url, label) => {
+      const href = String(url instanceof URL ? url : new URL(url, location.href));
+      if (bootFiles.has(href)) return;
+      const timing = performance.getEntriesByName(href).at(-1);
+      const bytes = timing
+        ? (timing.transferSize || timing.encodedBodySize || timing.decodedBodySize || 0)
+        : 0;
+      if (bytes > 0) bootAdd(href, label, bytes, bytes, true);
+    };
+
+    const recordBootText = (url, label, text) => {
+      const href = String(url instanceof URL ? url : new URL(url, location.href));
+      if (bootFiles.has(href)) return;
+      const bytes = new TextEncoder().encode(text).length;
+      bootAdd(href, label, bytes, bytes, true);
+    };
+
+    // A static import has no progress hook; resource timing is the normal source,
+    // but a cache/opaque entry can report zero. Ask the server once as a fallback.
+    const seedBootFile = async (url, label) => {
+      const href = String(url);
+      if (bootFiles.has(href)) return;
+      try {
+        const response = await fetch(href, { method: "HEAD" });
+        const bytes = Number(response.headers.get("content-length")) || 0;
+        if (bytes > 0) bootAdd(href, label, bytes, bytes, true);
+      } catch {
+        // A server without HEAD simply leaves the file out of the aggregate.
+      }
+    };
+
+    const setBootStage = (text) => {
+      if (boot) bootStatus.textContent = text;
+    };
+
+    const failBoot = (error) => {
+      if (!boot) return;
+      boot.classList.remove("indeterminate");
+      boot.classList.add("failed");
+      bootStatus.textContent = `Failed to start FerroCAD: ${error}`;
+      bootMeter?.setAttribute("aria-valuenow", "0");
     };
     const hideBoot = () => {
       if (!boot) return;
@@ -60,11 +277,20 @@
 
     // Fetch the wasm ourselves so the overlay can show real progress; `init` accepts
     // the finished Response and still uses `instantiateStreaming` on it.
-    const loadWasm = async (url) => {
+    const loadWasm = async (url, label) => {
+      const file = bootAdd(url, label);
       const response = await fetch(url);
       if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-      const total = Number(response.headers.get("content-length")) || 0;
-      if (!response.body || total <= 0) return response;
+      file.total = Number(response.headers.get("content-length")) || 0;
+      renderBoot();
+      if (!response.body) {
+        const buffer = await response.arrayBuffer();
+        file.loaded = buffer.byteLength;
+        if (file.total <= 0) file.total = file.loaded;
+        file.done = true;
+        renderBoot();
+        return new Response(buffer, { headers: { "Content-Type": "application/wasm" } });
+      }
       const reader = response.body.getReader();
       const chunks = [];
       let received = 0;
@@ -73,15 +299,38 @@
         if (done) break;
         chunks.push(value);
         received += value.length;
-        const fraction = Math.min(1, received / total);
-        setBoot(`Loading the engine… ${Math.round(fraction * 100)}%`, fraction);
+        // `content-length` describes the compressed transfer, so a gzip-encoded
+        // wasm can yield more decoded bytes than it promised; clamp the readout.
+        file.loaded = file.total > 0 ? Math.min(received, file.total) : received;
+        renderBoot();
       }
+      if (file.total <= 0) file.total = received;
+      file.loaded = file.total;
+      file.done = true;
+      renderBoot();
       const body = new Blob(chunks, { type: "application/wasm" });
       return new Response(body, { headers: { "Content-Type": "application/wasm" } });
     };
-    const wasm = loadWasm(
-      new URL("./pkg/ferrocad_web_gpui_bg.wasm", import.meta.url),
-    );
+    const wasmUrl = new URL("./pkg/ferrocad_web_gpui_bg.wasm", import.meta.url);
+    const wasm = loadWasm(wasmUrl, "ferrocad_web_gpui_bg.wasm");
+
+    // The glue is a static import, so it finished before this module ran. Add its
+    // transfer to the total from the resource-timing entry; that is also why the
+    // loader can show a real byte total rather than just the wasm.
+    const glueUrl = new URL("./pkg/ferrocad_web_gpui.js", import.meta.url);
+    const glueTiming = performance
+      .getEntriesByType("resource")
+      .find((entry) => entry.name === glueUrl.href);
+    const glueBytes = glueTiming
+      ? (glueTiming.transferSize ||
+         glueTiming.encodedBodySize ||
+         glueTiming.decodedBodySize ||
+         0)
+      : 0;
+    if (glueBytes > 0) bootAdd(glueUrl, "ferrocad_web_gpui.js", glueBytes, glueBytes, true);
+    else seedBootFile(glueUrl, "ferrocad_web_gpui.js");
+    renderBoot();
+
     // The page fetches mods/settings before `init`; keep a rejection from surfacing
     // as unhandled until it is awaited below.
     wasm.catch(() => {});
@@ -179,7 +428,9 @@
       ? runtime.split(",").some((name) => name.trim() === "js")
       : (params.has("js") || !params.has("pywasm"));
     if (runsJs) {
-      const { install } = await import("./js-demo.js");
+      const jsDemoUrl = new URL("./js-demo.js", import.meta.url);
+      const { install } = await import(jsDemoUrl.href);
+      recordBootFile(jsDemoUrl, "js-demo.js");
       install();
 
       // JS workbenches travel beside the Python packs: `tools/mods_pack.py` copies
@@ -193,14 +444,18 @@
       const normal = (modsParam ?? "").trim().toLowerCase();
       if (!off.includes(normal)) {
         const indexUrl = on.includes(normal) ? "mods/index.json" : modsParam;
+        const indexHref = new URL(indexUrl, location.href);
         try {
-          const response = await fetch(new URL(indexUrl, location.href));
+          const response = await fetch(indexHref);
           if (response.ok) {
-            const index = await response.json();
+            const text = await response.text();
+            recordBootText(indexHref, "mods/index.json", text);
+            const index = JSON.parse(text);
             for (const entry of index.js ?? []) {
               try {
-                const url = new URL(entry.module, new URL(indexUrl, location.href));
-                const module = await import(url.href);
+                const moduleUrl = new URL(entry.module, indexHref);
+                const module = await import(moduleUrl.href);
+                recordBootFile(moduleUrl, entry.module);
                 module.install();
                 console.log("ferrocad js: installed", entry.name);
               } catch (error) {
@@ -220,10 +475,15 @@
     // (installed from the host's doorway).
     const addons = params.get("addons");
     if (addons === "wasm") {
-      const { install } = await import("./addons/toy-wasm.js");
+      const loaderUrl = new URL("./addons/toy-wasm.js", import.meta.url);
+      const { install } = await import(loaderUrl.href);
+      recordBootFile(loaderUrl, "toy-wasm.js");
       await install();
+      recordBootFile(new URL("./addons/toy.wasm", import.meta.url), "toy.wasm");
     } else if (params.has("addons")) {
-      const { install } = await import("./addons/toy.js");
+      const toyUrl = new URL("./addons/toy.js", import.meta.url);
+      const { install } = await import(toyUrl.href);
+      recordBootFile(toyUrl, "toy.js");
       install();
     }
 
@@ -241,9 +501,12 @@
     const settingsUrl = params.get("settings_file");
     if (settingsUrl) {
       try {
-        const response = await fetch(new URL(settingsUrl, location.href));
+        const settingsHref = new URL(settingsUrl, location.href);
+        const response = await fetch(settingsHref);
         if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-        const data = await response.json();
+        const text = await response.text();
+        recordBootText(settingsHref, "settings", text);
+        const data = JSON.parse(text);
         const kinds = { bool: "Bool", int: "Int", float: "Float", string: "String" };
         const groups = {};
         if (Array.isArray(data.values)) {
@@ -276,14 +539,14 @@
       }
     }
 
-    setBoot("Starting the shell…", 1);
     try {
-      await init({ module_or_path: await wasm });
+      const bytes = await wasm;
+      setBootStage("Starting the shell");
+      await init({ module_or_path: bytes });
       hideBoot();
     } catch (error) {
       console.error("ferrocad: boot failed", error);
-      boot.classList.add("failed");
-      setBoot(`Failed to start FerroCAD: ${error}`, 0);
+      failBoot(error);
       throw error;
     }
 

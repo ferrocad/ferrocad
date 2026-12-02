@@ -47,9 +47,9 @@ round; every number was re-run, not inferred.
 | Shared modules | `Part._shared` **24 classes / 20 functions / 240 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
 | Shared `Part.Shape` | **131 members**, **105 of the 107 upstream `Part::Shape` names (98.1%)** |
 | Shared `Mesh.Mesh` | **33 members**, **all 28 native names** (including `read`/`write`) |
-| Desktop Part audit | **269 / 408 methods (65.9%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **55 / 80 object types** (upstream `33adf61`) |
+| Desktop Part audit | **273 / 408 methods (66.9%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **61 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
-| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 136, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 373, `ferrocad_mesh_py` 14 |
+| Test counts (passed) | `ferrocad_occt` 85, `ferrocad_mesh` 74, `ferrocad_part` 155, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 374, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
 
 The `Part.Shape` figure includes the aggregates, whole-shape edits, the BREP text
@@ -126,8 +126,12 @@ These layers cannot drift across runtimes without failing CI:
   implementation. The shared `AttachEngine` class and the seven read-only catalogue
   verbs (`attachEngines`, `attachModeInfo`, `attachRefTypeInfo`,
   `attachRefTypeOfShape`, `attachedPlacement`, `suggestAttachmentModes`,
-  `attachmentParameters`) landed on top of it; `writeParametersToFeature` and the
-  object-level `positionBySupport`/`changeAttacherType` methods are the next step.
+  `attachmentParameters`) landed on top of it, and the writable/object-level
+  surface followed: `writeParametersToFeature`, `obj.positionBySupport()`,
+  `obj.changeAttacherType()` and `obj.Attacher` (one transaction per write, so
+  the attachment state is one undo step). The native `changeAttacherType`
+  trampoline still resets `MapMode`; align it when the desktop extension set is
+  updated.
 - **The generated JS facade**: `crates/ferrocad_shell_js/src/facade.js` (plus
   `facade.d.ts`), one function per schema verb, installed by both JS hosts after the
   kernel; `tools/script_api.py --check` fails when a verb reaches
@@ -259,12 +263,20 @@ The closed detail is in
   reads `Surface.bounds`/`parameter`/`curvature`/`normal` (the last one without the
   face-orientation flip). The periodicity reads
   (`isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod`) still need fork bindings.
+  B-spline editing started at the seam: `BsplineEdit` + `bspline_edit` on
+  `GeometryBackend` (implemented over the 0.4.2 `Geom_BSplineCurve` mutators), and
+  the desktop `Part.BSplineCurve` gained `increaseDegree`,
+  `increaseMultiplicity`, `incrementMultiplicity`, `insertKnots` and the
+  shim-backed `setKnot`. The doorway geometry handle and the shared class are the
+  next slice.
   Six simple object types landed beside `Part::Box` in `ferrocad_part`:
   `Part::Vertex`, `Part::Line`, `Part::Circle`, `Part::Ellipse`, `Part::Polygon`
   and `Part::Plane`, each a parametric rebuild over the existing shape verbs. The
   five derived wrappers followed (`Part::Refine`, `Part::Reverse`, `Part::Scale`,
-  `Part::Section`, `Part::Compound2`). The desktop audit's object-type coverage is
-  now **55 / 80**.
+  `Part::Section`, `Part::Compound2`), then the I/O and extra geometry types
+  (`Part::ImportBrep`, `Part::ImportStep`, `Part::ImportIges`, `Part::CurveNet`,
+  `Part::Ellipsoid`, `Part::Face`). The desktop audit's object-type coverage is
+  now **61 / 80**.
   The structural tail landed next: `getChildShapes(type, avoid)` filters a kind
   by an avoided ancestor (`MapShapes` + `findAncestor`), `nullify()` swaps the
   handle for a null shape, and `findPlane(tol)`/`isCoplanar(other, tol)` answer the
@@ -280,10 +292,11 @@ The closed detail is in
   and `.igs`/`.iges` — a host without a filesystem raises a clear `OSError` and
   points at the string/byte form. `mapSubElement` is a documented no-op returning
   `self`.
-  The fork-backed tail is wired through the published `ferrocad_occt_cxx` 0.4.1:
+  The fork-backed tail is wired through the published `ferrocad_occt_cxx` 0.4.2:
   `dumpToString` (`BRepTools::Dump`), `exportBinary`/`importBinary` (the `BinTools`
-  byte pair), `exportStep`/`exportIges` (memory-stream writers/readers) and
-  `makeEvolved` (`BRepOffsetAPI_MakeEvolved`). The byte formats travel as base64
+  byte pair), `exportStep`/`exportIges` (memory-stream writers/readers),
+  `makeEvolved` (`BRepOffsetAPI_MakeEvolved`) and the six `Geom_BSplineCurve`
+  editing mutators. The byte formats travel as base64
   through the doorway (`dumpsBinary`/`loadsBinary`, `dumpsStep`/`loadsStep`,
   `dumpsIges`/`loadsIges`), so the shared class does the file I/O and the browser
   can still use the byte verbs. `reflectLines` (`HLRAppli_ReflectLines`, `TKHLR`)
@@ -314,17 +327,13 @@ The closed detail is in
   lineage does not follow `copy` (carrying it across a copy belongs to the naming
   design, not to the store).
 - **`Part` remaining long tail**: full `ElementMap` queries, the periodicity reads
-  (`Surface.isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod`), B-spline/Bezier
-  editing, the attachment object-level extension methods, and the remaining object
-  types. `mapShapes` stays out until the naming design is settled (it *defines*
-  element names), and `writeInventor` is Coin-only.
-- **Fork release pending for B-spline editing**: the six `Geom_BSplineCurve`
-  mutator shims (`IncreaseDegree`, the two `IncreaseMultiplicity` overloads,
-  `IncrementMultiplicity`, `InsertKnots`, `SetKnot`) are in the
-  `ferrocad_occt_cxx` 0.4.2 working tree; the main workspace still resolves 0.4.1.
-  The new symbols live in `TKG3d`, which both the native and prebuilt wasm OCCT
-  images already link, so no wasm image rebuild is needed. Publish 0.4.2 and wire
-  the state layer to start the B-spline round.
+  (`Surface.isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod`), the doorway/shared
+  `BSplineCurve` editing layer (the backend and desktop sides are done), and the
+  remaining object types. `mapShapes` stays out until the naming design is settled
+  (it *defines* element names), and `writeInventor` is Coin-only.
+- **Next fork release**: 0.4.2 is published and consumed; the six curve mutators
+  are in `TKG3d`, so no wasm image rebuild was needed. The periodicity reads and
+  the B-spline *surface* mutators are the next shims to add (a 0.4.3).
 
 ### C. Cross-language gaps (JS & Wasm) — closed
 

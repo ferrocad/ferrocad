@@ -101,6 +101,13 @@ These layers cannot drift across runtimes without failing CI:
 - **Shared geometry helpers**: `ferrocad_part::geometry` (`makeFillet`/`makeChamfer`,
   primitives, booleans, transforms, tessellation) and `ferrocad_mesh::{doorway,
   Mesh::from_tessellation}` are called by both the doorways and the desktop PyO3 crates.
+- **`Part::Feature` `Shape`/`Placement` mirror (`ferrocad_part::sync_shape_and_placement`)**:
+  a `Placement` write re-bakes the stored `Shape`, and a `Shape` write adopts (or, for a
+  Python feature, bakes) the transform. Every object type calls it from its own
+  `on_property_changed` — `Part::Feature` with `keep_placement = false`, the
+  `*FeaturePython` types with `true` — so the CPython desktop and the RustPython browser
+  apply one rule. It used to live in the CPython PyO3 wrapper alone, which is why the
+  browser's move gizmo moved the datum but left the body behind.
 - **Shared Python host & facades**: `ferrocad_python_host::PythonHost<R>` (all 35
   `ScriptHost` methods), `python/ferrocad_shell`, `python/FreeCAD`, `python/FreeCADGui`,
   `python/FerroCAD`, `python/_part_shared.py`, `python/_mesh_shared.py`, and
@@ -156,11 +163,17 @@ The closed detail is in
   three-point circumcircle, the surface areas, and the unbounded-line refusal.
 - **`Part` shape surface** — done for the producers and reads the doorway serves:
   `toNurbs`, `sewShape`, `makeWires`, `connectEdgesToWires`, `makeOffsetShape`,
-  `makeThickness`, `revolve`, `scale`, `mirror`, `globalTolerance`,
-  `inTolerance`/`overTolerance`, `Orientation`, `discretize`, `splitEdge`, `outerWire`,
+  `makeThickness`, `revolve`, `extrude` (a vector prism, face → solid or wire →
+  face/shell), `scale`, `mirror`, `globalTolerance`,
+  `inTolerance`/`overTolerance`, `StaticMoments`/`MatrixOfInertia`/
+  `PrincipalProperties`, `Edge.Degenerated`/`Edge.getParameterByLength` and the
+  two-argument `Face.valueAt`, `Orientation`, `discretize`, `splitEdge`, `outerWire`,
   `shellFreeEdges`, `subShapesOfType`, `isSeam`, `isPartner` — plus module-level
-  `makeLoft`, `makeRuledSurface`, `makeFilledFace`, `makeShellFromWires`. The fused and
-  matrix forms are there too: `generalFuse(shapes, fuzzy_value)` answers
+  `makeHelix`/`makeLongHelix`, `makeThread`, `makeLoft`, `makeRuledSurface`,
+  `makeFilledFace`, `makeShellFromWires`. `Face(surface, wires)` builds on a standalone
+  surface (`makeFaceOnSurface`), the
+  `Part::FaceMakerUnified` maker reaches `makeFaces`, and `Face.addWire` attaches a
+  boundary in place (`addWireToFace`). The fused and matrix forms are there too: `generalFuse(shapes, fuzzy_value)` answers
   `(fused, splits)` with the backend's per-input images (the doorway's `general_fuse`
   also returns the `images` split map); `multiFuse(tools, glue=False, tol=0.0)` is the
   many-input union; and `transformGeometry(matrix[, copy])`/`transformed(matrix)` read a
@@ -173,14 +186,20 @@ The closed detail is in
   whole-shape edits landed last: `SubShapes` (the per-kind reads composed coarsest
   first), `Compounds`/`CompSolids`, `countElement(kind)` for all eight kinds,
   `transformShape(matrix[, copy, checkScale])` (in place unless `copy`, answering the
-  shape), `reverse()` (in place, answering `None`; `Volume` is signed from the
+  shape), and `translate`/`rotate` accumulate into the placement
+  (`P_new = loc · P_old`), as upstream's `TopoShape::translate`/`rotate` do (the geometry
+  stays baked, so a later query needs no extra transform), `reverse()` (in place, answering `None`; `Volume` is signed from the
   orientation, as upstream's `BRepGProp` mass is), `clearCache()` and `hashCode(upper)`
   over the backend's `shape_hash` — the bound is accepted and ignored, as upstream's
   binding does. The BREP text round trip is there too: `dumps()`/`exportBrepToString()`
   answer the same OCCT text, and `loads(text)`/`importBrepFromString(text)` replace a
   shape in place from it (a text the kernel cannot read raises and leaves the shape
   alone). That is what lets a script persist and restore geometry on a host with no
-  filesystem, which is the browser's normal case. The repair family is there too:
+  filesystem, which is the browser's normal case. Whole-shape edits sit on the same
+  copy-on-write rule: `removeShape(sub)` and `replaceShape(old, new)` wrap the
+  backend's `BRepTools_ReShape` pass and answer a fresh shape, so the shared class
+  never mutates a handle another reader holds.
+  The repair family is there too:
   `check(runBopCheck=False)` raises `ValueError` on an invalid shape and answers
   `None` otherwise (its `runBopCheck` is accepted and ignored — `isValid` does not
   run the BOP check); `fix(working_precision, minimum_precision=0.0,
@@ -206,17 +225,34 @@ The closed detail is in
   `ancestorsOfType(element, kind)` walks **up only** — the backend's `ancestors`
   also walks down for continuity work, so the verb filters the direction and an
   equal or finer kind answers nothing, as upstream does.
-  Still missing from the shared class: upstream's `mapShapes(generated, modified, op)`
-  and `mapSubElement` (both *build* an element map from relation pairs, which the
-  doorway does not carry — `shapesByName` is deliberately named differently so no
-  script reaches enumeration semantics by accident), the analytic builders
-  (`makeEvolved`, `makeShapeFromMesh`), `isCoplanar`/`findPlane`
-  (they need `GeomLib_IsPlanarSurface` and `gp_Ax3::IsCoplanar` bindings the fork does
-  not expose yet — a fork change plus a release, so deferred), the query family
-  (`findSubShapesWithSharedVertex`, `proximity`, `reflectLines`,
-  `removeShape`/`replaceShape`), the string/binary form
-  (`exportBinary`/`importBinary`, `dumpToString`) and the filesystem I/O (`read`,
-  `exportStl`, `exportStep`/`exportIges`, `importBrep`).
+  The structural tail landed next: `getChildShapes(type, avoid)` filters a kind
+  by an avoided ancestor (`MapShapes` + `findAncestor`), `nullify()` swaps the
+  handle for a null shape, and `findPlane(tol)`/`isCoplanar(other, tol)` answer the
+  plane a boundary or face lies in (the desktop class's derivation: a planar
+  face's outer wire, else the first two non-parallel edge tangents, with every
+  vertex checked against the plane). `makeShapeFromMesh(points, facets,
+  tolerance, sew)` builds one triangular face per facet and optionally sews, and
+  `findSubShapesWithSharedVertex(shape, …)` answers the sub-shapes of the probe's
+  kind whose vertex set matches it (the desktop class's kernel). File I/O is
+  shared where the host allows it: `exportBrep`/`importBrep` and `exportStl`
+  write/read through Python's own `open()`, `exportStl` over the `dumpsStl` byte
+  verb, and module-level `Part.read` dispatches on `.brp`/`.brep`, `.stp`/`.step`
+  and `.igs`/`.iges` — a host without a filesystem raises a clear `OSError` and
+  points at the string/byte form. `mapSubElement` is a documented no-op returning
+  `self`.
+  The fork-backed tail is wired through the local `ferrocad_occt_cxx` checkout (a
+  temporary path dependency until the fork release carries the bindings):
+  `dumpToString` (`BRepTools::Dump`), `exportBinary`/`importBinary` (the `BinTools`
+  byte pair), `exportStep`/`exportIges` (memory-stream writers/readers) and
+  `makeEvolved` (`BRepOffsetAPI_MakeEvolved`). The byte formats travel as base64
+  through the doorway (`dumpsBinary`/`loadsBinary`, `dumpsStep`/`loadsStep`,
+  `dumpsIges`/`loadsIges`), so the shared class does the file I/O and the browser
+  can still use the byte verbs. `reflectLines` (`HLRAppli_ReflectLines`, `TKHLR`)
+  and IGES (`TKDEIGES`) are desktop-only: the wasm kernel carries neither, so the
+  backend answers unsupported there.
+  Still missing from the shared class: upstream's `mapShapes(generated, modified,
+  op)` (it *defines* element names and the naming design is unsettled, so a silent
+  no-op would hand out wrong names). `writeInventor` is Coin-only and a non-goal.
   (Upstream exposes no `ElementMap` Python property — only the `noElementMap` flags
   on the boolean verbs — so the map is reachable solely through the builders above.)
 - **Operation history across the doorway** — the two-shape booleans now record their
@@ -237,9 +273,8 @@ The closed detail is in
   lineage does not follow `copy` (carrying it across a copy belongs to the naming
   design, not to the store).
 - **`Part` remaining long tail**: the binary BREP form and `dumpToString`, STEP/IGES I/O
-  (needs either a filesystem or a stream binding the fork does not expose yet), full
-  `ElementMap` queries, and the helix/thread factories. Pull each in when a browser or
-  JS workbench needs it.
+  (needs either a filesystem or a stream binding the fork does not expose yet), and full
+  `ElementMap` queries. Pull each in when a browser or JS workbench needs it.
 
 ### C. Cross-language gaps (JS & Wasm) — closed
 

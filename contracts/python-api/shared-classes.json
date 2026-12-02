@@ -211,9 +211,21 @@
           ],
           "members": [
             {
+              "decorators": [
+                "property"
+              ],
+              "name": "Degenerated",
+              "signature": "()"
+            },
+            {
               "decorators": [],
               "name": "__init__",
               "signature": "(value)"
+            },
+            {
+              "decorators": [],
+              "name": "getParameterByLength",
+              "signature": "(length, tolerance=1e-07)"
             }
           ],
           "name": "Edge"
@@ -239,7 +251,17 @@
             {
               "decorators": [],
               "name": "__init__",
-              "signature": "(value)"
+              "signature": "(value, face_maker=None)"
+            },
+            {
+              "decorators": [],
+              "name": "addWire",
+              "signature": "(wire)"
+            },
+            {
+              "decorators": [],
+              "name": "valueAt",
+              "signature": "(u, v)"
             }
           ],
           "name": "Face"
@@ -328,6 +350,20 @@
             "GeometrySurface"
           ],
           "members": [
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "Axis",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "Location",
+              "signature": "()"
+            },
             {
               "decorators": [],
               "name": "__init__",
@@ -441,6 +477,13 @@
               "decorators": [
                 "property"
               ],
+              "name": "MatrixOfInertia",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
               "name": "Orientation",
               "signature": "()"
             },
@@ -469,6 +512,13 @@
               "decorators": [
                 "property"
               ],
+              "name": "PrincipalProperties",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
               "name": "ShapeType",
               "signature": "()"
             },
@@ -484,6 +534,13 @@
                 "property"
               ],
               "name": "Solids",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "StaticMoments",
               "signature": "()"
             },
             {
@@ -598,8 +655,23 @@
             },
             {
               "decorators": [],
+              "name": "dumpToString",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
               "name": "dumps",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "exportBinary",
+              "signature": "(filename)"
+            },
+            {
+              "decorators": [],
+              "name": "exportBrep",
+              "signature": "(filename)"
             },
             {
               "decorators": [],
@@ -608,8 +680,38 @@
             },
             {
               "decorators": [],
+              "name": "exportIges",
+              "signature": "(filename)"
+            },
+            {
+              "decorators": [],
+              "name": "exportStep",
+              "signature": "(filename)"
+            },
+            {
+              "decorators": [],
+              "name": "exportStl",
+              "signature": "(filename, deflection=0.01)"
+            },
+            {
+              "decorators": [],
+              "name": "extrude",
+              "signature": "(vector)"
+            },
+            {
+              "decorators": [],
+              "name": "findPlane",
+              "signature": "(tol=-1.0)"
+            },
+            {
+              "decorators": [],
               "name": "findSubShape",
               "signature": "(shape)"
+            },
+            {
+              "decorators": [],
+              "name": "findSubShapesWithSharedVertex",
+              "signature": "(shape, needName=False, checkGeometry=True, tol=1e-07, atol=1e-12, singleResult=False)"
             },
             {
               "decorators": [],
@@ -638,6 +740,11 @@
             },
             {
               "decorators": [],
+              "name": "getChildShapes",
+              "signature": "(shapetype, avoidtype='')"
+            },
+            {
+              "decorators": [],
               "name": "getElement",
               "signature": "(name, silent=False)"
             },
@@ -663,6 +770,16 @@
             },
             {
               "decorators": [],
+              "name": "importBinary",
+              "signature": "(filename)"
+            },
+            {
+              "decorators": [],
+              "name": "importBrep",
+              "signature": "(filename)"
+            },
+            {
+              "decorators": [],
               "name": "importBrepFromString",
               "signature": "(brep, displayProgressBar=True)"
             },
@@ -675,6 +792,11 @@
               "decorators": [],
               "name": "isClosed",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "isCoplanar",
+              "signature": "(shape, tol=-1.0)"
             },
             {
               "decorators": [],
@@ -733,6 +855,11 @@
             },
             {
               "decorators": [],
+              "name": "makeEvolved",
+              "signature": "(Profile, Join=0, AxeProf=True, Solid=False, ProfOnSpine=False, Tolerance=1e-07)"
+            },
+            {
+              "decorators": [],
               "name": "makeFillet",
               "signature": "(*args)"
             },
@@ -758,6 +885,11 @@
             },
             {
               "decorators": [],
+              "name": "makeShapeFromMesh",
+              "signature": "(mesh, tolerance=1e-06, sew=True)"
+            },
+            {
+              "decorators": [],
               "name": "makeThickness",
               "signature": "(faces, offset, tolerance=0.0, inter=False, self_inter=False, offset_mode=0, join=0)"
             },
@@ -765,6 +897,11 @@
               "decorators": [],
               "name": "makeWires",
               "signature": "(tolerance=1e-07)"
+            },
+            {
+              "decorators": [],
+              "name": "mapSubElement",
+              "signature": "(shape, op=None)"
             },
             {
               "decorators": [],
@@ -780,6 +917,11 @@
               "decorators": [],
               "name": "multiFuse",
               "signature": "(tools, glue=False, tol=0.0)"
+            },
+            {
+              "decorators": [],
+              "name": "nullify",
+              "signature": "()"
             },
             {
               "decorators": [],
@@ -810,13 +952,33 @@
             },
             {
               "decorators": [],
+              "name": "read",
+              "signature": "(filename)"
+            },
+            {
+              "decorators": [],
+              "name": "reflectLines",
+              "signature": "(ViewDir, ViewPos=None, UpDir=None, EdgeType='OutLine', Visible=True, OnShape=False)"
+            },
+            {
+              "decorators": [],
               "name": "removeInternalWires",
               "signature": "(minimalArea=0.0)"
             },
             {
               "decorators": [],
+              "name": "removeShape",
+              "signature": "(subshape)"
+            },
+            {
+              "decorators": [],
               "name": "removeSplitter",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "replaceShape",
+              "signature": "(shape1, shape2)"
             },
             {
               "decorators": [],
@@ -1158,6 +1320,10 @@
         {
           "name": "makeSweepSurface",
           "signature": "(path, profile, tolerance=0.0, fillMode=0)"
+        },
+        {
+          "name": "read",
+          "signature": "(name)"
         },
         {
           "name": "show",

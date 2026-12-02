@@ -291,6 +291,31 @@
       return send("part", "makePolygon", { points: points, closed: closed });
     },
     /**
+     * Build a circular or conical helix edge and park it.
+     * @param {number} pitch the axial rise per turn
+     * @param {number} height the axial height
+     * @param {number} radius the base radius
+     * @param {number} angle the cone half-angle in degrees; negative selects a cylinder (default -1)
+     * @param {boolean} pleft turn left-handed (default false)
+     * @param {boolean} pvertHeight the new-style conical height (default false)
+     * @returns {unknown} {shape}
+     */
+    makeHelix: function (pitch, height, radius, angle, pleft, pvertHeight) {
+      return send("part", "makeHelix", { pitch: pitch, height: height, radius: radius, angle: angle, pleft: pleft, pvertHeight: pvertHeight });
+    },
+    /**
+     * Build a helix wire split at whole turns and park it.
+     * @param {number} pitch the axial rise per turn
+     * @param {number} height the axial height
+     * @param {number} radius the base radius
+     * @param {number} angle the cone half-angle in degrees; negative selects a cylinder (default -1)
+     * @param {boolean} pleft turn left-handed (default false)
+     * @returns {unknown} {shape}
+     */
+    makeLongHelix: function (pitch, height, radius, angle, pleft) {
+      return send("part", "makeLongHelix", { pitch: pitch, height: height, radius: radius, angle: angle, pleft: pleft });
+    },
+    /**
      * Interpolate a B-spline edge through points and park it.
      * @param {unknown[]} points the points the curve passes through
      * @param {boolean} periodic close the curve (default false)
@@ -418,6 +443,17 @@
       return send("part", "makeThickness", { shape: shape, thickness: thickness, closingFaces: closingFaces, tolerance: tolerance });
     },
     /**
+     * Build a thread solid and park it.
+     * @param {number} pitch the thread pitch
+     * @param {number} depth the thread depth
+     * @param {number} height the thread height
+     * @param {number} radius the cylinder radius
+     * @returns {unknown} {shape}
+     */
+    makeThread: function (pitch, depth, height, radius) {
+      return send("part", "makeThread", { pitch: pitch, depth: depth, height: height, radius: radius });
+    },
+    /**
      * Sew a shape's faces together within a tolerance.
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @param {number} tolerance the sewing tolerance (default 1e-7)
@@ -435,6 +471,40 @@
      */
     connectEdgesToWires: function (shape, shared, tolerance) {
       return send("part", "connectEdgesToWires", { shape: shape, shared: shared, tolerance: tolerance });
+    },
+    /**
+     * Sweep a shape along a vector and park the result.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number[]} vector the sweep vector
+     * @returns {unknown} {shape}
+     */
+    extrude: function (shape, vector) {
+      return send("part", "extrude", { shape: shape, vector: vector });
+    },
+    /**
+     * Build triangular faces from a mesh and park the result.
+     * @param {unknown[]} points the mesh points
+     * @param {unknown[]} facets the triangles, as index triples
+     * @param {number} tolerance the sewing tolerance (default 1e-6)
+     * @param {boolean} sew sew the faces together (default true)
+     * @returns {unknown} {shape}
+     */
+    makeShapeFromMesh: function (points, facets, tolerance, sew) {
+      return send("part", "makeShapeFromMesh", { points: points, facets: facets, tolerance: tolerance, sew: sew });
+    },
+    /**
+     * Sweep a profile along a spine and park the result.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {ShapeHandle} profile the profile wire
+     * @param {number} join the join kind (0 arc, 1 tangent, 2 intersection) (default 0)
+     * @param {boolean} axeProf keep the profile's own axis (default true)
+     * @param {boolean} solid close the ends into a solid (default false)
+     * @param {boolean} profOnSpine the profile lies on the spine (default false)
+     * @param {number} tolerance the tolerance (default 1e-7)
+     * @returns {unknown} {shape}
+     */
+    makeEvolved: function (shape, profile, join, axeProf, solid, profOnSpine, tolerance) {
+      return send("part", "makeEvolved", { shape: shape, profile: profile, join: join, axeProf: axeProf, solid: solid, profOnSpine: profOnSpine, tolerance: tolerance });
     },
     /**
      * Remove one shape from another and park the result.
@@ -937,6 +1007,131 @@
       return send("part", "section", { shape: shape, other: other });
     },
     /**
+     * Remove a sub-shape from a shape and park the result.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {ShapeHandle} subshape the sub-shape to remove
+     * @returns {unknown} {shape}
+     */
+    removeShape: function (shape, subshape) {
+      return send("part", "removeShape", { shape: shape, subshape: subshape });
+    },
+    /**
+     * Replace a sub-shape and park the result.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {ShapeHandle} old the sub-shape to replace
+     * @param {ShapeHandle} newshape its replacement
+     * @returns {unknown} {shape}
+     */
+    replaceShape: function (shape, old, newshape) {
+      return send("part", "replaceShape", { shape: shape, old: old, newshape: newshape });
+    },
+    /**
+     * Replace the handle with a null shape.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {shape}
+     */
+    nullify: function (shape) {
+      return send("part", "nullify", { shape: shape });
+    },
+    /**
+     * The plane a shape lies in, or null when it is not planar.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} tol the coplanarity tolerance (default -1)
+     * @returns {unknown} {plane: {origin, normal}|null}
+     */
+    findPlane: function (shape, tol) {
+      return send("part", "findPlane", { shape: shape, tol: tol });
+    },
+    /**
+     * Whether two shapes lie in one plane.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {ShapeHandle} other the other shape handle
+     * @param {number} tol the linear tolerance (default -1)
+     * @returns {unknown} {coplanar: boolean}
+     */
+    isCoplanar: function (shape, other, tol) {
+      return send("part", "isCoplanar", { shape: shape, other: other, tol: tol });
+    },
+    /**
+     * Serialise a shape to binary STL as base64 text.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} deflection the linear deflection (default 0.01)
+     * @returns {unknown} {data: string}
+     */
+    dumpsStl: function (shape, deflection) {
+      return send("part", "dumpsStl", { shape: shape, deflection: deflection });
+    },
+    /**
+     * The kernel's detailed BRepTools dump of a shape.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {text}
+     */
+    dumpToString: function (shape) {
+      return send("part", "dumpToString", { shape: shape });
+    },
+    /**
+     * Serialise a shape to binary BREP as base64 text.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {data}
+     */
+    dumpsBinary: function (shape) {
+      return send("part", "dumpsBinary", { shape: shape });
+    },
+    /**
+     * Read a shape from binary BREP base64 text and park it.
+     * @param {string} data binary BREP, as base64
+     * @returns {unknown} {shape}
+     */
+    loadsBinary: function (data) {
+      return send("part", "loadsBinary", { data: data });
+    },
+    /**
+     * Serialise a shape to STEP as base64 text.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {data}
+     */
+    dumpsStep: function (shape) {
+      return send("part", "dumpsStep", { shape: shape });
+    },
+    /**
+     * Read a shape from STEP base64 text and park it.
+     * @param {string} data STEP text, as base64
+     * @returns {unknown} {shape}
+     */
+    loadsStep: function (data) {
+      return send("part", "loadsStep", { data: data });
+    },
+    /**
+     * Serialise a shape to IGES as base64 text.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {data}
+     */
+    dumpsIges: function (shape) {
+      return send("part", "dumpsIges", { shape: shape });
+    },
+    /**
+     * Read a shape from IGES base64 text and park it.
+     * @param {string} data IGES text, as base64
+     * @returns {unknown} {shape}
+     */
+    loadsIges: function (data) {
+      return send("part", "loadsIges", { data: data });
+    },
+    /**
+     * The outline lines of a shape from a view, as a compound of edges.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number[]} viewDir the view direction
+     * @param {number[]} viewPos a point on the view plane (default [0,0,0])
+     * @param {number[]} upDir the view's up direction (default [0,1,0])
+     * @param {string} edgeType IsoLine, Rg1Line, RgNLine, Sharp or OutLine (default OutLine)
+     * @param {boolean} visible visible rather than hidden edges (default true)
+     * @param {boolean} onShape return 3D lines on the shape (default false)
+     * @returns {unknown} {shape}
+     */
+    reflectLines: function (shape, viewDir, viewPos, upDir, edgeType, visible, onShape) {
+      return send("part", "reflectLines", { shape: shape, viewDir: viewDir, viewPos: viewPos, upDir: upDir, edgeType: edgeType, visible: visible, onShape: onShape });
+    },
+    /**
      * Build a face on an elementary surface, bounded by wires.
      * @param {unknown} surface the object `surface` answered (or its `{"surface": …}` wrapper)
      * @param {unknown[]} wires boundary wire handles; the first is the outer boundary (default [])
@@ -1281,6 +1476,30 @@
      */
     getElementHistory: function (shape, name) {
       return send("part", "getElementHistory", { shape: shape, name: name });
+    },
+    /**
+     * List sub-shapes of a type, minus those inside an avoided type.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {string} kind Face, Edge, Vertex, Wire, Shell or Solid
+     * @param {string} avoid a type not to descend into
+     * @returns {unknown} {shapes: [handle]}
+     */
+    getChildShapes: function (shape, kind, avoid) {
+      return send("part", "getChildShapes", { shape: shape, kind: kind, avoid: avoid });
+    },
+    /**
+     * Find sub-shapes whose vertex set matches a probe.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {ShapeHandle} other the Face, Edge or Vertex to search for
+     * @param {boolean} needName answer (name, shape) pairs (default false)
+     * @param {boolean} checkGeometry also compare the geometry (default true)
+     * @param {number} tol the vertex tolerance (default 1e-7)
+     * @param {number} atol the angular tolerance (default 1e-12)
+     * @param {boolean} singleResult stop after the first match (default false)
+     * @returns {unknown} {names: [string], shapes: [handle]}
+     */
+    findSubShapesWithSharedVertex: function (shape, other, needName, checkGeometry, tol, atol, singleResult) {
+      return send("part", "findSubShapesWithSharedVertex", { shape: shape, other: other, needName: needName, checkGeometry: checkGeometry, tol: tol, atol: atol, singleResult: singleResult });
     },
     /**
      * Drop a shape handle from the table.

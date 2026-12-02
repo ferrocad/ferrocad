@@ -1754,6 +1754,58 @@ impl GeometryBackend for OcctBackend {
             .collect()
     }
 
+    fn child_shapes_of_type(
+        &self,
+        shape: &Shape,
+        kind: &str,
+        avoid: Option<&str>,
+    ) -> Result<Vec<Shape>, GeomError> {
+        let occt = downcast(shape)?;
+        let guard = occt.borrow();
+        let inner = guard
+            .as_ref()
+            .ok_or(OcctError::InvalidInput { what: "null shape" })?;
+        if inner.IsNull() {
+            return Ok(Vec::new());
+        }
+        let shape_type = count_kind(kind).ok_or(OcctError::InvalidInput {
+            what: "shape type",
+        })?;
+        let map = crate::shape::sub_shape_map(inner, shape_type);
+        let Some(avoid) = avoid.filter(|name| !name.is_empty()) else {
+            return Ok((1..=map.Extent())
+                .map(|index| erase(map.FindKey(index)))
+                .collect());
+        };
+        let avoid_type = count_kind(avoid).ok_or(OcctError::InvalidInput {
+            what: "avoid type",
+        })?;
+        // A map from each `kind` sub-shape to the `avoid` ancestors above it;
+        // one with a non-empty list is filtered out (upstream's `findAncestor`).
+        let mut ancestors = ffi::top_tools::new_indexed_data_map_of_shape_list_of_shape();
+        ffi::top_exp::TopExp::MapShapesAndAncestors(
+            inner,
+            shape_type,
+            avoid_type,
+            ancestors.pin_mut(),
+        );
+        Ok((1..=map.Extent())
+            .filter(|index| {
+                let key = ancestors.FindIndex(map.FindKey(*index));
+                key == 0 || ancestors.FindFromIndex(key).Extent() == 0
+            })
+            .map(|index| erase(map.FindKey(index)))
+            .collect())
+    }
+
+    fn null_shape(&self) -> Option<Shape> {
+        // No binding constructs a null `TopoDS_Shape` directly; a
+        // default-constructed sub-shape is null, and upcasting it is the same value.
+        let face = ffi::topo_ds::TopoDS_Face_new();
+        let shape = ffi::topo_ds::cast_face_to_shape(face.as_ref()?);
+        Some(erase(shape))
+    }
+
     fn children(&self, shape: &Shape) -> Vec<Shape> {
         let Ok(occt) = downcast(shape) else {
             return Vec::new();
@@ -1813,6 +1865,76 @@ impl GeometryBackend for OcctBackend {
         end_radii: &[f64],
     ) -> Result<Shape, GeomError> {
         crate::surface_ops::fillet_variable(shape, edges, start_radii, end_radii)
+    }
+
+    fn make_helix(
+        &self,
+        pitch: f64,
+        height: f64,
+        radius: f64,
+        angle: f64,
+        left: bool,
+    ) -> Result<Shape, GeomError> {
+        crate::surface_ops::make_helix_edge(pitch, height, radius, angle, left)
+    }
+
+    fn make_thread(
+        &self,
+        pitch: f64,
+        depth: f64,
+        height: f64,
+        radius: f64,
+    ) -> Result<Shape, GeomError> {
+        crate::surface_ops::make_thread(pitch, depth, height, radius)
+    }
+
+    /// `BRepTools_ReShape` with one member removed, applied to the whole shape.
+    fn remove_shape(&self, shape: &Shape, sub: &Shape) -> Result<Shape, GeomError> {
+        let shape_occt = downcast(shape)?;
+        let shape_guard = shape_occt.borrow();
+        let shape_inner = shape_guard.as_ref().ok_or(OcctError::InvalidInput {
+            what: "null shape",
+        })?;
+        let sub_occt = downcast(sub)?;
+        let sub_guard = sub_occt.borrow();
+        let sub_inner = sub_guard.as_ref().ok_or(OcctError::InvalidInput {
+            what: "null sub-shape",
+        })?;
+        let mut reshape = ffi::b_rep_tools::BRepTools_ReShape_new();
+        reshape.pin_mut().Remove(sub_inner);
+        let result = ffi::b_rep_tools::BRepTools_ReShape_Apply(
+            reshape.pin_mut(),
+            shape_inner,
+            TopAbs_ShapeEnum::TopAbs_SHAPE,
+        );
+        Ok(erase(&result))
+    }
+
+    /// `BRepTools_ReShape` with one sub-shape replaced, applied to the whole shape.
+    fn replace_shape(&self, shape: &Shape, from: &Shape, to: &Shape) -> Result<Shape, GeomError> {
+        let shape_occt = downcast(shape)?;
+        let shape_guard = shape_occt.borrow();
+        let shape_inner = shape_guard.as_ref().ok_or(OcctError::InvalidInput {
+            what: "null shape",
+        })?;
+        let from_occt = downcast(from)?;
+        let from_guard = from_occt.borrow();
+        let from_inner = from_guard.as_ref().ok_or(OcctError::InvalidInput {
+            what: "null sub-shape",
+        })?;
+        let to_occt = downcast(to)?;
+        let to_guard = to_occt.borrow();
+        let to_inner = to_guard.as_ref().ok_or(OcctError::InvalidInput {
+            what: "null replacement",
+        })?;
+        let mut reshape = ffi::b_rep_tools::BRepTools_ReShape_new();
+        reshape.pin_mut().Replace(from_inner, to_inner);
+        let result = ffi::b_rep_tools::BRepTools_ReShape_Apply(
+            reshape.pin_mut(),
+            shape_inner,
+            TopAbs_ShapeEnum::TopAbs_SHAPE,
+        );
+        Ok(erase(&result))
     }
 
     fn common(&self, a: &Shape, b: &Shape, tolerance: f64) -> Result<OpResult, GeomError> {
@@ -2074,6 +2196,74 @@ impl GeometryBackend for OcctBackend {
             .into());
         }
         Ok(erase(make.pin_mut().Shape()))
+    }
+
+    fn make_shape_from_mesh(
+        &self,
+        points: &[Vector3],
+        facets: &[[usize; 3]],
+        tolerance: f64,
+        sew: bool,
+    ) -> Result<Shape, GeomError> {
+        // Upstream's `setFaces`: one triangular face per facet, degenerate facets
+        // and out-of-range indices skipped. It does not share vertices/edges; the
+        // optional sewing pass merges the coincident boundaries afterwards.
+        const APPROXIMATION: f64 = 1e-6;
+        let point = |index: usize| points.get(index).map(|p| ffi::gp::new_point(p.x, p.y, p.z));
+        let mut compound = ffi::topo_ds::TopoDS_Compound_new();
+        let builder = ffi::b_rep::BRep_Builder_new();
+        let topology = ffi::b_rep::BRep_Builder_upcast_to_topods_builder(&builder);
+        topology.MakeCompound(compound.pin_mut());
+        let mut compound = ffi::topo_ds::TopoDS_Compound_as_shape(compound);
+        let mut faces = 0usize;
+        for facet in facets {
+            let [a, b, c] = *facet;
+            let (Some(p1), Some(p2), Some(p3)) = (point(a), point(b), point(c)) else {
+                continue;
+            };
+            if p1.Distance(&p2) <= APPROXIMATION
+                || p2.Distance(&p3) <= APPROXIMATION
+                || p3.Distance(&p1) <= APPROXIMATION
+            {
+                continue;
+            }
+            let mut e1 = ffi::b_rep_builder_api::BRepBuilderAPI_MakeEdge_gp_Pnt_gp_Pnt(&p1, &p2);
+            let mut e2 = ffi::b_rep_builder_api::BRepBuilderAPI_MakeEdge_gp_Pnt_gp_Pnt(&p2, &p3);
+            let mut e3 = ffi::b_rep_builder_api::BRepBuilderAPI_MakeEdge_gp_Pnt_gp_Pnt(&p3, &p1);
+            if !e1.IsDone() || !e2.IsDone() || !e3.IsDone() {
+                continue;
+            }
+            let mut wire = ffi::b_rep_builder_api::BRepBuilderAPI_MakeWire_edge_edge_edge(
+                e1.pin_mut().Edge(),
+                e2.pin_mut().Edge(),
+                e3.pin_mut().Edge(),
+            );
+            if !wire.IsDone() {
+                continue;
+            }
+            let mut face =
+                ffi::b_rep_builder_api::BRepBuilderAPI_MakeFace_wire(wire.pin_mut().Wire(), false);
+            if !face.IsDone() {
+                continue;
+            }
+            topology.Add(
+                compound.pin_mut(),
+                ffi::topo_ds::cast_face_to_shape(face.Face()),
+            );
+            faces += 1;
+        }
+        if faces == 0 {
+            return Err(OcctError::NotDone {
+                operation: "make_shape_from_mesh",
+            }
+            .into());
+        }
+        if !sew {
+            return Ok(erase(&compound));
+        }
+        let tolerance = if tolerance > 0.0 { tolerance } else { 1e-6 };
+        let sewn = crate::part_ops::sew_shape(&compound, tolerance).map_err(GeomError::from)?;
+        Ok(erase(&sewn))
     }
 
     fn line_direction(&self, edge: &Shape) -> Option<Vector3> {
@@ -3089,6 +3279,248 @@ impl GeometryBackend for OcctBackend {
     fn from_brep_string(&self, brep: &str) -> Result<Shape, GeomError> {
         crate::shape::read_brep(brep.as_bytes())
             .ok_or_else(|| OcctError::InvalidInput { what: "BRep text" }.into())
+    }
+
+    fn dump_string(&self, shape: &Shape) -> Result<String, GeomError> {
+        let occt = downcast(shape)?;
+        let guard = occt.borrow();
+        let inner = guard
+            .as_ref()
+            .ok_or(OcctError::InvalidInput { what: "null shape" })?;
+        if inner.IsNull() {
+            return Err(OcctError::InvalidInput { what: "null shape" }.into());
+        }
+        Ok(ffi::b_rep_tools::dump_to_string(inner))
+    }
+
+    fn brep_binary(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        let occt = downcast(shape)?;
+        let guard = occt.borrow();
+        let inner = guard
+            .as_ref()
+            .ok_or(OcctError::InvalidInput { what: "null shape" })?;
+        let mut bytes = Vec::new();
+        ffi::bin_tools::write_bytes(inner, &mut bytes);
+        if bytes.is_empty() {
+            return Err(OcctError::NotDone {
+                operation: "brep_binary",
+            }
+            .into());
+        }
+        Ok(bytes)
+    }
+
+    fn from_brep_binary(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
+        let shape = ffi::bin_tools::read_bytes(bytes);
+        if shape.is_null() {
+            return Err(OcctError::InvalidInput {
+                what: "binary BREP",
+            }
+            .into());
+        }
+        Ok(Shape::new(crate::shape::OcctShape(shape)))
+    }
+
+    fn step_bytes(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        let occt = downcast(shape)?;
+        let guard = occt.borrow();
+        let inner = guard
+            .as_ref()
+            .ok_or(OcctError::InvalidInput { what: "null shape" })?;
+        let mut writer = ffi::step_control::STEPControl_Writer_new();
+        let status = ffi::step_control::transfer_shape(writer.pin_mut(), inner);
+        if status != ffi::if_select::IFSelect_ReturnStatus::IFSelect_RetDone {
+            return Err(OcctError::NotDone {
+                operation: "step_bytes",
+            }
+            .into());
+        }
+        let mut bytes = Vec::new();
+        let status = ffi::step_control::write_step_stream(writer.pin_mut(), &mut bytes);
+        if status != ffi::if_select::IFSelect_ReturnStatus::IFSelect_RetDone {
+            return Err(OcctError::NotDone {
+                operation: "step_bytes",
+            }
+            .into());
+        }
+        Ok(bytes)
+    }
+
+    fn from_step_bytes(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
+        let mut reader = ffi::step_control::STEPControl_Reader_new();
+        let status = ffi::step_control::read_step_stream(
+            reader.pin_mut(),
+            "buffer.step".to_string(),
+            bytes,
+        );
+        if status != ffi::if_select::IFSelect_ReturnStatus::IFSelect_RetDone {
+            return Err(OcctError::InvalidInput {
+                what: "STEP bytes",
+            }
+            .into());
+        }
+        let progress = ffi::message::Message_ProgressRange_new();
+        ffi::step_control::TransferRoots(reader.pin_mut(), &progress);
+        let shape = ffi::step_control::one_shape_step(&reader);
+        if shape.is_null() {
+            return Err(OcctError::NotDone {
+                operation: "from_step_bytes",
+            }
+            .into());
+        }
+        Ok(Shape::new(crate::shape::OcctShape(shape)))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn iges_bytes(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        let occt = downcast(shape)?;
+        let guard = occt.borrow();
+        let inner = guard
+            .as_ref()
+            .ok_or(OcctError::InvalidInput { what: "null shape" })?;
+        let mut writer = ffi::iges_control::IGESControl_Writer_new();
+        let progress = ffi::message::Message_ProgressRange_new();
+        if !ffi::iges_control::AddShape(writer.pin_mut(), inner, &progress) {
+            return Err(OcctError::NotDone {
+                operation: "iges_bytes",
+            }
+            .into());
+        }
+        ffi::iges_control::ComputeModel(writer.pin_mut());
+        let mut bytes = Vec::new();
+        if !ffi::iges_control::write_iges_stream(writer.pin_mut(), &mut bytes) {
+            return Err(OcctError::NotDone {
+                operation: "iges_bytes",
+            }
+            .into());
+        }
+        Ok(bytes)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn from_iges_bytes(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
+        let mut reader = ffi::iges_control::IGESControl_Reader_new();
+        let status = ffi::iges_control::read_iges_stream(
+            reader.pin_mut(),
+            "buffer.iges".to_string(),
+            bytes,
+        );
+        if status != ffi::if_select::IFSelect_ReturnStatus::IFSelect_RetDone {
+            return Err(OcctError::InvalidInput {
+                what: "IGES bytes",
+            }
+            .into());
+        }
+        let progress = ffi::message::Message_ProgressRange_new();
+        ffi::iges_control::TransferRoots(reader.pin_mut(), &progress);
+        let shape = ffi::iges_control::one_shape_iges(&reader);
+        if shape.is_null() {
+            return Err(OcctError::NotDone {
+                operation: "from_iges_bytes",
+            }
+            .into());
+        }
+        Ok(Shape::new(crate::shape::OcctShape(shape)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn make_evolved(
+        &self,
+        spine: &Shape,
+        profile: &Shape,
+        join: i32,
+        axe_profile: bool,
+        solid: bool,
+        profile_on_spine: bool,
+        tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        // The shim casts the profile to a `TopoDS_Wire`; a non-wire would throw a
+        // C++ exception across the bridge, so reject it here. The spine may be a
+        // wire or a face (the kernel's own accepted inputs).
+        if self.shape_type(profile) != Some("Wire") {
+            return Err(OcctError::InvalidInput {
+                what: "a profile wire",
+            }
+            .into());
+        }
+        if !matches!(self.shape_type(spine), Some("Wire") | Some("Face")) {
+            return Err(OcctError::InvalidInput {
+                what: "a spine wire or face",
+            }
+            .into());
+        }
+        let spine_occt = downcast(spine)?;
+        let spine_guard = spine_occt.borrow();
+        let spine_inner = spine_guard
+            .as_ref()
+            .ok_or(OcctError::InvalidInput { what: "null spine" })?;
+        let profile_occt = downcast(profile)?;
+        let profile_guard = profile_occt.borrow();
+        let profile_inner = profile_guard
+            .as_ref()
+            .ok_or(OcctError::InvalidInput {
+                what: "null profile",
+            })?;
+        let join = match join {
+            1 => ffi::geom_abs::GeomAbs_JoinType::GeomAbs_Tangent,
+            2 => ffi::geom_abs::GeomAbs_JoinType::GeomAbs_Intersection,
+            _ => ffi::geom_abs::GeomAbs_JoinType::GeomAbs_Arc,
+        };
+        let mut maker = ffi::b_rep_offset_api::BRepOffsetAPI_MakeEvolved_new(
+            spine_inner,
+            profile_inner,
+            join,
+            axe_profile,
+            solid,
+            profile_on_spine,
+            tolerance,
+        );
+        if !maker.IsDone() {
+            return Err(OcctError::NotDone {
+                operation: "make_evolved",
+            }
+            .into());
+        }
+        Ok(erase(maker.pin_mut().Shape()))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[allow(clippy::too_many_arguments)]
+    fn reflect_lines(
+        &self,
+        shape: &Shape,
+        view: Vector3,
+        position: Vector3,
+        up: Vector3,
+        edge_type: &str,
+        visible: bool,
+        on_shape: bool,
+    ) -> Result<Shape, GeomError> {
+        let occt = downcast(shape)?;
+        let guard = occt.borrow();
+        let inner = guard
+            .as_ref()
+            .ok_or(OcctError::InvalidInput { what: "null shape" })?;
+        let mut reflect = ffi::hlr_appli::HLRAppli_ReflectLines_new(inner);
+        reflect.pin_mut().SetAxes(
+            view.x, view.y, view.z, position.x, position.y, position.z, up.x, up.y, up.z,
+        );
+        reflect.pin_mut().Perform();
+        let kind = match edge_type {
+            "IsoLine" => ffi::hlr_appli::HLRBRep_TypeOfResultingEdge::HLRBRep_IsoLine,
+            "Rg1Line" => ffi::hlr_appli::HLRBRep_TypeOfResultingEdge::HLRBRep_Rg1Line,
+            "RgNLine" => ffi::hlr_appli::HLRBRep_TypeOfResultingEdge::HLRBRep_RgNLine,
+            "Sharp" => ffi::hlr_appli::HLRBRep_TypeOfResultingEdge::HLRBRep_Sharp,
+            _ => ffi::hlr_appli::HLRBRep_TypeOfResultingEdge::HLRBRep_OutLine,
+        };
+        let lines = ffi::hlr_appli::GetCompoundOf3dEdges(&reflect, kind, visible, on_shape);
+        let Some(lines) = lines.as_ref() else {
+            return Err(OcctError::NotDone {
+                operation: "reflect_lines",
+            }
+            .into());
+        };
+        Ok(erase(lines))
     }
 
     fn orientation(&self, shape: &Shape) -> Option<&'static str> {

@@ -218,6 +218,99 @@
       "args": [
         {
           "default": null,
+          "kind": "number",
+          "name": "pitch",
+          "required": true,
+          "summary": "the axial rise per turn"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "height",
+          "required": true,
+          "summary": "the axial height"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "radius",
+          "required": true,
+          "summary": "the base radius"
+        },
+        {
+          "default": "-1",
+          "kind": "number",
+          "name": "angle",
+          "required": false,
+          "summary": "the cone half-angle in degrees; negative selects a cylinder"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "pleft",
+          "required": false,
+          "summary": "turn left-handed"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "pvertHeight",
+          "required": false,
+          "summary": "the new-style conical height"
+        }
+      ],
+      "name": "makeHelix",
+      "result": "{shape}",
+      "summary": "Build a circular or conical helix edge and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "number",
+          "name": "pitch",
+          "required": true,
+          "summary": "the axial rise per turn"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "height",
+          "required": true,
+          "summary": "the axial height"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "radius",
+          "required": true,
+          "summary": "the base radius"
+        },
+        {
+          "default": "-1",
+          "kind": "number",
+          "name": "angle",
+          "required": false,
+          "summary": "the cone half-angle in degrees; negative selects a cylinder"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "pleft",
+          "required": false,
+          "summary": "turn left-handed"
+        }
+      ],
+      "name": "makeLongHelix",
+      "result": "{shape}",
+      "summary": "Build a helix wire split at whole turns and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
           "kind": "array",
           "name": "points",
           "required": true,
@@ -533,6 +626,42 @@
       "args": [
         {
           "default": null,
+          "kind": "number",
+          "name": "pitch",
+          "required": true,
+          "summary": "the thread pitch"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "depth",
+          "required": true,
+          "summary": "the thread depth"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "height",
+          "required": true,
+          "summary": "the thread height"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "radius",
+          "required": true,
+          "summary": "the cylinder radius"
+        }
+      ],
+      "name": "makeThread",
+      "result": "{shape}",
+      "summary": "Build a thread solid and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
           "kind": "handle",
           "name": "shape",
           "required": true,
@@ -578,6 +707,121 @@
       "name": "connectEdgesToWires",
       "result": "{shape}",
       "summary": "Connect a shape's edges into wires.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "vector",
+          "name": "vector",
+          "required": true,
+          "summary": "the sweep vector"
+        }
+      ],
+      "name": "extrude",
+      "result": "{shape}",
+      "summary": "Sweep a shape along a vector and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "points",
+          "required": true,
+          "summary": "the mesh points"
+        },
+        {
+          "default": null,
+          "kind": "array",
+          "name": "facets",
+          "required": true,
+          "summary": "the triangles, as index triples"
+        },
+        {
+          "default": "1e-6",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the sewing tolerance"
+        },
+        {
+          "default": "true",
+          "kind": "boolean",
+          "name": "sew",
+          "required": false,
+          "summary": "sew the faces together"
+        }
+      ],
+      "name": "makeShapeFromMesh",
+      "result": "{shape}",
+      "summary": "Build triangular faces from a mesh and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "profile",
+          "required": true,
+          "summary": "the profile wire"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "join",
+          "required": false,
+          "summary": "the join kind (0 arc, 1 tangent, 2 intersection)"
+        },
+        {
+          "default": "true",
+          "kind": "boolean",
+          "name": "axeProf",
+          "required": false,
+          "summary": "keep the profile's own axis"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "solid",
+          "required": false,
+          "summary": "close the ends into a solid"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "profOnSpine",
+          "required": false,
+          "summary": "the profile lies on the spine"
+        },
+        {
+          "default": "1e-7",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the tolerance"
+        }
+      ],
+      "name": "makeEvolved",
+      "result": "{shape}",
+      "summary": "Sweep a profile along a spine and park the result.",
       "writes": false
     },
     {
@@ -1747,6 +1991,307 @@
       "args": [
         {
           "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "subshape",
+          "required": true,
+          "summary": "the sub-shape to remove"
+        }
+      ],
+      "name": "removeShape",
+      "result": "{shape}",
+      "summary": "Remove a sub-shape from a shape and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "old",
+          "required": true,
+          "summary": "the sub-shape to replace"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "newshape",
+          "required": true,
+          "summary": "its replacement"
+        }
+      ],
+      "name": "replaceShape",
+      "result": "{shape}",
+      "summary": "Replace a sub-shape and park the result.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "nullify",
+      "result": "{shape}",
+      "summary": "Replace the handle with a null shape.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": "-1",
+          "kind": "number",
+          "name": "tol",
+          "required": false,
+          "summary": "the coplanarity tolerance"
+        }
+      ],
+      "name": "findPlane",
+      "result": "{plane: {origin, normal}|null}",
+      "summary": "The plane a shape lies in, or null when it is not planar.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "other",
+          "required": true,
+          "summary": "the other shape handle"
+        },
+        {
+          "default": "-1",
+          "kind": "number",
+          "name": "tol",
+          "required": false,
+          "summary": "the linear tolerance"
+        }
+      ],
+      "name": "isCoplanar",
+      "result": "{coplanar: boolean}",
+      "summary": "Whether two shapes lie in one plane.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": "0.01",
+          "kind": "number",
+          "name": "deflection",
+          "required": false,
+          "summary": "the linear deflection"
+        }
+      ],
+      "name": "dumpsStl",
+      "result": "{data: string}",
+      "summary": "Serialise a shape to binary STL as base64 text.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "dumpToString",
+      "result": "{text}",
+      "summary": "The kernel's detailed BRepTools dump of a shape.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "dumpsBinary",
+      "result": "{data}",
+      "summary": "Serialise a shape to binary BREP as base64 text.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "data",
+          "required": true,
+          "summary": "binary BREP, as base64"
+        }
+      ],
+      "name": "loadsBinary",
+      "result": "{shape}",
+      "summary": "Read a shape from binary BREP base64 text and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "dumpsStep",
+      "result": "{data}",
+      "summary": "Serialise a shape to STEP as base64 text.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "data",
+          "required": true,
+          "summary": "STEP text, as base64"
+        }
+      ],
+      "name": "loadsStep",
+      "result": "{shape}",
+      "summary": "Read a shape from STEP base64 text and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "dumpsIges",
+      "result": "{data}",
+      "summary": "Serialise a shape to IGES as base64 text.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "data",
+          "required": true,
+          "summary": "IGES text, as base64"
+        }
+      ],
+      "name": "loadsIges",
+      "result": "{shape}",
+      "summary": "Read a shape from IGES base64 text and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "vector",
+          "name": "viewDir",
+          "required": true,
+          "summary": "the view direction"
+        },
+        {
+          "default": "[0,0,0]",
+          "kind": "vector",
+          "name": "viewPos",
+          "required": false,
+          "summary": "a point on the view plane"
+        },
+        {
+          "default": "[0,1,0]",
+          "kind": "vector",
+          "name": "upDir",
+          "required": false,
+          "summary": "the view's up direction"
+        },
+        {
+          "default": "OutLine",
+          "kind": "string",
+          "name": "edgeType",
+          "required": false,
+          "summary": "IsoLine, Rg1Line, RgNLine, Sharp or OutLine"
+        },
+        {
+          "default": "true",
+          "kind": "boolean",
+          "name": "visible",
+          "required": false,
+          "summary": "visible rather than hidden edges"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "onShape",
+          "required": false,
+          "summary": "return 3D lines on the shape"
+        }
+      ],
+      "name": "reflectLines",
+      "result": "{shape}",
+      "summary": "The outline lines of a shape from a view, as a compound of edges.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
           "kind": "value",
           "name": "surface",
           "required": true,
@@ -2646,6 +3191,92 @@
       "name": "getElementHistory",
       "result": "{history: {tag, original, intermediates}|null}",
       "summary": "Report the mapped-name history behind an element name.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "kind",
+          "required": true,
+          "summary": "Face, Edge, Vertex, Wire, Shell or Solid"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "avoid",
+          "required": false,
+          "summary": "a type not to descend into"
+        }
+      ],
+      "name": "getChildShapes",
+      "result": "{shapes: [handle]}",
+      "summary": "List sub-shapes of a type, minus those inside an avoided type.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "other",
+          "required": true,
+          "summary": "the Face, Edge or Vertex to search for"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "needName",
+          "required": false,
+          "summary": "answer (name, shape) pairs"
+        },
+        {
+          "default": "true",
+          "kind": "boolean",
+          "name": "checkGeometry",
+          "required": false,
+          "summary": "also compare the geometry"
+        },
+        {
+          "default": "1e-7",
+          "kind": "number",
+          "name": "tol",
+          "required": false,
+          "summary": "the vertex tolerance"
+        },
+        {
+          "default": "1e-12",
+          "kind": "number",
+          "name": "atol",
+          "required": false,
+          "summary": "the angular tolerance"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "singleResult",
+          "required": false,
+          "summary": "stop after the first match"
+        }
+      ],
+      "name": "findSubShapesWithSharedVertex",
+      "result": "{names: [string], shapes: [handle]}",
+      "summary": "Find sub-shapes whose vertex set matches a probe.",
       "writes": false
     },
     {

@@ -269,7 +269,7 @@ EOF
 
     echo "round-trip console lines:"
     require_line 'ferrocad harness: save Sample'
-    require_line 'ferrocad harness: reopened -> opened reopened.FCStd (5 object(s))'
+    require_line 'ferrocad harness: reopened -> opened reopened.FCStd (5 objects)'
 
     echo "forbidden console patterns:"
     while IFS= read -r pattern; do

@@ -192,6 +192,15 @@ fn loads(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(shape))
 }
 
+fn dumps_stl(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let deflection = optional_number(request, "deflection", 0.01);
+    let bytes = backend()?
+        .stl_bytes(&shape, deflection)
+        .map_err(|error| format!("dumpsStl failed: {error}"))?;
+    Ok(serde_json::json!({ "data": crate::geometry::base64_encode(&bytes) }))
+}
+
 fn is_equal(request: &Value) -> Result<Value, String> {
     let shape = shape_by_id(handle_id(request, "shape")?)?;
     let other = shape_by_id(handle_id(request, "other")?)?;
@@ -290,6 +299,21 @@ fn section(request: &Value) -> Result<Value, String> {
         .section(&shape, &other)
         .map_err(|error| format!("section failed: {error}"))?;
     Ok(handle_of_shape(result))
+}
+
+fn remove_shape(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let sub = shape_by_id(handle_id(request, "subshape")?)?;
+    Ok(handle_of_shape(crate::geometry::remove_shape(&shape, &sub)?))
+}
+
+fn replace_shape(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let old = shape_by_id(handle_id(request, "old")?)?;
+    let new = shape_by_id(handle_id(request, "newshape")?)?;
+    Ok(handle_of_shape(crate::geometry::replace_shape(
+        &shape, &old, &new,
+    )?))
 }
 
 verb_group! {
@@ -464,4 +488,97 @@ verb_group! {
     args: [ SHAPE, arg("other", Kind::Handle, true, None, "the other shape handle") ],
     result: "{shape}",
     handler: section,
+
+    "removeShape": "Remove a sub-shape from a shape and park the result.", writes: false,
+    args: [ SHAPE, arg("subshape", Kind::Handle, true, None, "the sub-shape to remove") ],
+    result: "{shape}",
+    handler: remove_shape,
+
+    "replaceShape": "Replace a sub-shape and park the result.", writes: false,
+    args: [
+        SHAPE,
+        arg("old", Kind::Handle, true, None, "the sub-shape to replace"),
+        arg("newshape", Kind::Handle, true, None, "its replacement"),
+    ],
+    result: "{shape}",
+    handler: replace_shape,
+
+    "nullify": "Replace the handle with a null shape.", writes: false,
+    args: [ SHAPE ],
+    result: "{shape}",
+    handler: crate::geometry::nullify,
+
+    "findPlane": "The plane a shape lies in, or null when it is not planar.", writes: false,
+    args: [
+        SHAPE,
+        arg("tol", Kind::Number, false, Some("-1"), "the coplanarity tolerance"),
+    ],
+    result: "{plane: {origin, normal}|null}",
+    handler: crate::geometry::find_plane,
+
+    "isCoplanar": "Whether two shapes lie in one plane.", writes: false,
+    args: [
+        SHAPE,
+        arg("other", Kind::Handle, true, None, "the other shape handle"),
+        arg("tol", Kind::Number, false, Some("-1"), "the linear tolerance"),
+    ],
+    result: "{coplanar: boolean}",
+    handler: crate::geometry::is_coplanar,
+
+    "dumpsStl": "Serialise a shape to binary STL as base64 text.", writes: false,
+    args: [
+        SHAPE,
+        arg("deflection", Kind::Number, false, Some("0.01"), "the linear deflection"),
+    ],
+    result: "{data: string}",
+    handler: dumps_stl,
+
+    "dumpToString": "The kernel's detailed BRepTools dump of a shape.", writes: false,
+    args: [ SHAPE ],
+    result: "{text}",
+    handler: crate::geometry::dump_to_string,
+
+    "dumpsBinary": "Serialise a shape to binary BREP as base64 text.", writes: false,
+    args: [ SHAPE ],
+    result: "{data}",
+    handler: crate::geometry::dumps_binary,
+
+    "loadsBinary": "Read a shape from binary BREP base64 text and park it.", writes: false,
+    args: [ arg("data", Kind::String, true, None, "binary BREP, as base64") ],
+    result: "{shape}",
+    handler: crate::geometry::loads_binary,
+
+    "dumpsStep": "Serialise a shape to STEP as base64 text.", writes: false,
+    args: [ SHAPE ],
+    result: "{data}",
+    handler: crate::geometry::dumps_step,
+
+    "loadsStep": "Read a shape from STEP base64 text and park it.", writes: false,
+    args: [ arg("data", Kind::String, true, None, "STEP text, as base64") ],
+    result: "{shape}",
+    handler: crate::geometry::loads_step,
+
+    "dumpsIges": "Serialise a shape to IGES as base64 text.", writes: false,
+    args: [ SHAPE ],
+    result: "{data}",
+    handler: crate::geometry::dumps_iges,
+
+    "loadsIges": "Read a shape from IGES base64 text and park it.", writes: false,
+    args: [ arg("data", Kind::String, true, None, "IGES text, as base64") ],
+    result: "{shape}",
+    handler: crate::geometry::loads_iges,
+
+    "reflectLines": "The outline lines of a shape from a view, as a compound of edges.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("viewDir", Kind::Vector, true, None, "the view direction"),
+        arg("viewPos", Kind::Vector, false, Some("[0,0,0]"), "a point on the view plane"),
+        arg("upDir", Kind::Vector, false, Some("[0,1,0]"), "the view's up direction"),
+        arg("edgeType", Kind::String, false, Some("OutLine"), "IsoLine, Rg1Line, RgNLine, Sharp or OutLine"),
+        arg("visible", Kind::Boolean, false, Some("true"), "visible rather than hidden edges"),
+        arg("onShape", Kind::Boolean, false, Some("false"), "return 3D lines on the shape"),
+    ],
+    result: "{shape}",
+    handler: crate::geometry::reflect_lines,
 }

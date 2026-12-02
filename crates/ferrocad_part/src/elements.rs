@@ -301,6 +301,30 @@ verb_group! {
     ],
     result: "{history: {tag, original, intermediates}|null}",
     handler: get_element_history,
+
+    "getChildShapes": "List sub-shapes of a type, minus those inside an avoided type.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("kind", Kind::String, true, None, "Face, Edge, Vertex, Wire, Shell or Solid"),
+        arg("avoid", Kind::String, false, None, "a type not to descend into"),
+    ],
+    result: "{shapes: [handle]}",
+    handler: crate::geometry::get_child_shapes,
+
+    "findSubShapesWithSharedVertex": "Find sub-shapes whose vertex set matches a probe.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("other", Kind::Handle, true, None, "the Face, Edge or Vertex to search for"),
+        arg("needName", Kind::Boolean, false, Some("false"), "answer (name, shape) pairs"),
+        arg("checkGeometry", Kind::Boolean, false, Some("true"), "also compare the geometry"),
+        arg("tol", Kind::Number, false, Some("1e-7"), "the vertex tolerance"),
+        arg("atol", Kind::Number, false, Some("1e-12"), "the angular tolerance"),
+        arg("singleResult", Kind::Boolean, false, Some("false"), "stop after the first match"),
+    ],
+    result: "{names: [string], shapes: [handle]}",
+    handler: crate::geometry::find_shared_vertex,
 }
 
 #[cfg(test)]

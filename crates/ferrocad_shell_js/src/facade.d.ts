@@ -157,6 +157,16 @@ export interface PartFacade {
    */
   makePolygon(points: unknown[], closed?: boolean): unknown;
   /**
+   * Build a circular or conical helix edge and park it.
+   * @returns {unknown} {shape}
+   */
+  makeHelix(pitch: number, height: number, radius: number, angle?: number, pleft?: boolean, pvertHeight?: boolean): unknown;
+  /**
+   * Build a helix wire split at whole turns and park it.
+   * @returns {unknown} {shape}
+   */
+  makeLongHelix(pitch: number, height: number, radius: number, angle?: number, pleft?: boolean): unknown;
+  /**
    * Interpolate a B-spline edge through points and park it.
    * @returns {unknown} {shape}
    */
@@ -227,6 +237,11 @@ export interface PartFacade {
    */
   makeThickness(shape: ShapeHandle, thickness: number, closingFaces?: unknown[], tolerance?: number): unknown;
   /**
+   * Build a thread solid and park it.
+   * @returns {unknown} {shape}
+   */
+  makeThread(pitch: number, depth: number, height: number, radius: number): unknown;
+  /**
    * Sew a shape's faces together within a tolerance.
    * @returns {unknown} {shape}
    */
@@ -236,6 +251,21 @@ export interface PartFacade {
    * @returns {unknown} {shape}
    */
   connectEdgesToWires(shape: ShapeHandle, shared?: boolean, tolerance?: number): unknown;
+  /**
+   * Sweep a shape along a vector and park the result.
+   * @returns {unknown} {shape}
+   */
+  extrude(shape: ShapeHandle, vector: number[]): unknown;
+  /**
+   * Build triangular faces from a mesh and park the result.
+   * @returns {unknown} {shape}
+   */
+  makeShapeFromMesh(points: unknown[], facets: unknown[], tolerance?: number, sew?: boolean): unknown;
+  /**
+   * Sweep a profile along a spine and park the result.
+   * @returns {unknown} {shape}
+   */
+  makeEvolved(shape: ShapeHandle, profile: ShapeHandle, join?: number, axeProf?: boolean, solid?: boolean, profOnSpine?: boolean, tolerance?: number): unknown;
   /**
    * Remove one shape from another and park the result.
    * @returns {unknown} {shape}
@@ -522,6 +552,76 @@ export interface PartFacade {
    */
   section(shape: ShapeHandle, other: ShapeHandle): unknown;
   /**
+   * Remove a sub-shape from a shape and park the result.
+   * @returns {unknown} {shape}
+   */
+  removeShape(shape: ShapeHandle, subshape: ShapeHandle): unknown;
+  /**
+   * Replace a sub-shape and park the result.
+   * @returns {unknown} {shape}
+   */
+  replaceShape(shape: ShapeHandle, old: ShapeHandle, newshape: ShapeHandle): unknown;
+  /**
+   * Replace the handle with a null shape.
+   * @returns {unknown} {shape}
+   */
+  nullify(shape: ShapeHandle): unknown;
+  /**
+   * The plane a shape lies in, or null when it is not planar.
+   * @returns {unknown} {plane: {origin, normal}|null}
+   */
+  findPlane(shape: ShapeHandle, tol?: number): unknown;
+  /**
+   * Whether two shapes lie in one plane.
+   * @returns {unknown} {coplanar: boolean}
+   */
+  isCoplanar(shape: ShapeHandle, other: ShapeHandle, tol?: number): unknown;
+  /**
+   * Serialise a shape to binary STL as base64 text.
+   * @returns {unknown} {data: string}
+   */
+  dumpsStl(shape: ShapeHandle, deflection?: number): unknown;
+  /**
+   * The kernel's detailed BRepTools dump of a shape.
+   * @returns {unknown} {text}
+   */
+  dumpToString(shape: ShapeHandle): unknown;
+  /**
+   * Serialise a shape to binary BREP as base64 text.
+   * @returns {unknown} {data}
+   */
+  dumpsBinary(shape: ShapeHandle): unknown;
+  /**
+   * Read a shape from binary BREP base64 text and park it.
+   * @returns {unknown} {shape}
+   */
+  loadsBinary(data: string): unknown;
+  /**
+   * Serialise a shape to STEP as base64 text.
+   * @returns {unknown} {data}
+   */
+  dumpsStep(shape: ShapeHandle): unknown;
+  /**
+   * Read a shape from STEP base64 text and park it.
+   * @returns {unknown} {shape}
+   */
+  loadsStep(data: string): unknown;
+  /**
+   * Serialise a shape to IGES as base64 text.
+   * @returns {unknown} {data}
+   */
+  dumpsIges(shape: ShapeHandle): unknown;
+  /**
+   * Read a shape from IGES base64 text and park it.
+   * @returns {unknown} {shape}
+   */
+  loadsIges(data: string): unknown;
+  /**
+   * The outline lines of a shape from a view, as a compound of edges.
+   * @returns {unknown} {shape}
+   */
+  reflectLines(shape: ShapeHandle, viewDir: number[], viewPos?: number[], upDir?: number[], edgeType?: string, visible?: boolean, onShape?: boolean): unknown;
+  /**
    * Build a face on an elementary surface, bounded by wires.
    * @returns {unknown} {shape}
    */
@@ -706,6 +806,16 @@ export interface PartFacade {
    * @returns {unknown} {history: {tag, original, intermediates}|null}
    */
   getElementHistory(shape: ShapeHandle, name: string): unknown;
+  /**
+   * List sub-shapes of a type, minus those inside an avoided type.
+   * @returns {unknown} {shapes: [handle]}
+   */
+  getChildShapes(shape: ShapeHandle, kind: string, avoid?: string): unknown;
+  /**
+   * Find sub-shapes whose vertex set matches a probe.
+   * @returns {unknown} {names: [string], shapes: [handle]}
+   */
+  findSubShapesWithSharedVertex(shape: ShapeHandle, other: ShapeHandle, needName?: boolean, checkGeometry?: boolean, tol?: number, atol?: number, singleResult?: boolean): unknown;
   /**
    * Drop a shape handle from the table.
    * @returns {unknown} {released: boolean}

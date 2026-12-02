@@ -10773,8 +10773,6 @@ fn makeFace(
 // Helices (`Part.makeHelix`, `Part.makeLongHelix`)
 // ---------------------------------------------------------------------------
 
-/// The kernel's confusion tolerance (upstream's `Precision::Confusion`).
-const HELIX_CONFUSION: f64 = 1e-7;
 
 /// `Part.makeHelix(pitch, height, radius, angle=-1.0, pleft=False, pvertHeight=False)`
 /// → a `Part.Edge`.
@@ -10805,46 +10803,11 @@ fn makeHelix(
     pleft: bool,
     pvertHeight: bool,
 ) -> PyResult<Py<PyEdge>> {
-    // Upstream's checks and messages, in its order (`TopoShape::makeHelix`).
-    if !pitch.is_finite() || pitch.abs() < HELIX_CONFUSION {
-        return Err(OCCError::new_err("Pitch of helix too small"));
-    }
-    if !height.is_finite() || height.abs() < HELIX_CONFUSION {
-        return Err(OCCError::new_err("Height of helix too small"));
-    }
-    if (height > 0.0 && pitch < 0.0) || (height < 0.0 && pitch > 0.0) {
-        return Err(OCCError::new_err(
-            "Pitch and height of helix not compatible",
-        ));
-    }
-    let conical = angle >= HELIX_CONFUSION;
-    if !conical {
-        if radius < HELIX_CONFUSION {
-            return Err(OCCError::new_err("Radius of helix too small"));
-        }
-    } else if angle.to_radians() < HELIX_CONFUSION {
-        return Err(OCCError::new_err("Angle of helix too small"));
-    }
-
-    // Upstream's old-style conical segment: `line->Value` ends at `(u, v)` with
-    // `v = height`, while the analytic cone parameterisation the kernel builds
-    // ends at `v = height / cos(angle)`. Scaling the requested `pitch` and
-    // `height` by `cos(angle)` leaves `u` unchanged and puts `v` at `height`.
-    let (pitch_argument, height_argument) = if conical && !pvertHeight {
-        let cosine = angle.to_radians().cos();
-        (pitch * cosine, height * cosine)
-    } else {
-        (pitch, height)
-    };
-
-    let shape = surface_ops::make_helix_edge(
-        pitch_argument,
-        height_argument,
-        radius,
-        if conical { angle } else { 0.0 },
-        pleft,
-    )
-    .map_err(kernel_error)?;
+    // One implementation behind the doorway: the checks, the old/new-style conical
+    // scaling and the kernel call live in `ferrocad_part::geometry`.
+    let shape =
+        ferrocad_part::geometry::helix(pitch, height, radius, angle, pleft, pvertHeight)
+            .map_err(OCCError::new_err)?;
     Py::new(
         py,
         PyEdge::from_entry(EdgeEntry {
@@ -10854,125 +10817,8 @@ fn makeHelix(
     )
 }
 
-/// The axial height one whole turn of the helix rises.
-///
-/// OCCT's cone parameter `v` is the distance along the generator
-/// (`z = v cos(angle)`), and upstream's `makeLongHelix` advances `v` by one
-/// pitch per turn, so a conical turn rises `pitch cos(angle)`.
-fn helix_turn_height(pitch: f64, conical: bool, angle: f64) -> f64 {
-    if conical {
-        pitch * angle.to_radians().cos()
-    } else {
-        pitch
-    }
-}
 
-/// The height (`z`) of the split point at `parameter` on an exact helix edge.
-///
-/// The seam exposes no point evaluation, but `split_edge` returns the pieces and
-/// their shared vertex is the point at the parameter. An exact helix is strictly
-/// monotone in `z`, so the interior vertex is the split point.
-fn helix_split_height(edge: &Shape, parameter: f64, z_end: f64) -> Result<f64, String> {
-    let wire = backend()
-        .split_edge(edge, &[parameter])
-        .map_err(|error| error.to_string())?;
-    let margin = 1e-6 * z_end.abs().max(1.0);
-    let mut heights = Vec::new();
-    for element in backend().elements(&wire, ElementKind::Edge) {
-        for vertex in backend().elements(&element.shape, ElementKind::Vertex) {
-            if let Some(point) = backend().vertex_point(&vertex.shape) {
-                if point.z > margin && point.z < z_end - margin {
-                    heights.push(point.z);
-                }
-            }
-        }
-    }
-    heights.sort_by(|a, b| a.total_cmp(b));
-    heights.dedup_by(|a, b| (*a - *b).abs() <= margin * 0.1);
-    heights
-        .first()
-        .copied()
-        .ok_or_else(|| "the helix turn boundary could not be measured".to_string())
-}
 
-/// The largest parameter `split_edge` accepts on `edge`, i.e. the last parameter
-/// of its 3D representative.
-///
-/// The representative's parameter is **not** the surface `u` (OCCT's
-/// `BRepLib::BuildCurves3d` rebuilds it as a B-spline with its own
-/// parameterisation), so this is found by bracketing rather than assumed.
-fn helix_split_limit(edge: &Shape) -> Result<f64, String> {
-    let mut inside = 0.0;
-    let mut outside = 1.0;
-    while backend().split_edge(edge, &[outside]).is_ok() {
-        inside = outside;
-        outside *= 2.0;
-        if outside > 1.0e30 {
-            return Err("the helix edge has no finite parameter limit".to_string());
-        }
-    }
-    for _ in 0..60 {
-        let middle = 0.5 * (inside + outside);
-        if backend().split_edge(edge, &[middle]).is_ok() {
-            inside = middle;
-        } else {
-            outside = middle;
-        }
-    }
-    Ok(inside)
-}
-
-/// The parameter at which the exact helix edge reaches axial height `target`.
-///
-/// `samples` holds `(parameter, height)` pairs sorted by height and is extended
-/// as the search proceeds, so the next turn starts from a tight bracket. The
-/// search is a safeguarded secant iteration on the monotone height.
-fn helix_parameter_at_height(
-    edge: &Shape,
-    target: f64,
-    z_end: f64,
-    samples: &mut Vec<(f64, f64)>,
-) -> Result<f64, String> {
-    let lower = samples
-        .iter()
-        .rev()
-        .find(|(_, height)| *height <= target)
-        .copied()
-        .ok_or_else(|| "no lower helix sample".to_string())?;
-    let upper = samples
-        .iter()
-        .find(|(_, height)| *height >= target)
-        .copied()
-        .ok_or_else(|| "no upper helix sample".to_string())?;
-    let mut low = lower;
-    let mut high = upper;
-    let tolerance = 1e-9 * z_end.abs().max(1.0);
-    let mut best = low.0;
-    for _ in 0..60 {
-        let span = high.1 - low.1;
-        if span.abs() <= tolerance {
-            break;
-        }
-        let mut parameter = low.0 + (target - low.1) * (high.0 - low.0) / span;
-        if high.0 - low.0 <= 1e-12 {
-            break;
-        }
-        parameter = parameter.clamp(low.0 + 1e-12, high.0 - 1e-12);
-        let height = helix_split_height(edge, parameter, z_end)?;
-        samples.push((parameter, height));
-        samples.sort_by(|a, b| a.1.total_cmp(&b.1));
-        if (height - target).abs() <= tolerance {
-            return Ok(parameter);
-        }
-        if height < target {
-            low = (parameter, height);
-        } else {
-            high = (parameter, height);
-        }
-        best = parameter;
-    }
-    Ok(best)
-}
 
 /// `Part.makeLongHelix(pitch, height, radius, angle=-1.0, pleft=False)` → a
 /// `Part.Wire`.
@@ -10999,100 +10845,13 @@ fn makeLongHelix(
     angle: f64,
     pleft: bool,
 ) -> PyResult<Py<PyWire>> {
-    // Upstream's `makeLongHelix` requires a positive pitch and height.
-    if !pitch.is_finite() || pitch < HELIX_CONFUSION {
-        return Err(OCCError::new_err("Pitch of helix too small"));
-    }
-    if !height.is_finite() || height < HELIX_CONFUSION {
-        return Err(OCCError::new_err("Height of helix too small"));
-    }
-    // Upstream selects with `fabs(angle)`, but a negative angle then asks for a
-    // cone with a negative semi-angle; the Part module has always treated a
-    // non-positive angle as the cylinder (that is `makeHelix`'s and the previous
-    // `makeLongHelix`'s convention, and what callers rely on), so it does here.
-    let conical = angle >= HELIX_CONFUSION;
-    if !conical && radius < HELIX_CONFUSION {
-        return Err(OCCError::new_err("Radius of helix too small"));
-    }
-
-    let shape = surface_ops::make_helix_edge(
-        // Upstream's `makeLongHelix` advances the cone's generator parameter by
-        // one pitch per turn (`v = pitch`), i.e. the old-style segment. The
-        // kernel builds the new-style cone (`v = height / cos(angle)`), so both
-        // arguments are scaled by `cos(angle)` to recover `v = pitch` per turn
-        // and `v = height` at the end.
-        if conical {
-            pitch * angle.to_radians().cos()
-        } else {
-            pitch
-        },
-        if conical {
-            height * angle.to_radians().cos()
-        } else {
-            height
-        },
-        radius,
-        if conical { angle } else { 0.0 },
-        pleft,
-    )
-    .map_err(kernel_error)?;
-
-    let turns = height / pitch;
-    let whole_turns = turns.floor();
-    let part_turn = turns - whole_turns;
-    let z_end = if conical {
-        height * angle.to_radians().cos()
-    } else {
-        height
-    };
-    let turn_height = helix_turn_height(pitch, conical, angle);
-
-    // The interior whole-turn boundaries: turn 1 .. turn `whole_turns`, and the
-    // beginning of the part turn. A boundary at the curve's end is not a split.
-    let mut targets = Vec::new();
-    let mut boundary = 1.0;
-    while boundary < whole_turns - HELIX_CONFUSION {
-        targets.push(boundary * turn_height);
-        boundary += 1.0;
-    }
-    if part_turn > HELIX_CONFUSION && whole_turns >= 1.0 {
-        // The part turn starts where the last whole turn ended.
-        targets.push(whole_turns * turn_height);
-    }
-
-    let wire = if targets.is_empty() || whole_turns > 1.0e4 {
-        // Nothing to split, or more turns than `Part::Helix` allows (the split
-        // search would dominate the construction time): the wire then holds the
-        // single exact edge.
-        backend().make_wire(&[shape]).map_err(kernel_error)?
-    } else {
-        match split_helix_turns(&shape, &targets, z_end) {
-            Ok(parameters) => backend()
-                .split_edge(&shape, &parameters)
-                .map_err(kernel_error)?,
-            Err(_) => backend().make_wire(&[shape]).map_err(kernel_error)?,
-        }
-    };
+    // One implementation behind the doorway: the checks, the conical scaling, the
+    // whole-turn split and the wire live in `ferrocad_part::geometry`.
+    let wire = ferrocad_part::geometry::long_helix(pitch, height, radius, angle, pleft)
+        .map_err(OCCError::new_err)?;
     Py::new(py, PyWire::from_shape(wire))
 }
 
-/// The parameters at which the exact helix edge reaches each `target` height.
-fn split_helix_turns(
-    shape: &Shape,
-    targets: &[f64],
-    z_end: f64,
-) -> Result<Vec<f64>, String> {
-    let limit = helix_split_limit(shape)?;
-    if !(limit > 0.0) {
-        return Err("the helix edge has no split range".to_string());
-    }
-    let mut samples = vec![(0.0, 0.0), (limit, z_end)];
-    let mut parameters = Vec::with_capacity(targets.len());
-    for target in targets {
-        parameters.push(helix_parameter_at_height(shape, *target, z_end, &mut samples)?);
-    }
-    Ok(parameters)
-}
 
 // ---------------------------------------------------------------------------
 // `Part.__sortEdges__` / `Part.sortEdges`

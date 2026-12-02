@@ -74,6 +74,7 @@ __all__ = [
     "makeSolid",
     "makeSweepSurface",
     "show",
+    "read",
     "install",
 ]
 
@@ -134,6 +135,7 @@ def install(module):
         "makeSolid",
         "makeSweepSurface",
         "show",
+        "read",
     ):
         if not hasattr(module, name):
             setattr(module, name, globals()[name])
@@ -209,6 +211,37 @@ def show(shape, name="Shape"):
     obj.Shape = shape
     document.recompute()
     return obj
+
+
+def _read_handle(name):
+    """Read one Part-supported file and return a parked shape handle (`Part.read`).
+
+    The BREP text is read as UTF-8; STEP and IGES travel as base64 through the
+    doorway's byte verbs. A host without a filesystem raises ``OSError``.
+    """
+    import base64
+
+    suffix = str(name).rsplit(".", 1)[-1].lower()
+    if suffix in ("brp", "brep"):
+        with open(name, "rb") as handle:
+            text = handle.read().decode("utf-8")
+        return _call(call="loads", brep=text)["shape"]
+    if suffix in ("stp", "step"):
+        with open(name, "rb") as handle:
+            data = base64.b64encode(handle.read()).decode("ascii")
+        return _call(call="loadsStep", data=data)["shape"]
+    if suffix in ("igs", "iges"):
+        with open(name, "rb") as handle:
+            data = base64.b64encode(handle.read()).decode("ascii")
+        return _call(call="loadsIges", data=data)["shape"]
+    raise ValueError(
+        "Part.read supports .brp/.brep, .stp/.step and .igs/.iges, not %r" % (suffix,)
+    )
+
+
+def read(name):
+    """Read one Part-supported file and return the shape (`Part.read`)."""
+    return _shape_from_handle(_read_handle(name))
 
 
 def _vector(value):
@@ -496,6 +529,55 @@ class Shape:
         return _facade().Vector(*self._mass()["centerOfMass"])
 
     @property
+    def StaticMoments(self):
+        """The first moments of volume (`staticMoments`) as ``(lx, ly, lz)``.
+
+        The kernel's own integral; when it does not report them, the
+        ``CenterOfMass * Volume`` product the desktop class falls back to.
+        """
+        moments = _call(call="staticMoments", shape=self._handle)["staticMoments"]
+        if moments is not None:
+            return tuple(moments)
+        center = self.CenterOfMass
+        volume = self.Volume
+        return (center.x * volume, center.y * volume, center.z * volume)
+
+    @property
+    def MatrixOfInertia(self):
+        """The rotational inertia matrix (`inertiaMatrix`) as ``FreeCAD.Matrix``.
+
+        A null shape, or one the kernel cannot measure, reports the null matrix.
+        """
+        values = _call(call="inertiaMatrix", shape=self._handle)["matrix"]
+        matrix = _facade().Matrix
+        return matrix(*values) if values is not None else matrix()
+
+    @property
+    def PrincipalProperties(self):
+        """The principal moments, axes and gyration radii (`principalProperties`).
+
+        Upstream's dict keys: ``SymmetryAxis``, ``SymmetryPoint``, ``Moments``,
+        ``FirstAxisOfInertia``, ``SecondAxisOfInertia``, ``ThirdAxisOfInertia`` and
+        ``RadiusOfGyration``. A null shape reports ``{}``.
+        """
+        properties = _call(call="principalProperties", shape=self._handle)[
+            "principalProperties"
+        ]
+        if properties is None:
+            return {}
+        facade = _facade()
+        first, second, third = [facade.Vector(*axis) for axis in properties["axes"]]
+        return {
+            "SymmetryAxis": properties["symmetryAxis"],
+            "SymmetryPoint": properties["symmetryPoint"],
+            "Moments": tuple(properties["moments"]),
+            "FirstAxisOfInertia": first,
+            "SecondAxisOfInertia": second,
+            "ThirdAxisOfInertia": third,
+            "RadiusOfGyration": tuple(properties["radiusOfGyration"]),
+        }
+
+    @property
     def Point(self):
         """A vertex's point, as ``FreeCAD.Vector`` (`vertexPoint`).
 
@@ -568,6 +650,54 @@ class Shape:
         """
         del cumOri, cumLoc
         return self._sub_shapes("childShapes")
+
+    def getChildShapes(self, shapetype, avoidtype=""):
+        """Sub-shapes of ``shapetype`` that are not nested inside ``avoidtype``.
+
+        Upstream's ``Shape.getChildShapes(type, avoid)``: every sub-shape of the
+        given kind, minus those with an ancestor of ``avoid``. Both names are
+        upstream's spellings (``"Face"``, ``"Solid"``, …).
+        """
+        request = {
+            "call": "getChildShapes",
+            "shape": self._handle,
+            "kind": str(shapetype),
+        }
+        if avoidtype:
+            request["avoid"] = str(avoidtype)
+        answer = _call(**request)
+        return [_shape_from_handle(handle) for handle in answer["shapes"]]
+
+    def findSubShapesWithSharedVertex(
+        self,
+        shape,
+        needName=False,
+        checkGeometry=True,
+        tol=1e-7,
+        atol=1e-12,
+        singleResult=False,
+    ):
+        """Sub-shapes of ``shape``'s kind whose vertex set matches it.
+
+        Upstream's ``Shape.findSubShapesWithSharedVertex``; ``needName`` answers
+        ``(name, shape)`` pairs. This kernel compares the vertex sets (as the desktop
+        class does), so ``checkGeometry`` and ``atol`` are accepted for signature
+        parity.
+        """
+        answer = _call(
+            call="findSubShapesWithSharedVertex",
+            shape=self._handle,
+            other=_handle_of(shape),
+            needName=bool(needName),
+            checkGeometry=bool(checkGeometry),
+            tol=float(tol),
+            atol=float(atol),
+            singleResult=bool(singleResult),
+        )
+        shapes = [_shape_from_handle(handle) for handle in answer["shapes"]]
+        if needName:
+            return list(zip(answer["names"], shapes))
+        return shapes
 
     def ancestorsOfType(self, shape, shape_type):
         """The ancestors of ``shape`` that are of ``shape_type`` (`ancestorsOfType`).
@@ -698,6 +828,17 @@ class Shape:
             return None
         return (history["tag"], history["original"], list(history["intermediates"]))
 
+    def mapSubElement(self, shape, op=None):
+        """Accept upstream's element-map builder (`mapSubElement`) as a no-op.
+
+        Element names are positional until the topological-naming design lands, so
+        this changes nothing and returns ``self``; the desktop native class is a
+        no-op too. ``mapShapes`` is deliberately absent, since a silent no-op there
+        would hand out wrong names.
+        """
+        del shape, op
+        return self
+
     @property
     def Surface(self):
         """The backing surface (`surface`), wrapped in `Surface`, or ``None``."""
@@ -744,6 +885,25 @@ class Shape:
     def isInfinite(self):
         """Whether the shape's expansion is infinite (`isInfinite`)."""
         return _call(call="isInfinite", shape=self._handle)["infinite"]
+
+    def nullify(self):
+        """Destroy the reference to the shape in place (`nullify`)."""
+        self._handle = _call(call="nullify", shape=self._handle)["shape"]
+        self._mass_cache = None
+
+    def findPlane(self, tol=-1.0):
+        """The plane this shape lies in, or ``None`` (`findPlane`)."""
+        answer = _call(call="findPlane", shape=self._handle, tol=float(tol))
+        plane = answer.get("plane")
+        if not plane:
+            return None
+        return Plane(tuple(plane["origin"]), tuple(plane["normal"]))
+
+    def isCoplanar(self, shape, tol=-1.0):
+        """Whether this shape and ``shape`` lie in one plane (`isCoplanar`)."""
+        return _call(
+            call="isCoplanar", shape=self._handle, other=_handle_of(shape), tol=float(tol)
+        )["coplanar"]
 
     def cut(self, tool):
         """Remove ``tool`` from this shape (`cut`)."""
@@ -800,6 +960,25 @@ class Shape:
             inputs.extend(tools)
         answer = _call(call="generalFuse", shapes=_handles(inputs), tolerance=float(tol))
         return _shape_from_handle(answer["shape"])
+
+    def removeShape(self, subshape):
+        """A copy with ``subshape`` removed (`removeShape`)."""
+        return _shape_from_handle(
+            _call(
+                call="removeShape", shape=self._handle, subshape=_handle_of(subshape)
+            )["shape"]
+        )
+
+    def replaceShape(self, shape1, shape2):
+        """A copy with ``shape1`` replaced by ``shape2`` (`replaceShape`)."""
+        return _shape_from_handle(
+            _call(
+                call="replaceShape",
+                shape=self._handle,
+                old=_handle_of(shape1),
+                newshape=_handle_of(shape2),
+            )["shape"]
+        )
 
     def removeInternalWires(self, minimalArea=0.0):
         """Drop holes smaller than ``minimalArea`` **in place**, answering whether
@@ -1175,6 +1354,209 @@ class Shape:
         del displayProgressBar
         self.loads(brep)
 
+    def exportBrep(self, filename):
+        """Write the shape as BREP text to a path or a stream (`exportBrep`).
+
+        A host without a filesystem raises ``OSError`` and points at
+        ``exportBrepToString``; a stream is written in binary or text.
+        """
+        data = self.dumps().encode("utf-8")
+        stream = getattr(filename, "write", None)
+        if stream is not None:
+            try:
+                stream(data)
+            except TypeError:
+                stream(data.decode("utf-8"))
+            return
+        try:
+            with open(filename, "wb") as handle:
+                handle.write(data)
+        except OSError as error:
+            raise OSError(
+                "Part.Shape.exportBrep needs a filesystem path; this host has none. "
+                "Use exportBrepToString() instead."
+            ) from error
+
+    def importBrep(self, filename):
+        """Read BREP text from a path or a stream into this shape (`importBrep`)."""
+        reader = getattr(filename, "read", None)
+        if reader is not None:
+            data = reader()
+        else:
+            with open(filename, "rb") as handle:
+                data = handle.read()
+        if isinstance(data, (bytes, bytearray)):
+            data = bytes(data).decode("utf-8")
+        self.loads(data)
+
+    def exportStl(self, filename, deflection=0.01):
+        """Write the shape as a binary STL file (`exportStl`).
+
+        The mesh is built by the kernel and encoded by the same helper the desktop's
+        native `exportStl` uses; a host without a filesystem raises ``OSError``.
+        """
+        import base64
+
+        data = base64.b64decode(
+            _call(
+                call="dumpsStl", shape=self._handle, deflection=float(deflection)
+            )["data"]
+        )
+        stream = getattr(filename, "write", None)
+        if stream is not None:
+            stream(data)
+            return
+        try:
+            with open(filename, "wb") as handle:
+                handle.write(data)
+        except OSError as error:
+            raise OSError(
+                "Part.Shape.exportStl needs a filesystem path; this host has none. "
+                "Use dumpsStl / tessellate() instead."
+            ) from error
+
+    def dumpToString(self):
+        """The kernel's detailed `BRepTools` dump of the shape (`dumpToString`)."""
+        return _call(call="dumpToString", shape=self._handle)["text"]
+
+    def exportBinary(self, filename):
+        """Write the shape in the kernel's binary BREP format (`exportBinary`).
+
+        The file is a path or a writable stream; a host without a filesystem raises
+        ``OSError`` and points at the `dumpsBinary` verb.
+        """
+        import base64
+
+        data = base64.b64decode(_call(call="dumpsBinary", shape=self._handle)["data"])
+        stream = getattr(filename, "write", None)
+        if stream is not None:
+            stream(data)
+            return
+        try:
+            with open(filename, "wb") as handle:
+                handle.write(data)
+        except OSError as error:
+            raise OSError(
+                "Part.Shape.exportBinary needs a filesystem path; this host has none. "
+                "Use the `dumpsBinary` verb instead."
+            ) from error
+
+    def importBinary(self, filename):
+        """Read the kernel's binary BREP format into this shape (`importBinary`)."""
+        import base64
+
+        reader = getattr(filename, "read", None)
+        if reader is not None:
+            data = reader()
+        else:
+            with open(filename, "rb") as handle:
+                data = handle.read()
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        self._handle = _call(
+            call="loadsBinary", data=base64.b64encode(bytes(data)).decode("ascii")
+        )["shape"]
+        self._mass_cache = None
+
+    def exportStep(self, filename):
+        """Write the shape as a STEP file (`exportStep`)."""
+        import base64
+
+        data = base64.b64decode(_call(call="dumpsStep", shape=self._handle)["data"])
+        stream = getattr(filename, "write", None)
+        if stream is not None:
+            stream(data)
+            return
+        try:
+            with open(filename, "wb") as handle:
+                handle.write(data)
+        except OSError as error:
+            raise OSError(
+                "Part.Shape.exportStep needs a filesystem path; this host has none. "
+                "Use the `dumpsStep` verb instead."
+            ) from error
+
+    def exportIges(self, filename):
+        """Write the shape as an IGES file (`exportIges`).
+
+        The wasm kernel does not carry `TKDEIGES`, so this raises there rather than
+        producing an empty file.
+        """
+        import base64
+
+        data = base64.b64decode(_call(call="dumpsIges", shape=self._handle)["data"])
+        stream = getattr(filename, "write", None)
+        if stream is not None:
+            stream(data)
+            return
+        try:
+            with open(filename, "wb") as handle:
+                handle.write(data)
+        except OSError as error:
+            raise OSError(
+                "Part.Shape.exportIges needs a filesystem path; this host has none. "
+                "Use the `dumpsIges` verb instead."
+            ) from error
+
+    def makeEvolved(
+        self,
+        Profile,
+        Join=0,
+        AxeProf=True,
+        Solid=False,
+        ProfOnSpine=False,
+        Tolerance=1e-7,
+    ):
+        """Sweep ``Profile`` along this shape (`makeEvolved`).
+
+        `Join` is upstream's `GeomAbs_JoinType` index (0 arc, 1 tangent, 2
+        intersection); `AxeProf`/`Solid`/`ProfOnSpine` keep their upstream meaning.
+        """
+        return _shape_from_handle(
+            _call(
+                call="makeEvolved",
+                shape=self._handle,
+                profile=_handle_of(Profile),
+                join=int(Join),
+                axeProf=bool(AxeProf),
+                solid=bool(Solid),
+                profOnSpine=bool(ProfOnSpine),
+                tolerance=float(Tolerance),
+            )["shape"]
+        )
+
+    def reflectLines(
+        self,
+        ViewDir,
+        ViewPos=None,
+        UpDir=None,
+        EdgeType="OutLine",
+        Visible=True,
+        OnShape=False,
+    ):
+        """The outline lines seen from a view (`reflectLines`).
+
+        Desktop only: the wasm kernel carries no `TKHLR`, so this raises there.
+        """
+        request = {
+            "call": "reflectLines",
+            "shape": self._handle,
+            "viewDir": _vector(ViewDir),
+            "edgeType": str(EdgeType),
+            "visible": bool(Visible),
+            "onShape": bool(OnShape),
+        }
+        if ViewPos is not None:
+            request["viewPos"] = _vector(ViewPos)
+        if UpDir is not None:
+            request["upDir"] = _vector(UpDir)
+        return _shape_from_handle(_call(**request)["shape"])
+
+    def read(self, filename):
+        """Read a BREP/STEP/IGES file into this shape (`Shape.read`)."""
+        self._handle = _read_handle(filename)
+        self._mass_cache = None
+
     def cleaned(self):
         """Unify redundant edges (`clean`)."""
         return _shape_from_handle(_call(call="clean", shape=self._handle)["shape"])
@@ -1481,6 +1863,36 @@ class Shape:
         if axis is not None:
             request["axis"] = _vector(axis)
         return _shape_from_handle(_call(**request)["shape"])
+
+    def extrude(self, vector):
+        """Sweep this shape along `vector` (`extrude`).
+
+        A planar face becomes a solid; a wire becomes a face or shell. The result is a
+        new handle and this shape is left alone, as upstream's binding does.
+        """
+        return _shape_from_handle(
+            _call(call="extrude", shape=self._handle, vector=_vector(vector))["shape"]
+        )
+
+    def makeShapeFromMesh(self, mesh, tolerance=1e-6, sew=True):
+        """Build a shape from a mesh's points and facets (`makeShapeFromMesh`).
+
+        ``mesh`` may be a ``(points, facets)`` pair or an object exposing
+        ``Points``/``Facets``. The result replaces this shape, as upstream mutates in
+        place.
+        """
+        if hasattr(mesh, "Points") and hasattr(mesh, "Facets"):
+            points, facets = mesh.Points, mesh.Facets
+        else:
+            points, facets = mesh
+        self._handle = _call(
+            call="makeShapeFromMesh",
+            points=[_vector(point) for point in points],
+            facets=[list(facet) for facet in facets],
+            tolerance=float(tolerance),
+            sew=bool(sew),
+        )["shape"]
+        self._mass_cache = None
 
     def mirror(self, point, normal):
         """The mirror image across the plane through `point` (`mirror`)."""
@@ -2058,6 +2470,16 @@ class Plane(GeometrySurface):
             },
         )
 
+    @property
+    def Location(self):
+        """The plane's origin as a `FreeCAD.Vector`."""
+        return _facade().Vector(*self._surface["origin"])
+
+    @property
+    def Axis(self):
+        """The plane's normal as a `FreeCAD.Vector`."""
+        return _facade().Vector(*self._surface["normal"])
+
 
 class Cylinder(GeometrySurface):
     """An infinite cylindrical surface (`Part.Cylinder`), not `makeCylinder`."""
@@ -2223,6 +2645,24 @@ class Edge(Shape):
         else:
             raise TypeError("Part.Edge needs an edge shape or a shape handle")
 
+    @property
+    def Degenerated(self):
+        """Whether the 3D curve collapses to a point (`isDegenerate`)."""
+        return _call(call="isDegenerate", shape=self._handle)["degenerate"]
+
+    def getParameterByLength(self, length, tolerance=1e-7):
+        """The curve parameter at arc length ``length`` (`edgeParameterByLength`).
+
+        A negative length counts back from the end, and a length outside the edge
+        raises, as upstream's `Edge.getParameterByLength`.
+        """
+        return _call(
+            call="edgeParameterByLength",
+            shape=self._handle,
+            length=float(length),
+            tolerance=float(tolerance),
+        )["parameter"]
+
 
 class Wire(Shape):
     """A topological wire (`Part.Wire`), built from edges (`makeWire`)."""
@@ -2235,13 +2675,54 @@ class Wire(Shape):
 
 
 class Face(Shape):
-    """A topological face (`Part.Face`), built from boundary wires (`makeFace`)."""
+    """A topological face (`Part.Face`).
 
-    def __init__(self, value):
+    `Face(wires, face_maker=None)` builds from boundary wires (`makeFace`, or
+    `makeFaces` for `Part::FaceMakerUnified`); `Face(surface, wires)` builds on a
+    standalone surface (`makeFaceOnSurface`), as upstream's `Part.Face`.
+    """
+
+    def __init__(self, value, face_maker=None):
         if _is_handle(value):
             Shape.__init__(self, value)
             return
+        if isinstance(value, GeometrySurface):
+            Shape.__init__(
+                self,
+                _call(
+                    call="makeFaceOnSurface",
+                    surface=value._surface,
+                    wires=_handles([] if face_maker is None else face_maker),
+                )["shape"],
+            )
+            return
+        if isinstance(face_maker, str):
+            call = "makeFaces" if face_maker == "Part::FaceMakerUnified" else "makeFace"
+            Shape.__init__(self, _call(call=call, wires=_handles(value))["shape"])
+            return
         Shape.__init__(self, _call(call="makeFace", wires=_handles(value))["shape"])
+
+    def addWire(self, wire):
+        """Attach ``wire`` as another boundary (`addWireToFace`), in place.
+
+        Upstream's `Face.addWire` mutates the face and answers `None`; this swaps the
+        wrapper's handle for the verb's result, which is the same face with the wire.
+        """
+        self._handle = _call(
+            call="addWireToFace", shape=self._handle, wire=_handle_of(wire)
+        )["shape"]
+        self._mass_cache = None
+
+    def valueAt(self, u, v):
+        """The 3D point at surface parameters ``(u, v)`` (`faceValueAt`).
+
+        Overrides the edge form (`Shape.valueAt(parameter)`), as upstream's
+        `Face.valueAt` does with its two-argument signature.
+        """
+        point = _call(
+            call="faceValueAt", shape=self._handle, u=float(u), v=float(v)
+        )["point"]
+        return _facade().Vector(*point)
 
 
 class Shell(Shape):
@@ -2371,6 +2852,52 @@ def makePolygon(points, closed=False):
             call="makePolygon",
             points=[_vector(point) for point in points],
             closed=closed,
+        )["shape"]
+    )
+
+
+def makeHelix(pitch, height, radius, angle=-1.0, pleft=False, pvertHeight=False):
+    """Build a circular or conical helix edge (`makeHelix`).
+
+    `angle` is the cone half-angle in degrees (negative selects a cylinder);
+    `pvertHeight` picks upstream's new-style conical parameterisation.
+    """
+    return _shape_from_handle(
+        _call(
+            call="makeHelix",
+            pitch=float(pitch),
+            height=float(height),
+            radius=float(radius),
+            angle=float(angle),
+            pleft=bool(pleft),
+            pvertHeight=bool(pvertHeight),
+        )["shape"]
+    )
+
+
+def makeLongHelix(pitch, height, radius, angle=-1.0, pleft=False):
+    """Build a helix wire split at whole turns (`makeLongHelix`)."""
+    return _shape_from_handle(
+        _call(
+            call="makeLongHelix",
+            pitch=float(pitch),
+            height=float(height),
+            radius=float(radius),
+            angle=float(angle),
+            pleft=bool(pleft),
+        )["shape"]
+    )
+
+
+def makeThread(pitch, depth, height, radius):
+    """Build a thread solid (`makeThread`)."""
+    return _shape_from_handle(
+        _call(
+            call="makeThread",
+            pitch=float(pitch),
+            depth=float(depth),
+            height=float(height),
+            radius=float(radius),
         )["shape"]
     )
 

@@ -4457,21 +4457,6 @@ fn tube_shape(spine: &Shape, radius: f64, tolerance: f64) -> Result<Shape, Strin
 /// Upstream builds two thread-profile wires on coaxial cylinders of `radius`
 /// and `radius + depth` and lofts them with `BRepOffsetAPI_ThruSections`; this
 /// uses the same construction through [`surface_ops::make_thread`].
-fn thread_shape(pitch: f64, depth: f64, height: f64, radius: f64) -> Result<Shape, String> {
-    if pitch < CONFUSION {
-        return Err("Pitch of thread too small".to_string());
-    }
-    if depth < CONFUSION {
-        return Err("Depth of thread too small".to_string());
-    }
-    if height < CONFUSION {
-        return Err("Height of thread too small".to_string());
-    }
-    if radius < CONFUSION {
-        return Err("Radius of thread too small".to_string());
-    }
-    surface_ops::make_thread(pitch, depth, height, radius).map_err(|error| error.to_string())
-}
 
 /// `Part.makeTorus(radius1, radius2, pnt=None, dir=None, angle1=0, angle2=360, angle=360)`
 /// → a torus solid.
@@ -4762,7 +4747,8 @@ fn makeTube(
 #[pyfunction]
 #[pyo3(signature = (pitch, depth, height, radius))]
 fn makeThread(pitch: f64, depth: f64, height: f64, radius: f64) -> PyResult<PartShape> {
-    let shape = thread_shape(pitch, depth, height, radius).map_err(OCCError::new_err)?;
+    let shape = ferrocad_part::geometry::thread(pitch, depth, height, radius)
+        .map_err(OCCError::new_err)?;
     Ok(PartShape::from_shape(shape))
 }
 

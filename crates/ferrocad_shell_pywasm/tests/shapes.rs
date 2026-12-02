@@ -369,10 +369,10 @@ for face in Part.makeCone(5, 0, 10).Faces:
 }
 
 /// `Shape.Placement`: a value assigned to a shape is applied when the shape is read, so
-/// the geometry a script measures and the geometry the viewport draws agree. The move
-/// stays in the geometry (`translate` keeps returning a moved shape), so the placement a
-/// translated shape reports is identity — the same decomposition upstream reports as "the
-/// location says where it is", not "the location is the history".
+/// the geometry a script measures and the geometry the viewport draws agree. `translate`
+/// and `rotate` accumulate into the placement (`P_new = loc · P_old`), as upstream's
+/// `TopoShape::translate`/`rotate` move the shape's location; the geometry stays baked so
+/// a later query needs no extra transform.
 #[test]
 fn a_placement_on_a_shape_moves_what_the_shape_reports() {
     with_host(|host| {
@@ -388,6 +388,6 @@ moved = b.translate(FreeCAD.Vector(0, 5, 0))
 print(round(moved.BoundBox.YMin), round(moved.Placement.Base.y))
 "#,
         );
-        assert_eq!(text, "0 0\n100 110 100\n6000.0 6\n5 0", "{text}");
+        assert_eq!(text, "0 0\n100 110 100\n6000.0 6\n5 5", "{text}");
     });
 }

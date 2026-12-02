@@ -60,7 +60,14 @@ fn borrow<T>(
 pub fn shape_kind(shape: &Shape) -> Option<&'static str> {
     let occt = downcast(shape).ok()?;
     let guard = occt.borrow();
-    let kind = guard.as_ref()?.ShapeType();
+    let inner = guard.as_ref()?;
+    // A `TopoDS_Shape` can be present yet null (a default-constructed sub-shape
+    // upcast to a shape), and `ShapeType()` answers `TopAbs_SHAPE` for it; treat it
+    // as absent so `isNull` is honest.
+    if inner.IsNull() {
+        return None;
+    }
+    let kind = inner.ShapeType();
     Some(match kind {
         TopAbs_ShapeEnum::TopAbs_COMPOUND => "Compound",
         TopAbs_ShapeEnum::TopAbs_COMPSOLID => "CompSolid",

@@ -4,38 +4,11 @@ use ferrocad_doc_api::schema::{Kind, arg};
 use ferrocad_types::{Matrix4, Vector3};
 use serde_json::Value;
 
-use crate::geometry::{backend, handle_id, handle_of_shape, number, shape_by_id, vector};
+use crate::geometry::{
+    backend, handle_id, handle_of_shape, mirror_matrix, number, scale_matrix, shape_by_id, vector,
+};
 use crate::schema::SHAPE;
 use ferrocad_doc_api::verb_group;
-
-/// The matrix of a uniform scale by `factor` about `center`.
-fn scale_matrix(factor: f64, center: Vector3) -> Matrix4 {
-    let mut scale = Matrix4::identity().m;
-    scale[0] = factor;
-    scale[5] = factor;
-    scale[10] = factor;
-    Matrix4::translation(center.x, center.y, center.z)
-        .mul(&Matrix4::from_values(scale))
-        .mul(&Matrix4::translation(-center.x, -center.y, -center.z))
-}
-
-/// The matrix of a reflection about the plane through `base` with unit normal `normal`.
-fn mirror_matrix(normal: Vector3, base: Vector3) -> Matrix4 {
-    let n = normal.normalize();
-    let mut reflection = Matrix4::identity().m;
-    reflection[0] -= 2.0 * n.x * n.x;
-    reflection[1] -= 2.0 * n.x * n.y;
-    reflection[2] -= 2.0 * n.x * n.z;
-    reflection[4] -= 2.0 * n.y * n.x;
-    reflection[5] -= 2.0 * n.y * n.y;
-    reflection[6] -= 2.0 * n.y * n.z;
-    reflection[8] -= 2.0 * n.z * n.x;
-    reflection[9] -= 2.0 * n.z * n.y;
-    reflection[10] -= 2.0 * n.z * n.z;
-    Matrix4::translation(base.x, base.y, base.z)
-        .mul(&Matrix4::from_values(reflection))
-        .mul(&Matrix4::translation(-base.x, -base.y, -base.z))
-}
 
 /// The shape a matrix produced: its geometry is final, so it starts at the identity
 /// placement (like a boolean's result) rather than inheriting the input's location.
@@ -67,15 +40,14 @@ fn mirror(request: &Value) -> Result<Value, String> {
         .map(vector)
         .transpose()?
         .ok_or_else(|| "request has no `normal`".to_string())?;
-    if normal.is_null() {
-        return Err("mirror needs a non-zero normal".to_string());
-    }
     let base = request
         .get("base")
         .map(vector)
         .transpose()?
         .unwrap_or(Vector3::new(0.0, 0.0, 0.0));
-    transformed(&shape, &mirror_matrix(normal, base), "mirror")
+    let matrix = mirror_matrix(normal, base)
+        .ok_or_else(|| "mirror needs a non-zero normal".to_string())?;
+    transformed(&shape, &matrix, "mirror")
 }
 
 verb_group! {

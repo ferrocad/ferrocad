@@ -905,6 +905,19 @@ mod ferrocad {
             fn is_python_feature(&self) -> bool {
                 true
             }
+
+            /// The shared `Shape`/`Placement` mirror: a proxy assigns *local* geometry,
+            /// so the object keeps its placement and the geometry is baked at it. The
+            /// desktop's `Part::FeaturePython` calls the same function, so the two
+            /// cannot drift.
+            fn on_property_changed(
+                &self,
+                document: &mut ferrocad_core::Document,
+                id: ferrocad_core::ObjectId,
+                name: &str,
+            ) {
+                ferrocad_part::sync_shape_and_placement(document, id, name, true);
+            }
         }
 
         static READY: OnceLock<()> = OnceLock::new();

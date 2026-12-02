@@ -32,6 +32,16 @@ center = box.CenterOfMass
 print(round(box.Volume, 3), round(box.Area, 3))
 print(isinstance(center, FreeCAD.Vector), round(center.x, 3), round(center.y, 3), round(center.z, 3))
 
+# The engineering reads come from the same kernel answers the desktop class uses.
+print([round(value, 1) for value in box.StaticMoments])
+properties = box.PrincipalProperties
+print(
+    isinstance(properties["FirstAxisOfInertia"], FreeCAD.Vector),
+    len(properties["Moments"]),
+    len(properties["RadiusOfGyration"]),
+)
+print(isinstance(box.MatrixOfInertia, FreeCAD.Matrix))
+
 # The bounds are an upstream `BoundBox`, read through its `XMin`/`XMax`... names.
 bounds = box.BoundBox
 print(
@@ -108,6 +118,30 @@ print(
     rounded(edge.valueAt(edge_range[0])),
 )
 
+# The edge/face-specific reads mirror the native classes' names.
+probe_edge = box.Edges[0]
+probe_range = probe_edge.parameterRange
+print(
+    probe_edge.Degenerated,
+    abs(probe_edge.getParameterByLength(0.0) - probe_range[0]) < 1e-6,
+)
+probe_face = box.Faces[0]
+print(isinstance(probe_face.valueAt(0.0, 0.0), FreeCAD.Vector))
+
+# A helix is a producer the doorway serves on both engines: one turn rises one pitch.
+helix = shared.makeHelix(5.0, 20.0, 2.0)
+print(helix.ShapeType, round(helix.BoundBox.ZMax, 1), round(helix.BoundBox.XMax, 1))
+# `makeLongHelix` splits the same helix into one edge per whole turn.
+long_helix = shared.makeLongHelix(5.0, 20.0, 2.0)
+print(
+    long_helix.ShapeType,
+    len(long_helix.Edges),
+    round(long_helix.BoundBox.ZMax, 1),
+)
+# The thread factory sweeps two profile wires into a solid.
+thread = shared.makeThread(1.0, 0.5, 4.0, 2.0)
+print(thread.ShapeType, thread.isValid())
+
 # A sphere's seam edge is a bounded arc, so its curve carries `ParameterRange`, a
 # `Center`, an `Axis` and both endpoints.
 sphere = shared.makeSphere(10.0)
@@ -134,7 +168,43 @@ tool = shared.makeCylinder(5.0, 10.0, base=FreeCAD.Vector(30.0, 20.0, -1.0))
 cut = box.cut(tool)
 print(round(moved.Volume, 1), round(moved.BoundBox.ZMin, 3))
 print(round(rotated.Volume, 1), round(rotated.Volume, 3) == round(box.Volume, 3))
+# The doorway accumulates the placement, as upstream and the desktop class do, so a
+# script that reads `.Placement` after a transform sees the move.
+spun = box.rotate(FreeCAD.Vector(10.0, 0.0, 0.0), FreeCAD.Vector(0.0, 0.0, 1.0), 90.0)
+print(round(moved.Placement.Base.z, 3))
+print(round(spun.Placement.Base.x, 3), round(spun.Placement.Base.y, 3))
 print(round(cut.Volume, 1), round(box.Volume, 1) == 12000.0)
+
+# `extrude` sweeps a shape along a vector; a planar face becomes a solid and the
+# source face is left alone (a new handle, not an in-place edit).
+prism_face = shared.Face([
+    shared.makePolygon(
+        [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0]],
+        closed=True,
+    )
+])
+extruded = prism_face.extrude(FreeCAD.Vector(0.0, 0.0, 5.0))
+print(extruded.ShapeType, round(extruded.Volume, 1), prism_face.ShapeType)
+
+# `getChildShapes` filters by an avoided ancestor; `nullify` empties a handle.
+print(len(box.getChildShapes("Face")), len(box.getChildShapes("Face", "Solid")))
+emptied = box.copy()
+emptied.nullify()
+print(emptied.isNull())
+
+# `findPlane`/`isCoplanar` answer the plane a boundary or face lies in.
+plane = prism_face.findPlane()
+print(plane is not None, round(abs(plane.Axis.z), 3), prism_face.isCoplanar(prism_face))
+
+# `makeShapeFromMesh` builds triangular faces from points and facets.
+from_mesh = shared.makeBox(1.0, 1.0, 1.0)
+from_mesh.makeShapeFromMesh(
+    ([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]], [[0, 1, 2]]), 1e-6, False
+)
+print(from_mesh.ShapeType, len(from_mesh.Faces))
+
+# `findSubShapesWithSharedVertex` finds the faces sharing a probe's vertices.
+print(len(box.findSubShapesWithSharedVertex(box.Faces[0])))
 
 # A dress-up is a shared method: the doorway helper behind it is the one the
 # desktop's native `makeFillet`/`makeChamfer` call, so the class cannot drift.
@@ -177,6 +247,11 @@ print(isinstance(placed.Placement, FreeCAD.Placement), round(placed.Placement.Ba
 print(round(sphere.Volume, 1), round(shared.makeCone(10.0, 0.0, 20.0).Volume, 1))
 pair = shared.makeCompound([box, moved])
 print(round(pair.Volume, 1), isinstance(pair, shared.Compound))
+# Whole-shape edits: remove one compound member, or replace it (`BRepTools_ReShape`).
+mixed = shared.makeCompound([box, sphere])
+removed_member = mixed.removeShape(sphere)
+replaced_member = mixed.replaceShape(sphere, shared.makeCylinder(2.0, 10.0))
+print(len(removed_member.Solids), len(replaced_member.Solids))
 polygon = shared.makePolygon([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]], closed=True)
 profile = shared.Face([polygon])
 print(polygon.ShapeType, profile.ShapeType, profile.isValid())
@@ -189,6 +264,21 @@ print(
     isinstance(built_face, shared.Face),
     round(built_face.Area, 3),
 )
+
+# A face on a standalone surface (`Face(surface, wires)`) and a boundary attached in
+# place (`Face.addWire`), the same two constructors the desktop class has.
+plane = shared.Plane()
+square = shared.makePolygon(
+    [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0]],
+    closed=True,
+)
+surface_face = shared.Face(plane, [square])
+print(surface_face.ShapeType, round(surface_face.Area, 1))
+inner = shared.makePolygon(
+    [[2.0, 2.0, 0.0], [6.0, 2.0, 0.0], [6.0, 6.0, 0.0], [2.0, 6.0, 0.0]],
+    closed=True,
+)
+print(surface_face.addWire(inner) is None, len(surface_face.Wires))
 segment = polygon.Edges[0].Curve
 print(segment.TypeId, hasattr(segment, "StartPoint"), hasattr(segment, "EndPoint"))
 # The `curve` verb reports OCCT's basis curve, so no edge here supplies `start`/`end`,

@@ -99,9 +99,16 @@ class P:
         obj.Shape = Part.makeBox(2, 3, 4)
 doc = FreeCAD.ActiveDocument
 o = doc.addObject('Part::FeaturePython', 'Proxy', P(), None)
+o.Placement = FreeCAD.Placement(FreeCAD.Vector(0, 0, 5), FreeCAD.Rotation())
 doc.recompute()
 fresh = doc.getObject('Proxy')
-print(round(fresh.Shape.Volume, 1), 'Invalid' in fresh.State)
+# The proxy's local shape is baked at the object's placement, as upstream does.
+print(
+    round(fresh.Shape.Volume, 1),
+    'Invalid' in fresh.State,
+    round(fresh.Shape.BoundBox.ZMin, 1),
+    round(fresh.Placement.Base.z, 1),
+)
 "#],
                 )
                 .expect("evaluate runs");
@@ -109,7 +116,7 @@ print(round(fresh.Shape.Volume, 1), 'Invalid' in fresh.State)
             assert_eq!(answer["ok"], true, "{answer}");
             assert_eq!(
                 answer["output"].as_str().unwrap_or_default(),
-                "24.0 False",
+                "24.0 False 5.0 5.0",
                 "{answer}"
             );
         })

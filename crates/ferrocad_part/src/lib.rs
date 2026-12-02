@@ -832,6 +832,141 @@ impl ObjectType for RegularPolygonPrimitive {
     }
 }
 
+/// Move a `Part::Feature`'s stored geometry so `obj.Shape` follows `obj.Placement`.
+///
+/// Upstream `Part::Feature::onChanged`: a placement write moves the body. The geometry
+/// is always stored placed (`shape == placement · base`), so the re-bake is a rigid move
+/// by `placement · stored⁻¹`; the display memo is carried onto the new handle (see
+/// [`ferrocad_geom::TessellationCache::record_rigid`]) instead of being thrown away. The
+/// write goes through [`Document::set_property_derived`], so it lands in the same
+/// transaction as the placement write and an undo restores both halves.
+///
+/// It lives here, not in a Python binding, so every host applies one rule: the CPython
+/// desktop and the RustPython browser both reach it through
+/// [`sync_shape_and_placement`]. Every path that registers a Part feature composes a
+/// backend first, so the move always has a kernel to run it.
+pub fn sync_placement(doc: &mut Document, id: ObjectId) {
+    let Some(Property::Placement(placement)) = doc
+        .object(id)
+        .and_then(|object| object.properties.get("Placement"))
+        .cloned()
+    else {
+        return;
+    };
+    let Some(property) = doc
+        .object(id)
+        .and_then(|object| object.properties.get("Shape"))
+        .and_then(shape_of)
+    else {
+        return;
+    };
+    let Some(shape) = property.shape() else {
+        return;
+    };
+    let stored = property.placement();
+    if stored == placement {
+        return;
+    }
+    let memo = property.tessellation_cache();
+    let delta = placement.compose(&stored.inverse());
+    let Ok(moved) = backend().moved(&shape, &delta) else {
+        return;
+    };
+    memo.record_rigid(&shape, &moved, &delta);
+    let property = ShapeProperty::with_placement_and_memo(moved, placement, memo);
+    doc.set_property_derived(id, "Shape", make_shape_property(property));
+}
+
+/// Keep a Part feature's `Shape` and `Placement` in step (upstream `Feature::onChanged`).
+///
+/// This is the one implementation every host and every Part feature type calls: each
+/// object type's `on_property_changed` passes the name it saw and whether the type is a
+/// Python feature. `Part::Feature` uses `false`; `Part::FeaturePython` and
+/// `Part::Part2DObjectPython` use `true`, because their proxy assigns *local* geometry
+/// during a recompute and the object keeps its placement, baking it into that geometry.
+///
+/// A `Placement` write is the same rigid re-bake for both kinds (see
+/// [`sync_placement`]). A `Shape` write follows upstream's rules:
+///
+/// - a shape that carries its own accumulated placement (an operation result, or a
+///   preplaced `Part.Shape`) hands that placement to the object;
+/// - otherwise a plain feature adopts the shape's (identity) transform, so an object
+///   whose `Placement` was rotated ends up at the identity with world-space geometry,
+///   exactly as upstream does for a script assignment outside a recompute;
+/// - a Python feature keeps its placement and bakes it into the freshly assigned local
+///   geometry, which is what makes a Draft wire's `obj.Shape.Vertexes` come back in
+///   global coordinates.
+///
+/// Every write goes through [`Document::set_property_derived`], so the mirror lands in
+/// the same transaction: undoing a move puts the geometry back, and aborting a failed
+/// operation leaves neither half moved. Re-baking replaces every sub-shape handle, so the
+/// stored lineage is dropped (positional element names still resolve).
+pub fn sync_shape_and_placement(
+    doc: &mut Document,
+    id: ObjectId,
+    name: &str,
+    keep_placement: bool,
+) {
+    match name {
+        "Placement" => sync_placement(doc, id),
+        "Shape" => adopt_assigned_shape(doc, id, keep_placement),
+        _ => {}
+    }
+}
+
+/// The `Shape` half of [`sync_shape_and_placement`].
+fn adopt_assigned_shape(doc: &mut Document, id: ObjectId, keep_placement: bool) {
+    let (shape, stored) = {
+        let Some(property) = doc
+            .object(id)
+            .and_then(|object| object.properties.get("Shape"))
+            .and_then(shape_of)
+        else {
+            return;
+        };
+        let Some(shape) = property.shape() else {
+            return;
+        };
+        (shape, property.placement())
+    };
+    let object_placement = doc
+        .object(id)
+        .and_then(|object| match object.properties.get("Placement") {
+            Some(Property::Placement(placement)) => Some(*placement),
+            _ => None,
+        })
+        .unwrap_or_else(Placement::identity);
+    if stored != Placement::identity() {
+        // The assigned shape carries its own placement: adopt it.
+        if stored != object_placement {
+            doc.set_property_derived(id, "Placement", Property::Placement(stored));
+        }
+        return;
+    }
+    if !keep_placement {
+        // A plain feature: the shape is world-space geometry. Adopt its (identity)
+        // transform, as upstream's non-recomputing rule does.
+        if object_placement != Placement::identity() {
+            doc.set_property_derived(
+                id,
+                "Placement",
+                Property::Placement(Placement::identity()),
+            );
+        }
+        return;
+    }
+    if object_placement == Placement::identity() {
+        return;
+    }
+    // A local shape on a Python feature that already has a placement: bake the placement
+    // into the geometry, keeping the object where it is.
+    let Ok(moved) = backend().transform(&shape, &object_placement.to_matrix()) else {
+        return;
+    };
+    let property = ShapeProperty::with_placement(moved, object_placement);
+    doc.set_property_derived(id, "Shape", make_shape_property(property));
+}
+
 /// `Part::Feature`: a shape plus a placement.
 struct Feature;
 
@@ -853,6 +988,12 @@ impl ObjectType for Feature {
 
     fn property_meta(&self, name: &str) -> Option<(String, String)> {
         Some(("Base".to_string(), format!("Part feature {name}")))
+    }
+
+    /// Keep the body with its placement on every host, not only the one that links the
+    /// CPython wrapper. See [`sync_shape_and_placement`].
+    fn on_property_changed(&self, doc: &mut Document, id: ObjectId, name: &str) {
+        sync_shape_and_placement(doc, id, name, false);
     }
 
     /// A plain Part shape (or a Python-driven one) is a body's **base**: at most
@@ -1336,6 +1477,117 @@ mod tests {
         let stored = doc.object(id).unwrap().properties.get("Shape").unwrap();
         let recovered = shape_of(stored).unwrap().shape().unwrap();
         assert!(backend().resolve(&recovered, "Face1").is_some());
+    }
+
+    #[test]
+    fn writing_a_placement_moves_a_part_features_shape() {
+        setup();
+        let mut doc = Document::new();
+        let id = doc.add_object("box", "Part::Feature");
+        let shape = make_box(10.0, 10.0, 10.0).unwrap();
+        doc.set_property(id, "Shape", make_shape_property(ShapeProperty::new(shape)))
+            .unwrap();
+
+        let before = backend().bounds(&stored_shape(&doc, id)).expect("bounds");
+        let moved = Placement::new(
+            Vector3::new(5.0, 0.0, 0.0),
+            ferrocad_types::Rotation::identity(),
+        );
+        doc.set_property(id, "Placement", Property::Placement(moved))
+            .unwrap();
+        let after = backend().bounds(&stored_shape(&doc, id)).expect("bounds");
+
+        assert!(
+            (after.0.x - before.0.x - 5.0).abs() < 1e-9,
+            "the placement write moved the geometry: {before:?} -> {after:?}"
+        );
+        // The re-bake keeps the datum the placement names, so `Shape.Placement` reports
+        // the write and a later move composes from it rather than from the origin.
+        assert_eq!(stored_property(&doc, id).placement(), moved);
+    }
+
+    fn object_placement(doc: &Document, id: ObjectId) -> Placement {
+        match doc
+            .object(id)
+            .and_then(|object| object.properties.get("Placement"))
+        {
+            Some(Property::Placement(placement)) => *placement,
+            _ => Placement::identity(),
+        }
+    }
+
+    #[test]
+    fn assigning_a_world_shape_resets_a_moved_features_placement() {
+        setup();
+        let mut doc = Document::new();
+        let id = doc.add_object("box", "Part::Feature");
+        let moved = Placement::new(
+            Vector3::new(5.0, 0.0, 0.0),
+            ferrocad_types::Rotation::identity(),
+        );
+        doc.set_property(id, "Placement", Property::Placement(moved))
+            .unwrap();
+
+        // A local (identity-placed) shape is world-space geometry, so the object adopts
+        // its transform and the datum goes back to the origin.
+        doc.set_property(
+            id,
+            "Shape",
+            make_shape_property(ShapeProperty::new(make_box(10.0, 10.0, 10.0).unwrap())),
+        )
+        .unwrap();
+        assert_eq!(object_placement(&doc, id), Placement::identity());
+    }
+
+    #[test]
+    fn assigning_a_placed_shape_adopts_its_placement() {
+        setup();
+        let mut doc = Document::new();
+        let id = doc.add_object("box", "Part::Feature");
+        let placement = Placement::new(
+            Vector3::new(3.0, 0.0, 0.0),
+            ferrocad_types::Rotation::identity(),
+        );
+        let placed = backend()
+            .place(&make_box(10.0, 10.0, 10.0).unwrap(), &placement)
+            .unwrap();
+
+        doc.set_property(
+            id,
+            "Shape",
+            make_shape_property(ShapeProperty::with_placement(placed, placement)),
+        )
+        .unwrap();
+        assert_eq!(object_placement(&doc, id), placement);
+    }
+
+    #[test]
+    fn a_python_feature_bakes_its_placement_into_an_assigned_local_shape() {
+        setup();
+        let mut doc = Document::new();
+        let id = doc.add_object("proxy", "Part::Feature");
+        let placement = Placement::new(
+            Vector3::new(2.0, 0.0, 0.0),
+            ferrocad_types::Rotation::identity(),
+        );
+        doc.set_property(id, "Placement", Property::Placement(placement))
+            .unwrap();
+        // A proxy assigns local geometry during a recompute. Write it raw so the plain
+        // feature rule does not reset the placement first, then run the Python-feature
+        // half the object type calls.
+        doc.set_property_raw(
+            id,
+            "Shape",
+            make_shape_property(ShapeProperty::new(make_box(2.0, 3.0, 4.0).unwrap())),
+        );
+        sync_shape_and_placement(&mut doc, id, "Shape", true);
+
+        assert_eq!(stored_property(&doc, id).placement(), placement);
+        let bounds = backend().bounds(&stored_shape(&doc, id)).expect("bounds");
+        assert!(
+            (bounds.0.x - 2.0).abs() < 1e-9,
+            "the placement is baked into the geometry: {bounds:?}"
+        );
     }
 
     #[test]

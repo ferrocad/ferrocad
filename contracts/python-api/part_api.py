@@ -180,6 +180,36 @@ body.Shape = box
 read_back = body.Shape
 print(type(read_back).__name__, round(read_back.Volume, 3))
 
+# A `Placement` write moves the stored geometry, so `obj.Shape` is world-space on
+# every host — not only the desktop binding that used to own the re-bake. The written
+# placement is also the datum a later move composes from.
+body.Placement = FreeCAD.Placement(FreeCAD.Vector(0.0, 0.0, 7.0), FreeCAD.Rotation())
+print(round(body.Shape.BoundBox.ZMin, 3), round(body.Placement.Base.z, 3))
+
+# A shape that carries its own placement hands it to the object, so the datum is the
+# shape's frame on both engines (not only the desktop, where the mirror used to live).
+placed_shape = call(
+    call="setPlacement",
+    shape=box,
+    placement={
+        "$": "placement",
+        "base": [1.0, 2.0, 3.0],
+        "rotation": [1.0, 0.0, 0.0, 0.0],
+    },
+)["shape"]
+placed_body = shared.addObject("Part::Feature", "PlacedBody")
+placed_body.Shape = placed_shape
+print(
+    [
+        round(v, 1)
+        for v in (
+            placed_body.Placement.Base.x,
+            placed_body.Placement.Base.y,
+            placed_body.Placement.Base.z,
+        )
+    ]
+)
+
 # The doorway is one router: `Part.call` is the `"part"` namespace, and the document
 # entry points reach the same verbs.
 import ferrocad
@@ -330,6 +360,49 @@ revolved = call(
 print(
     call(call="shapeType", shape=revolved)["shapeType"],
     call(call="isValid", shape=revolved)["valid"],
+)
+
+# A planar face swept along a vector is the `extrude` prism (a face becomes a solid).
+prism = call(call="extrude", shape=profile_face, vector=[0.0, 10.0, 0.0])["shape"]
+print(
+    call(call="shapeType", shape=prism)["shapeType"],
+    round(call(call="volume", shape=prism)["volume"], 1),
+)
+
+# `getChildShapes` filters by an avoided ancestor, and `nullify` empties a handle.
+print(
+    len(call(call="getChildShapes", shape=box, kind="Face")["shapes"]),
+    len(call(call="getChildShapes", shape=box, kind="Face", avoid="Solid")["shapes"]),
+)
+emptied = call(call="nullify", shape=box)["shape"]
+print(call(call="isNull", shape=emptied)["null"])
+
+# `findPlane` answers the plane a boundary lies in.
+plane = call(call="findPlane", shape=profile_face)["plane"]
+print(plane is not None, round(abs(plane["normal"][1]), 3))
+
+# `makeShapeFromMesh` builds faces from points and facets.
+mesh_shape = call(
+    call="makeShapeFromMesh",
+    points=[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]],
+    facets=[[0, 1, 2]],
+    sew=False,
+)["shape"]
+print(
+    call(call="shapeType", shape=mesh_shape)["shapeType"],
+    len(call(call="faces", shape=mesh_shape)["shapes"]),
+)
+
+# `dumpToString` is the kernel's BRepTools dump; binary BREP round-trips.
+print(len(call(call="dumpToString", shape=box)["text"]) > 100)
+binary = call(call="dumpsBinary", shape=box)["data"]
+binary_shape = call(call="loadsBinary", data=binary)["shape"]
+print(
+    abs(
+        call(call="volume", shape=binary_shape)["volume"]
+        - call(call="volume", shape=box)["volume"]
+    )
+    < 1e-6
 )
 
 # Faces: the surface `surface` reported rebuilds the face, a band is the rectangle

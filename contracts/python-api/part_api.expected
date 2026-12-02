@@ -25,7 +25,7 @@ plane
 Wire
 Part::GeomLine
 Part::GeomLine
-[0.0, 0.0, 0.0] [1.0, 0.0, 0.0, 0.0]
+[0.0, 0.0, 10.0] [1.0, 0.0, 0.0, 0.0]
 [0.0, 5.0]
 [0.0, 0.0, 2.5]
 [0.0, 0.0, 1.0]
@@ -35,6 +35,8 @@ Part::GeomLine
 [0.0, 0.0, 10.0] [60.0, 40.0, 15.0]
 [5.0, 0.0, 0.0]
 Shape 12000.0
+7.0 7.0
+[1.0, 2.0, 3.0]
 True True
 False
 12000.0
@@ -63,6 +65,13 @@ Edge True
 Edge
 Part::GeomBSplineCurve 2 3
 Solid True
+Solid 1000.0
+6 0
+True
+True 1.0
+Compound 1
+True
+True
 Face 200.0
 Face 50.0
 Compound 6

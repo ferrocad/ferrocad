@@ -1195,6 +1195,28 @@ pub trait GeometryBackend: Send + Sync {
         Vec::new()
     }
 
+    /// The sub-shapes of `kind` (`TopExp::MapShapes` order, de-duplicated), minus
+    /// those that have an ancestor of type `avoid` (`Shape.getChildShapes(type,
+    /// avoid)`).
+    ///
+    /// `kind` and `avoid` are upstream's `TopoShape::shapeType` spellings (`Face`,
+    /// `Solid`, …); a spelling the backend does not know is an error, because
+    /// upstream raises. An empty/absent `avoid` keeps everything.
+    fn child_shapes_of_type(
+        &self,
+        _shape: &Shape,
+        _kind: &str,
+        _avoid: Option<&str>,
+    ) -> Result<Vec<Shape>, GeomError> {
+        Err(unsupported("child_shapes_of_type"))
+    }
+
+    /// A handle whose kernel shape is null (`Shape.nullify`). The default reports
+    /// the operation as unsupported.
+    fn null_shape(&self) -> Option<Shape> {
+        None
+    }
+
     /// The topological kind the kernel reports for `shape` — one of `"Compound"`,
     /// `"CompSolid"`, `"Solid"`, `"Shell"`, `"Face"`, `"Wire"`, `"Edge"`,
     /// `"Vertex"`.
@@ -1612,6 +1634,96 @@ pub trait GeometryBackend: Send + Sync {
     /// The default reports the operation as unsupported.
     fn from_brep_string(&self, _brep: &str) -> Result<Shape, GeomError> {
         Err(unsupported("from_brep_string"))
+    }
+
+    /// Build a compound of triangular faces from `points` and `facets`, optionally
+    /// sewing them (`Shape.makeShapeFromMesh`).
+    ///
+    /// A facet index outside `points` is skipped. The default reports the operation
+    /// as unsupported.
+    fn make_shape_from_mesh(
+        &self,
+        _points: &[Vector3],
+        _facets: &[[usize; 3]],
+        _tolerance: f64,
+        _sew: bool,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("make_shape_from_mesh"))
+    }
+
+    /// The `BRepTools::Dump` text of a shape (`Shape.dumpToString`). The default
+    /// reports the operation as unsupported.
+    fn dump_string(&self, _shape: &Shape) -> Result<String, GeomError> {
+        Err(unsupported("dump_string"))
+    }
+
+    /// Serialise `shape` to the kernel's **binary** BREP format
+    /// (`Shape.exportBinary`). The default reports the operation as unsupported.
+    fn brep_binary(&self, _shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        Err(unsupported("brep_binary"))
+    }
+
+    /// Read a shape from the kernel's binary BREP bytes (`Shape.importBinary`). The
+    /// default reports the operation as unsupported.
+    fn from_brep_binary(&self, _bytes: &[u8]) -> Result<Shape, GeomError> {
+        Err(unsupported("from_brep_binary"))
+    }
+
+    /// Serialise `shape` to STEP bytes (`Shape.exportStep`). The default reports the
+    /// operation as unsupported.
+    fn step_bytes(&self, _shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        Err(unsupported("step_bytes"))
+    }
+
+    /// Read a shape from STEP bytes (`Part.read` / `Shape.importStep`). The default
+    /// reports the operation as unsupported.
+    fn from_step_bytes(&self, _bytes: &[u8]) -> Result<Shape, GeomError> {
+        Err(unsupported("from_step_bytes"))
+    }
+
+    /// Serialise `shape` to IGES bytes (`Shape.exportIges`). The default reports the
+    /// operation as unsupported.
+    fn iges_bytes(&self, _shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        Err(unsupported("iges_bytes"))
+    }
+
+    /// Read a shape from IGES bytes (`Part.read` / `Shape.importIges`). The default
+    /// reports the operation as unsupported.
+    fn from_iges_bytes(&self, _bytes: &[u8]) -> Result<Shape, GeomError> {
+        Err(unsupported("from_iges_bytes"))
+    }
+
+    /// Sweep `profile` along `spine` (`Shape.makeEvolved`). `join` is upstream's
+    /// `GeomAbs_JoinType` index (0 arc, 1 tangent, 2 intersection). The default
+    /// reports the operation as unsupported.
+    #[allow(clippy::too_many_arguments)]
+    fn make_evolved(
+        &self,
+        _spine: &Shape,
+        _profile: &Shape,
+        _join: i32,
+        _axe_profile: bool,
+        _solid: bool,
+        _profile_on_spine: bool,
+        _tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("make_evolved"))
+    }
+
+    /// The reflect (outline) lines of `shape` seen from a view (`Shape.reflectLines`).
+    /// The default reports the operation as unsupported.
+    #[allow(clippy::too_many_arguments)]
+    fn reflect_lines(
+        &self,
+        _shape: &Shape,
+        _view: Vector3,
+        _position: Vector3,
+        _up: Vector3,
+        _edge_type: &str,
+        _visible: bool,
+        _on_shape: bool,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("reflect_lines"))
     }
 
     /// The number of sub-shapes of `kind` (`Shape.countElement`).
@@ -2046,6 +2158,51 @@ pub trait GeometryBackend: Send + Sync {
         _end_radii: &[f64],
     ) -> Result<Shape, GeomError> {
         Err(unsupported("fillet_variable"))
+    }
+
+    /// An exact circular or conical helix edge, as `Part.makeHelix`.
+    ///
+    /// `angle` is the cone's half angle in degrees (zero selects a cylinder) and
+    /// `left` the handedness. The default refuses: a backend that cannot build the
+    /// analytic edge must say so rather than approximate it.
+    fn make_helix(
+        &self,
+        _pitch: f64,
+        _height: f64,
+        _radius: f64,
+        _angle: f64,
+        _left: bool,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("make_helix"))
+    }
+
+    /// A thread solid: two thread-profile wires lofted on coaxial cylinders of
+    /// `radius` and `radius + depth`, as `Part.makeThread`.
+    ///
+    /// The default refuses: a backend that cannot build the loft must say so.
+    fn make_thread(
+        &self,
+        _pitch: f64,
+        _depth: f64,
+        _height: f64,
+        _radius: f64,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("make_thread"))
+    }
+
+    /// `shape` with `sub` removed (upstream `Shape.removeShape`).
+    fn remove_shape(&self, _shape: &Shape, _sub: &Shape) -> Result<Shape, GeomError> {
+        Err(unsupported("remove_shape"))
+    }
+
+    /// `shape` with `from` replaced by `to` (upstream `Shape.replaceShape`).
+    fn replace_shape(
+        &self,
+        _shape: &Shape,
+        _from: &Shape,
+        _to: &Shape,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("replace_shape"))
     }
 
     /// Apply a placement (transform) to `shape`.

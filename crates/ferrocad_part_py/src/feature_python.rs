@@ -92,6 +92,14 @@ impl ObjectType for FeaturePython {
         BodyMembership::Base
     }
 
+    /// Keep `Shape` and `Placement` in step through the shared rule. A proxy assigns
+    /// *local* geometry during a recompute, so the object keeps its placement and the
+    /// geometry is baked at it (upstream's recompute path). The browser registers the
+    /// same type with the same call, so the two cannot drift.
+    fn on_property_changed(&self, doc: &mut Document, id: ObjectId, name: &str) {
+        ferrocad_part::sync_shape_and_placement(doc, id, name, true);
+    }
+
     fn execute(&self, doc: &mut Document, id: ObjectId) {
         // `Part::Part2DObject` carries `Part::AttachExtension` statically upstream.
         // Recording the base extension here gives the object its

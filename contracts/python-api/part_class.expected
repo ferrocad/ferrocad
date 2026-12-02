@@ -1,5 +1,8 @@
 12000.0 5800.0
 True 30.0 20.0 2.5
+[360000.0, 240000.0, 30000.0]
+True 3 3
+True
 True [0.0, 60.0, 0.0, 40.0, 0.0, 5.0]
 True 60.0
 True True [0.0, 0.0, 0.0]
@@ -17,12 +20,25 @@ False False False
 True [0.0, 0.0, 0.0] [0.0, 0.0, 5.0]
 True [0.0, 0.0, 1.0]
 True True [0.0, 0.0, 0.0]
+False True
+True
+Edge 20.0 2.0
+Wire 4 20.0
+Solid True
 Part::GeomArcOfCircle [4.712, 7.854]
 True True True [0.0, 0.0, 0.0]
 [0.0, 0.0, -10.0] [1.0, 0.0, 0.0]
 12000.0 10.0
 12000.0 True
+10.0
+10.0 -10.0
 11607.3 True
+Solid 500.0 Face
+6 0
+True
+True 1.0 True
+Compound 1
+1
 True True
 True True
 56 12 True True True True True
@@ -32,8 +48,11 @@ True True 5.0
 True 5.0
 4188.8 2094.4
 24000.0 True
+1 2
 Wire Face True
 True True True 50.0
+Face 100.0
+True 2
 Part::GeomLine False False
 True [1.0, 2.0, 3.0] [4.0, 5.0, 6.0]
 TypeError

@@ -48,9 +48,8 @@ mod text;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
-use ferrocad_core::object_registry::{self, BodyMembership, ObjectType, PropertyChangeError};
 use ferrocad_core::{
     Document, ExtensionData, ExtensionValue, ObjectId, Placement, Property, Rotation, ScaleType,
     Vector3,
@@ -81,255 +80,6 @@ fn register_kernel() {
     solids::register_objects();
     techdraw::register_objects();
     feature_python::register();
-    // The document-object behavior lives in `ferrocad_part` and the Python-feature
-    // types here; both are kernel-agnostic. Keep their `Shape` in sync with the
-    // object's `Placement` here, where the kernel is linked. Install this after
-    // the types are registered so the wrapper captures (not re-wraps) them.
-    install_feature_placement_sync();
-}
-
-/// The wrapped base behaviour of each Part feature type, captured once so
-/// re-installing the wrapper cannot wrap itself.
-fn part_feature_bases() -> &'static Mutex<HashMap<&'static str, Arc<dyn ObjectType>>> {
-    static BASES: OnceLock<Mutex<HashMap<&'static str, Arc<dyn ObjectType>>>> = OnceLock::new();
-    BASES.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// The object types that own a `Shape`/`Placement` pair.
-///
-/// `Part::Feature` stores the object's own geometry, so a `Shape` assignment is a
-/// script handing over a world-space shape: upstream's `Feature::onChanged`
-/// adopts the shape's own transform as the `Placement`. The Python-feature types
-/// are different: their `Shape` is an *output* their proxy rebuilds during a
-/// recompute, and upstream keeps the object's `Placement` while baking it into the
-/// freshly assigned geometry. The two rules are recorded per type here.
-const PART_FEATURE_TYPES: [(&str, bool); 3] = [
-    ("Part::Feature", false),
-    (feature_python::FEATURE_PYTHON_TYPE, true),
-    (feature_python::PART2D_PYTHON_TYPE, true),
-];
-
-/// Keep a Part feature's `Shape` and `Placement` in step, upstream
-/// `Part::Feature::onChanged`.
-///
-/// `ferrocad_part` owns the object types but is deliberately kernel-agnostic, so
-/// the transform they need lives here, in the composition root that links OCCT.
-/// The wrapper delegates everything else to the registered behaviour.
-///
-/// `Part::FeaturePython` and `Part::Part2DObjectPython` need the same rule as
-/// `Part::Feature`: upstream `Feature::onChanged` bakes the object's `Placement`
-/// into the stored `Shape`, so a Draft wire's `obj.Shape.Vertexes` are in global
-/// coordinates and `obj.Shape.Placement` is `obj.Placement`.
-fn install_feature_placement_sync() {
-    let mut bases = part_feature_bases().lock().unwrap_or_else(|e| e.into_inner());
-    for (type_name, keep_placement) in PART_FEATURE_TYPES {
-        let Some(base) = object_registry::get(type_name) else {
-            continue;
-        };
-        bases.entry(type_name).or_insert_with(|| base.clone());
-        let original = bases
-            .get(type_name)
-            .expect("just inserted")
-            .clone();
-        object_registry::register(
-            type_name,
-            Arc::new(FeatureWithPlacement {
-                base: original,
-                keep_placement,
-            }),
-        );
-    }
-}
-
-struct FeatureWithPlacement {
-    base: Arc<dyn ObjectType>,
-    /// Whether a `Shape` write bakes the object's `Placement` into the new
-    /// geometry (a Python feature rebuilt by its proxy) or adopts the shape's own
-    /// transform (a plain `Part::Feature`).
-    keep_placement: bool,
-}
-
-impl ObjectType for FeatureWithPlacement {
-    fn default_properties(&self) -> Vec<(String, Property, u32)> {
-        self.base.default_properties()
-    }
-
-    fn property_meta(&self, name: &str) -> Option<(String, String)> {
-        self.base.property_meta(name)
-    }
-
-    fn execute(&self, doc: &mut Document, id: ObjectId) {
-        self.base.execute(doc, id);
-    }
-
-    fn on_property_change(
-        &self,
-        doc: &Document,
-        id: ObjectId,
-        name: &str,
-        value: &Property,
-    ) -> Result<(), PropertyChangeError> {
-        self.base.on_property_change(doc, id, name, value)
-    }
-
-    fn on_property_changed(&self, doc: &mut Document, id: ObjectId, name: &str) {
-        self.base.on_property_changed(doc, id, name);
-        sync_shape_and_placement(doc, id, name, self.keep_placement);
-    }
-
-    fn is_python_feature(&self) -> bool {
-        self.base.is_python_feature()
-    }
-
-    /// The wrapper declares no membership of its own: the wrapped behaviour does
-    /// (`Part::Feature` is a body's base, and the Python-driven variants are too,
-    /// since they own a `Shape`). Without this forward the wrapping would reset
-    /// the declaration to the default `Denied`.
-    fn body_membership(&self) -> BodyMembership {
-        self.base.body_membership()
-    }
-}
-
-/// Mirror a Part feature's property write onto its partner.
-///
-/// - `Placement = p` re-bakes the stored geometry by `p · old⁻¹`, so
-///   `obj.Shape` (and every query on it) follows immediately, without a
-///   recompute, exactly as upstream's `Feature::onChanged` transforms the shape.
-/// - `Shape = s` follows upstream's `onChanged(Shape)`. A shape that carries its
-///   own accumulated placement (an operation result, or a preplaced
-///   `Part.Shape`) hands that placement to the object. Otherwise:
-///   - a plain `Part::Feature` adopts the shape's own (identity) transform, so an
-///     object whose `Placement` was rotated ends up reporting an identity
-///     placement and a world-space shape, exactly as upstream does for a script
-///     assignment outside a recompute;
-///   - a Python feature keeps its placement and bakes it into the proxy's freshly
-///     assigned local geometry, which is what upstream's recompute path does and
-///     what makes a Draft wire's `obj.Shape.Vertexes` come back in global
-///     coordinates.
-///
-/// The writes go through [`Document::set_property_derived`], so the mirror lands in
-/// the same transaction as the write that caused it: undoing a `Placement` move puts
-/// the geometry back, and aborting a failed operation leaves neither half moved.
-/// (A raw write here used to make the mirror invisible to undo, so a failed commit
-/// left the body where the transaction had put it.) Undo/redo re-runs this hook from
-/// the restore path, so a reverted `Placement` also moves the shape back. Re-baking
-/// replaces every sub-shape handle, so the stored lineage is dropped (positional
-/// element names still resolve); this is the same contract
-/// `Shape.translate`/`rotate` have.
-fn sync_shape_and_placement(
-    doc: &mut Document,
-    id: ObjectId,
-    name: &str,
-    keep_placement: bool,
-) {
-    match name {
-        "Placement" => {
-            let Some(Property::Placement(placement)) = doc
-                .object(id)
-                .and_then(|object| object.properties.get("Placement"))
-                .cloned()
-            else {
-                return;
-            };
-            let Some((Some(shape), stored_placement, _lineage)) = shape_property_parts(doc, id)
-            else {
-                return;
-            };
-            if stored_placement == placement {
-                return;
-            }
-            // The display memo is keyed on the shape handle and a re-bake replaces it, so
-            // carry the cached tessellation across the rigid move. Without this, every
-            // `Placement` write re-meshed the body on the next display sync (1.4 s for the
-            // large shapes in the 900a document) to produce the mesh it already had.
-            let Some(memo) = doc
-                .object(id)
-                .and_then(|object| object.properties.get("Shape"))
-                .and_then(|property| match property {
-                    Property::Extension(value) => value
-                        .data()
-                        .as_any()
-                        .downcast_ref::<ShapeProperty>()
-                        .map(ShapeProperty::tessellation_cache),
-                    _ => None,
-                })
-            else {
-                return;
-            };
-            let delta = compose_placements(&placement, &stored_placement.inverse());
-            // `moved`, not `transform`: a placement write records where the body is, and
-            // copying its geometry to say so is the whole cost of a move (374 ms on the
-            // 900a assembly). This attaches the placement to the shape instead.
-            let Ok(moved) = ferrocad_part::backend().moved(&shape, &delta) else {
-                return;
-            };
-            memo.record_rigid(&shape, &moved, &delta);
-            let property = ShapeProperty::with_placement_and_memo(moved, placement, memo);
-            doc.set_property_derived(id, "Shape", make_shape_property(property));
-        }
-        "Shape" => {
-            let Some((Some(shape), stored_placement, _lineage)) = shape_property_parts(doc, id)
-            else {
-                return;
-            };
-            let object_placement = doc
-                .object(id)
-                .and_then(|object| match object.properties.get("Placement") {
-                    Some(Property::Placement(placement)) => Some(*placement),
-                    _ => None,
-                })
-                .unwrap_or_else(Placement::identity);
-            if stored_placement != Placement::identity() {
-                // The assigned shape carries its own placement: adopt it.
-                if stored_placement != object_placement {
-                    doc.set_property_derived(id, "Placement", Property::Placement(stored_placement));
-                }
-                return;
-            }
-            if !keep_placement {
-                // A plain feature: the shape is world-space geometry. Adopt its
-                // (identity) transform, as upstream's non-recomputing rule does.
-                if object_placement != Placement::identity() {
-                    doc.set_property_derived(
-                        id,
-                        "Placement",
-                        Property::Placement(Placement::identity()),
-                    );
-                }
-                return;
-            }
-            if object_placement == Placement::identity() {
-                return;
-            }
-            // A local shape on an object that already has a placement: bake that
-            // placement into the geometry, keeping the object where it is.
-            let Ok(moved) =
-                ferrocad_part::backend().transform(&shape, &object_placement.to_matrix())
-            else {
-                return;
-            };
-            let property = ShapeProperty::with_placement(moved, object_placement);
-            doc.set_property_derived(id, "Shape", make_shape_property(property));
-        }
-        _ => {}
-    }
-}
-
-/// The shape, accumulated placement and lineage a Part feature's `Shape` holds.
-fn shape_property_parts(
-    doc: &Document,
-    id: ObjectId,
-) -> Option<(Option<Shape>, Placement, Lineage)> {
-    let object = doc.object(id)?;
-    let Property::Extension(value) = object.properties.get("Shape")? else {
-        return None;
-    };
-    let property = value.data().as_any().downcast_ref::<ShapeProperty>()?;
-    Some((
-        property.shape(),
-        property.placement(),
-        property.lineage().clone(),
-    ))
 }
 
 /// `Part.Shape`: an opaque handle to a kernel shape.
@@ -799,16 +549,9 @@ fn rotation_placement(
     axis: ferrocad_curves::Vector3,
     degrees: f64,
 ) -> PyResult<Placement> {
-    if axis.is_null() {
-        return Err(curves::OCCError::new_err(
-            "a rotation needs a non-zero axis",
-        ));
-    }
-    let rotation = Rotation::from_axis_angle(&axis, degrees.to_radians());
-    Ok(Placement::new(
-        center.sub(&rotation.to_matrix().transform(&center)),
-        rotation,
-    ))
+    ferrocad_part::geometry::rotation_placement(center, axis, degrees).ok_or_else(|| {
+        curves::OCCError::new_err("a rotation needs a non-zero axis")
+    })
 }
 
 /// An angle argument in degrees (`Shape.rotate`'s third parameter).
@@ -1241,7 +984,7 @@ impl PartShape {
             .map(curves::vector)
             .transpose()?
             .unwrap_or_else(ferrocad_curves::Vector3::zero);
-        self.transformed_by(&scale_matrix(factor, center))
+        self.transformed_by(&ferrocad_part::geometry::scale_matrix(factor, center))
     }
 
     /// Mirror this shape across the plane through `point` with `normal`, in place
@@ -1253,7 +996,9 @@ impl PartShape {
     ) -> PyResult<PyObject> {
         let point = curves::vector(point)?;
         let normal = curves::vector(normal)?;
-        let matrix = mirror_matrix(point, normal)?;
+        let matrix = ferrocad_part::geometry::mirror_matrix(normal, point).ok_or_else(|| {
+            curves::OCCError::new_err("a mirror plane needs a non-zero normal")
+        })?;
         let shape = slf.borrow().named_shape()?;
         let moved = ferrocad_part::backend()
             .transform(&shape, &matrix)
@@ -2495,7 +2240,12 @@ impl PartShape {
         tolerance: f64,
         noElementMap: bool,
     ) -> PyResult<PartShape> {
-        self.boolean(other, BooleanOp::Fuse, tolerance, noElementMap)
+        self.boolean(
+            other,
+            ferrocad_part::geometry::Boolean::Fuse,
+            tolerance,
+            noElementMap,
+        )
     }
 
     /// `Shape.cut(other, tolerance=0)` — `self` with `other` removed. `tolerance` as
@@ -2507,7 +2257,12 @@ impl PartShape {
         tolerance: f64,
         noElementMap: bool,
     ) -> PyResult<PartShape> {
-        self.boolean(other, BooleanOp::Cut, tolerance, noElementMap)
+        self.boolean(
+            other,
+            ferrocad_part::geometry::Boolean::Cut,
+            tolerance,
+            noElementMap,
+        )
     }
 
     /// `Shape.common(other, tolerance=0)` — the intersection of the two shapes.
@@ -2519,7 +2274,12 @@ impl PartShape {
         tolerance: f64,
         noElementMap: bool,
     ) -> PyResult<PartShape> {
-        self.boolean(other, BooleanOp::Common, tolerance, noElementMap)
+        self.boolean(
+            other,
+            ferrocad_part::geometry::Boolean::Common,
+            tolerance,
+            noElementMap,
+        )
     }
 
     /// `Shape.multiFuse(shapes, tolerance=0, *, noElementMap=False)` — fuse this shape
@@ -2553,6 +2313,30 @@ impl PartShape {
             return Ok(PartShape::with_parts(Some(shape), None));
         }
         Ok(PartShape::from_shape_with_lineage(shape, lineage))
+    }
+
+    /// `Shape.removeShape(subshape)` — a copy with `subshape` removed.
+    fn removeShape(&self, subshape: &Bound<'_, PyAny>) -> PyResult<PartShape> {
+        let shape = self.named_shape()?;
+        let sub = shape_argument(subshape)?;
+        let result = ferrocad_part::geometry::remove_shape(&shape, &sub)
+            .map_err(OCCError::new_err)?;
+        Ok(PartShape::from_shape(result))
+    }
+
+    /// `Shape.replaceShape(shape1, shape2)` — a copy with `shape1` replaced by
+    /// `shape2`.
+    fn replaceShape(
+        &self,
+        shape1: &Bound<'_, PyAny>,
+        shape2: &Bound<'_, PyAny>,
+    ) -> PyResult<PartShape> {
+        let shape = self.named_shape()?;
+        let from = shape_argument(shape1)?;
+        let to = shape_argument(shape2)?;
+        let result = ferrocad_part::geometry::replace_shape(&shape, &from, &to)
+            .map_err(OCCError::new_err)?;
+        Ok(PartShape::from_shape(result))
     }
 
     /// `Shape.extrude(vector)` — sweep the shape along `vector`.
@@ -3468,7 +3252,7 @@ impl PartShape {
             .map(curves::vector)
             .transpose()?
             .unwrap_or_else(ferrocad_curves::Vector3::zero);
-        let matrix = scale_matrix(factor, center);
+        let matrix = ferrocad_part::geometry::scale_matrix(factor, center);
         let shape = slf.borrow().named_shape()?;
         let moved = ferrocad_part::backend()
             .transform(&shape, &matrix)
@@ -3719,43 +3503,6 @@ fn translation_matrix(offset: ferrocad_curves::Vector3) -> ferrocad_types::Matri
     ferrocad_types::Matrix4::from_values(values)
 }
 
-fn scale_matrix(factor: f64, center: ferrocad_curves::Vector3) -> ferrocad_types::Matrix4 {
-    let mut values = ferrocad_types::Matrix4::identity().m;
-    values[0] = factor;
-    values[5] = factor;
-    values[10] = factor;
-    values[3] = center.x * (1.0 - factor);
-    values[7] = center.y * (1.0 - factor);
-    values[11] = center.z * (1.0 - factor);
-    ferrocad_types::Matrix4::from_values(values)
-}
-
-fn mirror_matrix(
-    point: ferrocad_curves::Vector3,
-    normal: ferrocad_curves::Vector3,
-) -> PyResult<ferrocad_types::Matrix4> {
-    if normal.length() == 0.0 {
-        return Err(curves::OCCError::new_err(
-            "a mirror plane needs a non-zero normal",
-        ));
-    }
-    let n = normal.normalize();
-    let d = n.x * point.x + n.y * point.y + n.z * point.z;
-    let mut values = ferrocad_types::Matrix4::identity().m;
-    values[0] = 1.0 - 2.0 * n.x * n.x;
-    values[1] = -2.0 * n.x * n.y;
-    values[2] = -2.0 * n.x * n.z;
-    values[3] = 2.0 * d * n.x;
-    values[4] = values[1];
-    values[5] = 1.0 - 2.0 * n.y * n.y;
-    values[6] = -2.0 * n.y * n.z;
-    values[7] = 2.0 * d * n.y;
-    values[8] = values[2];
-    values[9] = values[6];
-    values[10] = 1.0 - 2.0 * n.z * n.z;
-    values[11] = 2.0 * d * n.z;
-    Ok(ferrocad_types::Matrix4::from_values(values))
-}
 
 /// Whether upstream's `_makeTransform` routes `matrix` through
 /// `BRepBuilderAPI_GTransform` rather than the `gp_Trsf` path.
@@ -3942,11 +3689,6 @@ fn same_vertex_set(
     unmatched.is_empty()
 }
 
-enum BooleanOp {
-    Fuse,
-    Cut,
-    Common,
-}
 
 impl PartShape {
     /// Apply `matrix` to a copy. The lineage is dropped for the same reason as
@@ -3972,7 +3714,7 @@ impl PartShape {
     fn boolean(
         &self,
         other: &Bound<'_, PyAny>,
-        operation: BooleanOp,
+        operation: ferrocad_part::geometry::Boolean,
         tolerance: f64,
         no_element_map: bool,
     ) -> PyResult<PartShape> {
@@ -3990,12 +3732,9 @@ impl PartShape {
         let mut lineage = Lineage::default();
         let mut single_history = None;
         for target in &targets {
-            let result = match operation {
-                BooleanOp::Fuse => backend.fuse(&shape, target, tolerance),
-                BooleanOp::Cut => backend.cut(&shape, target, tolerance),
-                BooleanOp::Common => backend.common(&shape, target, tolerance),
-            }
-            .map_err(boolean_error)?;
+            let result = operation
+                .apply(backend.as_ref(), &shape, target, tolerance)
+                .map_err(boolean_error)?;
             if targets.len() == 1 {
                 single_history = Some(result.history.clone());
             } else {
@@ -4035,9 +3774,8 @@ fn makeCylinder(
     // A partial revolution needs the angular sweep; the full one goes through the
     // plain primitive.
     let shape = if (angle - 360.0).abs() <= 1e-9 {
-        ferrocad_part::backend()
-            .make_cylinder(radius, height, base, direction)
-            .map_err(kernel_error)?
+        ferrocad_part::geometry::cylinder_shape(radius, height, base, direction)
+            .map_err(PyRuntimeError::new_err)?
     } else {
         surface_ops::make_cylinder_slice(radius, height, base, direction, angle.to_radians())
             .map_err(kernel_error)?
@@ -4229,26 +3967,16 @@ fn makeBox(
     pnt: Option<&Bound<'_, PyAny>>,
     dir: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PartShape> {
-    let mut shape = ferrocad_part::make_box(length, width, height)
-        .ok_or_else(|| PyRuntimeError::new_err("Part.makeBox did not produce a shape"))?;
-    if pnt.is_some() || dir.is_some() {
-        let base = pnt
-            .map(curves::vector)
-            .transpose()?
-            .unwrap_or_else(ferrocad_curves::Vector3::zero);
-        let rotation = match dir.map(curves::vector).transpose()? {
-            Some(direction) if direction.length() > 0.0 => {
-                ferrocad_types::Rotation::from_vectors(
-                    ferrocad_curves::Vector3::new(0.0, 0.0, 1.0),
-                    direction,
-                )
-            }
-            _ => ferrocad_types::Rotation::identity(),
-        };
-        shape = ferrocad_part::backend()
-            .place(&shape, &ferrocad_types::Placement { base, rotation })
-            .map_err(kernel_error)?;
-    }
+    let base = pnt
+        .map(curves::vector)
+        .transpose()?
+        .unwrap_or_else(ferrocad_curves::Vector3::zero);
+    let direction = dir
+        .map(curves::vector)
+        .transpose()?
+        .unwrap_or_else(|| ferrocad_curves::Vector3::new(0.0, 0.0, 1.0));
+    let shape = ferrocad_part::geometry::box_shape(length, width, height, base, direction)
+        .map_err(PyRuntimeError::new_err)?;
     Ok(PartShape::from_shape(shape))
 }
 

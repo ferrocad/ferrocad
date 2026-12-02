@@ -101,6 +101,19 @@ fn make_revolution(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(revolved))
 }
 
+fn extrude(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    let sweep = request
+        .get("vector")
+        .map(vector)
+        .transpose()?
+        .ok_or_else(|| "request has no `vector`".to_string())?;
+    let extruded = backend()?
+        .extrude(&shape, sweep)
+        .map_err(|error| format!("extrude failed: {error}"))?;
+    Ok(handle_of_shape(extruded))
+}
+
 fn make_filled_face(request: &Value) -> Result<Value, String> {
     let edges = shape_list(request, "edges")?;
     let shape = backend()?
@@ -248,6 +261,16 @@ verb_group! {
     result: "{shape}",
     handler: make_thickness,
 
+    "makeThread": "Build a thread solid and park it.", writes: false,
+    args: [
+        arg("pitch", Kind::Number, true, None, "the thread pitch"),
+        arg("depth", Kind::Number, true, None, "the thread depth"),
+        arg("height", Kind::Number, true, None, "the thread height"),
+        arg("radius", Kind::Number, true, None, "the cylinder radius"),
+    ],
+    result: "{shape}",
+    handler: crate::geometry::make_thread,
+
     "sew": "Sew a shape's faces together within a tolerance.", writes: false,
     args: [
         SHAPE,
@@ -264,4 +287,35 @@ verb_group! {
     ],
     result: "{shape}",
     handler: connect_edges_to_wires,
+
+    "extrude": "Sweep a shape along a vector and park the result.", writes: false,
+    args: [
+        SHAPE,
+        arg("vector", Kind::Vector, true, None, "the sweep vector"),
+    ],
+    result: "{shape}",
+    handler: extrude,
+
+    "makeShapeFromMesh": "Build triangular faces from a mesh and park the result.", writes: false,
+    args: [
+        arg("points", Kind::Array, true, None, "the mesh points"),
+        arg("facets", Kind::Array, true, None, "the triangles, as index triples"),
+        arg("tolerance", Kind::Number, false, Some("1e-6"), "the sewing tolerance"),
+        arg("sew", Kind::Boolean, false, Some("true"), "sew the faces together"),
+    ],
+    result: "{shape}",
+    handler: crate::geometry::make_shape_from_mesh,
+
+    "makeEvolved": "Sweep a profile along a spine and park the result.", writes: false,
+    args: [
+        SHAPE,
+        arg("profile", Kind::Handle, true, None, "the profile wire"),
+        arg("join", Kind::Number, false, Some("0"), "the join kind (0 arc, 1 tangent, 2 intersection)"),
+        arg("axeProf", Kind::Boolean, false, Some("true"), "keep the profile's own axis"),
+        arg("solid", Kind::Boolean, false, Some("false"), "close the ends into a solid"),
+        arg("profOnSpine", Kind::Boolean, false, Some("false"), "the profile lies on the spine"),
+        arg("tolerance", Kind::Number, false, Some("1e-7"), "the tolerance"),
+    ],
+    result: "{shape}",
+    handler: crate::geometry::make_evolved,
 }

@@ -363,6 +363,65 @@
         {
           "default": null,
           "kind": "any",
+          "name": "state",
+          "required": false,
+          "summary": "degree, poles, weights, knots, mults and periodic"
+        },
+        {
+          "default": null,
+          "kind": "any",
+          "name": "shape",
+          "required": false,
+          "summary": "a B-spline edge to read the state from"
+        }
+      ],
+      "name": "bsplineCurveState",
+      "result": "{state}",
+      "summary": "Normalise a B-spline description, or read one off an edge, into the shared state value.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "any",
+          "name": "state",
+          "required": true,
+          "summary": "the B-spline state to edit"
+        },
+        {
+          "default": null,
+          "kind": "any",
+          "name": "edit",
+          "required": true,
+          "summary": "`kind` plus that mutator's parameters"
+        }
+      ],
+      "name": "bsplineCurveEdit",
+      "result": "{state}",
+      "summary": "Apply one Geom_BSplineCurve mutator to a B-spline state and answer the new state.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "any",
+          "name": "state",
+          "required": true,
+          "summary": "the B-spline state to build"
+        }
+      ],
+      "name": "bsplineCurveToShape",
+      "result": "{shape}",
+      "summary": "Build the edge a B-spline state describes and park it.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "any",
           "name": "curve",
           "required": true,
           "summary": "a curve object as `curve` reports it: `type` plus that kind's frame"

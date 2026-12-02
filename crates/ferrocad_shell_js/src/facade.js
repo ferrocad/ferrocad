@@ -335,6 +335,32 @@
       return send("part", "makeBSplinePoles", { poles: poles, degree: degree, periodic: periodic });
     },
     /**
+     * Normalise a B-spline description, or read one off an edge, into the shared state value.
+     * @param {unknown} state degree, poles, weights, knots, mults and periodic
+     * @param {unknown} shape a B-spline edge to read the state from
+     * @returns {unknown} {state}
+     */
+    bsplineCurveState: function (state, shape) {
+      return send("part", "bsplineCurveState", { state: state, shape: shape });
+    },
+    /**
+     * Apply one Geom_BSplineCurve mutator to a B-spline state and answer the new state.
+     * @param {unknown} state the B-spline state to edit
+     * @param {unknown} edit `kind` plus that mutator's parameters
+     * @returns {unknown} {state}
+     */
+    bsplineCurveEdit: function (state, edit) {
+      return send("part", "bsplineCurveEdit", { state: state, edit: edit });
+    },
+    /**
+     * Build the edge a B-spline state describes and park it.
+     * @param {unknown} state the B-spline state to build
+     * @returns {unknown} {shape}
+     */
+    bsplineCurveToShape: function (state) {
+      return send("part", "bsplineCurveToShape", { state: state });
+    },
+    /**
      * Build an edge from an analytic curve description and park it.
      * @param {unknown} curve a curve object as `curve` reports it: `type` plus that kind's frame
      * @returns {unknown} {shape}

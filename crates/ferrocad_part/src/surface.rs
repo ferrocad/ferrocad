@@ -10,8 +10,8 @@
 //! answered back into the constructor-side [`SurfaceSpec`], so a script can describe a
 //! face's surface and then build a new face on it.
 
-use ferrocad_curves::EdgeCurve;
-use ferrocad_geom::{SurfaceData, SurfaceSpec};
+use ferrocad_curves::{EdgeCurve, NurbsCurve};
+use ferrocad_geom::{BsplineEdit, SurfaceData, SurfaceSpec};
 use ferrocad_types::Vector3;
 use serde_json::{Value, json};
 
@@ -152,6 +152,262 @@ fn curve_to_json(curve: &EdgeCurve) -> Value {
 /// A `Vector3` as the `[x, y, z]` a script reads.
 fn point(v: &Vector3) -> Value {
     json!([v.x, v.y, v.z])
+}
+
+/// A `poles` array of a B-spline state.
+fn spline_points(state: &Value) -> Result<Vec<Vector3>, String> {
+    state
+        .get("poles")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "the B-spline state has no `poles` array".to_string())?
+        .iter()
+        .map(crate::geometry::vector)
+        .collect()
+}
+
+/// An optional state field, treating JSON `null` like an absent field.
+fn spline_field<'a>(state: &'a Value, key: &str) -> Option<&'a Value> {
+    match state.get(key) {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value),
+    }
+}
+
+/// An optional `key` array of numbers.
+fn spline_floats(state: &Value, key: &str) -> Result<Option<Vec<f64>>, String> {
+    match spline_field(state, key) {
+        None => Ok(None),
+        Some(value) => value
+            .as_array()
+            .ok_or_else(|| format!("the B-spline `{key}` is not an array"))?
+            .iter()
+            .map(|item| {
+                item.as_f64()
+                    .ok_or_else(|| format!("the B-spline `{key}` must hold numbers"))
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some),
+    }
+}
+
+/// An optional `key` array of integers.
+fn spline_integers(state: &Value, key: &str) -> Result<Option<Vec<i32>>, String> {
+    match spline_field(state, key) {
+        None => Ok(None),
+        Some(value) => value
+            .as_array()
+            .ok_or_else(|| format!("the B-spline `{key}` is not an array"))?
+            .iter()
+            .map(|item| {
+                item.as_i64()
+                    .map(|number| number as i32)
+                    .ok_or_else(|| format!("the B-spline `{key}` must hold integers"))
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some),
+    }
+}
+
+/// The normalised B-spline a state object describes.
+///
+/// The fields are the whole control-point description plus the derived range:
+/// `degree`, `poles`, `weights`, the distinct `knots`, their `mults` and the
+/// `periodic` flag (`first`/`last`/`rational` are outputs the encoder adds). The
+/// guesses for an omitted knot vector and multiplicity list are the desktop
+/// constructor's (`Part.BSplineCurve(poles)`): a uniform vector on `[0, 1]`, simple
+/// inner knots and `degree + 1` end multiplicities (a periodic curve keeps every
+/// multiplicity at one).
+pub(crate) fn bspline_state(state: &Value) -> Result<NurbsCurve, String> {
+    let poles = spline_points(state)?;
+    if poles.len() < 2 {
+        return Err("a B-spline needs at least two poles".to_string());
+    }
+    let periodic = state
+        .get("periodic")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let given_knots = spline_floats(state, "knots")?;
+    let given_mults = spline_integers(state, "mults")?;
+    let given_weights = spline_floats(state, "weights")?;
+
+    let count = poles.len() as i32;
+    let mut degree = state
+        .get("degree")
+        .and_then(Value::as_i64)
+        .map(|degree| degree as i32)
+        .unwrap_or(3);
+
+    // The degree is capped only when the caller supplied neither knots nor
+    // multiplicities, exactly as the desktop constructor does: an explicit knot
+    // vector is taken as authoritative (and the sum check below validates it).
+    let knot_count = match (&given_mults, &given_knots) {
+        (Some(mults), Some(knots)) => {
+            if mults.len() != knots.len() {
+                return Err("number of knots and mults mismatch".to_string());
+            }
+            mults.len()
+        }
+        (Some(mults), None) => mults.len(),
+        (None, Some(knots)) => knots.len(),
+        (None, None) => {
+            if periodic {
+                if count < degree {
+                    degree = count;
+                }
+                (count + 1) as usize
+            } else {
+                if count <= degree {
+                    degree = count - 1;
+                }
+                (count - degree + 1) as usize
+            }
+        }
+    };
+    if degree < 1 {
+        return Err("the B-spline degree must be at least one".to_string());
+    }
+    if knot_count == 0 {
+        return Err("the B-spline has no knots".to_string());
+    }
+
+    let mults = match given_mults {
+        Some(mults) => mults,
+        None => {
+            let mut guessed = vec![1; knot_count];
+            if !periodic {
+                guessed[0] = degree + 1;
+                guessed[knot_count - 1] = degree + 1;
+            }
+            guessed
+        }
+    };
+    if mults.len() >= 3 {
+        for multiplicity in &mults[1..mults.len() - 1] {
+            if *multiplicity > degree {
+                return Err("multiplicity of inner knot higher than degree".to_string());
+            }
+        }
+    }
+
+    let knots = match given_knots {
+        Some(knots) => knots,
+        None if knot_count == 1 => vec![0.0],
+        None => (0..knot_count)
+            .map(|index| index as f64 / (knot_count - 1) as f64)
+            .collect(),
+    };
+
+    let weights = match given_weights {
+        Some(weights) => {
+            if weights.len() != poles.len() {
+                return Err("number of poles and weights mismatch".to_string());
+            }
+            weights
+        }
+        None => vec![1.0; poles.len()],
+    };
+
+    let sum: i32 = if periodic {
+        mults[..mults.len().saturating_sub(1)].iter().sum()
+    } else {
+        mults.iter().sum()
+    };
+    let consistent = if periodic {
+        sum == count
+    } else {
+        sum - degree - 1 == count
+    };
+    if !consistent {
+        return Err("number of poles and sum of mults mismatch".to_string());
+    }
+
+    let built = if periodic {
+        NurbsCurve::new_periodic(degree, knots, mults, poles, weights)
+    } else {
+        NurbsCurve::new(degree, knots, mults, poles, weights)
+    };
+    built.map_err(|error| format!("the B-spline state is invalid: {error}"))
+}
+
+/// A normalised B-spline as the state object the shared class holds.
+pub(crate) fn bspline_state_json(curve: &NurbsCurve) -> Value {
+    json!({
+        "degree": curve.degree(),
+        "poles": curve.poles().iter().map(point).collect::<Vec<_>>(),
+        "weights": curve.weights(),
+        "knots": curve.knots(),
+        "mults": curve.mults(),
+        "periodic": curve.is_periodic(),
+        "rational": curve.is_rational(),
+        "first": curve.first(),
+        "last": curve.last(),
+    })
+}
+
+/// An integer member of an edit object.
+fn edit_integer(edit: &Value, key: &str) -> Result<i32, String> {
+    edit.get(key)
+        .and_then(Value::as_i64)
+        .map(|number| number as i32)
+        .ok_or_else(|| format!("the B-spline edit has no `{key}` integer"))
+}
+
+/// A number member of an edit object.
+fn edit_number(edit: &Value, key: &str) -> Result<f64, String> {
+    edit.get(key)
+        .and_then(Value::as_f64)
+        .ok_or_else(|| format!("the B-spline edit has no `{key}` number"))
+}
+
+/// One [`BsplineEdit`] from the edit object the shared class sends.
+///
+/// `kind` names the OCCT mutator and every other member is that mutator's
+/// parameter, so the doorway carries the six seam edits without a second
+/// editing vocabulary.
+pub(crate) fn bspline_edit(edit: &Value) -> Result<BsplineEdit, String> {
+    let kind = edit
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "the B-spline edit has no `kind`".to_string())?;
+    Ok(match kind {
+        "increaseDegree" => BsplineEdit::IncreaseDegree {
+            degree: edit_integer(edit, "degree")?,
+        },
+        "increaseMultiplicity" => BsplineEdit::IncreaseMultiplicity {
+            index: edit_integer(edit, "index")?,
+            multiplicity: edit_integer(edit, "multiplicity")?,
+        },
+        "increaseMultiplicityRange" => BsplineEdit::IncreaseMultiplicityRange {
+            from_index: edit_integer(edit, "fromIndex")?,
+            to_index: edit_integer(edit, "toIndex")?,
+            multiplicity: edit_integer(edit, "multiplicity")?,
+        },
+        "incrementMultiplicity" => BsplineEdit::IncrementMultiplicity {
+            from_index: edit_integer(edit, "fromIndex")?,
+            to_index: edit_integer(edit, "toIndex")?,
+            increment: edit_integer(edit, "increment")?,
+        },
+        "insertKnots" => BsplineEdit::InsertKnots {
+            knots: spline_floats(edit, "knots")?
+                .ok_or_else(|| "the B-spline edit has no `knots` array".to_string())?,
+            multiplicities: spline_integers(edit, "mults")?
+                .ok_or_else(|| "the B-spline edit has no `mults` array".to_string())?,
+            tolerance: edit
+                .get("tolerance")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0),
+            add: edit.get("add").and_then(Value::as_bool).unwrap_or(true),
+        },
+        "setKnot" => BsplineEdit::SetKnot {
+            index: edit_integer(edit, "index")?,
+            value: edit_number(edit, "value")?,
+            multiplicity: edit
+                .get("multiplicity")
+                .and_then(Value::as_i64)
+                .map(|multiplicity| multiplicity as i32),
+        },
+        other => return Err(format!("unknown B-spline edit {other:?}")),
+    })
 }
 
 /// The surface as `null`, or an object tagged by the variant with its frame.

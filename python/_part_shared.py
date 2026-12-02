@@ -2970,76 +2970,362 @@ class ArcOfEllipse(GeometryCurve):
         GeometryCurve.__init__(self, descriptor)
 
 
-class BSplineCurve(GeometryCurve):
-    """A B-spline curve (`Part.BSplineCurve`) built through points or poles.
+def _copy_spline_state(state):
+    """A B-spline state's lists copied, so an edit can be prepared in isolation."""
+    if state is None:
+        return None
+    clone = dict(state)
+    clone["poles"] = [list(pole) for pole in state.get("poles", [])]
+    for key in ("weights", "knots", "mults"):
+        if key in state:
+            clone[key] = list(state[key])
+    return clone
 
-    It keeps a description rather than a kernel curve, and `toShape()` runs the one
-    of `makeBSplineEdge`/`makeBSplinePoles` that description names, so the browser
-    and the desktop build the same edge.
+
+class BSplineCurve(GeometryCurve):
+    """A B-spline curve (`Part.BSplineCurve`) over the shared state value.
+
+    Unlike the analytic kinds, it keeps the whole control-point description —
+    degree, poles, weights, distinct knots, multiplicities and the periodic flag —
+    as one value (`bsplineCurveState`). Every read answers from that value, every
+    kernel edit goes through the one `bsplineCurveEdit` (`BsplineEdit`) seam, and
+    `toShape()` parks the edge the state describes (`bsplineCurveToShape`). The
+    browser and the desktop therefore edit the same curve without a handle
+    registry: the state travels as JSON.
     """
 
-    def __init__(self, points=None):
-        GeometryCurve.__init__(
-            self, {"type": "Part::GeomBSplineCurve", "mode": "empty", "points": []}
-        )
-        if points:
-            self.interpolate(points)
+    def __init__(
+        self,
+        poles=None,
+        mults=None,
+        knots=None,
+        periodic=False,
+        degree=3,
+        weights=None,
+        CheckRational=True,
+    ):
+        """`Part.BSplineCurve()` or `BSplineCurve(poles, mults, knots, periodic,
+        degree, weights, CheckRational)`, in upstream's positional order.
 
-    def _refresh(self, mode, **fields):
-        self._curve = {"type": "Part::GeomBSplineCurve", "mode": mode}
-        self._curve.update(fields)
+        An omitted knot vector is uniform on `[0, 1]` and omitted multiplicities
+        follow the clamped rule, exactly as `buildFromPolesMultsKnots` guesses
+        them. `CheckRational` is accepted for parity; the state always carries its
+        explicit weights and `isRational` is derived from them.
+        """
+        GeometryCurve.__init__(
+            self, {"type": "Part::GeomBSplineCurve", "mode": "empty"}
+        )
+        self._state = None
+        if poles is not None:
+            state = {
+                "degree": int(degree),
+                "poles": [_vector(pole) for pole in poles],
+                "periodic": bool(periodic),
+            }
+            if mults is not None:
+                state["mults"] = [int(mult) for mult in mults]
+            if knots is not None:
+                state["knots"] = [float(knot) for knot in knots]
+            if weights is not None:
+                state["weights"] = [float(weight) for weight in weights]
+            self._set_state(_call(call="bsplineCurveState", state=state)["state"])
+
+    def _set_state(self, state):
+        self._state = state
+        self._curve = {"type": "Part::GeomBSplineCurve", "mode": "state"}
         self._payload = self._curve
         self._shape = None
 
+    def _require_state(self):
+        if self._state is None:
+            raise ValueError(
+                "the B-spline is empty; build it from poles or interpolate it"
+            )
+        return self._state
+
+    @staticmethod
+    def _index(length, index):
+        """A 1-based OCCT index validated against ``length``."""
+        index = int(index)
+        if index < 1 or index > length:
+            raise IndexError("index out of range")
+        return index
+
+    def _apply_edit(self, edit):
+        """Run one `BsplineEdit` through the doorway and keep the reported state."""
+        state = self._require_state()
+        edited = _call(call="bsplineCurveEdit", state=state, edit=edit)["state"]
+        self._set_state(edited)
+
     def interpolate(self, points, periodic=False):
-        """Interpolate the curve through ``points`` (`makeBSplineEdge`)."""
-        self._refresh(
-            "interpolate",
+        """Interpolate the curve through ``points`` (`makeBSplineEdge`).
+
+        The kernel interpolates; the state is then read back off the edge it built,
+        so the class edits the very curve the interpolation produced.
+        """
+        handle = _call(
+            call="makeBSplineEdge",
             points=[_vector(point) for point in points],
             periodic=bool(periodic),
-        )
+        )["shape"]
+        try:
+            state = _call(call="bsplineCurveState", shape=handle)["state"]
+        finally:
+            _call(call="release", shape=handle)
+        self._set_state(state)
         return self
 
     def buildFromPoles(self, poles, degree=3, periodic=False):
-        """Build the curve from control ``poles`` (`makeBSplinePoles`)."""
-        self._refresh(
-            "poles",
-            poles=[_vector(pole) for pole in poles],
-            degree=int(degree),
-            periodic=bool(periodic),
+        """Build the curve from control ``poles`` (`bsplineCurveState`).
+
+        The degree is capped at `len(poles) - 1`, as upstream's
+        `buildFromPoles` does for a clamped curve.
+        """
+        self._set_state(
+            _call(
+                call="bsplineCurveState",
+                state={
+                    "degree": int(degree),
+                    "poles": [_vector(pole) for pole in poles],
+                    "periodic": bool(periodic),
+                },
+            )["state"]
         )
         return self
 
     @property
     def Degree(self):
-        """The curve degree, when it was built from poles."""
-        return self._curve.get("degree", 3)
+        """The polynomial degree."""
+        return self._require_state()["degree"]
+
+    @property
+    def NbPoles(self):
+        """The number of control poles."""
+        return len(self._require_state()["poles"])
+
+    def getPole(self, index):
+        """Pole ``index`` (1-based) as a `Vector`."""
+        state = self._require_state()
+        position = self._index(len(state["poles"]), index)
+        return _facade().Vector(*state["poles"][position - 1])
+
+    def getPoles(self):
+        """Every pole, in order."""
+        state = self._require_state()
+        return [_facade().Vector(*pole) for pole in state["poles"]]
+
+    def getWeight(self, index):
+        """The weight of pole ``index`` (1-based)."""
+        state = self._require_state()
+        position = self._index(len(state["weights"]), index)
+        return state["weights"][position - 1]
+
+    def getWeights(self):
+        """One weight per pole, in order."""
+        return list(self._require_state()["weights"])
+
+    def isRational(self):
+        """Whether a weight departs from one."""
+        return bool(self._require_state().get("rational", False))
 
     def isPeriodic(self):
         """Whether the curve closes on itself."""
-        return bool(self._curve.get("periodic", False))
+        if self._state is None:
+            return False
+        return bool(self._state.get("periodic", False))
+
+    def getKnot(self, index):
+        """The `index`-th distinct knot (1-based)."""
+        state = self._require_state()
+        position = self._index(len(state["knots"]), index)
+        return state["knots"][position - 1]
+
+    def getKnots(self):
+        """The distinct knots, in increasing order."""
+        return list(self._require_state()["knots"])
+
+    def getMultiplicity(self, index):
+        """The multiplicity of the `index`-th distinct knot (1-based)."""
+        state = self._require_state()
+        position = self._index(len(state["mults"]), index)
+        return state["mults"][position - 1]
+
+    def getMultiplicities(self):
+        """The multiplicity of each distinct knot, in order."""
+        return list(self._require_state()["mults"])
+
+    @property
+    def FirstParameter(self):
+        """The first parameter of the curve's domain."""
+        return self._require_state()["first"]
+
+    @property
+    def LastParameter(self):
+        """The last parameter of the curve's domain."""
+        return self._require_state()["last"]
+
+    def increaseDegree(self, degree):
+        """Raise the degree to ``degree`` (`Geom_BSplineCurve::IncreaseDegree`)."""
+        self._apply_edit({"kind": "increaseDegree", "degree": int(degree)})
+
+    def increaseMultiplicity(self, *args):
+        """Raise one knot (or an index range) to multiplicity ``mult``.
+
+        Two arguments name one unique knot; three name an inclusive index range
+        (`Geom_BSplineCurve::IncreaseMultiplicity`).
+        """
+        if len(args) == 2:
+            index, multiplicity = args
+            self._apply_edit(
+                {
+                    "kind": "increaseMultiplicity",
+                    "index": int(index),
+                    "multiplicity": int(multiplicity),
+                }
+            )
+        elif len(args) == 3:
+            from_index, to_index, multiplicity = args
+            self._apply_edit(
+                {
+                    "kind": "increaseMultiplicityRange",
+                    "fromIndex": int(from_index),
+                    "toIndex": int(to_index),
+                    "multiplicity": int(multiplicity),
+                }
+            )
+        else:
+            raise TypeError(
+                "increaseMultiplicity expects (index, mult) or (fromIndex, toIndex, mult)"
+            )
+
+    def incrementMultiplicity(self, fromIndex, toIndex, increment):
+        """Raise a knot range's multiplicities by ``increment``."""
+        self._apply_edit(
+            {
+                "kind": "incrementMultiplicity",
+                "fromIndex": int(fromIndex),
+                "toIndex": int(toIndex),
+                "increment": int(increment),
+            }
+        )
+
+    def insertKnots(self, knots, mults, add=True):
+        """Insert each knot with the given multiplicity.
+
+        With ``add`` an existing knot's multiplicity is increased, otherwise it is
+        set to the given value (`Geom_BSplineCurve::InsertKnots`).
+        """
+        self._apply_edit(
+            {
+                "kind": "insertKnots",
+                "knots": [float(knot) for knot in knots],
+                "mults": [int(mult) for mult in mults],
+                "tolerance": 0.0,
+                "add": bool(add),
+            }
+        )
+
+    def setKnot(self, index, value, multiplicity=None):
+        """Assign unique knot ``index`` (and optionally its multiplicity).
+
+        The value must stay strictly increasing and a multiplicity may only be
+        raised, as `Geom_BSplineCurve::SetKnot` requires.
+        """
+        state = self._require_state()
+        position = self._index(len(state["knots"]), index)
+        value = float(value)
+        if position > 1 and value <= state["knots"][position - 2]:
+            raise ValueError("knot value is not increasing")
+        if position < len(state["knots"]) and value >= state["knots"][position]:
+            raise ValueError("knot value is not increasing")
+        edit = {"kind": "setKnot", "index": position, "value": value}
+        if multiplicity is not None:
+            multiplicity = int(multiplicity)
+            if (
+                multiplicity < state["mults"][position - 1]
+                or multiplicity > state["degree"]
+            ):
+                raise ValueError("invalid knot multiplicity")
+            edit["multiplicity"] = multiplicity
+        self._apply_edit(edit)
+
+    def setPole(self, index, point, weight=None):
+        """Move pole ``index`` (and optionally set its weight)."""
+        state = self._require_state()
+        position = self._index(len(state["poles"]), index)
+        updated = _copy_spline_state(state)
+        updated["poles"][position - 1] = _vector(point)
+        if weight is not None:
+            weight = float(weight)
+            if not weight > 0.0:
+                raise ValueError("weight must be positive")
+            updated["weights"][position - 1] = weight
+        self._set_state(_call(call="bsplineCurveState", state=updated)["state"])
+
+    def setWeight(self, index, weight):
+        """Set the weight of pole ``index``; a positive weight is required."""
+        state = self._require_state()
+        position = self._index(len(state["weights"]), index)
+        weight = float(weight)
+        if not weight > 0.0:
+            raise ValueError("weight must be positive")
+        updated = _copy_spline_state(state)
+        updated["weights"][position - 1] = weight
+        self._set_state(_call(call="bsplineCurveState", state=updated)["state"])
+
+    def segment(self, u1, u2):
+        """Restrict the curve in place (`Geom_BSplineCurve::Segment`)."""
+        state = self._require_state()
+        if float(u1) == state["first"] and float(u2) == state["last"]:
+            return None
+        raise NotImplementedError(
+            "Part.BSplineCurve.segment needs Geom_BSplineCurve::Segment, which the "
+            "geometry doorway does not expose in this build"
+        )
+
+    def removeKnot(self, index, mult, tol):
+        """Reduce a knot to multiplicity ``mult`` (`RemoveKnot`)."""
+        state = self._require_state()
+        position = self._index(len(state["knots"]), index)
+        if int(mult) == state["mults"][position - 1]:
+            return True
+        raise NotImplementedError(
+            "Part.BSplineCurve.removeKnot needs Geom_BSplineCurve::RemoveKnot, which "
+            "the geometry doorway does not expose in this build"
+        )
+
+    def setPeriodic(self):
+        """Convert to the periodic form (`Geom_BSplineCurve::SetPeriodic`)."""
+        if self._require_state()["periodic"]:
+            return None
+        raise NotImplementedError(
+            "Part.BSplineCurve.setPeriodic needs Geom_BSplineCurve::SetPeriodic, "
+            "which the geometry doorway does not expose in this build"
+        )
+
+    def setNotPeriodic(self):
+        """Convert out of the periodic form (`Geom_BSplineCurve::SetNotPeriodic`)."""
+        if not self._require_state()["periodic"]:
+            return None
+        raise NotImplementedError(
+            "Part.BSplineCurve.setNotPeriodic needs Geom_BSplineCurve::SetNotPeriodic, "
+            "which the geometry doorway does not expose in this build"
+        )
+
+    def copy(self):
+        """An independent copy (`Geometry.copy`)."""
+        clone = type(self).__new__(type(self))
+        clone._curve = dict(self._curve)
+        clone._payload = clone._curve
+        clone._shape = None
+        clone._state = _copy_spline_state(self._state)
+        return clone
 
     def _handle(self, first=None, last=None):
-        """The edge this B-spline bounds; a range is not expressible yet."""
+        """The edge this B-spline bounds (`bsplineCurveToShape`)."""
         if first is not None or last is not None:
             raise ValueError("Part.BSplineCurve.toShape: trimming is not bound in this build")
-        mode = self._curve.get("mode")
-        if mode == "interpolate":
-            return _call(
-                call="makeBSplineEdge",
-                points=self._curve["points"],
-                periodic=self._curve.get("periodic", False),
-            )["shape"]
-        if mode == "poles":
-            return _call(
-                call="makeBSplinePoles",
-                poles=self._curve["poles"],
-                degree=self._curve.get("degree", 3),
-                periodic=self._curve.get("periodic", False),
-            )["shape"]
-        raise ValueError(
-            "an empty Part.BSplineCurve has no shape; call interpolate() or buildFromPoles()"
-        )
+        return _call(call="bsplineCurveToShape", state=self._require_state())["shape"]
 
 
 class GeometrySurface:

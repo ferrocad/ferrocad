@@ -854,3 +854,31 @@ print(engine.isFittingRefType("Face", "Any"), engine.isFittingRefType("Vertex", 
 mode = engine.getModeInfo("ObjectXY")
 print(mode["ModeIndex"], len(mode["ReferenceCombinations"]))
 print(engine.copy().AttacherType == engine.AttacherType)
+
+# --- B-spline curve state and editing -----------------------------------------
+# The shared `BSplineCurve` holds the whole control-point description as a value.
+# A cubic through four poles has degree 3, the knots `[0, 1]` and the clamped
+# `(4, 4)` multiplicities; `increaseDegree`, `insertKnots` and `setKnot` go through
+# the one `BsplineEdit` seam, and `toShape()` parks the edge the state describes.
+cubic = shared.BSplineCurve(
+    [
+        [0.0, 0.0, 0.0],
+        [1.0, 2.0, 0.0],
+        [3.0, 2.0, 0.0],
+        [4.0, 0.0, 0.0],
+    ],
+    degree=3,
+)
+print(cubic.Degree, cubic.NbPoles, cubic.isPeriodic(), cubic.isRational())
+print(len(cubic.getKnots()), cubic.getKnots()[0], cubic.getKnots()[-1])
+print(rounded(cubic.getPole(1)), rounded(cubic.getPole(4)))
+print(cubic.FirstParameter, cubic.LastParameter)
+print(rounded(cubic.toShape().valueAt(cubic.FirstParameter)))
+cubic.increaseDegree(4)
+print(cubic.Degree, cubic.NbPoles)
+cubic.insertKnots([0.5], [1])
+print(len(cubic.getKnots()), cubic.getKnot(2), cubic.getMultiplicity(2), cubic.NbPoles)
+cubic.setKnot(2, 0.25)
+print(cubic.getKnot(2), cubic.getMultiplicity(2), cubic.NbPoles)
+print(rounded(cubic.getPole(1)))
+print(cubic.toShape().ShapeType)

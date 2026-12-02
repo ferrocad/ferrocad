@@ -201,14 +201,100 @@
               "signature": "()"
             },
             {
+              "decorators": [
+                "property"
+              ],
+              "name": "FirstParameter",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "LastParameter",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "NbPoles",
+              "signature": "()"
+            },
+            {
               "decorators": [],
               "name": "__init__",
-              "signature": "(points=None)"
+              "signature": "(poles=None, mults=None, knots=None, periodic=False, degree=3, weights=None, CheckRational=True)"
             },
             {
               "decorators": [],
               "name": "buildFromPoles",
               "signature": "(poles, degree=3, periodic=False)"
+            },
+            {
+              "decorators": [],
+              "name": "copy",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "getKnot",
+              "signature": "(index)"
+            },
+            {
+              "decorators": [],
+              "name": "getKnots",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "getMultiplicities",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "getMultiplicity",
+              "signature": "(index)"
+            },
+            {
+              "decorators": [],
+              "name": "getPole",
+              "signature": "(index)"
+            },
+            {
+              "decorators": [],
+              "name": "getPoles",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "getWeight",
+              "signature": "(index)"
+            },
+            {
+              "decorators": [],
+              "name": "getWeights",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "increaseDegree",
+              "signature": "(degree)"
+            },
+            {
+              "decorators": [],
+              "name": "increaseMultiplicity",
+              "signature": "(*args)"
+            },
+            {
+              "decorators": [],
+              "name": "incrementMultiplicity",
+              "signature": "(fromIndex, toIndex, increment)"
+            },
+            {
+              "decorators": [],
+              "name": "insertKnots",
+              "signature": "(knots, mults, add=True)"
             },
             {
               "decorators": [],
@@ -219,6 +305,46 @@
               "decorators": [],
               "name": "isPeriodic",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "isRational",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "removeKnot",
+              "signature": "(index, mult, tol)"
+            },
+            {
+              "decorators": [],
+              "name": "segment",
+              "signature": "(u1, u2)"
+            },
+            {
+              "decorators": [],
+              "name": "setKnot",
+              "signature": "(index, value, multiplicity=None)"
+            },
+            {
+              "decorators": [],
+              "name": "setNotPeriodic",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "setPeriodic",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "setPole",
+              "signature": "(index, point, weight=None)"
+            },
+            {
+              "decorators": [],
+              "name": "setWeight",
+              "signature": "(index, weight)"
             }
           ],
           "name": "BSplineCurve"

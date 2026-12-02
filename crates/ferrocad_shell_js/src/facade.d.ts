@@ -177,6 +177,21 @@ export interface PartFacade {
    */
   makeBSplinePoles(poles: unknown[], degree?: number, periodic?: boolean): unknown;
   /**
+   * Normalise a B-spline description, or read one off an edge, into the shared state value.
+   * @returns {unknown} {state}
+   */
+  bsplineCurveState(state?: unknown, shape?: unknown): unknown;
+  /**
+   * Apply one Geom_BSplineCurve mutator to a B-spline state and answer the new state.
+   * @returns {unknown} {state}
+   */
+  bsplineCurveEdit(state: unknown, edit: unknown): unknown;
+  /**
+   * Build the edge a B-spline state describes and park it.
+   * @returns {unknown} {shape}
+   */
+  bsplineCurveToShape(state: unknown): unknown;
+  /**
    * Build an edge from an analytic curve description and park it.
    * @returns {unknown} {shape}
    */

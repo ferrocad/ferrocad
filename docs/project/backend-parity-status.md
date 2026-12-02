@@ -44,9 +44,9 @@ was re-run, not inferred.
 | Shared modules | `Part._shared` **23 classes / 20 functions / 194 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
 | Shared `Part.Shape` | **130 members**, **104 of the 107 upstream `Part::Shape` names (97.2%)** |
 | Shared `Mesh.Mesh` | **33 members**, **all 28 native names** (including `read`/`write`) |
-| Desktop Part audit | **254 / 408 methods (62.3%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
+| Desktop Part audit | **268 / 408 methods (65.7%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
-| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 93, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 387, `ferrocad_mesh_py` 14 |
+| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 97, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 388, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
 
 The `Part.Shape` figure includes the aggregates, whole-shape edits, the BREP text
@@ -126,8 +126,8 @@ These layers cannot drift across runtimes without failing CI:
     subclasses, `makeFillet`/`makeChamfer`, value classes and surfaces, `Vector`/
     `Placement`/`BoundBox` wrapping)
   - `contracts/python-api/mesh_class.py` (`Mesh` queries, topology components/segments,
-    `MeshPart.meshFromShape` parity, `obj.Mesh` round-trip, mismatched handle refusals,
-    `__del__`/`_release`)
+    the STL/BMS byte round-trip, `MeshPart.meshFromShape` parity, `obj.Mesh` round-trip,
+    mismatched handle refusals, `__del__`/`_release`)
   - `contracts/script-api/*.json` + `tools/script_api.py --check` (schema and manifest
     gates)
   - `contracts/python-api/shared-classes.json` (presence gate: the members and
@@ -155,7 +155,9 @@ The closed detail is in
   `copy`), `Placement`, segments, validity flags, `Topology`/`len`, and the
   topology/component queries (`countComponents`, `getSeparateComponents`,
   `getPlanarSegments`, `getSelfIntersections`). Pinned by `mesh_class.py` on both
-  engines. What is left is the filesystem formats (`write`/`read`) and mesh
+  engines. `write`/`read` (STL and FreeCAD `.bms`) are shared too: the shared class
+  does the file I/O over the `dumpsStl`/`loadsStl` and `dumpsBms`/`loadsBms` byte
+  verbs, so a host without a filesystem can still round-trip. What is left is mesh
   boolean/editing support, which `ferrocad_mesh` does not implement yet.
 - **`Part` geometry value classes** — done: `Point`, `LineSegment`, `Circle`,
   `ArcOfCircle` (including the three-point `(p1, p2, p3)` form), `Ellipse`,
@@ -200,9 +202,10 @@ The closed detail is in
   shape in place from it (a text the kernel cannot read raises and leaves the shape
   alone). That is what lets a script persist and restore geometry on a host with no
   filesystem, which is the browser's normal case. Whole-shape edits sit on the same
-  copy-on-write rule: `removeShape(sub)` and `replaceShape(old, new)` wrap the
-  backend's `BRepTools_ReShape` pass and answer a fresh shape, so the shared class
-  never mutates a handle another reader holds.
+  copy-on-write rule: `removeShape(shapes)` and `replaceShape([(old, new), …])` follow
+  upstream's sequence forms (a single shape is accepted too), wrap the backend's
+  `BRepTools_ReShape` pass, and answer a fresh shape, so the shared class never
+  mutates a handle another reader holds.
   The repair family is there too:
   `check(runBopCheck=False)` raises `ValueError` on an invalid shape and answers
   `None` otherwise (its `runBopCheck` is accepted and ignored — `isValid` does not
@@ -244,8 +247,7 @@ The closed detail is in
   and `.igs`/`.iges` — a host without a filesystem raises a clear `OSError` and
   points at the string/byte form. `mapSubElement` is a documented no-op returning
   `self`.
-  The fork-backed tail is wired through the local `ferrocad_occt_cxx` checkout (a
-  temporary path dependency until the fork release carries the bindings):
+  The fork-backed tail is wired through the published `ferrocad_occt_cxx` 0.4.1:
   `dumpToString` (`BRepTools::Dump`), `exportBinary`/`importBinary` (the `BinTools`
   byte pair), `exportStep`/`exportIges` (memory-stream writers/readers) and
   `makeEvolved` (`BRepOffsetAPI_MakeEvolved`). The byte formats travel as base64
@@ -276,9 +278,10 @@ The closed detail is in
   and the sidecar does not evict, so a shape copied into a new TShape gets a new key and
   lineage does not follow `copy` (carrying it across a copy belongs to the naming
   design, not to the store).
-- **`Part` remaining long tail**: the binary BREP form and `dumpToString`, STEP/IGES I/O
-  (needs either a filesystem or a stream binding the fork does not expose yet), and full
-  `ElementMap` queries. Pull each in when a browser or JS workbench needs it.
+- **`Part` remaining long tail**: `proximity` (two-shape sub-element distance) and
+  full `ElementMap` queries. `mapShapes` stays out until the naming design is settled
+  (it *defines* element names), and `writeInventor` is Coin-only. Pull each in when a
+  browser or JS workbench needs it.
 
 ### C. Cross-language gaps (JS & Wasm) — closed
 
@@ -309,6 +312,11 @@ detail is in
   case still revolves. Filed as [`tasks/operation-failure-modelling.md`](tasks/operation-failure-modelling.md)
   **F6** / [#40](https://github.com/ferrocad/ferrocad/issues/40); the checked C++ wrapper
   for a case the sampling misses remains on the fork.
+- **`makeEvolved` can fault on a straight-line spine.** `Shape.makeEvolved` reaches
+  `BRepOffsetAPI_MakeEvolved`; a single straight edge spine `SIGSEGV`s in OCCT. The
+  method is present on both engines (the shared-classes gate pins the name), but the
+  desktop test leaves the sweep out. Guard the spine before calling the maker when a
+  workbench needs this path.
 
 ---
 

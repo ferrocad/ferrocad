@@ -43,8 +43,8 @@ every number was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 168, mesh 34** (220 total, one schema each) |
-| Shared modules | `Part._shared` **24 classes / 20 functions / 264 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
+| Doorway verbs | **doc 18, part 169, mesh 34** (221 total, one schema each) |
+| Shared modules | `Part._shared` **24 classes / 20 functions / 272 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
 | Shared `Part.Shape` | **131 members**, **105 of the 107 upstream `Part::Shape` names (98.1%)** |
 | Shared `Mesh.Mesh` | **33 members**, **all 28 native names** (including `read`/`write`) |
 | Desktop Part audit | **273 / 408 methods (66.9%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **68 / 80 object types** (upstream `33adf61`) |
@@ -266,7 +266,13 @@ The closed detail is in
   `Face.curveOnSurface`/`getUVNodes`/`isPartOfDomain`/`validate`, and the surface
   reads `Surface.bounds`/`parameter`/`curvature`/`normal` (the last one without the
   face-orientation flip). The periodicity reads
-  (`isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod`) still need fork bindings.
+  (`isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod`) are wired through the published
+  0.4.3 `Geom_Surface` getters as one `surfacePeriodicity` verb: the face-backed
+  shared `Surface` and the desktop `GeomSurface` read the kernel's answer, and the
+  standalone `Plane`/`Cylinder`/`Sphere` derive the same values from their kind.
+  (`UPeriod`/`VPeriod` throw on a non-periodic direction in OCCT, so the bridge
+  reads them only when the flag is set and answers `0.0` otherwise, as the desktop
+  classes always did.)
   B-spline editing is now shared end to end. `BsplineEdit` + `bspline_edit` on
   `GeometryBackend` sit over the 0.4.2 `Geom_BSplineCurve` mutators, and the shared
   `Part.BSplineCurve` holds the whole control-point description — degree, poles,
@@ -347,16 +353,17 @@ The closed detail is in
   and the sidecar does not evict, so a shape copied into a new TShape gets a new key and
   lineage does not follow `copy` (carrying it across a copy belongs to the naming
   design, not to the store).
-- **`Part` remaining long tail**: full `ElementMap` queries, the periodicity reads
-  (`Surface.isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod` — the 0.4.3 shims are
-  prepared but not published) and the B-spline *surface* mutators. The next real
-  object types are `Part::Spiral`, `Part::ProjectOnSurface` and the
-  `Part::FeatureReference`/`Part::FeatureGeometrySet` infrastructure. `mapShapes`
-  stays out until the naming design is settled (it *defines* element names), and
-  `writeInventor` is Coin-only.
-- **Next fork release**: 0.4.2 is published and consumed; the six curve mutators
-  are in `TKG3d`, so no wasm image rebuild was needed. The periodicity reads and
-  the B-spline *surface* mutators are the next shims to add (a 0.4.3).
+- **`Part` remaining long tail**: full `ElementMap` queries and the B-spline
+  *surface* value class. The 0.4.3 shims for `Geom_BSplineSurface` are published
+  and consumed, but a shared `Part.BSplineSurface` needs a surface state type
+  first (`ferrocad_geom` only carries `BsplineSurfaceData`, the knots and bounds,
+  not the poles). The next real object types are `Part::Spiral`,
+  `Part::ProjectOnSurface` and the `Part::FeatureReference`/
+  `Part::FeatureGeometrySet` infrastructure. `mapShapes` stays out until the naming
+  design is settled (it *defines* element names), and `writeInventor` is Coin-only.
+- **Fork releases**: 0.4.3 is published and consumed. It carries the
+  `Geom_Surface` periodicity getters and the `Geom_BSplineSurface` mutators, all
+  in `TKG3d`, so no wasm image rebuild was needed.
 
 ### C. Cross-language gaps (JS & Wasm) — closed
 

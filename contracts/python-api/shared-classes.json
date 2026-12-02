@@ -676,12 +676,32 @@
           "members": [
             {
               "decorators": [],
+              "name": "UPeriod",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "VPeriod",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
               "name": "__init__",
               "signature": "(surface)"
             },
             {
               "decorators": [],
               "name": "copy",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "isUPeriodic",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "isVPeriodic",
               "signature": "()"
             },
             {
@@ -1580,6 +1600,16 @@
             },
             {
               "decorators": [],
+              "name": "UPeriod",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "VPeriod",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
               "name": "__init__",
               "signature": "(face, payload)"
             },
@@ -1592,6 +1622,16 @@
               "decorators": [],
               "name": "curvature",
               "signature": "(u, v)"
+            },
+            {
+              "decorators": [],
+              "name": "isUPeriodic",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "isVPeriodic",
+              "signature": "()"
             },
             {
               "decorators": [],

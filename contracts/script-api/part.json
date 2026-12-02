@@ -1823,6 +1823,21 @@
           "name": "shape",
           "required": true,
           "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "surfacePeriodicity",
+      "result": "{isUPeriodic, isVPeriodic, UPeriod, VPeriod}",
+      "summary": "A face's surface periodicity: the two flags and the two periods.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
         },
         {
           "default": null,

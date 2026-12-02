@@ -1549,6 +1549,32 @@ pub(crate) fn face_surface_bounds(face: &TopoDS_Face) -> Option<(f64, f64, f64, 
     Some((u1, u2, v1, v2))
 }
 
+/// A surface's periodicity: `(is_u_periodic, is_v_periodic, u_period, v_period)`
+/// (`Geom_Surface::IsUPeriodic`/`IsVPeriodic`/`UPeriod`/`VPeriod`).
+///
+/// `UPeriod`/`VPeriod` throw `Standard_NoSuchObject` when that direction is not
+/// periodic, so the period is read only when the flag is set; a non-periodic
+/// direction answers 0, as the desktop surface classes do.
+pub(crate) fn face_surface_periodicity(face: &TopoDS_Face) -> Option<(bool, bool, f64, f64)> {
+    let surface = ffi::b_rep::BRep_Tool_Surface(face);
+    if surface.IsNull() {
+        return None;
+    }
+    let is_u = ffi::geom::Geom_Surface_IsUPeriodic(&surface);
+    let is_v = ffi::geom::Geom_Surface_IsVPeriodic(&surface);
+    let u_period = if is_u {
+        ffi::geom::Geom_Surface_UPeriod(&surface)
+    } else {
+        0.0
+    };
+    let v_period = if is_v {
+        ffi::geom::Geom_Surface_VPeriod(&surface)
+    } else {
+        0.0
+    };
+    Some((is_u, is_v, u_period, v_period))
+}
+
 /// The principal normal of a curve at `parameter`.
 pub(crate) fn edge_normal(edge: &TopoDS_Edge, parameter: f64) -> Option<Vector3> {
     let curve = ffi::b_rep_adaptor::BRepAdaptor_Curve_new(edge);

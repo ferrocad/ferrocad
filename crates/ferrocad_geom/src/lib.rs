@@ -2291,6 +2291,17 @@ pub trait GeometryBackend: Send + Sync {
         Err(unsupported("surface_bounds"))
     }
 
+    /// A face's surface periodicity as `(is_u_periodic, is_v_periodic, u_period,
+    /// v_period)` (`Geom_Surface::IsUPeriodic` and friends).
+    ///
+    /// The default reports the operation as unsupported.
+    fn surface_periodicity(
+        &self,
+        _face: &Shape,
+    ) -> Result<(bool, bool, f64, f64), GeomError> {
+        Err(unsupported("surface_periodicity"))
+    }
+
     /// The `(u, v)` of `point` on a face's surface (`GeomSurface.parameter`,
     /// `ShapeAnalysis_Surface::ValueOfUV`).
     ///

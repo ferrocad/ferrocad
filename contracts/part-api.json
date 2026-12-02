@@ -1447,9 +1447,9 @@
       ],
       "unresolved": []
     },
-    "methods_heuristic": 1053,
+    "methods_heuristic": 1057,
     "methods": {
-      "count": 2042,
+      "count": 2046,
       "distinct": 418,
       "classes": {
         "Part.ChFi2d::AnaFilletAlgo": [
@@ -2853,9 +2853,13 @@
         ],
         "Part::GeomSurface": [
           "TypeId",
+          "UPeriod",
+          "VPeriod",
           "__repr__",
           "bounds",
           "curvature",
+          "isUPeriodic",
+          "isVPeriodic",
           "normal",
           "parameter",
           "value"
@@ -3618,13 +3622,13 @@
         {
           "kind": "not_available_in_this_slice",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 8863,
+          "line": 8890,
           "text": "\"Part.{what} is not available in this slice (the seam exposes no such query)\""
         },
         {
           "kind": "not_available_in_this_slice",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 9413,
+          "line": 9440,
           "text": "\"Part.Edge.Tolerance is not available in this slice (the seam exposes \\"
         },
         {
@@ -3636,67 +3640,67 @@
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 53,
+          "line": 52,
           "text": "PyException, PyIndexError, PyNotImplementedError, PyRuntimeError, PyTypeError, PyValueError,"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 5061,
+          "line": 5088,
           "text": "PyNotImplementedError::new_err(format!("
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 5071,
+          "line": 5098,
           "text": "/// `NotImplementedError`."
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 10147,
+          "line": 10174,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 10155,
+          "line": 10182,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1432,
+          "line": 1430,
           "text": "/// raising. A non-shape operand returns `NotImplemented`, letting Python try"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1436,
+          "line": 1434,
           "text": "return Ok(py.NotImplemented());"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1445,
+          "line": 1443,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1454,
+          "line": 1452,
           "text": "return Ok(py.NotImplemented());"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1461,
+          "line": 1459,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
           "kind": "not_implemented_yet",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 3991,
+          "line": 3970,
           "text": "\"{operation}: partial revolutions are not implemented yet\""
         },
         {
@@ -3953,7 +3957,7 @@
   "coverage": {
     "methods": {
       "upstream_declared": 609,
-      "ours_declared": 2042,
+      "ours_declared": 2046,
       "upstream_distinct": 408,
       "covered_distinct": 273,
       "fraction": 0.6691,

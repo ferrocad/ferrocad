@@ -2644,6 +2644,25 @@ class Surface:
         )["normal"]
         return _facade().Vector(*normal)
 
+    def _periodicity(self):
+        return _call(call="surfacePeriodicity", shape=self._face._handle)
+
+    def isUPeriodic(self):
+        """Whether the surface is periodic in U (`Geom_Surface::IsUPeriodic`)."""
+        return bool(self._periodicity()["isUPeriodic"])
+
+    def isVPeriodic(self):
+        """Whether the surface is periodic in V (`Geom_Surface::IsVPeriodic`)."""
+        return bool(self._periodicity()["isVPeriodic"])
+
+    def UPeriod(self):
+        """The U period, or 0 when the surface is not periodic in U."""
+        return self._periodicity()["UPeriod"]
+
+    def VPeriod(self):
+        """The V period, or 0 when the surface is not periodic in V."""
+        return self._periodicity()["VPeriod"]
+
 
 class Curve:
     """An edge's analytic curve, over the ``curve`` payload.
@@ -3351,8 +3370,32 @@ class GeometrySurface:
     def __init__(self, surface):
         self._surface = surface
 
+    #: The surface kinds whose U parameter wraps, with OCCT's period for it.
+    _PERIODIC_U = {
+        "cylinder": 2.0 * math.pi,
+        "sphere": 2.0 * math.pi,
+        "cone": 2.0 * math.pi,
+        "torus": 2.0 * math.pi,
+    }
+
     def __repr__(self):
         return "<%s object>" % type(self).__name__
+
+    def isUPeriodic(self):
+        """Whether the surface wraps in U (`Geom_Surface::IsUPeriodic`)."""
+        return self._surface.get("type") in self._PERIODIC_U
+
+    def isVPeriodic(self):
+        """Whether the surface wraps in V (`Geom_Surface::IsVPeriodic`)."""
+        return self._surface.get("type") == "torus"
+
+    def UPeriod(self):
+        """The U period, or 0 when the surface is not periodic in U."""
+        return self._PERIODIC_U.get(self._surface.get("type"), 0.0)
+
+    def VPeriod(self):
+        """The V period, or 0 when the surface is not periodic in V."""
+        return 2.0 * math.pi if self.isVPeriodic() else 0.0
 
     def toShape(self, u1, u2, v1, v2):
         """The face over `[u1, u2] × [v1, v2]` (`makeFaceOnBand`)."""

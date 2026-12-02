@@ -918,6 +918,14 @@
       return send("part", "surfaceBounds", { shape: shape });
     },
     /**
+     * A face's surface periodicity: the two flags and the two periods.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {isUPeriodic, isVPeriodic, UPeriod, VPeriod}
+     */
+    surfacePeriodicity: function (shape) {
+      return send("part", "surfacePeriodicity", { shape: shape });
+    },
+    /**
      * The (u, v) of a point on a face's surface.
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @param {number[]} point the point to project

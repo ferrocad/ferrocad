@@ -3795,6 +3795,26 @@ impl PySurface {
         py_vector(py, point)
     }
 
+    /// Whether the surface is periodic in U (`Geom_Surface::IsUPeriodic`).
+    fn isUPeriodic(&self) -> PyResult<bool> {
+        Ok(self.surface_periodicity()?.0)
+    }
+
+    /// Whether the surface is periodic in V (`Geom_Surface::IsVPeriodic`).
+    fn isVPeriodic(&self) -> PyResult<bool> {
+        Ok(self.surface_periodicity()?.1)
+    }
+
+    /// The U period, or 0 when the surface is not periodic in U.
+    fn UPeriod(&self) -> PyResult<f64> {
+        Ok(self.surface_periodicity()?.2)
+    }
+
+    /// The V period, or 0 when the surface is not periodic in V.
+    fn VPeriod(&self) -> PyResult<f64> {
+        Ok(self.surface_periodicity()?.3)
+    }
+
     fn __repr__(&self) -> String {
         format!("Part.{}()", self.type_id.trim_start_matches("Part::"))
     }
@@ -3807,6 +3827,14 @@ impl PySurface {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
             .ok_or_else(|| OCCError::new_err("this GeomSurface has no face to evaluate"))
+    }
+
+    /// `(is_u_periodic, is_v_periodic, u_period, v_period)` of the surface.
+    fn surface_periodicity(&self) -> PyResult<(bool, bool, f64, f64)> {
+        let face = self.surface_face()?;
+        occt()
+            .face_surface_periodicity(&face)
+            .ok_or_else(|| OCCError::new_err("the surface has no periodicity"))
     }
 }
 

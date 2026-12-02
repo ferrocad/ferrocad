@@ -220,6 +220,20 @@ fn surface_bounds(request: &Value) -> Result<Value, String> {
     })
 }
 
+fn surface_periodicity(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let (is_u, is_v, u_period, v_period) = backend
+            .surface_periodicity(shape)
+            .map_err(|error| format!("surfacePeriodicity failed: {error}"))?;
+        Ok(json!({
+            "isUPeriodic": is_u,
+            "isVPeriodic": is_v,
+            "UPeriod": u_period,
+            "VPeriod": v_period,
+        }))
+    })
+}
+
 fn surface_parameter(request: &Value) -> Result<Value, String> {
     with_shape(request, |backend, shape| {
         let point = request
@@ -383,6 +397,12 @@ verb_group! {
     args: [ SHAPE ],
     result: "{bounds: [u1, u2, v1, v2]}",
     handler: surface_bounds,
+
+    "surfacePeriodicity": "A face's surface periodicity: the two flags and the two periods.",
+    writes: false,
+    args: [ SHAPE ],
+    result: "{isUPeriodic, isVPeriodic, UPeriod, VPeriod}",
+    handler: surface_periodicity,
 
     "surfaceParameter": "The (u, v) of a point on a face's surface.", writes: false,
     args: [

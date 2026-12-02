@@ -497,6 +497,11 @@ export interface PartFacade {
    */
   surfaceBounds(shape: ShapeHandle): unknown;
   /**
+   * A face's surface periodicity: the two flags and the two periods.
+   * @returns {unknown} {isUPeriodic, isVPeriodic, UPeriod, VPeriod}
+   */
+  surfacePeriodicity(shape: ShapeHandle): unknown;
+  /**
    * The (u, v) of a point on a face's surface.
    * @returns {unknown} {parameter: [u, v]}
    */

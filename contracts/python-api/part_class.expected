@@ -196,3 +196,8 @@ Edge
 True 1 5
 4 True
 False 7 11
+False False 0.0 0.0
+True False 6.283185 0.0
+True False 6.283185 0.0
+False False 0.0 0.0
+True 6.283185 False 0.0

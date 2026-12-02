@@ -777,6 +777,19 @@ impl OcctBackend {
         crate::curve::face_surface_bounds(ffi::topo_ds::TopoDS::Face(inner))
     }
 
+    /// A face's surface periodicity as `(is_u_periodic, is_v_periodic, u_period,
+    /// v_period)` (`Geom_Surface::IsUPeriodic` and friends). `None` when the shape
+    /// is not a face or carries no surface.
+    pub fn face_surface_periodicity(&self, face: &Shape) -> Option<(bool, bool, f64, f64)> {
+        let occt = downcast(face).ok()?;
+        let guard = occt.borrow();
+        let inner = guard.as_ref()?;
+        if !is_face(inner) {
+            return None;
+        }
+        crate::curve::face_surface_periodicity(ffi::topo_ds::TopoDS::Face(inner))
+    }
+
     /// The principal normal of an edge's curve at `parameter`.
     pub fn edge_normal_at(&self, edge: &Shape, parameter: f64) -> Option<Vector3> {
         let occt = downcast(edge).ok()?;
@@ -3421,6 +3434,18 @@ impl GeometryBackend for OcctBackend {
         OcctBackend::face_surface_bounds(self, face).ok_or_else(|| {
             OcctError::NotDone {
                 operation: "surface_bounds",
+            }
+            .into()
+        })
+    }
+
+    fn surface_periodicity(
+        &self,
+        face: &Shape,
+    ) -> Result<(bool, bool, f64, f64), GeomError> {
+        OcctBackend::face_surface_periodicity(self, face).ok_or_else(|| {
+            OcctError::NotDone {
+                operation: "surface_periodicity",
             }
             .into()
         })

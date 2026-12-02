@@ -915,3 +915,36 @@ closed = shared.BSplineCurve(
 print(closed.NbPoles, closed.isPeriodic())
 closed.setNotPeriodic()
 print(closed.isPeriodic(), closed.NbPoles, len(closed.getKnots()))
+
+# --- Surface periodicity ------------------------------------------------------
+# `isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod` read the kernel's `Geom_Surface`
+# answers. A plane is periodic in neither parameter; a cylinder and a sphere wrap
+# in U only. The face-backed `Surface` reports the same values as the standalone
+# class, through the `surfacePeriodicity` verb.
+print(plane.isUPeriodic(), plane.isVPeriodic(), plane.UPeriod(), plane.VPeriod())
+print(
+    cylinder_surface.isUPeriodic(),
+    cylinder_surface.isVPeriodic(),
+    round(cylinder_surface.UPeriod(), 6),
+    cylinder_surface.VPeriod(),
+)
+print(
+    sphere_surface.isUPeriodic(),
+    sphere_surface.isVPeriodic(),
+    round(sphere_surface.UPeriod(), 6),
+    sphere_surface.VPeriod(),
+)
+plane_readback = plane_face.Surface
+print(
+    plane_readback.isUPeriodic(),
+    plane_readback.isVPeriodic(),
+    plane_readback.UPeriod(),
+    plane_readback.VPeriod(),
+)
+wall_readback = wall.Surface
+print(
+    wall_readback.isUPeriodic(),
+    round(wall_readback.UPeriod(), 6),
+    wall_readback.isVPeriodic(),
+    wall_readback.VPeriod(),
+)

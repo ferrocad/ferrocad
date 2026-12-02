@@ -623,6 +623,13 @@ pub fn attachment_properties(attacher: &str) -> Vec<(String, Property, u32)> {
             Property::Enumeration(modes_for(attacher), 0),
             prop_status::NONE,
         ),
+        // Upstream `AttachExtension` carries `MapReversed` beside the mode; the
+        // engine's `Reverse` flag reads and writes it.
+        (
+            "MapReversed".to_string(),
+            Property::Bool(false),
+            prop_status::HIDDEN,
+        ),
         (
             MAP_PATH_PARAMETER.to_string(),
             Property::Float(0.0),

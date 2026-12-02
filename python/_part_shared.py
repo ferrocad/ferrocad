@@ -144,6 +144,28 @@ def install(module):
         if not hasattr(module, name):
             setattr(module, name, globals()[name])
 
+    # The object-level attachment surface is a Part extension, not a facade
+    # feature: the registry lives in `FreeCAD`, which never imports `Part`. The
+    # shared document matches the extension on the property it installs because
+    # it does not expose an object's extension ids.
+    facade = sys.modules.get("FreeCAD")
+    if facade is None:
+        try:
+            import FreeCAD as facade
+        except ImportError:
+            facade = None
+    register = getattr(facade, "register_object_extension", None)
+    if register is not None:
+        register(
+            ("Part::AttachExtension", "Part::AttachExtensionPython"),
+            attributes={"Attacher": _attacher_for},
+            methods={
+                "positionBySupport": _position_by_support,
+                "changeAttacherType": _change_attacher_type,
+            },
+            probe=_attachment_present,
+        )
+
 
 def _call(**request):
     """Run one ``"part"`` request and return its ``result``.
@@ -448,6 +470,14 @@ def _placement_object(value):
 
 _ATTACH_CATALOGUE = None
 
+#: Upstream `AttachExtension::EngineEnums`: the visible ``AttacherEngine`` value.
+_ENGINE_DISPLAY = {
+    "Attacher::AttachEngine3D": "Engine 3D",
+    "Attacher::AttachEnginePlane": "Engine Plane",
+    "Attacher::AttachEngineLine": "Engine Line",
+    "Attacher::AttachEnginePoint": "Engine Point",
+}
+
 
 def _attach_catalogue():
     """The attach-engine catalogue (`attachEngines`), fetched once."""
@@ -474,14 +504,122 @@ def _object_document(obj):
     return str(name) if name is not None else None
 
 
-class AttachEngine:
-    """Upstream ``Part.AttachEngine``: a read-only attachment engine value.
+def _attachment_properties(obj):
+    """The object's property names, or ``None`` when it has no attachment set."""
+    properties = getattr(obj, "PropertiesList", None)
+    if properties is None:
+        return None
+    names = [str(name) for name in properties]
+    return names if "AttacherType" in names else None
 
-    The engine holds the mode, references, reverse flag, path parameter and offset;
-    ``calculateAttachedPlacement`` asks the shared doorway for the placement without
-    writing a document. The object-level extension verbs (``positionBySupport``,
-    ``changeAttacherType`` and the ``Attacher`` property) stay on the extension and
-    are not part of this class.
+
+def _attachment_present(obj, properties=None):
+    """Whether ``obj`` carries ``Part::AttachExtension``'s property marker.
+
+    The shared document does not expose an object's extension ids, so the
+    registry matches the attachment surface on the property the extension
+    installs; a native object would answer ``hasExtension`` directly.
+    """
+    if properties is None:
+        properties = getattr(obj, "PropertiesList", ())
+    return "AttacherType" in [str(name) for name in properties]
+
+
+def _attacher_for(obj):
+    """``obj.Attacher``: an ``AttachEngine`` loaded from the object's properties.
+
+    Answers ``None`` when no engine is set (an empty ``AttacherType``), as
+    upstream's extension getter does.
+    """
+    engine_type = str(getattr(obj, "AttacherType", "") or "")
+    if not engine_type or engine_type not in _attach_catalogue()["engines"]:
+        return None
+    engine = AttachEngine()
+    engine.readParametersFromFeature(obj)
+    return engine
+
+
+def _position_by_support(obj):
+    """``obj.positionBySupport()``: recompute ``Placement`` in one undo step."""
+    document = getattr(obj, "Document", None)
+    if document is None:
+        raise TypeError("expected a document object, not %r" % (obj,))
+    original = obj.Placement
+    engine = _attacher_for(obj)
+    if engine is None:
+        raise RuntimeError(
+            "AttachExtension: can't positionBySupport, because no AttachEngine is set."
+        )
+    try:
+        placement = engine.calculateAttachedPlacement(original)
+    except BaseException:
+        # A failed attachment leaves the previous placement in place, as upstream
+        # does before it rethrows.
+        try:
+            obj.Placement = original
+        except Exception:  # noqa: BLE001 - keep the attachment's own error
+            pass
+        raise
+    if placement is None:
+        # Deactivated: the placement is deliberately left alone.
+        return False
+    document.openTransaction("Attachment")
+    try:
+        obj.Placement = placement
+    except BaseException:
+        try:
+            obj.Placement = original
+        except Exception:  # noqa: BLE001 - keep the write's own error
+            pass
+        document.abortTransaction()
+        raise
+    document.commitTransaction()
+    return True
+
+
+def _change_attacher_type(obj, name):
+    """``obj.changeAttacherType(name)``: switch engines, keeping ``MapMode``.
+
+    Upstream's ``setAttacher`` only swaps the engine; the mode survives the
+    switch, so a script keeps the mode it chose (``MapMode`` stays declared).
+    """
+    engine_type = str(name)
+    if engine_type and engine_type not in _attach_catalogue()["engines"]:
+        raise ValueError(
+            "Object if this type is not derived from AttachEngine: %s" % engine_type
+        )
+    properties = _attachment_properties(obj)
+    if properties is None:
+        raise TypeError("Supplied object has no Part::AttachExtension")
+    document = getattr(obj, "Document", None)
+    if document is None:
+        raise TypeError("expected a document object, not %r" % (obj,))
+    if str(getattr(obj, "AttacherType", "") or "") == engine_type:
+        return False
+    document.openTransaction("Attachment")
+    try:
+        obj.AttacherType = engine_type
+        if "AttacherEngine" in properties and engine_type:
+            obj.AttacherEngine = _ENGINE_DISPLAY.get(
+                engine_type, _ENGINE_DISPLAY["Attacher::AttachEngine3D"]
+            )
+        # `MapMode` is deliberately untouched: the mode is not reset.
+    except BaseException:
+        document.abortTransaction()
+        raise
+    document.commitTransaction()
+    return True
+
+
+class AttachEngine:
+    """Upstream ``Part.AttachEngine``: an attachment engine value.
+
+    The engine holds the mode, references, reverse flag, path parameter and
+    offset; ``calculateAttachedPlacement`` asks the shared doorway for the
+    placement without writing a document, and ``writeParametersToFeature``
+    writes the whole set to an object in one transaction. The object-level
+    extension verbs (``positionBySupport``, ``changeAttacherType`` and the
+    ``Attacher`` property) live on the extension and call into this class.
     """
 
     def __init__(self, source=None):
@@ -722,11 +860,44 @@ class AttachEngine:
         return None
 
     def writeParametersToFeature(self, obj):
-        """Not yet available: the shared class is read-only in this round."""
-        raise NotImplementedError(
-            "AttachEngine.writeParametersToFeature needs a writable attachment "
-            "doorway; the shared class is read-only for now"
-        )
+        """Write the engine's parameters to ``obj`` as one undoable step.
+
+        The object's extension properties are written together, so an undo puts
+        back the whole attachment state rather than a half-applied one. The
+        engine itself stays read-only; only the document moves.
+        """
+        properties = _attachment_properties(obj)
+        if properties is None:
+            raise TypeError("Supplied object has no Part::AttachExtension")
+        document = getattr(obj, "Document", None)
+        if document is None:
+            raise TypeError("expected a document object, not %r" % (obj,))
+        support = [
+            (_object_name(reference), (str(sub or ""),))
+            for reference, sub in self._references
+        ]
+        document.openTransaction("Attachment")
+        try:
+            obj.AttacherType = self._type
+            if "AttacherEngine" in properties:
+                obj.AttacherEngine = _ENGINE_DISPLAY.get(
+                    self._type, _ENGINE_DISPLAY["Attacher::AttachEngine3D"]
+                )
+            if "AttachmentSupport" in properties:
+                obj.AttachmentSupport = support
+            if "MapMode" in properties:
+                obj.MapMode = self._mode
+            if "MapReversed" in properties:
+                obj.MapReversed = bool(self._reverse)
+            if "MapPathParameter" in properties:
+                obj.MapPathParameter = float(self._parameter)
+            if "AttachmentOffset" in properties:
+                obj.AttachmentOffset = self.AttachmentOffset
+        except BaseException:
+            document.abortTransaction()
+            raise
+        document.commitTransaction()
+        return None
 
 
 #: Upstream's extension-property name; the shared class keeps the engine name.

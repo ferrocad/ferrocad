@@ -4,6 +4,8 @@
 //! [`ferrocad_part::attach`]. This module keeps the Python binding's extension
 //! registration and the two extension-method trampolines, and re-exports the
 //! engine so the old `crate::feature_python::attach::...` paths keep resolving.
+//! `Attacher` is registered as an extension *attribute*; it answers with the
+//! shared `Part._shared.AttachEngine`, so there is only one engine class.
 
 pub use ferrocad_part::attach::{
     attached_placement, attachment_properties, change_attacher_type, has_attachment,
@@ -19,11 +21,11 @@ use pyo3::types::{PyBool, PyTuple};
 /// Register the extension with the Python binding.
 ///
 /// The properties are installed by `addExtension(name)` via
-/// [`ferrocad_part::attach::provide`]; the two methods are dispatched by
-/// `ferrocad_py` from the object's extension set. Both names are registered: a
-/// script adds the Python template (`Part::AttachExtensionPython`), while
-/// `Part::Part2DObjectPython` carries the static base extension
-/// (`Part::AttachExtension`).
+/// [`ferrocad_part::attach::provide`]; the two methods and the `Attacher`
+/// attribute are dispatched by `ferrocad_py` from the object's extension set.
+/// Both names are registered: a script adds the Python template
+/// (`Part::AttachExtensionPython`), while `Part::Part2DObjectPython` carries the
+/// static base extension (`Part::AttachExtension`).
 pub fn register() {
     for extension in [EXTENSION, BASE_EXTENSION] {
         ferrocad_py::register_extension_provider(extension, provide);
@@ -37,7 +39,25 @@ pub fn register() {
             "positionBySupport",
             position_by_support_method,
         );
+        ferrocad_py::register_extension_attribute(extension, "Attacher", attacher_attribute);
     }
+}
+
+/// `obj.Attacher`: the shared `AttachEngine` hydrated from the object.
+///
+/// The shared class is the one engine implementation (the desktop binding does
+/// not define a second `AttachEngine` PyO3 type). `_attacher_for` answers `None`
+/// when `AttacherType` is empty, as upstream's getter does.
+fn attacher_attribute(py: Python<'_>, object: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+    let shared = match py
+        .import("Part")
+        .and_then(|part| part.getattr("_shared"))
+    {
+        Ok(shared) => shared,
+        Err(_) => py.import("_part_shared")?.into_any(),
+    };
+    let helper = shared.getattr("_attacher_for")?;
+    Ok(helper.call1((object,))?.unbind())
 }
 
 /// The first positional argument of an extension-method call.

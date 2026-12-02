@@ -499,8 +499,17 @@ pub type ExtensionMethod = fn(
     &pyo3::Bound<'_, pyo3::PyAny>,
 ) -> pyo3::PyResult<pyo3::PyObject>;
 
+/// A module's extension attribute (`Attacher`, …).
+///
+/// Unlike a method this reads as a value: the module answers it from the
+/// object's extension state, and may answer `None` when the extension is present
+/// but the value is unset (`AttacherType == ""`).
+pub type ExtensionAttribute =
+    fn(pyo3::Python<'_>, &pyo3::Bound<'_, pyo3::PyAny>) -> pyo3::PyResult<pyo3::PyObject>;
+
 type ProviderEntry = (String, ExtensionProvider);
 type MethodEntry = (String, String, ExtensionMethod);
+type AttributeEntry = (String, String, ExtensionAttribute);
 
 /// Process-wide: entries hold names and `fn` pointers, never a `Py` value.
 fn extension_providers() -> &'static Mutex<Vec<ProviderEntry>> {
@@ -512,6 +521,12 @@ fn extension_providers() -> &'static Mutex<Vec<ProviderEntry>> {
 fn extension_methods() -> &'static Mutex<Vec<MethodEntry>> {
     static METHODS: OnceLock<Mutex<Vec<MethodEntry>>> = OnceLock::new();
     METHODS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Process-wide: entries hold names and `fn` pointers, never a `Py` value.
+fn extension_attributes() -> &'static Mutex<Vec<AttributeEntry>> {
+    static ATTRIBUTES: OnceLock<Mutex<Vec<AttributeEntry>>> = OnceLock::new();
+    ATTRIBUTES.get_or_init(|| Mutex::new(Vec::new()))
 }
 
 /// Register the properties an extension installs via `addExtension(name)`.
@@ -532,6 +547,19 @@ pub fn register_extension_method(
     let mut methods = extension_methods().lock().unwrap();
     methods.retain(|(ext, name, _)| !(ext == extension && name == method));
     methods.push((extension.to_string(), method.to_string(), f));
+}
+
+/// Register a read-only attribute an extension makes available on the objects
+/// carrying it (`Attacher`). Like a method, it is looked up by walking the
+/// object's own extension set, so the module owns the whole Python surface.
+pub fn register_extension_attribute(
+    extension: &'static str,
+    attribute: &'static str,
+    f: ExtensionAttribute,
+) {
+    let mut attributes = extension_attributes().lock().unwrap();
+    attributes.retain(|(ext, name, _)| !(ext == extension && name == attribute));
+    attributes.push((extension.to_string(), attribute.to_string(), f));
 }
 
 /// The provider registered for `extension`, if any.
@@ -561,6 +589,28 @@ fn extension_method_for(
             .find(|(ext, method, _)| ext == extension && method == name)
         {
             return Some((ext.clone(), *method));
+        }
+    }
+    None
+}
+
+/// The attribute `name` registered by any extension the object actually has.
+fn extension_attribute_for(
+    doc: &CoreDocument,
+    id: ObjectId,
+    name: &str,
+) -> Option<(String, ExtensionAttribute)> {
+    let extensions: Vec<String> = doc
+        .object(id)
+        .map(|object| object.extensions.iter().cloned().collect())
+        .unwrap_or_default();
+    let attributes = extension_attributes().lock().unwrap();
+    for extension in &extensions {
+        if let Some((ext, _, attribute)) = attributes
+            .iter()
+            .find(|(ext, attribute, _)| ext == extension && attribute == name)
+        {
+            return Some((ext.clone(), *attribute));
         }
     }
     None
@@ -4299,6 +4349,16 @@ impl PyDocumentObject {
                         },
                     )?;
                     return Ok(function.into_any().unbind());
+                }
+                // A read-only attribute registered by an extension (`obj.Attacher`)
+                // reads as a value, so the module owns the extension's whole Python
+                // surface without this crate naming it.
+                let attribute = {
+                    let doc = inner.lock().unwrap();
+                    extension_attribute_for(&doc, this_id, &name)
+                };
+                if let Some((_extension, attribute)) = attribute {
+                    return attribute(py, slf.as_any());
                 }
                 // View-provider properties (`obj.Visibility`, `obj.Transparency`, …)
                 // are forwarded in a GUI session upstream; here the view model is

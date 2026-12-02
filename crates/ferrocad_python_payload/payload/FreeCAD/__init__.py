@@ -1001,6 +1001,71 @@ def register_value_wrapper(tag, cls):
     _VALUE_WRAPPERS[tag] = cls
 
 
+#: Extension-provided object surfaces, as
+#: ``(extension_ids, attributes, methods, probe)``. A workbench registers these
+#: instead of this facade importing the workbench.
+_EXTENSION_SURFACES = []
+
+_MISSING = object()
+
+
+def register_object_extension(extension_ids, attributes=None, methods=None, *, probe=None):
+    """Expose an extension's attributes and methods on the objects carrying it.
+
+    ``extension_ids`` is the extension set to match (one id or a sequence of
+    ids). An object matches when it carries any of them. A native object is
+    asked through ``hasExtension``; a shared object uses ``probe(object,
+    property_names)`` because its doorway does not expose extension ids, and a
+    workbench knows the property its extension installs.
+
+    ``attributes`` maps a name to ``callable(object)`` (a read-only value, such
+    as ``Attacher``); ``methods`` maps a name to ``callable(object, *args)``.
+    A real document property of the same name always wins, so an extension can
+    never shadow a property row.
+    """
+    if isinstance(extension_ids, str):
+        extension_ids = (extension_ids,)
+    _EXTENSION_SURFACES.append(
+        (
+            tuple(str(extension) for extension in extension_ids),
+            dict(attributes or {}),
+            dict(methods or {}),
+            probe,
+        )
+    )
+
+
+def _object_has_extension(obj, extension_ids, probe, properties):
+    """Whether ``obj`` carries any of ``extension_ids``."""
+    if probe is not None:
+        return bool(probe(obj, properties))
+    # `getattr(type(...))` avoids recursing through `_SharedObject.__getattr__`,
+    # which is the very method asking this question.
+    checker = getattr(type(obj), "hasExtension", None)
+    if checker is None:
+        return False
+    return any(bool(checker(obj, extension)) for extension in extension_ids)
+
+
+def _object_extension(obj, name, properties):
+    """The extension surface ``name`` on ``obj``, or `_MISSING`."""
+    for extension_ids, attributes, methods, probe in _EXTENSION_SURFACES:
+        if name not in attributes and name not in methods:
+            continue
+        if not _object_has_extension(obj, extension_ids, probe, properties):
+            continue
+        if name in attributes:
+            return attributes[name](obj)
+        function = methods[name]
+
+        def bound(*args, **kwargs):
+            return function(obj, *args, **kwargs)
+
+        bound.__name__ = name
+        return bound
+    return _MISSING
+
+
 class _SharedObject:
     """A document object over the doorway, cached per (document, name)."""
 
@@ -1168,6 +1233,12 @@ class _SharedObject:
             rows = [row["name"] for row in self._row()["properties"]]
             if name in rows:
                 raise
+            # An extension's surface (`obj.Attacher`, `obj.positionBySupport()`) is
+            # the workbench's, registered here by name so this facade never imports
+            # `Part` (or any other workbench).
+            surface = _object_extension(self, name, rows)
+            if surface is not _MISSING:
+                return surface
             # Upstream forwards `box.Visibility = …` to the view provider in a GUI
             # session; a real property of that name is a row and wins above.
             if name in _VIEW_PROPERTIES:

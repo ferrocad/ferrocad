@@ -38,18 +38,18 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 
 ## 2. The measurement (2026-12-02)
 
-Set against the tree after the curve/surface-differential and attachment-extraction
-round; every number was re-run, not inferred.
+Set against the tree after the B-spline-state and datum/offset object-type round;
+every number was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 165, mesh 34** (217 total, one schema each) |
-| Shared modules | `Part._shared` **24 classes / 20 functions / 240 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
+| Doorway verbs | **doc 18, part 168, mesh 34** (220 total, one schema each) |
+| Shared modules | `Part._shared` **24 classes / 20 functions / 264 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
 | Shared `Part.Shape` | **131 members**, **105 of the 107 upstream `Part::Shape` names (98.1%)** |
 | Shared `Mesh.Mesh` | **33 members**, **all 28 native names** (including `read`/`write`) |
-| Desktop Part audit | **273 / 408 methods (66.9%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **61 / 80 object types** (upstream `33adf61`) |
+| Desktop Part audit | **273 / 408 methods (66.9%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **68 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
-| Test counts (passed) | `ferrocad_occt` 85, `ferrocad_mesh` 74, `ferrocad_part` 155, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 374, `ferrocad_mesh_py` 14 |
+| Test counts (passed) | `ferrocad_occt` 85, `ferrocad_mesh` 74, `ferrocad_part` 170, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 102, `ferrocad_part_py` 374, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
 
 The `Part.Shape` figure includes the aggregates, whole-shape edits, the BREP text
@@ -263,20 +263,36 @@ The closed detail is in
   reads `Surface.bounds`/`parameter`/`curvature`/`normal` (the last one without the
   face-orientation flip). The periodicity reads
   (`isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod`) still need fork bindings.
-  B-spline editing started at the seam: `BsplineEdit` + `bspline_edit` on
-  `GeometryBackend` (implemented over the 0.4.2 `Geom_BSplineCurve` mutators), and
-  the desktop `Part.BSplineCurve` gained `increaseDegree`,
-  `increaseMultiplicity`, `incrementMultiplicity`, `insertKnots` and the
-  shim-backed `setKnot`. The doorway geometry handle and the shared class are the
-  next slice.
+  B-spline editing is now shared end to end. `BsplineEdit` + `bspline_edit` on
+  `GeometryBackend` sit over the 0.4.2 `Geom_BSplineCurve` mutators, and the shared
+  `Part.BSplineCurve` holds the whole control-point description — degree, poles,
+  weights, distinct knots, multiplicities and the periodic flag — as one value the
+  three verbs `bsplineCurveState`/`bsplineCurveEdit`/`bsplineCurveToShape`
+  normalise, edit and build. Every read answers from that value, `interpolate()`
+  reads its state back off the edge the kernel built (so the class edits the curve
+  it produced), and `increaseDegree`, `increaseMultiplicity` (one knot or a range),
+  `incrementMultiplicity`, `insertKnots`, `setKnot`, `setPole` and `setWeight` run
+  through the one edit seam. Because the state travels as JSON rather than a
+  handle, the browser edits with no handle registry. `segment`, `removeKnot`,
+  `setPeriodic` and `setNotPeriodic` are on the class but raise
+  `NotImplementedError`: the backend already has `bspline_segment`,
+  `bspline_remove_knot_state` and `bspline_periodic_state`, so wiring them is a
+  `ferrocad_geom` change, not a kernel one.
   Six simple object types landed beside `Part::Box` in `ferrocad_part`:
   `Part::Vertex`, `Part::Line`, `Part::Circle`, `Part::Ellipse`, `Part::Polygon`
   and `Part::Plane`, each a parametric rebuild over the existing shape verbs. The
   five derived wrappers followed (`Part::Refine`, `Part::Reverse`, `Part::Scale`,
   `Part::Section`, `Part::Compound2`), then the I/O and extra geometry types
   (`Part::ImportBrep`, `Part::ImportStep`, `Part::ImportIges`, `Part::CurveNet`,
-  `Part::Ellipsoid`, `Part::Face`). The desktop audit's object-type coverage is
-  now **61 / 80**.
+  `Part::Ellipsoid`, `Part::Face`). The attachment-driven datums followed —
+  `Part::DatumLine`, `Part::DatumPoint` and `Part::LocalCoordinateSystem`, each an
+  `App::Line`/`App::Point`/`App::LocalCoordinateSystem` carrying the attach property
+  set and the matching `AttachEngineLine`/`AttachEnginePoint`/`AttachEngine3D` — and
+  then the four link-driven wrappers `Part::Offset`, `Part::Offset2D`,
+  `Part::Thickness` and `Part::Loft` over `makeOffset`, `makeOffset2D`,
+  `makeThickness` and `makeLoft`. The desktop audit's object-type coverage is now
+  **68 / 80**; most of the remaining names are extension/abstract/template names
+  that belong on an audit allowlist rather than `addObject` registrations.
   The structural tail landed next: `getChildShapes(type, avoid)` filters a kind
   by an avoided ancestor (`MapShapes` + `findAncestor`), `nullify()` swaps the
   handle for a null shape, and `findPlane(tol)`/`isCoplanar(other, tol)` answer the
@@ -327,10 +343,14 @@ The closed detail is in
   lineage does not follow `copy` (carrying it across a copy belongs to the naming
   design, not to the store).
 - **`Part` remaining long tail**: full `ElementMap` queries, the periodicity reads
-  (`Surface.isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod`), the doorway/shared
-  `BSplineCurve` editing layer (the backend and desktop sides are done), and the
-  remaining object types. `mapShapes` stays out until the naming design is settled
-  (it *defines* element names), and `writeInventor` is Coin-only.
+  (`Surface.isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod` — the 0.4.3 shims are
+  prepared but not published), the B-spline *surface* mutators, and the B-spline
+  curve edits still stubbed on the shared class (`segment`, `removeKnot`,
+  `setPeriodic`, `setNotPeriodic`). The next real object types are
+  `Part::Spiral`, `Part::ProjectOnSurface` and the
+  `Part::FeatureReference`/`Part::FeatureGeometrySet` infrastructure. `mapShapes`
+  stays out until the naming design is settled (it *defines* element names), and
+  `writeInventor` is Coin-only.
 - **Next fork release**: 0.4.2 is published and consumed; the six curve mutators
   are in `TKG3d`, so no wasm image rebuild was needed. The periodicity reads and
   the B-spline *surface* mutators are the next shims to add (a 0.4.3).

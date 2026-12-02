@@ -528,8 +528,18 @@
             },
             {
               "decorators": [],
+              "name": "ancestorsOfType",
+              "signature": "(shape, shape_type)"
+            },
+            {
+              "decorators": [],
               "name": "check",
               "signature": "(runBopCheck=False)"
+            },
+            {
+              "decorators": [],
+              "name": "childShapes",
+              "signature": "(cumOri=True, cumLoc=True)"
             },
             {
               "decorators": [],

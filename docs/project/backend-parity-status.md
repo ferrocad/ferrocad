@@ -40,9 +40,9 @@ was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 117, mesh 30** (165 total, one schema each) |
-| Shared modules | `Part._shared` **23 classes / 19 functions / 162 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
-| Shared `Part.Shape` | **104 members**, **81 of the 107 upstream `Part::Shape` names (75.7%)** |
+| Doorway verbs | **doc 18, part 119, mesh 30** (167 total, one schema each) |
+| Shared modules | `Part._shared` **23 classes / 19 functions / 164 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
+| Shared `Part.Shape` | **106 members**, **83 of the 107 upstream `Part::Shape` names (77.6%)** |
 | Shared `Mesh.Mesh` | **30 members**, **26 of the 28 native names** (missing only `read`/`write`) |
 | Desktop Part audit | **254 / 408 methods (62.3%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
@@ -55,7 +55,8 @@ round trip, the repair family and the builder/query tail of the last rounds:
 `clearCache`, `hashCode` (over the backend's `shape_hash`), `dumps`/`loads`/
 `exportBrepToString`/`importBrepFromString`, `check`/`fix`/`fixTolerance`/
 `limitTolerance`, and `slices`/`findSubShape`/`isInfinite`/`defeaturing`/
-`makeParallelProjection`/`makePerspectiveProjection`/`makeOffset2D`.
+`makeParallelProjection`/`makePerspectiveProjection`/`makeOffset2D`, plus
+`childShapes`/`ancestorsOfType` (the latter walking up only, as upstream does).
 
 These are **surface sizes, not a quality score**. The shared `Part.Shape` deliberately
 does not carry the desktop's filesystem I/O, `ElementMap`, or the in-place mutation
@@ -198,19 +199,26 @@ The closed detail is in
   helper; and `makeParallelProjection(tool, direction)` /
   `makePerspectiveProjection(tool, focus)` / `makeOffset2D(offset, join=0, fill=False,
   openResult=False, intersection=False)` add a `project_shape`/`offset_2d` pair, the
-  latter over the bound `BRepOffsetAPI_MakeOffset` (all three join modes, `fill`,
-  `openResult` and the compound `intersection` switch).
+  later over the bound `BRepOffsetAPI_MakeOffset` (all three join modes, `fill`,
+  `openResult` and the compound `intersection` switch). The last two element reads
+  are there as well: `childShapes()` is one topology level down (`TopoDS_Iterator`,
+  with upstream's `cumOri`/`cumLoc` flags accepted and ignored), and
+  `ancestorsOfType(element, kind)` walks **up only** — the backend's `ancestors`
+  also walks down for continuity work, so the verb filters the direction and an
+  equal or finer kind answers nothing, as upstream does.
   Still missing from the shared class: upstream's `mapShapes(generated, modified, op)`
   and `mapSubElement` (both *build* an element map from relation pairs, which the
   doorway does not carry — `shapesByName` is deliberately named differently so no
-  script reaches enumeration semantics by accident), the `ElementMap` property itself,
-  the analytic builders (`makeEvolved`, `makeShapeFromMesh`), `isCoplanar`/`findPlane`
+  script reaches enumeration semantics by accident), the analytic builders
+  (`makeEvolved`, `makeShapeFromMesh`), `isCoplanar`/`findPlane`
   (they need `GeomLib_IsPlanarSurface` and `gp_Ax3::IsCoplanar` bindings the fork does
   not expose yet — a fork change plus a release, so deferred), the query family
-  (`childShapes`, `ancestorsOfType`, `findSubShapesWithSharedVertex`, `proximity`,
-  `reflectLines`, `removeShape`/`replaceShape`), the string/binary form
+  (`findSubShapesWithSharedVertex`, `proximity`, `reflectLines`,
+  `removeShape`/`replaceShape`), the string/binary form
   (`exportBinary`/`importBinary`, `dumpToString`) and the filesystem I/O (`read`,
   `exportStl`, `exportStep`/`exportIges`, `importBrep`).
+  (Upstream exposes no `ElementMap` Python property — only the `noElementMap` flags
+  on the boolean verbs — so the map is reachable solely through the builders above.)
 - **Operation history across the doorway** — `getElementHistory` answers `None` for a
   boolean result on *every* runtime, because the doorway's boolean verbs park the fused
   shape and drop `OpResult.history`; the desktop keeps the lineage on `Part::Feature`.

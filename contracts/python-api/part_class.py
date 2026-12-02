@@ -666,3 +666,12 @@ print(perspective.ShapeType, len(perspective.Edges) > 0, perspective.isValid())
 # with rounded corners.
 grown = plate.makeOffset2D(5.0)
 print(grown.ShapeType, grown.isValid(), round(grown.Area, 1))
+
+# `childShapes` is one topology level down (a solid answers its shell), and
+# `ancestorsOfType` walks up only: an edge has two face ancestors and no vertex
+# ancestors. Both a string and a shared class name the kind.
+children = box.childShapes()
+print(len(children), children[0].ShapeType)
+edge = box.Edges[0]
+print(len(box.ancestorsOfType(edge, "Face")), len(box.ancestorsOfType(edge, shared.Face)))
+print(len(box.ancestorsOfType(edge, "Vertex")))

@@ -2539,6 +2539,50 @@
           "name": "shape",
           "required": true,
           "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "childShapes",
+      "result": "{shapes: [handle]}",
+      "summary": "List a shape's immediate sub-shapes, one topology level down.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "element",
+          "required": true,
+          "summary": "the sub-shape whose ancestors to list"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "kind",
+          "required": true,
+          "summary": "Face, Edge, Vertex, Wire, Shell or Solid"
+        }
+      ],
+      "name": "ancestorsOfType",
+      "result": "{shapes: [handle]}",
+      "summary": "List the ancestors of one sub-shape that are of a kind.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
         },
         {
           "default": null,

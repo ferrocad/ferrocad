@@ -1237,6 +1237,24 @@
       return send("part", "wires", { shape: shape });
     },
     /**
+     * List a shape's immediate sub-shapes, one topology level down.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {shapes: [handle]}
+     */
+    childShapes: function (shape) {
+      return send("part", "childShapes", { shape: shape });
+    },
+    /**
+     * List the ancestors of one sub-shape that are of a kind.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {ShapeHandle} element the sub-shape whose ancestors to list
+     * @param {string} kind Face, Edge, Vertex, Wire, Shell or Solid
+     * @returns {unknown} {shapes: [handle]}
+     */
+    ancestorsOfType: function (shape, element, kind) {
+      return send("part", "ancestorsOfType", { shape: shape, element: element, kind: kind });
+    },
+    /**
      * Resolve an element name (Face1) to its sub-shape.
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @param {string} name the element name, such as Face1 or Edge3

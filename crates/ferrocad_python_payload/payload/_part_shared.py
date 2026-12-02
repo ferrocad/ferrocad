@@ -559,6 +559,36 @@ class Shape:
         """The compound sub-shapes (`subShapesOfType`)."""
         return self.subShapesOfType("Compound")
 
+    def childShapes(self, cumOri=True, cumLoc=True):
+        """The immediate sub-shapes (`childShapes`), one topology level down.
+
+        ``cumOri``/``cumLoc`` are accepted and ignored: each child is parked as the
+        kernel hands it over, with the parent's orientation and location already
+        composed.
+        """
+        del cumOri, cumLoc
+        return self._sub_shapes("childShapes")
+
+    def ancestorsOfType(self, shape, shape_type):
+        """The ancestors of ``shape`` that are of ``shape_type`` (`ancestorsOfType`).
+
+        Upstream takes a `Part` class for ``shape_type`` (``Part.Face``); a string
+        (``"Face"``) and a shared class are both accepted here. Only ancestors are
+        answered: a vertex has no face ancestors, and an equal or finer kind gives
+        an empty list.
+        """
+        if isinstance(shape_type, str):
+            kind = shape_type
+        else:
+            kind = getattr(shape_type, "__name__", None) or str(shape_type)
+        answer = _call(
+            call="ancestorsOfType",
+            shape=self._handle,
+            element=_handle_of(shape),
+            kind=kind,
+        )
+        return [_shape_from_handle(handle) for handle in answer["shapes"]]
+
     @property
     def CompSolids(self):
         """The compound-solid sub-shapes (`subShapesOfType`)."""

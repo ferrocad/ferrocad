@@ -15,7 +15,7 @@ use ferrocad_doc_api::schema::{Kind, arg};
 use ferrocad_geom::{Capabilities, ElementKind};
 use serde_json::{Map, Value, json};
 
-use crate::geometry::{element_list, handle_of, with_shape};
+use crate::geometry::{element_list, handle_id, handle_of, shape_by_id, with_shape};
 use crate::schema::SHAPE;
 use ferrocad_doc_api::verb_group;
 
@@ -41,6 +41,62 @@ fn shells(request: &Value) -> Result<Value, String> {
 
 fn wires(request: &Value) -> Result<Value, String> {
     element_list(request, ElementKind::Wire)
+}
+
+/// The shape's immediate sub-shapes, one topology level down (`TopoDS_Iterator`).
+///
+/// Unlike the per-kind lists this never recurses: a compound answers its members,
+/// a solid its shell, a shell its faces, and so on.
+fn child_shapes(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let handles: Vec<Value> = backend.children(shape).into_iter().map(handle_of).collect();
+        Ok(json!({ "shapes": handles }))
+    })
+}
+
+/// The ancestors of `element` that are of `kind` (`Shape.ancestorsOfType`).
+///
+/// Upstream walks upwards only. The backend's `ancestors` also walks downwards for
+/// its own continuity work, so the direction is filtered here: an equal or finer
+/// kind answers nothing, which is what upstream does for a vertex's "face
+/// ancestors".
+fn ancestors_of_type(request: &Value) -> Result<Value, String> {
+    let element = shape_by_id(handle_id(request, "element")?)?;
+    let name = request
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            "request has no `kind` string (Face, Edge, Vertex, Wire, Shell or Solid)"
+                .to_string()
+        })?;
+    let kind = element_kind(name).ok_or_else(|| {
+        format!(
+            "unknown element kind {name:?}; expected one of Face, Edge, Vertex, Wire, Shell, Solid"
+        )
+    })?;
+    let empty = || json!({ "shapes": Vec::<Value>::new() });
+    with_shape(request, |backend, shape| {
+        let Some(source) = backend.element_kind(&element) else {
+            return Ok(empty());
+        };
+        let rank = |kind: ElementKind| ElementKind::ALL.iter().position(|known| *known == kind);
+        let (Some(target_rank), Some(source_rank)) = (rank(kind), rank(source)) else {
+            return Ok(empty());
+        };
+        if target_rank >= source_rank {
+            return Ok(empty());
+        }
+        let reference = ferrocad_geom::ElementRef {
+            shape: element.clone(),
+            name: String::new(),
+        };
+        let handles: Vec<Value> = backend
+            .ancestors(shape, &reference, kind)
+            .into_iter()
+            .map(|found| handle_of(found.shape))
+            .collect();
+        Ok(json!({ "shapes": handles }))
+    })
 }
 
 /// The element kind an upstream prefix names (`Face`, `Edge`, …).
@@ -173,6 +229,22 @@ verb_group! {
 
     "wires": "List a shape's wires as handles.", writes: false,
     args: [ SHAPE ], result: "{shapes: [handle]}", handler: wires,
+
+    "childShapes": "List a shape's immediate sub-shapes, one topology level down.",
+    writes: false,
+    args: [ SHAPE ],
+    result: "{shapes: [handle]}",
+    handler: child_shapes,
+
+    "ancestorsOfType": "List the ancestors of one sub-shape that are of a kind.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("element", Kind::Handle, true, None, "the sub-shape whose ancestors to list"),
+        arg("kind", Kind::String, true, None, "Face, Edge, Vertex, Wire, Shell or Solid"),
+    ],
+    result: "{shapes: [handle]}",
+    handler: ancestors_of_type,
 
     "getElement": "Resolve an element name (Face1) to its sub-shape.", writes: false,
     args: [

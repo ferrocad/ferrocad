@@ -682,6 +682,16 @@ export interface PartFacade {
    */
   wires(shape: ShapeHandle): unknown;
   /**
+   * List a shape's immediate sub-shapes, one topology level down.
+   * @returns {unknown} {shapes: [handle]}
+   */
+  childShapes(shape: ShapeHandle): unknown;
+  /**
+   * List the ancestors of one sub-shape that are of a kind.
+   * @returns {unknown} {shapes: [handle]}
+   */
+  ancestorsOfType(shape: ShapeHandle, element: ShapeHandle, kind: string): unknown;
+  /**
    * Resolve an element name (Face1) to its sub-shape.
    * @returns {unknown} {shape: handle|null}
    */

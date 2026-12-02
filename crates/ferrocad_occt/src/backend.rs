@@ -25,10 +25,10 @@ use ferrocad_curves::{
     Hyperbola, Line, NurbsCurve, OffsetCurve, Parabola, Vector3,
 };
 use ferrocad_geom::{
-    Bspline2dData, BsplineSurfaceData, Capabilities, Continuity, ElementId, ElementKind, ElementRef,
-    FailureKind, GeomError, GeometryBackend, History, Lineage, MapVersion, MassProperties, OpResult,
-    OperandId, PrincipalProperties, Shape, ShapeDistance, SurfaceData, SurfaceSpec, Tessellation,
-    TessellationOptions, ToleranceKind, unsupported,
+    Bspline2dData, BsplineEdit, BsplineSurfaceData, Capabilities, Continuity, ElementId, ElementKind,
+    ElementRef, FailureKind, GeomError, GeometryBackend, History, Lineage, MapVersion,
+    MassProperties, OpResult, OperandId, PrincipalProperties, Shape, ShapeDistance, SurfaceData,
+    SurfaceSpec, Tessellation, TessellationOptions, ToleranceKind, unsupported,
 };
 use ferrocad_types::{Matrix4, Placement};
 use opencascade_sys as ffi;
@@ -523,6 +523,117 @@ impl OcctBackend {
             mult,
             tolerance,
         )
+    }
+
+    /// The state of the B-spline after one `Geom_BSplineCurve` mutator
+    /// (`IncreaseDegree`, `IncreaseMultiplicity`, `IncrementMultiplicity`,
+    /// `InsertKnots` or `SetKnot`). `None` when the curve cannot be built or OCCT
+    /// rejects the edit.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bspline_edit_state(
+        &self,
+        poles: &[Vector3],
+        weights: &[f64],
+        knots: &[f64],
+        multiplicities: &[i32],
+        degree: i32,
+        periodic: bool,
+        check_rational: bool,
+        edit: &BsplineEdit,
+    ) -> Option<crate::curve::BsplineState> {
+        let coords = flatten(poles);
+        match edit {
+            BsplineEdit::IncreaseDegree { degree: target } => crate::curve::increase_degree(
+                &coords,
+                weights,
+                knots,
+                multiplicities,
+                degree,
+                periodic,
+                check_rational,
+                *target,
+            ),
+            BsplineEdit::IncreaseMultiplicity {
+                index,
+                multiplicity,
+            } => crate::curve::increase_multiplicity(
+                &coords,
+                weights,
+                knots,
+                multiplicities,
+                degree,
+                periodic,
+                check_rational,
+                *index,
+                *multiplicity,
+            ),
+            BsplineEdit::IncreaseMultiplicityRange {
+                from_index,
+                to_index,
+                multiplicity,
+            } => crate::curve::increase_multiplicity_range(
+                &coords,
+                weights,
+                knots,
+                multiplicities,
+                degree,
+                periodic,
+                check_rational,
+                *from_index,
+                *to_index,
+                *multiplicity,
+            ),
+            BsplineEdit::IncrementMultiplicity {
+                from_index,
+                to_index,
+                increment,
+            } => crate::curve::increment_multiplicity(
+                &coords,
+                weights,
+                knots,
+                multiplicities,
+                degree,
+                periodic,
+                check_rational,
+                *from_index,
+                *to_index,
+                *increment,
+            ),
+            BsplineEdit::InsertKnots {
+                knots: inserted,
+                multiplicities: inserted_mults,
+                tolerance,
+                add,
+            } => crate::curve::insert_knots(
+                &coords,
+                weights,
+                knots,
+                multiplicities,
+                degree,
+                periodic,
+                check_rational,
+                inserted,
+                inserted_mults,
+                *tolerance,
+                *add,
+            ),
+            BsplineEdit::SetKnot {
+                index,
+                value,
+                multiplicity,
+            } => crate::curve::set_knot(
+                &coords,
+                weights,
+                knots,
+                multiplicities,
+                degree,
+                periodic,
+                check_rational,
+                *index,
+                *value,
+                *multiplicity,
+            ),
+        }
     }
 
     /// The surface normal of `face` at `(u, v)` (`BRepLProp_SLProps` through
@@ -4077,6 +4188,55 @@ impl GeometryBackend for OcctBackend {
         topology::chamfer(shape, edges, d1, d2)
     }
 
+    fn bspline_edit(
+        &self,
+        curve: &NurbsCurve,
+        edit: &BsplineEdit,
+    ) -> Result<NurbsCurve, GeomError> {
+        let Some(state) = self.bspline_edit_state(
+            curve.poles(),
+            curve.weights(),
+            curve.knots(),
+            curve.mults(),
+            curve.degree(),
+            curve.is_periodic(),
+            !curve.is_rational(),
+            edit,
+        ) else {
+            return Err(OcctError::NotDone {
+                operation: "bspline_edit",
+            }
+            .into());
+        };
+
+        // Rebuild the value from the state OCCT reports, never from the input: a
+        // mutator may add poles, raise the degree or reparameterise the knots.
+        let rebuilt = if state.periodic {
+            NurbsCurve::new_periodic(
+                state.degree,
+                state.knots,
+                state.mults,
+                state.poles,
+                state.weights,
+            )
+        } else {
+            NurbsCurve::new(
+                state.degree,
+                state.knots,
+                state.mults,
+                state.poles,
+                state.weights,
+            )
+        };
+        match rebuilt {
+            Ok(curve) => Ok(curve),
+            Err(_) => Err(OcctError::NotDone {
+                operation: "bspline_edit",
+            }
+            .into()),
+        }
+    }
+
     fn classify(&self, error: &GeomError) -> FailureKind {
         // The whole OCCT mapping lives in `error.rs` so it can be audited and
         // unit-tested in one place; this backend's job is simply to opt in.
@@ -5730,6 +5890,93 @@ mod curve_bridge_tests {
             "a B-spline now reports its poles, weights and knots"
         );
         assert_eq!(backend.elements(&edge, ElementKind::Edge).len(), 1);
+    }
+
+    /// A valid cubic with one simple interior knot: five poles, knots `(0, 1, 2)`
+    /// with multiplicities `(4, 1, 4)`.
+    fn cubic_poles() -> [Vector3; 5] {
+        [
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 1.0, 0.0),
+            Vector3::new(2.0, 0.0, 0.0),
+            Vector3::new(3.0, 1.0, 0.0),
+            Vector3::new(4.0, 0.0, 0.0),
+        ]
+    }
+
+    #[test]
+    fn every_bspline_edit_reports_the_state_it_produced() {
+        let backend = OcctBackend::new();
+        let poles = cubic_poles();
+        let weights = [1.0; 5];
+        let knots = [0.0, 1.0, 2.0];
+        let mults = [4, 1, 4];
+
+        let apply = |edit: BsplineEdit| {
+            backend
+                .bspline_edit_state(
+                    &poles, &weights, &knots, &mults, 3, false, true, &edit,
+                )
+                .unwrap_or_else(|| panic!("{edit:?} should apply"))
+        };
+
+        let state = apply(BsplineEdit::IncreaseDegree { degree: 4 });
+        assert_eq!(state.degree, 4, "IncreaseDegree raises the degree");
+
+        let state = apply(BsplineEdit::IncreaseMultiplicity {
+            index: 2,
+            multiplicity: 2,
+        });
+        assert_eq!(state.mults, vec![4, 2, 4], "IncreaseMultiplicity(index)");
+
+        let state = apply(BsplineEdit::IncreaseMultiplicityRange {
+            from_index: 2,
+            to_index: 2,
+            multiplicity: 3,
+        });
+        assert_eq!(
+            state.mults,
+            vec![4, 3, 4],
+            "IncreaseMultiplicity(from, to)"
+        );
+
+        let state = apply(BsplineEdit::IncrementMultiplicity {
+            from_index: 2,
+            to_index: 2,
+            increment: 1,
+        });
+        assert_eq!(state.mults, vec![4, 2, 4], "IncrementMultiplicity");
+
+        let state = apply(BsplineEdit::InsertKnots {
+            knots: vec![1.5],
+            multiplicities: vec![1],
+            tolerance: 0.0,
+            add: true,
+        });
+        assert_eq!(state.knots, vec![0.0, 1.0, 1.5, 2.0], "InsertKnots");
+        assert_eq!(state.mults, vec![4, 1, 1, 4]);
+
+        let state = apply(BsplineEdit::SetKnot {
+            index: 2,
+            value: 0.5,
+            multiplicity: None,
+        });
+        assert_eq!(state.knots, vec![0.0, 0.5, 2.0], "SetKnot moves the knot");
+        assert_eq!(state.mults, vec![4, 1, 4], "None keeps the multiplicity");
+
+        // The trait method rebuilds the NURBS from the same read-back state.
+        let curve = NurbsCurve::new(
+            3,
+            knots.to_vec(),
+            mults.to_vec(),
+            poles.to_vec(),
+            weights.to_vec(),
+        )
+        .expect("the cubic is a valid NURBS");
+        let raised = backend
+            .bspline_edit(&curve, &BsplineEdit::IncreaseDegree { degree: 4 })
+            .expect("the trait edit applies");
+        assert_eq!(raised.degree(), 4);
     }
 
     #[test]

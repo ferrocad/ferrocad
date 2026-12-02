@@ -1003,6 +1003,47 @@ pub struct ShapeDistance {
     pub second: Vector3,
 }
 
+/// One mutating edit on a `Geom_BSplineCurve`.
+///
+/// The fields mirror the OCCT overloads one for one, so a backend can forward an
+/// edit without knowing which Python method called it: `index`/`from_index` are
+/// 1-based unique-knot indices, `multiplicity` is the *absolute* multiplicity of
+/// the OCCT two/three-argument forms, and `increment` is the relative change of
+/// `IncrementMultiplicity`. `SetKnot` with `multiplicity: None` keeps the current
+/// multiplicity (OCCT's `M = -1` default).
+#[derive(Clone, Debug, PartialEq)]
+pub enum BsplineEdit {
+    /// `Geom_BSplineCurve::IncreaseDegree`.
+    IncreaseDegree { degree: i32 },
+    /// The two-argument `Geom_BSplineCurve::IncreaseMultiplicity`.
+    IncreaseMultiplicity { index: i32, multiplicity: i32 },
+    /// The three-argument `Geom_BSplineCurve::IncreaseMultiplicity`.
+    IncreaseMultiplicityRange {
+        from_index: i32,
+        to_index: i32,
+        multiplicity: i32,
+    },
+    /// `Geom_BSplineCurve::IncrementMultiplicity`.
+    IncrementMultiplicity {
+        from_index: i32,
+        to_index: i32,
+        increment: i32,
+    },
+    /// `Geom_BSplineCurve::InsertKnots`.
+    InsertKnots {
+        knots: Vec<f64>,
+        multiplicities: Vec<i32>,
+        tolerance: f64,
+        add: bool,
+    },
+    /// `Geom_BSplineCurve::SetKnot`; `None` keeps the current multiplicity.
+    SetKnot {
+        index: i32,
+        value: f64,
+        multiplicity: Option<i32>,
+    },
+}
+
 pub trait GeometryBackend: Send + Sync {
     /// A rectangular box with its corner at the origin.
     fn make_box(&self, length: f64, width: f64, height: f64) -> Result<Shape, GeomError>;
@@ -2501,6 +2542,21 @@ pub trait GeometryBackend: Send + Sync {
         _d2: Option<f64>,
     ) -> Result<OpResult, GeomError> {
         Err(unsupported("chamfer"))
+    }
+
+    /// Apply one `Geom_BSplineCurve` mutator to `curve` and return the edited
+    /// curve, rebuilt from the state the kernel reports.
+    ///
+    /// The curve is a value: the backend must not share a mutable `Geom_*`
+    /// handle with a shape an edge already owns, and must read the edited state
+    /// back rather than assuming the mathematical result. Backends that do not
+    /// carry an editable B-spline return [`unsupported`] (the default).
+    fn bspline_edit(
+        &self,
+        _curve: &ferrocad_curves::NurbsCurve,
+        _edit: &BsplineEdit,
+    ) -> Result<ferrocad_curves::NurbsCurve, GeomError> {
+        Err(unsupported("bspline_edit"))
     }
 
     /// Classify `error` as a domain error or a kernel anomaly.

@@ -43,7 +43,7 @@ use ferrocad_curves::{
     EdgeCurve, Ellipse, EllipticalArc, Hyperbola, Line, LineSegment, NurbsCurve, OffsetCurve,
     Parabola, TOLERANCE, Vector3, polygon,
 };
-use ferrocad_geom::{ElementKind, GeometryBackend, Shape, SurfaceData, SurfaceSpec};
+use ferrocad_geom::{BsplineEdit, ElementKind, GeometryBackend, Shape, SurfaceData, SurfaceSpec};
 use ferrocad_occt::surface_ops;
 use ferrocad_occt::BsplineState;
 use ferrocad_part::backend;
@@ -4525,6 +4525,72 @@ impl PyBSplineCurve {
             .ok_or_else(|| OCCError::new_err("failed to project the point onto the B-spline"))
     }
 
+    /// `increaseDegree(degree)`: raise the curve's degree to `degree`
+    /// (`Geom_BSplineCurve::IncreaseDegree`).
+    fn increaseDegree(&self, degree: i32) -> PyResult<()> {
+        self.apply_edit(&BsplineEdit::IncreaseDegree { degree })
+    }
+
+    /// `increaseMultiplicity(index, mult)` or
+    /// `increaseMultiplicity(fromIndex, toIndex, mult)`: raise one knot (or a
+    /// range of equally spaced knots) to multiplicity `mult`
+    /// (`Geom_BSplineCurve::IncreaseMultiplicity`).
+    #[pyo3(signature = (*args))]
+    fn increaseMultiplicity(&self, args: &Bound<'_, PyTuple>) -> PyResult<()> {
+        match args.len() {
+            2 => {
+                let index: i32 = args.get_item(0)?.extract()?;
+                let multiplicity: i32 = args.get_item(1)?.extract()?;
+                self.apply_edit(&BsplineEdit::IncreaseMultiplicity {
+                    index,
+                    multiplicity,
+                })
+            }
+            3 => {
+                let from_index: i32 = args.get_item(0)?.extract()?;
+                let to_index: i32 = args.get_item(1)?.extract()?;
+                let multiplicity: i32 = args.get_item(2)?.extract()?;
+                self.apply_edit(&BsplineEdit::IncreaseMultiplicityRange {
+                    from_index,
+                    to_index,
+                    multiplicity,
+                })
+            }
+            _ => Err(PyTypeError::new_err(
+                "increaseMultiplicity expects (index, mult) or (fromIndex, toIndex, mult)",
+            )),
+        }
+    }
+
+    /// `incrementMultiplicity(fromIndex, toIndex, increment)`: raise the
+    /// multiplicities of a knot range by `increment`
+    /// (`Geom_BSplineCurve::IncrementMultiplicity`).
+    fn incrementMultiplicity(
+        &self,
+        from_index: i32,
+        to_index: i32,
+        increment: i32,
+    ) -> PyResult<()> {
+        self.apply_edit(&BsplineEdit::IncrementMultiplicity {
+            from_index,
+            to_index,
+            increment,
+        })
+    }
+
+    /// `insertKnots(knots, mults, add=True)`: insert each knot with the given
+    /// multiplicity (`Geom_BSplineCurve::InsertKnots`). With `add` an existing
+    /// knot's multiplicity is increased, otherwise it is set to the given value.
+    #[pyo3(signature = (knots, mults, add = true))]
+    fn insertKnots(&self, knots: Vec<f64>, mults: Vec<i32>, add: bool) -> PyResult<()> {
+        self.apply_edit(&BsplineEdit::InsertKnots {
+            knots,
+            multiplicities: mults,
+            tolerance: 0.0,
+            add,
+        })
+    }
+
     /// `insertKnot(u, mult=1, tol=0.0)` (`Geom_BSplineCurve::InsertKnot`).
     #[pyo3(signature = (u, mult = 1, tol = 0.0))]
     fn insertKnot(&self, u: f64, mult: i32, tol: f64) -> PyResult<()> {
@@ -4726,29 +4792,30 @@ impl PyBSplineCurve {
     }
 
     /// `setKnot(Index, Value, M=-1)`: assign unique knot `Index` (and optionally
-    /// its multiplicity).
+    /// its multiplicity) through the kernel (`Geom_BSplineCurve::SetKnot`).
     #[pyo3(signature = (index, value, multiplicity = None))]
     fn setKnot(&self, index: i32, value: f64, multiplicity: Option<i32>) -> PyResult<()> {
-        let mut state = self.state()?;
+        let state = self.state()?;
         let position = index_at(state.knots.len(), index)? as usize - 1;
-        // OCCT keeps the unique knots ordered: the new value must stay strictly
-        // between its neighbours (`Geom_BSplineCurve::SetKnot`).
+        // Check before the kernel sees it so a bad value reads the same as the
+        // other bindings' validation.
         if position > 0 && value <= state.knots[position - 1] {
             return Err(OCCError::new_err("knot value is not increasing"));
         }
         if position + 1 < state.knots.len() && value >= state.knots[position + 1] {
             return Err(OCCError::new_err("knot value is not increasing"));
         }
-        state.knots[position] = value;
         if let Some(multiplicity) = multiplicity {
             // OCCT allows increasing a multiplicity, never decreasing it.
             if multiplicity < state.mults[position] || multiplicity > state.degree {
                 return Err(OCCError::new_err("invalid knot multiplicity"));
             }
-            state.mults[position] = multiplicity;
         }
-        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = Some(state);
-        Ok(())
+        self.apply_edit(&BsplineEdit::SetKnot {
+            index,
+            value,
+            multiplicity,
+        })
     }
 
     /// `setPole(Index, Point, Weight=-1)`: move pole `Index` (and optionally set
@@ -4818,6 +4885,33 @@ impl PyBSplineCurve {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
             .ok_or_else(|| OCCError::new_err("the B-spline is empty"))
+    }
+
+    /// Apply one OCCT B-spline mutator to the stored state and keep the state
+    /// the kernel reports back.
+    ///
+    /// A fresh `Geom_BSplineCurve` is built from the value and dropped after the
+    /// read-back, so no handle is shared with a shape an edge already owns; the
+    /// copy-on-write `Mutex` keeps the previous state alive until the edit
+    /// succeeds.
+    fn apply_edit(&self, edit: &BsplineEdit) -> PyResult<()> {
+        let state = self.state()?;
+        let blob = occt()
+            .bspline_edit_state(
+                &state.poles,
+                &state.weights,
+                &state.knots,
+                &state.mults,
+                state.degree,
+                state.periodic,
+                state.check_rational(),
+                edit,
+            )
+            .ok_or_else(|| OCCError::new_err("the B-spline edit failed"))?;
+        let state = SplineState::from_blob(blob)
+            .ok_or_else(|| OCCError::new_err("the B-spline edit failed"))?;
+        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = Some(state);
+        Ok(())
     }
 
     /// The B-spline description behind this curve, for `Part.Edge(...)`.
@@ -11137,4 +11231,77 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let arc = m.getattr("ArcOfCircle")?;
     m.add("Arc", arc)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod bspline_edit_tests {
+    use super::*;
+
+    /// A valid clamped cubic with one simple interior knot: five poles and the
+    /// knots `(0, 1, 2)` with multiplicities `(4, 1, 4)`.
+    fn cubic() -> PyBSplineCurve {
+        let poles = vec![
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 1.0, 0.0),
+            Vector3::new(2.0, 0.0, 0.0),
+            Vector3::new(3.0, 1.0, 0.0),
+            Vector3::new(4.0, 0.0, 0.0),
+        ];
+        let state = occt()
+            .bspline_state(
+                &poles,
+                &[1.0; 5],
+                &[0.0, 1.0, 2.0],
+                &[4, 1, 4],
+                3,
+                false,
+                true,
+            )
+            .expect("the cubic builds");
+        PyBSplineCurve::from_state(SplineState::from(state))
+    }
+
+    #[test]
+    fn the_python_edits_report_the_new_degree_and_multiplicity() {
+        let curve = cubic();
+        assert_eq!(curve.Degree().unwrap(), 3);
+        curve.increaseDegree(4).unwrap();
+        assert_eq!(curve.Degree().unwrap(), 4, "increaseDegree");
+
+        let curve = cubic();
+        Python::with_gil(|py| {
+            let args = PyTuple::new(py, [2i32, 2i32]).unwrap();
+            curve.increaseMultiplicity(&args).unwrap();
+        });
+        assert_eq!(
+            curve.getMultiplicity(2).unwrap(),
+            2,
+            "increaseMultiplicity(index)"
+        );
+
+        let curve = cubic();
+        Python::with_gil(|py| {
+            let args = PyTuple::new(py, [2i32, 2i32, 3i32]).unwrap();
+            curve.increaseMultiplicity(&args).unwrap();
+        });
+        assert_eq!(
+            curve.getMultiplicity(2).unwrap(),
+            3,
+            "increaseMultiplicity(from, to)"
+        );
+
+        let curve = cubic();
+        curve.incrementMultiplicity(2, 2, 1).unwrap();
+        assert_eq!(curve.getMultiplicity(2).unwrap(), 2, "incrementMultiplicity");
+
+        let curve = cubic();
+        curve.insertKnots(vec![1.5], vec![1], true).unwrap();
+        assert_eq!(curve.NbKnots().unwrap(), 4, "insertKnots adds a knot");
+        assert!((curve.getKnot(3).unwrap() - 1.5).abs() < 1e-12);
+
+        let curve = cubic();
+        curve.setKnot(2, 0.5, None).unwrap();
+        assert!((curve.getKnot(2).unwrap() - 0.5).abs() < 1e-12, "setKnot");
+        assert_eq!(curve.getMultiplicity(2).unwrap(), 1, "setKnot keeps the mult");
+    }
 }

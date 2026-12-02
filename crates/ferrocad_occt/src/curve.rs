@@ -475,6 +475,240 @@ pub(crate) fn insert_knot(
     state(&curve)
 }
 
+/// Build the curve from its explicit description, apply `edit`, and read the
+/// result back. Every B-spline mutator below shares this, so the construction and
+/// read-back logic lives in exactly one place.
+#[allow(clippy::too_many_arguments)]
+fn edited<F>(
+    coords: &[f64],
+    weights: &[f64],
+    knots: &[f64],
+    multiplicities: &[i32],
+    degree: i32,
+    periodic: bool,
+    check_rational: bool,
+    edit: F,
+) -> Option<BsplineState>
+where
+    F: FnOnce(std::pin::Pin<&mut ffi::geom::Handle_Geom_BSplineCurve>) -> bool,
+{
+    let mut curve = build(coords, weights, knots, multiplicities, degree, periodic, check_rational)?;
+    if !edit(curve.pin_mut()) {
+        return None;
+    }
+    state(&curve)
+}
+
+/// `Geom_BSplineCurve::IncreaseDegree`, reported as the new state.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn increase_degree(
+    coords: &[f64],
+    weights: &[f64],
+    knots: &[f64],
+    multiplicities: &[i32],
+    degree: i32,
+    periodic: bool,
+    check_rational: bool,
+    target_degree: i32,
+) -> Option<BsplineState> {
+    edited(
+        coords,
+        weights,
+        knots,
+        multiplicities,
+        degree,
+        periodic,
+        check_rational,
+        |curve| {
+            ffi::geom::HandleGeomBSplineCurve_IncreaseDegree(curve, target_degree).is_ok()
+        },
+    )
+}
+
+/// The two-argument `Geom_BSplineCurve::IncreaseMultiplicity`, reported as the
+/// new state.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn increase_multiplicity(
+    coords: &[f64],
+    weights: &[f64],
+    knots: &[f64],
+    multiplicities: &[i32],
+    degree: i32,
+    periodic: bool,
+    check_rational: bool,
+    index: i32,
+    mult: i32,
+) -> Option<BsplineState> {
+    edited(
+        coords,
+        weights,
+        knots,
+        multiplicities,
+        degree,
+        periodic,
+        check_rational,
+        |curve| {
+            ffi::geom::HandleGeomBSplineCurve_IncreaseMultiplicity(curve, index, mult).is_ok()
+        },
+    )
+}
+
+/// The three-argument `Geom_BSplineCurve::IncreaseMultiplicity`, reported as the
+/// new state.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn increase_multiplicity_range(
+    coords: &[f64],
+    weights: &[f64],
+    knots: &[f64],
+    multiplicities: &[i32],
+    degree: i32,
+    periodic: bool,
+    check_rational: bool,
+    from_index: i32,
+    to_index: i32,
+    mult: i32,
+) -> Option<BsplineState> {
+    edited(
+        coords,
+        weights,
+        knots,
+        multiplicities,
+        degree,
+        periodic,
+        check_rational,
+        |curve| {
+            ffi::geom::HandleGeomBSplineCurve_IncreaseMultiplicity_range(
+                curve, from_index, to_index, mult,
+            )
+            .is_ok()
+        },
+    )
+}
+
+/// `Geom_BSplineCurve::IncrementMultiplicity`, reported as the new state.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn increment_multiplicity(
+    coords: &[f64],
+    weights: &[f64],
+    knots: &[f64],
+    multiplicities: &[i32],
+    degree: i32,
+    periodic: bool,
+    check_rational: bool,
+    from_index: i32,
+    to_index: i32,
+    increment: i32,
+) -> Option<BsplineState> {
+    edited(
+        coords,
+        weights,
+        knots,
+        multiplicities,
+        degree,
+        periodic,
+        check_rational,
+        |curve| {
+            ffi::geom::HandleGeomBSplineCurve_IncrementMultiplicity(
+                curve,
+                from_index,
+                to_index,
+                increment,
+            )
+            .is_ok()
+        },
+    )
+}
+
+/// `Geom_BSplineCurve::InsertKnots`, reported as the new state.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn insert_knots(
+    coords: &[f64],
+    weights: &[f64],
+    knots: &[f64],
+    multiplicities: &[i32],
+    degree: i32,
+    periodic: bool,
+    check_rational: bool,
+    inserted: &[f64],
+    inserted_mults: &[i32],
+    tolerance: f64,
+    add: bool,
+) -> Option<BsplineState> {
+    let count = inserted.len();
+    if count == 0 || inserted_mults.len() != count {
+        return None;
+    }
+    let mut knot_values = ffi::t_col_std::TColStd_Array1OfReal_new(1, count as i32);
+    let mut knot_mults = ffi::t_col_std::TColStd_Array1OfInteger_new(1, count as i32);
+    for i in 0..count {
+        ffi::t_col_std::TColStd_Array1OfReal_SetValue(
+            knot_values.pin_mut(),
+            i as i32 + 1,
+            inserted[i],
+        );
+        ffi::t_col_std::TColStd_Array1OfInteger_SetValue(
+            knot_mults.pin_mut(),
+            i as i32 + 1,
+            inserted_mults[i],
+        );
+    }
+    edited(
+        coords,
+        weights,
+        knots,
+        multiplicities,
+        degree,
+        periodic,
+        check_rational,
+        |curve| {
+            ffi::geom::HandleGeomBSplineCurve_InsertKnots(
+                curve,
+                &knot_values,
+                &knot_mults,
+                tolerance,
+                add,
+            )
+            .is_ok()
+        },
+    )
+}
+
+/// `Geom_BSplineCurve::SetKnot`, reported as the new state.
+///
+/// OCCT's two-argument overload (which keeps the current multiplicity) is not
+/// shimmed, so `multiplicity: None` passes the multiplicity read from
+/// `multiplicities` instead.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn set_knot(
+    coords: &[f64],
+    weights: &[f64],
+    knots: &[f64],
+    multiplicities: &[i32],
+    degree: i32,
+    periodic: bool,
+    check_rational: bool,
+    index: i32,
+    value: f64,
+    multiplicity: Option<i32>,
+) -> Option<BsplineState> {
+    if index < 1 || index as usize > multiplicities.len() {
+        return None;
+    }
+    let multiplicity = multiplicity.unwrap_or(multiplicities[index as usize - 1]);
+    edited(
+        coords,
+        weights,
+        knots,
+        multiplicities,
+        degree,
+        periodic,
+        check_rational,
+        |curve| {
+            ffi::geom::HandleGeomBSplineCurve_SetKnot(curve, index, value, multiplicity).is_ok()
+        },
+    )
+}
+
 /// `GeomAPI_ProjectPointOnCurve` for the curve described by the arrays.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn parameter(

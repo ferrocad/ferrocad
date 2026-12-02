@@ -774,6 +774,65 @@
       return send("part", "tangent", { shape: shape, parameter: parameter });
     },
     /**
+     * The curvature of an edge's curve at a parameter.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} parameter a parameter in `parameterRange`
+     * @returns {unknown} {curvature}
+     */
+    edgeCurvatureAt: function (shape, parameter) {
+      return send("part", "edgeCurvatureAt", { shape: shape, parameter: parameter });
+    },
+    /**
+     * The centre of curvature of an edge at a parameter.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} parameter a parameter in `parameterRange`
+     * @returns {unknown} {point: [x, y, z]}
+     */
+    edgeCenterOfCurvatureAt: function (shape, parameter) {
+      return send("part", "edgeCenterOfCurvatureAt", { shape: shape, parameter: parameter });
+    },
+    /**
+     * One derivative of an edge's curve at a parameter.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} parameter a parameter in `parameterRange`
+     * @param {number} order the derivative order (1, 2 or 3)
+     * @returns {unknown} {derivative: [x, y, z]}
+     */
+    edgeDerivativeAt: function (shape, parameter, order) {
+      return send("part", "edgeDerivativeAt", { shape: shape, parameter: parameter, order: order });
+    },
+    /**
+     * The outward unit normal of a face at (u, v).
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} u the u parameter
+     * @param {number} v the v parameter
+     * @returns {unknown} {normal: [x, y, z]}
+     */
+    faceNormalAt: function (shape, u, v) {
+      return send("part", "faceNormalAt", { shape: shape, u: u, v: v });
+    },
+    /**
+     * The (min, max) principal curvatures of a face at (u, v).
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} u the u parameter
+     * @param {number} v the v parameter
+     * @returns {unknown} {curvature: [min, max]}
+     */
+    faceCurvatureAt: function (shape, u, v) {
+      return send("part", "faceCurvatureAt", { shape: shape, u: u, v: v });
+    },
+    /**
+     * The two partial derivatives of a face at (u, v).
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} u the u parameter
+     * @param {number} v the v parameter
+     * @param {number} order the derivative order (1 or 2)
+     * @returns {unknown} {derivatives: [[x, y, z], [x, y, z]]}
+     */
+    faceDerivativeAt: function (shape, u, v, order) {
+      return send("part", "faceDerivativeAt", { shape: shape, u: u, v: v, order: order });
+    },
+    /**
      * Copy a shape and park the copy.
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @returns {unknown} {shape}

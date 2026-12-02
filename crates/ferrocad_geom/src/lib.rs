@@ -2015,6 +2015,36 @@ pub trait GeometryBackend: Send + Sync {
         Err(unsupported("edge_value_at"))
     }
 
+    /// The curvature of an edge's curve at parameter `t` (`Edge.curvatureAt`,
+    /// `BRepLProp_CLProps::Curvature`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn edge_curvature_at(&self, _edge: &Shape, _t: f64) -> Result<f64, GeomError> {
+        Err(unsupported("edge_curvature_at"))
+    }
+
+    /// The centre of curvature of an edge's curve at `t`
+    /// (`Edge.centerOfCurvatureAt`), the point `P(t) + N(t) / k(t)`. It is
+    /// undefined where the curvature vanishes (a straight edge).
+    ///
+    /// The default reports the operation as unsupported.
+    fn edge_center_of_curvature_at(&self, _edge: &Shape, _t: f64) -> Result<Vector3, GeomError> {
+        Err(unsupported("edge_center_of_curvature_at"))
+    }
+
+    /// The derivative of order `order` (1, 2 or 3) of an edge's curve at `t`
+    /// (`Edge.derivative1At`, `derivative2At`, `derivative3At`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn edge_derivative_at(
+        &self,
+        _edge: &Shape,
+        _t: f64,
+        _order: i32,
+    ) -> Result<Vector3, GeomError> {
+        Err(unsupported("edge_derivative_at"))
+    }
+
     /// Sample an edge into points (`Edge.discretize`).
     ///
     /// `mode` is upstream's keyword choice: `0` = `Number` (uniform arc-length
@@ -2088,6 +2118,40 @@ pub trait GeometryBackend: Send + Sync {
     /// The default reports the operation as unsupported.
     fn face_value_at(&self, _face: &Shape, _u: f64, _v: f64) -> Result<Vector3, GeomError> {
         Err(unsupported("face_value_at"))
+    }
+
+    /// The outward unit surface normal of a face at `(u, v)` (`Face.normalAt`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn face_normal_at(&self, _face: &Shape, _u: f64, _v: f64) -> Result<Vector3, GeomError> {
+        Err(unsupported("face_normal_at"))
+    }
+
+    /// The `(min, max)` principal curvatures of a face at `(u, v)`
+    /// (`Face.curvatureAt`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn face_curvature_at(
+        &self,
+        _face: &Shape,
+        _u: f64,
+        _v: f64,
+    ) -> Result<(f64, f64), GeomError> {
+        Err(unsupported("face_curvature_at"))
+    }
+
+    /// The two partial derivatives `(∂P/∂u, ∂P/∂v)` of order `order` (1 or 2) of
+    /// a face's surface at `(u, v)` (`Face.derivative1At`, `derivative2At`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn face_derivative_at(
+        &self,
+        _face: &Shape,
+        _u: f64,
+        _v: f64,
+        _order: i32,
+    ) -> Result<(Vector3, Vector3), GeomError> {
+        Err(unsupported("face_derivative_at"))
     }
 
     /// Whether two shapes are equal (`TopoDS_Shape::IsEqual`): they share the

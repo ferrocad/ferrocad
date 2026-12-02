@@ -43,7 +43,7 @@ use ferrocad_curves::{
     EdgeCurve, Ellipse, EllipticalArc, Hyperbola, Line, LineSegment, NurbsCurve, OffsetCurve,
     Parabola, TOLERANCE, Vector3, polygon,
 };
-use ferrocad_geom::{ElementKind, Shape, SurfaceData, SurfaceSpec};
+use ferrocad_geom::{ElementKind, GeometryBackend, Shape, SurfaceData, SurfaceSpec};
 use ferrocad_occt::surface_ops;
 use ferrocad_occt::BsplineState;
 use ferrocad_part::backend;
@@ -9410,9 +9410,22 @@ impl PyEdge {
             .ok_or_else(|| OCCError::new_err("curvature not defined at this parameter"))
     }
 
-    fn centerOfCurvatureAt(slf: PyRef<'_, Self>, _parameter: f64) -> PyResult<PyObject> {
-        require_edge(slf.as_super(), "centerOfCurvatureAt")?;
-        Err(edge_query_error("centerOfCurvatureAt"))
+    /// The centre of curvature at curve parameter `t` (`Edge.centerOfCurvatureAt`),
+    /// the point `P(t) + N(t) / k(t)`; it is undefined where the curvature
+    /// vanishes.
+    fn centerOfCurvatureAt(
+        slf: PyRef<'_, Self>,
+        py: Python<'_>,
+        parameter: f64,
+    ) -> PyResult<PyObject> {
+        let shape = slf
+            .as_super()
+            .shape()
+            .ok_or_else(|| empty_error("centerOfCurvatureAt"))?;
+        let center = occt()
+            .edge_center_of_curvature_at(&shape, parameter)
+            .map_err(kernel_error)?;
+        py_vector(py, center)
     }
 
     /// The first derivative at curve parameter `t` (`Edge.derivative1At`).

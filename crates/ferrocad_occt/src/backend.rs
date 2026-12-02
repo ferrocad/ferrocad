@@ -3103,6 +3103,41 @@ impl GeometryBackend for OcctBackend {
         Ok(Vector3::new(point.X(), point.Y(), point.Z()))
     }
 
+    fn edge_curvature_at(&self, edge: &Shape, t: f64) -> Result<f64, GeomError> {
+        OcctBackend::edge_curvature_at(self, edge, t).ok_or_else(|| {
+            OcctError::NotDone {
+                operation: "edge_curvature_at",
+            }
+            .into()
+        })
+    }
+
+    fn edge_center_of_curvature_at(&self, edge: &Shape, t: f64) -> Result<Vector3, GeomError> {
+        let not_defined = || -> GeomError {
+            OcctError::NotDone {
+                operation: "edge_center_of_curvature_at",
+            }
+            .into()
+        };
+        let point = self.edge_value_at(edge, t)?;
+        let normal = OcctBackend::edge_normal_at(self, edge, t).ok_or_else(not_defined)?;
+        let curvature = OcctBackend::edge_curvature_at(self, edge, t).ok_or_else(not_defined)?;
+        // A straight (or inflected) edge has no centre of curvature.
+        if curvature.abs() <= f64::EPSILON {
+            return Err(not_defined());
+        }
+        Ok(point.add(&normal.scale(1.0 / curvature)))
+    }
+
+    fn edge_derivative_at(&self, edge: &Shape, t: f64, order: i32) -> Result<Vector3, GeomError> {
+        OcctBackend::edge_derivatives_at(self, edge, t, order).ok_or_else(|| {
+            OcctError::NotDone {
+                operation: "edge_derivative_at",
+            }
+            .into()
+        })
+    }
+
     fn face_value_at(&self, face: &Shape, u: f64, v: f64) -> Result<Vector3, GeomError> {
         let occt = downcast(face)?;
         let guard = occt.borrow();
@@ -3115,6 +3150,39 @@ impl GeometryBackend for OcctBackend {
         let surface = ffi::b_rep_adaptor::BRepAdaptor_Surface_new(TopoDS::Face(inner));
         let point = ffi::b_rep_adaptor::BRepAdaptor_Surface_value(&surface, u, v);
         Ok(Vector3::new(point.X(), point.Y(), point.Z()))
+    }
+
+    fn face_normal_at(&self, face: &Shape, u: f64, v: f64) -> Result<Vector3, GeomError> {
+        OcctBackend::face_normal_at(self, face, u, v).ok_or_else(|| {
+            OcctError::NotDone {
+                operation: "face_normal_at",
+            }
+            .into()
+        })
+    }
+
+    fn face_curvature_at(&self, face: &Shape, u: f64, v: f64) -> Result<(f64, f64), GeomError> {
+        OcctBackend::face_curvature_at(self, face, u, v).ok_or_else(|| {
+            OcctError::NotDone {
+                operation: "face_curvature_at",
+            }
+            .into()
+        })
+    }
+
+    fn face_derivative_at(
+        &self,
+        face: &Shape,
+        u: f64,
+        v: f64,
+        order: i32,
+    ) -> Result<(Vector3, Vector3), GeomError> {
+        OcctBackend::face_derivatives_at(self, face, u, v, order).ok_or_else(|| {
+            OcctError::NotDone {
+                operation: "face_derivative_at",
+            }
+            .into()
+        })
     }
 
     fn edge_discretize(

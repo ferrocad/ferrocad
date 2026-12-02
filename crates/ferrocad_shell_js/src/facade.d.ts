@@ -417,6 +417,36 @@ export interface PartFacade {
    */
   tangent(shape: ShapeHandle, parameter: number): unknown;
   /**
+   * The curvature of an edge's curve at a parameter.
+   * @returns {unknown} {curvature}
+   */
+  edgeCurvatureAt(shape: ShapeHandle, parameter: number): unknown;
+  /**
+   * The centre of curvature of an edge at a parameter.
+   * @returns {unknown} {point: [x, y, z]}
+   */
+  edgeCenterOfCurvatureAt(shape: ShapeHandle, parameter: number): unknown;
+  /**
+   * One derivative of an edge's curve at a parameter.
+   * @returns {unknown} {derivative: [x, y, z]}
+   */
+  edgeDerivativeAt(shape: ShapeHandle, parameter: number, order: number): unknown;
+  /**
+   * The outward unit normal of a face at (u, v).
+   * @returns {unknown} {normal: [x, y, z]}
+   */
+  faceNormalAt(shape: ShapeHandle, u: number, v: number): unknown;
+  /**
+   * The (min, max) principal curvatures of a face at (u, v).
+   * @returns {unknown} {curvature: [min, max]}
+   */
+  faceCurvatureAt(shape: ShapeHandle, u: number, v: number): unknown;
+  /**
+   * The two partial derivatives of a face at (u, v).
+   * @returns {unknown} {derivatives: [[x, y, z], [x, y, z]]}
+   */
+  faceDerivativeAt(shape: ShapeHandle, u: number, v: number, order: number): unknown;
+  /**
    * Copy a shape and park the copy.
    * @returns {unknown} {shape}
    */

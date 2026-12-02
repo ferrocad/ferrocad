@@ -1471,6 +1471,173 @@
           "name": "shape",
           "required": true,
           "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "parameter",
+          "required": true,
+          "summary": "a parameter in `parameterRange`"
+        }
+      ],
+      "name": "edgeCurvatureAt",
+      "result": "{curvature}",
+      "summary": "The curvature of an edge's curve at a parameter.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "parameter",
+          "required": true,
+          "summary": "a parameter in `parameterRange`"
+        }
+      ],
+      "name": "edgeCenterOfCurvatureAt",
+      "result": "{point: [x, y, z]}",
+      "summary": "The centre of curvature of an edge at a parameter.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "parameter",
+          "required": true,
+          "summary": "a parameter in `parameterRange`"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "order",
+          "required": true,
+          "summary": "the derivative order (1, 2 or 3)"
+        }
+      ],
+      "name": "edgeDerivativeAt",
+      "result": "{derivative: [x, y, z]}",
+      "summary": "One derivative of an edge's curve at a parameter.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "u",
+          "required": true,
+          "summary": "the u parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "v",
+          "required": true,
+          "summary": "the v parameter"
+        }
+      ],
+      "name": "faceNormalAt",
+      "result": "{normal: [x, y, z]}",
+      "summary": "The outward unit normal of a face at (u, v).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "u",
+          "required": true,
+          "summary": "the u parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "v",
+          "required": true,
+          "summary": "the v parameter"
+        }
+      ],
+      "name": "faceCurvatureAt",
+      "result": "{curvature: [min, max]}",
+      "summary": "The (min, max) principal curvatures of a face at (u, v).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "u",
+          "required": true,
+          "summary": "the u parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "v",
+          "required": true,
+          "summary": "the v parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "order",
+          "required": true,
+          "summary": "the derivative order (1 or 2)"
+        }
+      ],
+      "name": "faceDerivativeAt",
+      "result": "{derivatives: [[x, y, z], [x, y, z]]}",
+      "summary": "The two partial derivatives of a face at (u, v).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
         }
       ],
       "name": "copyShape",

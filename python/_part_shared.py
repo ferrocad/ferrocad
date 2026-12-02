@@ -2054,6 +2054,13 @@ class Surface:
             raise self._no_member("MinorRadius")
         return self._payload["minorRadius"]
 
+    def value(self, u, v):
+        """The 3D point at surface parameters ``(u, v)`` (`faceValueAt`)."""
+        point = _call(
+            call="faceValueAt", shape=self._face._handle, u=float(u), v=float(v)
+        )["point"]
+        return _facade().Vector(*point)
+
 
 class Curve:
     """An edge's analytic curve, over the ``curve`` payload.
@@ -2699,6 +2706,51 @@ class Edge(Shape):
             tolerance=float(tolerance),
         )["parameter"]
 
+    def curvatureAt(self, parameter):
+        """The curvature at curve parameter ``parameter`` (`edgeCurvatureAt`)."""
+        return _call(
+            call="edgeCurvatureAt", shape=self._handle, parameter=float(parameter)
+        )["curvature"]
+
+    def centerOfCurvatureAt(self, parameter):
+        """The centre of curvature at ``parameter`` (`edgeCenterOfCurvatureAt`)."""
+        point = _call(
+            call="edgeCenterOfCurvatureAt",
+            shape=self._handle,
+            parameter=float(parameter),
+        )["point"]
+        return _facade().Vector(*point)
+
+    def derivative1At(self, parameter):
+        """The first derivative at ``parameter`` (`edgeDerivativeAt`, order 1)."""
+        derivative = _call(
+            call="edgeDerivativeAt",
+            shape=self._handle,
+            parameter=float(parameter),
+            order=1,
+        )["derivative"]
+        return _facade().Vector(*derivative)
+
+    def derivative2At(self, parameter):
+        """The second derivative at ``parameter`` (`edgeDerivativeAt`, order 2)."""
+        derivative = _call(
+            call="edgeDerivativeAt",
+            shape=self._handle,
+            parameter=float(parameter),
+            order=2,
+        )["derivative"]
+        return _facade().Vector(*derivative)
+
+    def derivative3At(self, parameter):
+        """The third derivative at ``parameter`` (`edgeDerivativeAt`, order 3)."""
+        derivative = _call(
+            call="edgeDerivativeAt",
+            shape=self._handle,
+            parameter=float(parameter),
+            order=3,
+        )["derivative"]
+        return _facade().Vector(*derivative)
+
 
 class Wire(Shape):
     """A topological wire (`Part.Wire`), built from edges (`makeWire`)."""
@@ -2759,6 +2811,43 @@ class Face(Shape):
             call="faceValueAt", shape=self._handle, u=float(u), v=float(v)
         )["point"]
         return _facade().Vector(*point)
+
+    def normalAt(self, u, v):
+        """The outward unit normal at ``(u, v)`` (`faceNormalAt`)."""
+        normal = _call(
+            call="faceNormalAt", shape=self._handle, u=float(u), v=float(v)
+        )["normal"]
+        return _facade().Vector(*normal)
+
+    def curvatureAt(self, u, v):
+        """The ``(min, max)`` principal curvatures at ``(u, v)`` (`faceCurvatureAt`)."""
+        return tuple(
+            _call(
+                call="faceCurvatureAt", shape=self._handle, u=float(u), v=float(v)
+            )["curvature"]
+        )
+
+    def derivative1At(self, u, v):
+        """The first partial derivatives ``(∂P/∂u, ∂P/∂v)`` (`faceDerivativeAt`)."""
+        derivatives = _call(
+            call="faceDerivativeAt",
+            shape=self._handle,
+            u=float(u),
+            v=float(v),
+            order=1,
+        )["derivatives"]
+        return tuple(_facade().Vector(*derivative) for derivative in derivatives)
+
+    def derivative2At(self, u, v):
+        """The second partial derivatives ``(∂²P/∂u², ∂²P/∂v²)`` (`faceDerivativeAt`)."""
+        derivatives = _call(
+            call="faceDerivativeAt",
+            shape=self._handle,
+            u=float(u),
+            v=float(v),
+            order=2,
+        )["derivatives"]
+        return tuple(_facade().Vector(*derivative) for derivative in derivatives)
 
 
 class Shell(Shape):

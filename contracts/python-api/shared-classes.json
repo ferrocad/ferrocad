@@ -224,6 +224,31 @@
             },
             {
               "decorators": [],
+              "name": "centerOfCurvatureAt",
+              "signature": "(parameter)"
+            },
+            {
+              "decorators": [],
+              "name": "curvatureAt",
+              "signature": "(parameter)"
+            },
+            {
+              "decorators": [],
+              "name": "derivative1At",
+              "signature": "(parameter)"
+            },
+            {
+              "decorators": [],
+              "name": "derivative2At",
+              "signature": "(parameter)"
+            },
+            {
+              "decorators": [],
+              "name": "derivative3At",
+              "signature": "(parameter)"
+            },
+            {
+              "decorators": [],
               "name": "getParameterByLength",
               "signature": "(length, tolerance=1e-07)"
             }
@@ -257,6 +282,26 @@
               "decorators": [],
               "name": "addWire",
               "signature": "(wire)"
+            },
+            {
+              "decorators": [],
+              "name": "curvatureAt",
+              "signature": "(u, v)"
+            },
+            {
+              "decorators": [],
+              "name": "derivative1At",
+              "signature": "(u, v)"
+            },
+            {
+              "decorators": [],
+              "name": "derivative2At",
+              "signature": "(u, v)"
+            },
+            {
+              "decorators": [],
+              "name": "normalAt",
+              "signature": "(u, v)"
             },
             {
               "decorators": [],
@@ -1222,6 +1267,11 @@
               "decorators": [],
               "name": "__init__",
               "signature": "(face, payload)"
+            },
+            {
+              "decorators": [],
+              "name": "value",
+              "signature": "(u, v)"
             }
           ],
           "name": "Surface"

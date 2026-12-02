@@ -779,3 +779,35 @@ print("proximity", len(near_first), len(near_second))
 far_box = shared.makeBox(1.0, 1.0, 1.0, FreeCAD.Vector(100.0, 100.0, 100.0))
 far_first, far_second = box.proximity(far_box)
 print("apart", far_first, far_second)
+
+# --- Curve and surface calculus ------------------------------------------------
+# The analytic reads on `Edge` and `Face`. Every number is a kernel answer rounded
+# to the digits a script prints, and each one crosses the doorway, so the two
+# engines must agree.
+edge = box.Edges[0]
+t = (edge.parameterRange[0] + edge.parameterRange[1]) / 2.0
+print(round(edge.curvatureAt(t), 3))
+print(
+    rounded(edge.derivative1At(t)),
+    rounded(edge.derivative2At(t)),
+    rounded(edge.derivative3At(t)),
+)
+
+# A straight edge has no centre of curvature; a cylinder's circular edge does, and
+# it sits on the axis.
+circle = shared.makeCylinder(10.0, 5.0).Edges[0]
+s = (circle.parameterRange[0] + circle.parameterRange[1]) / 2.0
+print(rounded(circle.centerOfCurvatureAt(s)))
+
+# A box face is planar: the normal is constant and both principal curvatures
+# vanish, which keeps these lines deterministic on both engines.
+face = box.Faces[0]
+u = (face.parameterRange[0] + face.parameterRange[1]) / 2.0
+v = (face.parameterRange[2] + face.parameterRange[3]) / 2.0
+print(rounded(face.normalAt(u, v)))
+print(tuple(round(value, 3) + 0.0 for value in face.curvatureAt(u, v)))
+print(rounded(face.derivative1At(u, v)[0]), rounded(face.derivative1At(u, v)[1]))
+print(rounded(face.derivative2At(u, v)[0]), rounded(face.derivative2At(u, v)[1]))
+
+# `Surface.value` is the same evaluation through the face's backing surface.
+print(rounded(face.Surface.value(u, v)))

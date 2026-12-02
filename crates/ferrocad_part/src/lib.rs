@@ -7,6 +7,11 @@
 //!   [`ferrocad_core::object_registry::ObjectType`];
 //! - **`Part::DatumPlane`** — a persistent selectable plane: its `Shape` (one
 //!   planar face named `Face1`) is derived from `Placement` + `Size` on recompute;
+//! - **`Part::DatumLine`** / **`Part::DatumPoint`** / **`Part::LocalCoordinateSystem`**
+//!   — attachment-driven datums carrying the attach property set;
+//! - **`Part::Offset`** / **`Part::Offset2D`** / **`Part::Thickness`** / **`Part::Loft`**
+//!   — link-driven wrappers over the `makeOffset`, `makeOffset2D`,
+//!   `makeThickness` and `makeLoft` verbs;
 //! - **`Part::Fillet`** / **`Part::Chamfer`** — parametric dress-up features whose
 //!   `execute` resolves their selected edge names through the base shape's lineage
 //!   first and the backend's positional names second, expands them to tangent chains,
@@ -29,6 +34,7 @@
 pub mod attach;
 mod containers;
 mod datum;
+mod datum_types;
 mod derived_types;
 mod dress;
 mod dress_up;
@@ -48,6 +54,7 @@ mod geomops;
 mod massprops;
 mod handles;
 mod io_types;
+mod offset_types;
 mod partdesign;
 mod placement;
 mod polygon;
@@ -365,6 +372,7 @@ pub fn register(backend: Arc<dyn GeometryBackend>) {
     register_shape_list();
     object_registry::register("Part::Feature", Arc::new(Feature));
     object_registry::register(DATUM_PLANE_TYPE, Arc::new(datum::DatumPlane));
+    datum_types::register();
     partdesign::register();
     object_registry::register(BOX_TYPE, Arc::new(BoxPrimitive));
     object_registry::register(CYLINDER_TYPE, Arc::new(CylinderPrimitive));
@@ -373,6 +381,7 @@ pub fn register(backend: Arc<dyn GeometryBackend>) {
     object_registry::register(REGULAR_POLYGON_TYPE, Arc::new(RegularPolygonPrimitive));
     simple_primitives::register();
     derived_types::register();
+    offset_types::register();
     io_types::register();
     extra_types::register();
     object_registry::register(

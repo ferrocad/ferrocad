@@ -119,6 +119,30 @@ fn require_topology(backend: &dyn ferrocad_geom::GeometryBackend) -> Result<(), 
 ///
 /// Upstream's `getElement(name, silent=False)`: a well-formed name that does not
 /// exist is a refusal naming it, unless `silent` asks for `null`.
+/// The element map recorded beside `shape`, if this host recorded one.
+///
+/// The booleans attach it to their results in [`ferrocad_geom::lineage_store`], so a
+/// shape that an operation produced carries the naming its result was built with; a
+/// primitive carries nothing and answers from its intrinsic lineage instead.
+fn recorded_lineage(
+    backend: &dyn ferrocad_geom::GeometryBackend,
+    shape: &ferrocad_geom::Shape,
+) -> Option<ferrocad_geom::Lineage> {
+    backend
+        .shape_hash(shape)
+        .ok()
+        .and_then(ferrocad_geom::lineage_store::get)
+}
+
+/// The sub-shape the shape's recorded element map names, if one is recorded.
+fn recorded_element(
+    backend: &dyn ferrocad_geom::GeometryBackend,
+    shape: &ferrocad_geom::Shape,
+    name: &str,
+) -> Option<ferrocad_geom::Shape> {
+    recorded_lineage(backend, shape).and_then(|lineage| lineage.map().get(name).cloned())
+}
+
 fn get_element(request: &Value) -> Result<Value, String> {
     let name = request
         .get("name")
@@ -130,6 +154,13 @@ fn get_element(request: &Value) -> Result<Value, String> {
         .unwrap_or(false);
     let resolved = with_shape(request, |backend, shape| {
         require_topology(backend)?;
+        // Prefer the element map the operation recorded for this shape: a positional
+        // resolve answers the kernel's current order, which is exactly what a stable
+        // name must not depend on. A primitive carries no recorded map and still
+        // answers from the positional resolve.
+        if let Some(found) = recorded_element(backend, shape, name) {
+            return Ok(Some(handle_of(found)));
+        }
         Ok(backend.resolve(shape, name).map(handle_of))
     })?;
     match resolved {
@@ -173,24 +204,24 @@ fn shapes_by_name(request: &Value) -> Result<Value, String> {
 /// The mapped-name history behind one element name, if the shape carries one.
 ///
 /// Upstream's `getElementHistory(name)` answers `(tag, original, [intermediates])`
-/// or `None`. There are no document hashes here, so `tag` is `0`. The intermediate
-/// names are the producers the shape's intrinsic lineage records; an element the
-/// lineage only names after itself (the intrinsic positional map, which is what a
-/// primitive carries) has no operation history and answers `null`, as upstream does
-/// when no element map exists.
-///
-/// Operation provenance (which operand element a boolean created or modified) lives
-/// in the operation's own history, which the doorway does not keep beside the
-/// handle; this verb deliberately does not invent it.
+/// or `None`. There are no document hashes here, so `tag` is `0`. The intermediates
+/// are the producers the element map records: the one an operation attached to the
+/// result (see [`ferrocad_geom::lineage_store`], which the booleans fill), or the
+/// shape's intrinsic lineage when nothing was recorded, which is what a primitive
+/// carries. An element the map only names after itself has no operation history and
+/// answers `null`, as upstream does.
 fn get_element_history(request: &Value) -> Result<Value, String> {
     let name = request
         .get("name")
         .and_then(Value::as_str)
         .ok_or_else(|| "request has no `name` string".to_string())?;
     with_shape(request, |backend, shape| {
-        let lineage = backend.intrinsic_lineage(shape).map_err(|error| {
-            format!("the geometry backend cannot report an element lineage: {error}")
-        })?;
+        let lineage = match recorded_lineage(backend, shape) {
+            Some(lineage) => lineage,
+            None => backend.intrinsic_lineage(shape).map_err(|error| {
+                format!("the geometry backend cannot report an element lineage: {error}")
+            })?,
+        };
         if lineage.map().is_empty() && lineage.reverse().is_empty() {
             return Err(
                 "the geometry backend keeps no element lineage in this host".to_string(),

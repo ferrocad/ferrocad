@@ -105,7 +105,7 @@ True
 missing element named True
 True
 None
-None
+True
 34 ['Edge', 'Face', 'Shell', 'Solid', 'Vertex', 'Wire']
 1 1 6 12 8 0 0
 0 0

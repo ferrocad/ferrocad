@@ -226,13 +226,16 @@ The closed detail is in
   (`attach`/`get`/`forget`/`len`) and a later solution can replace it without touching
   producers or the doorway. `Shape` is `Send` but not `Sync`, which is why the table is
   a `Mutex` rather than a `RwLock`.
-  Two things stay open, both recorded rather than faked: `getElementHistory` still
-  reads the intrinsic lineage, so a boolean result answers `None` until the read path
-  is switched (that switch changes observable output and needs a build to pin), and
-  upstream's `mapShapes(generated, modified, op)` / `mapSubElement` — which *build* a
-  map from relation pairs — are not implemented. The sidecar does not evict, and a shape
-  copied into a new TShape gets a new key, so lineage does not follow `copy`; carrying
-  it across a copy is part of the open design, not a bug in the store.
+  The reads now prefer that map: `getElement` resolves a recorded name before the
+  kernel's positional order (which is exactly what a stable name must not depend on),
+  and `getElementHistory` answers from the recorded producers, falling back to the
+  intrinsic lineage for a primitive, which is what it carried before.
+  Still open, recorded rather than faked: upstream's `mapShapes(generated, modified,
+  op)` / `mapSubElement` — which *build* a map from relation pairs — are not
+  implemented; `generalFuse` returns no history from the backend, so it records none;
+  and the sidecar does not evict, so a shape copied into a new TShape gets a new key and
+  lineage does not follow `copy` (carrying it across a copy belongs to the naming
+  design, not to the store).
 - **`Part` remaining long tail**: the binary BREP form and `dumpToString`, STEP/IGES I/O
   (needs either a filesystem or a stream binding the fork does not expose yet), full
   `ElementMap` queries, and the helix/thread factories. Pull each in when a browser or

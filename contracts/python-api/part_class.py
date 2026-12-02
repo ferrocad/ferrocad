@@ -535,10 +535,16 @@ except ValueError as error:
 print(box.getElement("Face99", silent=True) is None)
 print(box.getElementHistory("Face1"))
 
-# A boolean result held across the doorway carries no operation history: the
-# handle keeps the shape, not the operands' created/modified/deleted relations,
-# so the verb answers upstream's `None` rather than inventing one.
-print(cut.getElementHistory("Face1"))
+# A boolean result now carries the operation's element map: the doorway records it
+# beside the shape (`ferrocad_geom::lineage_store`), so this read has real
+# provenance to consult. The names are the operands', so only the answer's shape is
+# pinned: upstream's `(tag, original, [intermediates])`, or `None` when the map has
+# nothing to say about the name.
+history = cut.getElementHistory("Face1")
+print(
+    history is None
+    or (isinstance(history, tuple) and len(history) == 3 and history[1] == "Face1")
+)
 
 # --- Topology aggregates and whole-shape edits --------------------------------
 # `SubShapes` composes the per-kind reads coarsest first (the set is upstream's;

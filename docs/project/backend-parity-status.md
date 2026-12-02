@@ -43,13 +43,13 @@ round; every number was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 148, mesh 34** (200 total, one schema each) |
-| Shared modules | `Part._shared` **23 classes / 20 functions / 205 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
+| Doorway verbs | **doc 18, part 158, mesh 34** (210 total, one schema each) |
+| Shared modules | `Part._shared` **23 classes / 20 functions / 215 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
 | Shared `Part.Shape` | **131 members**, **105 of the 107 upstream `Part::Shape` names (98.1%)** |
 | Shared `Mesh.Mesh` | **33 members**, **all 28 native names** (including `read`/`write`) |
-| Desktop Part audit | **269 / 408 methods (65.9%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
+| Desktop Part audit | **269 / 408 methods (65.9%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **50 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
-| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 112, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 373, `ferrocad_mesh_py` 14 |
+| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 127, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 373, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
 
 The `Part.Shape` figure includes the aggregates, whole-shape edits, the BREP text
@@ -250,6 +250,15 @@ The closed detail is in
   `face_normal_at`, `face_curvature_at`, `face_derivative_at`). No fork release was
   needed: the OCCT calls already lived on `OcctBackend`, only the trait/verb/shared
   class were missing.
+  The second calculus wave added the topology reads `Edge.firstVertex`/`lastVertex`,
+  `Face.curveOnSurface`/`getUVNodes`/`isPartOfDomain`/`validate`, and the surface
+  reads `Surface.bounds`/`parameter`/`curvature`/`normal` (the last one without the
+  face-orientation flip). The periodicity reads
+  (`isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod`) still need fork bindings.
+  Six simple object types landed beside `Part::Box` in `ferrocad_part`:
+  `Part::Vertex`, `Part::Line`, `Part::Circle`, `Part::Ellipse`, `Part::Polygon`
+  and `Part::Plane`, each a parametric rebuild over the existing shape verbs. The
+  desktop audit's object-type coverage is now **50 / 80**.
   The structural tail landed next: `getChildShapes(type, avoid)` filters a kind
   by an avoided ancestor (`MapShapes` + `findAncestor`), `nullify()` swaps the
   handle for a null shape, and `findPlane(tol)`/`isCoplanar(other, tol)` answer the
@@ -298,11 +307,12 @@ The closed detail is in
   and the sidecar does not evict, so a shape copied into a new TShape gets a new key and
   lineage does not follow `copy` (carrying it across a copy belongs to the naming
   design, not to the store).
-- **`Part` remaining long tail**: full `ElementMap` queries, the calculus reads that
-  still need new fork bindings (`Edge.parameters`/`curveOnSurface`, `Face.getUVNodes`,
-  surface periodicity), B-spline/Bezier editing, the shared `AttachEngine` class, and
-  the remaining object types. `mapShapes` stays out until the naming design is settled
-  (it *defines* element names), and `writeInventor` is Coin-only.
+- **`Part` remaining long tail**: full `ElementMap` queries, the periodicity reads
+  (`Surface.isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod`), B-spline/Bezier
+  editing, the shared `AttachEngine` class, and the remaining object types (the
+  simple six are done; the derived wrappers and I/O types are next). `mapShapes`
+  stays out until the naming design is settled (it *defines* element names), and
+  `writeInventor` is Coin-only.
 
 ### C. Cross-language gaps (JS & Wasm) — closed
 

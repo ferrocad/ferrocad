@@ -1289,6 +1289,72 @@
       return send("part", "reflectLines", { shape: shape, viewDir: viewDir, viewPos: viewPos, upDir: upDir, edgeType: edgeType, visible: visible, onShape: onShape });
     },
     /**
+     * The attach engines, their modes and the reference-type catalogue.
+     * @returns {unknown} {engines, modes, implemented, refTypes}
+     */
+    attachEngines: function () {
+      return send("part", "attachEngines", {});
+    },
+    /**
+     * One mode's reference combinations and permanent index.
+     * @param {string} mode the MapMode name
+     * @param {string} engine the engine whose table to read (default Attacher::AttachEngine3D)
+     * @returns {unknown} {ReferenceCombinations: [[refType, …], …], ModeIndex: number}
+     */
+    attachModeInfo: function (mode, engine) {
+      return send("part", "attachModeInfo", { mode: mode, engine: engine });
+    },
+    /**
+     * One reference type's index, rank and downgrade.
+     * @param {string} type a reference type name, optionally suffixed |Placement
+     * @returns {unknown} {TypeIndex, Rank, Downgrade}
+     */
+    attachRefTypeInfo: function (type) {
+      return send("part", "attachRefTypeInfo", { type: type });
+    },
+    /**
+     * The reference type a shape's topology and geometry imply.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {refType}
+     */
+    attachRefTypeOfShape: function (shape) {
+      return send("part", "attachRefTypeOfShape", { shape: shape });
+    },
+    /**
+     * The placement explicit references and a mode produce, without writing.
+     * @param {string} mode the MapMode name
+     * @param {unknown[]} references [{object, sub}, …] support references
+     * @param {string} document the document name; absent means the active document
+     * @param {string} engine the engine type (default Attacher::AttachEngine3D)
+     * @param {boolean} reverse the MapReversed flag (default false)
+     * @param {number} parameter the MapPathParameter (default 0)
+     * @param {unknown} offset the AttachmentOffset placement
+     * @param {unknown} placement the object's current placement (Translate keeps its rotation)
+     * @returns {unknown} {placement: placement|null}
+     */
+    attachedPlacement: function (mode, references, document, engine, reverse, parameter, offset, placement) {
+      return send("part", "attachedPlacement", { mode: mode, references: references, document: document, engine: engine, reverse: reverse, parameter: parameter, offset: offset, placement: placement });
+    },
+    /**
+     * The modes a reference set fits, as upstream's suggestModes.
+     * @param {unknown[]} references [{object, sub}, …] support references
+     * @param {string} document the document name; absent means the active document
+     * @param {string} engine the engine whose tables to use (default Attacher::AttachEngine3D)
+     * @returns {unknown} {allApplicableModes, bestFitMode, error, message, nextRefTypeHint, reachableModes, references_Types}
+     */
+    suggestAttachmentModes: function (references, document, engine) {
+      return send("part", "suggestAttachmentModes", { references: references, document: document, engine: engine });
+    },
+    /**
+     * Read an object's engine, mode, references, reverse, parameter and offset.
+     * @param {string} object the object name
+     * @param {string} document the document name; absent means the active document
+     * @returns {unknown} {engine, mode, references, reverse, parameter, offset}
+     */
+    attachmentParameters: function (object, document) {
+      return send("part", "attachmentParameters", { object: object, document: document });
+    },
+    /**
      * Build a face on an elementary surface, bounded by wires.
      * @param {unknown} surface the object `surface` answered (or its `{"surface": …}` wrapper)
      * @param {unknown[]} wires boundary wire handles; the first is the outer boundary (default [])

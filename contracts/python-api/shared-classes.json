@@ -30,6 +30,165 @@
           "name": "ArcOfEllipse"
         },
         {
+          "bases": [],
+          "members": [
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "AttacherType",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "AttachmentOffset",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "AttachmentOffset.setter"
+              ],
+              "name": "AttachmentOffset",
+              "signature": "(value)"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "CompleteModeList",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "CompleteRefTypeList",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "ImplementedModes",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "Mode",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "Mode.setter"
+              ],
+              "name": "Mode",
+              "signature": "(value)"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "Parameter",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "Parameter.setter"
+              ],
+              "name": "Parameter",
+              "signature": "(value)"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "References",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "References.setter"
+              ],
+              "name": "References",
+              "signature": "(value)"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
+              "name": "Reverse",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "Reverse.setter"
+              ],
+              "name": "Reverse",
+              "signature": "(value)"
+            },
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "(source=None)"
+            },
+            {
+              "decorators": [],
+              "name": "calculateAttachedPlacement",
+              "signature": "(placement)"
+            },
+            {
+              "decorators": [],
+              "name": "copy",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "downgradeRefType",
+              "signature": "(typeName)"
+            },
+            {
+              "decorators": [],
+              "name": "getModeInfo",
+              "signature": "(mode)"
+            },
+            {
+              "decorators": [],
+              "name": "getRefTypeInfo",
+              "signature": "(typeName)"
+            },
+            {
+              "decorators": [],
+              "name": "getRefTypeOfShape",
+              "signature": "(shape)"
+            },
+            {
+              "decorators": [],
+              "name": "isFittingRefType",
+              "signature": "(shapeType, needType)"
+            },
+            {
+              "decorators": [],
+              "name": "readParametersFromFeature",
+              "signature": "(obj)"
+            },
+            {
+              "decorators": [],
+              "name": "suggestModes",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "writeParametersToFeature",
+              "signature": "(obj)"
+            }
+          ],
+          "name": "AttachEngine"
+        },
+        {
           "bases": [
             "GeometryCurve"
           ],

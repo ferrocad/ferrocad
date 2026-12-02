@@ -34,6 +34,8 @@ _TOLERANCE = 1e-7
 
 __all__ = [
     "Shape",
+    "AttachEngine",
+    "Attacher",
     "Vertex",
     "Edge",
     "Wire",
@@ -95,6 +97,8 @@ def install(module):
         registrar("shape", Shape)
     for name in (
         "Shape",
+        "AttachEngine",
+        "Attacher",
         "Vertex",
         "Edge",
         "Wire",
@@ -431,6 +435,302 @@ def _placement(value):
     raise TypeError(
         "expected a Placement or a {$: placement, ...} dict, not %r" % (value,)
     )
+
+
+def _placement_object(value):
+    """A protocol placement dict as the facade's ``FreeCAD.Placement``."""
+    facade = _facade()
+    w, x, y, z = value["rotation"]
+    return facade.Placement(
+        facade.Vector(*value["base"]), facade.Rotation(x, y, z, w)
+    )
+
+
+_ATTACH_CATALOGUE = None
+
+
+def _attach_catalogue():
+    """The attach-engine catalogue (`attachEngines`), fetched once."""
+    global _ATTACH_CATALOGUE
+    if _ATTACH_CATALOGUE is None:
+        _ATTACH_CATALOGUE = _call(call="attachEngines")
+    return _ATTACH_CATALOGUE
+
+
+def _object_name(obj):
+    """A document object's ``Name``; a string passes through."""
+    if isinstance(obj, str):
+        return obj
+    name = getattr(obj, "Name", None)
+    if name is None:
+        raise TypeError("expected a document object or its Name, not %r" % (obj,))
+    return str(name)
+
+
+def _object_document(obj):
+    """The document a reference object belongs to, as its name."""
+    document = getattr(obj, "Document", None)
+    name = getattr(document, "Name", None) if document is not None else None
+    return str(name) if name is not None else None
+
+
+class AttachEngine:
+    """Upstream ``Part.AttachEngine``: a read-only attachment engine value.
+
+    The engine holds the mode, references, reverse flag, path parameter and offset;
+    ``calculateAttachedPlacement`` asks the shared doorway for the placement without
+    writing a document. The object-level extension verbs (``positionBySupport``,
+    ``changeAttacherType`` and the ``Attacher`` property) stay on the extension and
+    are not part of this class.
+    """
+
+    def __init__(self, source=None):
+        self._document = None
+        if isinstance(source, AttachEngine):
+            self._type = source._type
+            self._mode = source._mode
+            self._references = list(source._references)
+            self._offset = source._offset
+            self._reverse = source._reverse
+            self._parameter = source._parameter
+            self._document = source._document
+            return
+        if source is not None and not isinstance(source, str):
+            raise TypeError(
+                "expected an engine type name or an AttachEngine, not %r" % (source,)
+            )
+        engine_type = "Attacher::AttachEngine3D" if source is None else source
+        if engine_type not in _attach_catalogue()["engines"]:
+            raise ValueError(
+                "Object if this type is not derived from AttachEngine: %s"
+                % engine_type
+            )
+        self._type = engine_type
+        self._mode = "Deactivated"
+        self._references = []
+        self._offset = None
+        self._reverse = False
+        self._parameter = 0.0
+
+    def __repr__(self):
+        return "<Attacher::AttachEngine>"
+
+    @property
+    def AttacherType(self):
+        return self._type
+
+    @property
+    def Mode(self):
+        return self._mode
+
+    @Mode.setter
+    def Mode(self, value):
+        name = str(value)
+        # Upstream accepts every entry of `eMapModeStrings`, not only the modes the
+        # current engine advertises.
+        if name not in _attach_catalogue()["modes"]:
+            raise ValueError(
+                "AttachEngine::getModeByName: mode with this name doesn't exist: %s"
+                % name
+            )
+        self._mode = name
+
+    @property
+    def References(self):
+        return list(self._references)
+
+    @References.setter
+    def References(self, value):
+        references = []
+        document = None
+        for item in value or []:
+            if isinstance(item, (list, tuple)):
+                if len(item) != 2:
+                    raise TypeError("a reference is a (object, subname) pair")
+                obj, sub = item
+            else:
+                obj, sub = item, ""
+            if obj is None:
+                raise TypeError("a reference object cannot be None")
+            references.append((obj, str(sub or "")))
+            if document is None:
+                document = _object_document(obj)
+        self._references = references
+        self._document = document
+
+    @property
+    def AttachmentOffset(self):
+        if self._offset is None:
+            return _facade().Placement()
+        return _placement_object(self._offset)
+
+    @AttachmentOffset.setter
+    def AttachmentOffset(self, value):
+        self._offset = _placement(value)
+
+    @property
+    def Reverse(self):
+        return self._reverse
+
+    @Reverse.setter
+    def Reverse(self, value):
+        self._reverse = bool(value)
+
+    @property
+    def Parameter(self):
+        return self._parameter
+
+    @Parameter.setter
+    def Parameter(self, value):
+        self._parameter = float(value)
+
+    @property
+    def CompleteModeList(self):
+        return list(_attach_catalogue()["modes"])
+
+    @property
+    def CompleteRefTypeList(self):
+        return list(_attach_catalogue()["refTypes"])
+
+    @property
+    def ImplementedModes(self):
+        return list(_attach_catalogue()["implemented"].get(self._type, []))
+
+    def getModeInfo(self, mode):
+        """The mode's reference combinations and permanent index."""
+        return _call(call="attachModeInfo", engine=self._type, mode=str(mode))
+
+    def getRefTypeInfo(self, typeName):
+        """A reference type's index, rank and downgrade name."""
+        return _call(call="attachRefTypeInfo", type=str(typeName))
+
+    def getRefTypeOfShape(self, shape):
+        """The reference type a shape's topology and geometry imply."""
+        return _call(
+            call="attachRefTypeOfShape", shape=_handle_of(shape)
+        )["refType"]
+
+    def isFittingRefType(self, shapeType, needType):
+        """Whether ``needType`` admits ``shapeType`` (upstream `isShapeOfType` > -1)."""
+        shape = str(shapeType)
+        need = str(needType)
+        if "|" in need:
+            need_base, need_flag = need.split("|", 1)
+            if need_flag == "Placement" and "|" not in shape:
+                return False
+            need = need_base
+        shape = shape.split("|", 1)[0]
+        if need == "Any":
+            return True
+
+        # The exact type, then its downgrades, is a fit (rank >= 1). A downgrade of
+        # the requirement found on the same chain is only a loose fit (upstream 0).
+        candidate = shape
+        while candidate != "Any":
+            if candidate == need:
+                return True
+            candidate = self.getRefTypeInfo(candidate)["Downgrade"]
+        need = self.getRefTypeInfo(need)["Downgrade"]
+        if need == "Any":
+            return False
+        candidate = shape
+        while candidate != "Any":
+            if candidate == need:
+                return True
+            candidate = self.getRefTypeInfo(candidate)["Downgrade"]
+        return False
+
+    def downgradeRefType(self, typeName):
+        """The next less specific reference type."""
+        return self.getRefTypeInfo(typeName)["Downgrade"]
+
+    def copy(self):
+        return AttachEngine(self)
+
+    def _document_name(self):
+        if self._document:
+            return self._document
+        for obj, _sub in self._references:
+            name = _object_document(obj)
+            if name:
+                self._document = name
+                return name
+        document = _facade().ActiveDocument
+        if document is None:
+            raise RuntimeError("AttachEngine needs a document")
+        return document.Name
+
+    def _references_request(self):
+        return [
+            {"object": _object_name(obj), "sub": str(sub or "")}
+            for obj, sub in self._references
+        ]
+
+    def _offset_request(self):
+        if self._offset is None:
+            return {
+                "$": "placement",
+                "base": [0.0, 0.0, 0.0],
+                "rotation": [1.0, 0.0, 0.0, 0.0],
+            }
+        return self._offset
+
+    def calculateAttachedPlacement(self, placement):
+        """The attachment placement for ``placement``; ``None`` means deactivated."""
+        answer = _call(
+            call="attachedPlacement",
+            document=self._document_name(),
+            engine=self._type,
+            mode=self._mode,
+            references=self._references_request(),
+            reverse=self._reverse,
+            parameter=self._parameter,
+            offset=self._offset_request(),
+            placement=_placement(placement),
+        )["placement"]
+        if answer is None:
+            return None
+        return _placement_object(answer)
+
+    def suggestModes(self):
+        """Upstream `suggestModes`: applicable, best-fit and reachable modes."""
+        return _call(
+            call="suggestAttachmentModes",
+            document=self._document_name(),
+            engine=self._type,
+            references=self._references_request(),
+        )
+
+    def readParametersFromFeature(self, obj):
+        """Load the mode, references, reverse, parameter and offset from ``obj``."""
+        document = _object_document(obj) or self._document_name()
+        parameters = _call(
+            call="attachmentParameters",
+            document=document,
+            object=_object_name(obj),
+        )
+        self._type = parameters["engine"] or self._type
+        self._mode = parameters["mode"]
+        self._references = [
+            (reference["object"], reference["sub"])
+            for reference in parameters["references"]
+        ]
+        self._reverse = bool(parameters["reverse"])
+        self._parameter = float(parameters["parameter"])
+        self._offset = parameters["offset"]
+        self._document = document
+        return None
+
+    def writeParametersToFeature(self, obj):
+        """Not yet available: the shared class is read-only in this round."""
+        raise NotImplementedError(
+            "AttachEngine.writeParametersToFeature needs a writable attachment "
+            "doorway; the shared class is read-only for now"
+        )
+
+
+#: Upstream's extension-property name; the shared class keeps the engine name.
+Attacher = AttachEngine
 
 
 class Shape:

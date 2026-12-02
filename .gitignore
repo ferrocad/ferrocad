@@ -18,6 +18,7 @@
 # Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
 
 # Downloaded packaging tools (e.g. appimagetool-<arch>.AppImage)
 /tools/*.AppImage

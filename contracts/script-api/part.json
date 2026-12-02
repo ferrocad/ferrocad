@@ -2691,6 +2691,180 @@
       "writes": false
     },
     {
+      "args": [],
+      "name": "attachEngines",
+      "result": "{engines, modes, implemented, refTypes}",
+      "summary": "The attach engines, their modes and the reference-type catalogue.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "mode",
+          "required": true,
+          "summary": "the MapMode name"
+        },
+        {
+          "default": "Attacher::AttachEngine3D",
+          "kind": "string",
+          "name": "engine",
+          "required": false,
+          "summary": "the engine whose table to read"
+        }
+      ],
+      "name": "attachModeInfo",
+      "result": "{ReferenceCombinations: [[refType, …], …], ModeIndex: number}",
+      "summary": "One mode's reference combinations and permanent index.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "type",
+          "required": true,
+          "summary": "a reference type name, optionally suffixed |Placement"
+        }
+      ],
+      "name": "attachRefTypeInfo",
+      "result": "{TypeIndex, Rank, Downgrade}",
+      "summary": "One reference type's index, rank and downgrade.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "attachRefTypeOfShape",
+      "result": "{refType}",
+      "summary": "The reference type a shape's topology and geometry imply.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "mode",
+          "required": true,
+          "summary": "the MapMode name"
+        },
+        {
+          "default": null,
+          "kind": "array",
+          "name": "references",
+          "required": true,
+          "summary": "[{object, sub}, …] support references"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        },
+        {
+          "default": "Attacher::AttachEngine3D",
+          "kind": "string",
+          "name": "engine",
+          "required": false,
+          "summary": "the engine type"
+        },
+        {
+          "default": "false",
+          "kind": "boolean",
+          "name": "reverse",
+          "required": false,
+          "summary": "the MapReversed flag"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "parameter",
+          "required": false,
+          "summary": "the MapPathParameter"
+        },
+        {
+          "default": null,
+          "kind": "any",
+          "name": "offset",
+          "required": false,
+          "summary": "the AttachmentOffset placement"
+        },
+        {
+          "default": null,
+          "kind": "any",
+          "name": "placement",
+          "required": false,
+          "summary": "the object's current placement (Translate keeps its rotation)"
+        }
+      ],
+      "name": "attachedPlacement",
+      "result": "{placement: placement|null}",
+      "summary": "The placement explicit references and a mode produce, without writing.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "array",
+          "name": "references",
+          "required": true,
+          "summary": "[{object, sub}, …] support references"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        },
+        {
+          "default": "Attacher::AttachEngine3D",
+          "kind": "string",
+          "name": "engine",
+          "required": false,
+          "summary": "the engine whose tables to use"
+        }
+      ],
+      "name": "suggestAttachmentModes",
+      "result": "{allApplicableModes, bestFitMode, error, message, nextRefTypeHint, reachableModes, references_Types}",
+      "summary": "The modes a reference set fits, as upstream's suggestModes.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the object name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "attachmentParameters",
+      "result": "{engine, mode, references, reverse, parameter, offset}",
+      "summary": "Read an object's engine, mode, references, reverse, parameter and offset.",
+      "writes": false
+    },
+    {
       "args": [
         {
           "default": null,

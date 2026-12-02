@@ -843,3 +843,14 @@ print(tuple(round(value, 3) + 0.0 for value in sphere.Faces[0].Surface.bounds())
 
 # `validate` repairs in place and answers None; a valid face keeps its area.
 print(face.validate() is None, round(face.Area, 3))
+
+# `AttachEngine` is a read-only engine value: the constructor, the full upstream
+# mode/ref-type catalogue, and the mode/ref-type metadata.
+engine = shared.AttachEngine()
+print(engine.AttacherType, engine.Mode, engine.Reverse, round(engine.Parameter, 3))
+print(len(engine.CompleteModeList), len(engine.CompleteRefTypeList))
+print(engine.getRefTypeInfo("Face")["Rank"], engine.downgradeRefType("Circle"))
+print(engine.isFittingRefType("Face", "Any"), engine.isFittingRefType("Vertex", "Face"))
+mode = engine.getModeInfo("ObjectXY")
+print(mode["ModeIndex"], len(mode["ReferenceCombinations"]))
+print(engine.copy().AttacherType == engine.AttacherType)

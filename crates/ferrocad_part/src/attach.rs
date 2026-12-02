@@ -35,7 +35,7 @@
 
 use ferrocad_core::object_registry;
 use ferrocad_core::{prop_status, Document, ObjectId, Placement, Property, Rotation, Vector3};
-use ferrocad_geom::{ElementKind, Shape};
+use ferrocad_geom::{ElementKind, Shape, SurfaceData};
 
 use crate::{backend, shape_of};
 
@@ -65,7 +65,7 @@ const OFFSET: &str = "AttachmentOffset";
 const ATTACHER_TYPE: &str = "AttacherType";
 
 /// Upstream `AttachEngine::eMapModeStrings`, in the engine order.
-const ALL_MODES: [&str; 50] = [
+const ALL_MODES: [&str; 56] = [
     "Deactivated",
     "Translate",
     "ObjectXY",
@@ -116,6 +116,12 @@ const ALL_MODES: [&str; 50] = [
     "OZX",
     "OZY",
     "OXY",
+    "OXZ",
+    "OYZ",
+    "OYX",
+    "ParallelPlane",
+    "MidPoint",
+    "MidPlane",
 ];
 
 /// Modes `AttachEngine3D` advertises (`modeRefTypes` entries with a reference
@@ -209,6 +215,397 @@ fn modes_for(attacher: &str) -> Vec<String> {
 /// Whether `name` is one of the four attach engines upstream registers.
 fn is_attach_engine(name: &str) -> bool {
     matches!(name, ATTACHER_3D | ATTACHER_PLANE | ATTACHER_LINE | ATTACHER_POINT)
+}
+
+// ---------------------------------------------------------------------------
+// The catalogue the shared `AttachEngine` class answers from
+// ---------------------------------------------------------------------------
+
+/// The four attach engines upstream registers (`Attacher::AttachEngine3D`, …).
+pub const ENGINES: [&str; 4] = [ATTACHER_3D, ATTACHER_PLANE, ATTACHER_LINE, ATTACHER_POINT];
+
+/// Upstream `AttachEngine::eRefTypeStrings`, in its permanent order.
+pub const REF_TYPE_NAMES: [&str; 20] = [
+    "Any",
+    "Vertex",
+    "Edge",
+    "Face",
+    "Line",
+    "Curve",
+    "Circle",
+    "Conic",
+    "Ellipse",
+    "Parabola",
+    "Hyperbola",
+    "Plane",
+    "Sphere",
+    "Revolve",
+    "Cylinder",
+    "Torus",
+    "Cone",
+    "Object",
+    "Solid",
+    "Wire",
+];
+
+// Upstream `eRefType`'s permanent indices and the `|Placement` flag bit.
+const RT_ANYTHING: i32 = 0;
+const RT_VERTEX: i32 = 1;
+const RT_EDGE: i32 = 2;
+const RT_FACE: i32 = 3;
+const RT_LINE: i32 = 4;
+const RT_CURVE: i32 = 5;
+const RT_CIRCLE: i32 = 6;
+const RT_CONIC: i32 = 7;
+const RT_ELLIPSE: i32 = 8;
+const RT_PARABOLA: i32 = 9;
+const RT_HYPERBOLA: i32 = 10;
+const RT_FLAT_FACE: i32 = 11;
+const RT_SPHERICAL_FACE: i32 = 12;
+const RT_SURFACE_REV: i32 = 13;
+const RT_CYLINDRICAL_FACE: i32 = 14;
+const RT_TOROIDAL_FACE: i32 = 15;
+const RT_CONICAL_FACE: i32 = 16;
+const RT_PART: i32 = 17;
+const RT_SOLID: i32 = 18;
+const RT_WIRE: i32 = 19;
+const RT_HAS_PLACEMENT: i32 = 0x0100;
+
+/// Upstream `AttachEngine::eMapModeStrings` (all 56 names, engine subset or not).
+pub fn mode_names() -> &'static [&'static str] {
+    &ALL_MODES
+}
+
+/// Upstream `AttachEngine::eRefTypeStrings`.
+pub fn ref_type_names() -> &'static [&'static str] {
+    &REF_TYPE_NAMES
+}
+
+/// The index of `name` in `eMapModeStrings`.
+pub fn mode_index(name: &str) -> Option<usize> {
+    ALL_MODES.iter().position(|mode| *mode == name)
+}
+
+fn any_upto_four() -> Vec<Vec<String>> {
+    vec![
+        vec!["Any".to_string()],
+        vec!["Any".to_string(), "Any".to_string()],
+        vec!["Any".to_string(), "Any".to_string(), "Any".to_string()],
+        vec![
+            "Any".to_string(),
+            "Any".to_string(),
+            "Any".to_string(),
+            "Any".to_string(),
+        ],
+    ]
+}
+
+fn object_xy_combinations() -> Vec<Vec<String>> {
+    vec![
+        vec!["Any|Placement".to_string()],
+        vec!["Conic".to_string()],
+    ]
+}
+
+fn curve_combinations() -> Vec<Vec<String>> {
+    vec![
+        vec!["Curve".to_string()],
+        vec!["Curve".to_string(), "Vertex".to_string()],
+        vec!["Vertex".to_string(), "Curve".to_string()],
+    ]
+}
+
+fn revolution_combinations() -> Vec<Vec<String>> {
+    vec![
+        vec!["Curve".to_string()],
+        vec!["Circle".to_string()],
+        vec!["Curve".to_string(), "Vertex".to_string()],
+        vec!["Circle".to_string(), "Vertex".to_string()],
+        vec!["Vertex".to_string(), "Curve".to_string()],
+        vec!["Vertex".to_string(), "Circle".to_string()],
+    ]
+}
+
+fn three_point_combinations() -> Vec<Vec<String>> {
+    vec![
+        vec![
+            "Vertex".to_string(),
+            "Vertex".to_string(),
+            "Vertex".to_string(),
+        ],
+        vec!["Line".to_string(), "Vertex".to_string()],
+        vec!["Vertex".to_string(), "Line".to_string()],
+        vec!["Line".to_string(), "Line".to_string()],
+    ]
+}
+
+fn origin_axis_combinations() -> Vec<Vec<String>> {
+    vec![
+        vec![
+            "Vertex".to_string(),
+            "Vertex".to_string(),
+            "Vertex".to_string(),
+        ],
+        vec![
+            "Vertex".to_string(),
+            "Vertex".to_string(),
+            "Line".to_string(),
+        ],
+        vec![
+            "Vertex".to_string(),
+            "Line".to_string(),
+            "Vertex".to_string(),
+        ],
+        vec![
+            "Vertex".to_string(),
+            "Line".to_string(),
+            "Line".to_string(),
+        ],
+        vec!["Vertex".to_string(), "Vertex".to_string()],
+        vec!["Vertex".to_string(), "Line".to_string()],
+    ]
+}
+
+fn three_d_combinations(mode: &str) -> Vec<Vec<String>> {
+    match mode {
+        "Translate" => vec![vec!["Vertex".to_string()]],
+        "ObjectXY" | "ObjectXZ" | "ObjectYZ" => object_xy_combinations(),
+        "ParallelPlane" => vec![
+            vec!["FlatFace|Placement".to_string(), "Vertex".to_string()],
+            vec!["Any|Placement".to_string(), "Vertex".to_string()],
+        ],
+        "InertialCS" => any_upto_four(),
+        "FlatFace" => vec![vec!["FlatFace".to_string()]],
+        "MidPlane" => vec![vec!["FlatFace".to_string(), "FlatFace".to_string()]],
+        "TangentPlane" => vec![
+            vec!["Face".to_string(), "Vertex".to_string()],
+            vec!["Vertex".to_string(), "Face".to_string()],
+        ],
+        "NormalToEdge" => vec![
+            vec!["Edge".to_string()],
+            vec!["Edge".to_string(), "Vertex".to_string()],
+            vec!["Vertex".to_string(), "Edge".to_string()],
+        ],
+        "FrenetNB" | "FrenetTN" | "FrenetTB" => curve_combinations(),
+        "SectionOfRevolution" | "Concentric" => revolution_combinations(),
+        "ThreePointsPlane" | "ThreePointsNormal" => three_point_combinations(),
+        "OZX" | "OZY" | "OXY" | "OXZ" | "OYZ" | "OYX" => origin_axis_combinations(),
+        "Folding" => vec![vec![
+            "Line".to_string(),
+            "Line".to_string(),
+            "Line".to_string(),
+            "Line".to_string(),
+        ]],
+        _ => Vec::new(),
+    }
+}
+
+fn line_combinations(mode: &str) -> Vec<Vec<String>> {
+    match mode {
+        "ObjectX" | "ObjectY" | "ObjectZ" => object_xy_combinations(),
+        "AxisOfCurvature" => revolution_combinations(),
+        "Binormal" | "Normal" => curve_combinations(),
+        "Tangent" => vec![
+            vec!["Edge".to_string()],
+            vec!["Edge".to_string(), "Vertex".to_string()],
+            vec!["Vertex".to_string(), "Edge".to_string()],
+        ],
+        "TwoPointLine" => vec![
+            vec!["Vertex".to_string(), "Vertex".to_string()],
+            vec!["Line".to_string()],
+        ],
+        "Asymptote1" | "Asymptote2" => vec![vec!["Hyperbola".to_string()]],
+        "Directrix1" => vec![vec!["Conic".to_string()]],
+        "Directrix2" => vec![
+            vec!["Ellipse".to_string()],
+            vec!["Hyperbola".to_string()],
+        ],
+        "ProximityLine" => vec![vec!["Any".to_string(), "Any".to_string()]],
+        "AxisOfInertia1" | "AxisOfInertia2" | "AxisOfInertia3" => any_upto_four(),
+        "FaceNormal" => vec![
+            vec!["Face".to_string(), "Vertex".to_string()],
+            vec!["Vertex".to_string(), "Face".to_string()],
+        ],
+        "IntersectionLine" => vec![vec!["Face".to_string(), "Face".to_string()]],
+        _ => Vec::new(),
+    }
+}
+
+fn point_combinations(mode: &str) -> Vec<Vec<String>> {
+    match mode {
+        "ObjectOrigin" => object_xy_combinations(),
+        "CenterOfCurvature" => revolution_combinations(),
+        "OnEdge" => vec![
+            vec!["Edge".to_string()],
+            vec!["Edge".to_string(), "Vertex".to_string()],
+            vec!["Vertex".to_string(), "Edge".to_string()],
+        ],
+        "Vertex" => vec![
+            vec!["Vertex".to_string()],
+            vec!["Line".to_string()],
+        ],
+        "Focus1" => vec![vec!["Conic".to_string()]],
+        "Focus2" => vec![
+            vec!["Ellipse".to_string()],
+            vec!["Hyperbola".to_string()],
+        ],
+        "ProximityPoint1" | "ProximityPoint2" => {
+            vec![vec!["Any".to_string(), "Any".to_string()]]
+        }
+        "CenterOfMass" => any_upto_four(),
+        _ => Vec::new(),
+    }
+}
+
+/// The reference combinations upstream's engine constructor installs for `mode`.
+pub fn mode_reference_combinations(engine: &str, mode: &str) -> Vec<Vec<String>> {
+    match engine {
+        ATTACHER_LINE => line_combinations(mode),
+        ATTACHER_POINT => point_combinations(mode),
+        _ => three_d_combinations(mode),
+    }
+}
+
+/// Upstream `getImplementedModes`: the modes whose reference list is non-empty.
+pub fn implemented_modes(engine: &str) -> Vec<String> {
+    ALL_MODES
+        .iter()
+        .filter(|mode| !mode_reference_combinations(engine, mode).is_empty())
+        .map(|mode| mode.to_string())
+        .collect()
+}
+
+/// Upstream `getRefTypeByName`: `"Edge"` or `"Edge|Placement"` → its index.
+pub fn ref_type_index(name: &str) -> Result<i32, String> {
+    let (flagless, flags) = match name.split_once('|') {
+        Some((flagless, flags)) => (flagless, Some(flags)),
+        None => (name, None),
+    };
+    let index = REF_TYPE_NAMES
+        .iter()
+        .position(|candidate| *candidate == flagless)
+        .ok_or_else(|| format!("RefType not recognized: {name}"))?;
+    let index = index as i32;
+    match flags {
+        None | Some("") => Ok(index),
+        Some("Placement") => Ok(index | RT_HAS_PLACEMENT),
+        Some(flags) => Err(format!("RefType flag not recognized: {flags}")),
+    }
+}
+
+/// Upstream `getRefTypeName`, including the `|Placement` suffix.
+pub fn ref_type_name(code: i32) -> String {
+    let flagless = code & !RT_HAS_PLACEMENT;
+    let name = REF_TYPE_NAMES
+        .get(flagless.max(0) as usize)
+        .copied()
+        .unwrap_or("Any");
+    if code & RT_HAS_PLACEMENT != 0 {
+        format!("{name}|Placement")
+    } else {
+        name.to_string()
+    }
+}
+
+/// Upstream `downgradeType`: the next less specific reference type.
+pub fn downgrade_type(code: i32) -> i32 {
+    match code & !RT_HAS_PLACEMENT {
+        RT_VERTEX | RT_EDGE | RT_FACE | RT_PART => RT_ANYTHING,
+        RT_LINE | RT_CURVE => RT_EDGE,
+        RT_CONIC | RT_CIRCLE => RT_CURVE,
+        RT_ELLIPSE | RT_PARABOLA | RT_HYPERBOLA => RT_CONIC,
+        RT_FLAT_FACE | RT_SPHERICAL_FACE | RT_SURFACE_REV => RT_FACE,
+        RT_CYLINDRICAL_FACE | RT_TOROIDAL_FACE | RT_CONICAL_FACE => RT_SURFACE_REV,
+        RT_SOLID | RT_WIRE => RT_PART,
+        _ => RT_ANYTHING,
+    }
+}
+
+/// Upstream `getTypeRank`: how many downgrades reach `Any`.
+pub fn ref_type_rank(code: i32) -> i32 {
+    let mut code = code & !RT_HAS_PLACEMENT;
+    let mut rank = 0;
+    while code != RT_ANYTHING {
+        code = downgrade_type(code);
+        rank += 1;
+    }
+    rank
+}
+
+/// Upstream `isShapeOfType`: `-1` mismatch, `0` loose match, rank for a fit.
+pub fn is_shape_of_type(shape: i32, requirement: i32) -> i32 {
+    if requirement & RT_HAS_PLACEMENT != 0 && shape & RT_HAS_PLACEMENT == 0 {
+        return -1;
+    }
+    let shape = shape & !RT_HAS_PLACEMENT;
+    let requirement = requirement & !RT_HAS_PLACEMENT;
+    if requirement == RT_ANYTHING {
+        return 1;
+    }
+    let rank = ref_type_rank(requirement);
+    let mut candidate = shape;
+    while candidate != RT_ANYTHING {
+        if candidate == requirement {
+            return rank;
+        }
+        candidate = downgrade_type(candidate);
+    }
+    let next = downgrade_type(requirement);
+    if next != RT_ANYTHING {
+        let mut candidate = shape;
+        while candidate != RT_ANYTHING {
+            if candidate == next {
+                return 0;
+            }
+            candidate = downgrade_type(candidate);
+        }
+    }
+    -1
+}
+
+/// The reference type of a bare shape (whole-object placement flags are the caller's).
+pub fn ref_type_of_shape(shape: &Shape) -> String {
+    ref_type_name(shape_ref_type(shape))
+}
+
+fn shape_ref_type(shape: &Shape) -> i32 {
+    let Some(kind) = backend().element_kind(shape) else {
+        return RT_ANYTHING;
+    };
+    match kind {
+        ElementKind::Vertex => RT_VERTEX,
+        ElementKind::Edge => edge_ref_type(shape),
+        ElementKind::Face => face_ref_type(shape),
+        ElementKind::Wire => RT_WIRE,
+        ElementKind::Solid => RT_SOLID,
+        ElementKind::Shell => RT_ANYTHING,
+    }
+}
+
+fn edge_ref_type(shape: &Shape) -> i32 {
+    use ferrocad_curves::EdgeCurve;
+    match backend().curve_of(shape) {
+        Ok(EdgeCurve::Line(_) | EdgeCurve::LineSegment(_)) => RT_LINE,
+        Ok(EdgeCurve::Circle(_) | EdgeCurve::Arc(_)) => RT_CIRCLE,
+        Ok(EdgeCurve::Ellipse(_) | EdgeCurve::EllipticalArc(_)) => RT_ELLIPSE,
+        Ok(EdgeCurve::Hyperbola(_) | EdgeCurve::ArcOfHyperbola(_)) => RT_HYPERBOLA,
+        Ok(EdgeCurve::Parabola(_) | EdgeCurve::ArcOfParabola(_)) => RT_PARABOLA,
+        Ok(EdgeCurve::BezierCurve(_) | EdgeCurve::BSplineCurve(_) | EdgeCurve::OffsetCurve(_)) => {
+            RT_CURVE
+        }
+        Err(_) => RT_EDGE,
+    }
+}
+
+fn face_ref_type(shape: &Shape) -> i32 {
+    match backend().surface_data(shape) {
+        Some(SurfaceData::Plane { .. }) => RT_FLAT_FACE,
+        Some(SurfaceData::Cylinder { .. }) => RT_CYLINDRICAL_FACE,
+        Some(SurfaceData::Cone { .. }) => RT_CONICAL_FACE,
+        Some(SurfaceData::Sphere { .. }) => RT_SPHERICAL_FACE,
+        Some(SurfaceData::Torus { .. }) => RT_TOROIDAL_FACE,
+        Some(SurfaceData::Other { .. }) | None => RT_FACE,
+    }
 }
 
 /// The extension's property list.
@@ -328,6 +725,13 @@ fn map_path_parameter(doc: &Document, id: ObjectId) -> f64 {
     }
 }
 
+fn map_reversed(doc: &Document, id: ObjectId) -> bool {
+    matches!(
+        doc.object(id).and_then(|o| o.properties.get("MapReversed")),
+        Some(Property::Bool(true))
+    )
+}
+
 fn attachment_offset(doc: &Document, id: ObjectId) -> Placement {
     match doc.object(id).and_then(|o| o.properties.get(OFFSET)) {
         Some(Property::Placement(placement)) => *placement,
@@ -344,9 +748,18 @@ fn placement_property(doc: &Document, id: ObjectId) -> Option<Placement> {
 
 /// One support reference: an object name and an optional sub-element name.
 #[derive(Debug, Clone)]
-struct SupportRef {
-    object: String,
-    sub: String,
+pub struct AttachReference {
+    pub object: String,
+    pub sub: String,
+}
+
+impl AttachReference {
+    pub fn new(object: impl Into<String>, sub: impl Into<String>) -> Self {
+        Self {
+            object: object.into(),
+            sub: sub.into(),
+        }
+    }
 }
 
 /// The supports stored in `AttachmentSupport`.
@@ -355,7 +768,7 @@ struct SupportRef {
 /// entry becomes one reference per sub-element, and an empty subname (or an empty
 /// subname list) means the whole object. `LinkSub` and `Link` are accepted too, so
 /// a value written by an older document still resolves.
-fn supports(doc: &Document, id: ObjectId) -> Vec<SupportRef> {
+fn supports(doc: &Document, id: ObjectId) -> Vec<AttachReference> {
     let Some(property) = doc.object(id).and_then(|o| o.properties.get(SUPPORT)) else {
         return Vec::new();
     };
@@ -368,15 +781,13 @@ fn supports(doc: &Document, id: ObjectId) -> Vec<SupportRef> {
                 }
                 let named: Vec<&String> = subs.iter().filter(|sub| !sub.is_empty()).collect();
                 if named.is_empty() {
-                    references.push(SupportRef {
-                        object: object.clone(),
-                        sub: String::new(),
-                    });
+                    references.push(AttachReference::new(object.clone(), String::new()));
                 } else {
-                    references.extend(named.into_iter().map(|sub| SupportRef {
-                        object: object.clone(),
-                        sub: sub.clone(),
-                    }));
+                    references.extend(
+                        named
+                            .into_iter()
+                            .map(|sub| AttachReference::new(object.clone(), sub.clone())),
+                    );
                 }
             }
             references
@@ -385,32 +796,22 @@ fn supports(doc: &Document, id: ObjectId) -> Vec<SupportRef> {
             if object.is_empty() {
                 Vec::new()
             } else if subs.is_empty() {
-                vec![SupportRef {
-                    object: object.clone(),
-                    sub: String::new(),
-                }]
+                vec![AttachReference::new(object.clone(), String::new())]
             } else {
                 subs.iter()
-                    .map(|sub| SupportRef {
-                        object: object.clone(),
-                        sub: sub.clone(),
-                    })
+                    .map(|sub| AttachReference::new(object.clone(), sub.clone()))
                     .collect()
             }
         }
         Property::LinkList(objects) => objects
             .iter()
             .filter(|name| !name.is_empty())
-            .map(|object| SupportRef {
-                object: object.clone(),
-                sub: String::new(),
-            })
+            .map(|object| AttachReference::new(object.clone(), String::new()))
             .collect(),
         // A single name is accepted as a one-element support list.
-        Property::Link(object) if !object.is_empty() => vec![SupportRef {
-            object: object.clone(),
-            sub: String::new(),
-        }],
+        Property::Link(object) if !object.is_empty() => {
+            vec![AttachReference::new(object.clone(), String::new())]
+        }
         _ => Vec::new(),
     }
 }
@@ -424,7 +825,7 @@ struct ResolvedSupport {
     whole_object: bool,
 }
 
-fn resolve_support(doc: &Document, reference: &SupportRef) -> Result<ResolvedSupport, String> {
+fn resolve_support(doc: &Document, reference: &AttachReference) -> Result<ResolvedSupport, String> {
     let support_id = doc
         .get_by_name(&reference.object)
         .ok_or_else(|| format!("attachment support '{}' does not exist", reference.object))?;
@@ -474,7 +875,13 @@ fn resolve_support(doc: &Document, reference: &SupportRef) -> Result<ResolvedSup
 }
 
 fn resolve_all(doc: &Document, id: ObjectId) -> Result<Vec<ResolvedSupport>, String> {
-    let references = supports(doc, id);
+    resolve_references(doc, &supports(doc, id))
+}
+
+fn resolve_references(
+    doc: &Document,
+    references: &[AttachReference],
+) -> Result<Vec<ResolvedSupport>, String> {
     if references.is_empty() {
         return Err(
             "AttachmentSupport is empty: an active MapMode needs at least one support".to_string(),
@@ -725,25 +1132,26 @@ fn object_axes(support: &ResolvedSupport) -> Result<(Vector3, Vector3, Vector3, 
 // The mode switch
 // ---------------------------------------------------------------------------
 
-fn calculate_placement(
-    doc: &Document,
-    id: ObjectId,
+fn calculate_from_supports(
+    supports: &[ResolvedSupport],
     mode: &str,
+    parameter: f64,
+    offset: &Placement,
+    original: Placement,
+    reverse: bool,
 ) -> Result<Placement, String> {
-    let supports = resolve_all(doc, id)?;
-    let parameter = map_path_parameter(doc, id);
-    let offset = attachment_offset(doc, id);
-    let first = supports.first().expect("resolve_all rejects an empty list");
+    let first = supports
+        .first()
+        .expect("resolve_all rejects an empty list");
 
     let placement = match mode {
         "Translate" => {
             let point = vertex_point(first, "Translate")?;
-            let orig = placement_property(doc, id).unwrap_or_else(Placement::identity);
             // Upstream applies only the offset's position here and keeps the
             // original rotation; the common `* AttachmentOffset` is skipped.
             return Ok(Placement {
                 base: point.add(&offset.base),
-                rotation: orig.rotation,
+                rotation: original.rotation,
             });
         }
         "ObjectXY" | "ObjectXZ" | "ObjectYZ" => {
@@ -936,7 +1344,31 @@ fn calculate_placement(
             ))
         }
     };
-    Ok(compose(&placement, &offset))
+    // `mapReverse` reverses the factory's Z and X axes: a half turn about Y.
+    let placement = if reverse {
+        compose(&placement, &reverse_placement())
+    } else {
+        placement
+    };
+    Ok(compose(&placement, offset))
+}
+
+/// The placement the engine writes for `id`: its own `AttachmentSupport` and mode.
+fn calculate_placement(doc: &Document, id: ObjectId, mode: &str) -> Result<Placement, String> {
+    let supports = resolve_all(doc, id)?;
+    let parameter = map_path_parameter(doc, id);
+    let offset = attachment_offset(doc, id);
+    let original = placement_property(doc, id).unwrap_or_else(Placement::identity);
+    let reverse = map_reversed(doc, id);
+    calculate_from_supports(&supports, mode, parameter, &offset, original, reverse)
+}
+
+/// A half turn about the Y axis, upstream's `ZReverse` + `XReverse`.
+fn reverse_placement() -> Placement {
+    Placement {
+        base: Vector3::new(0.0, 0.0, 0.0),
+        rotation: Rotation::from_axis_angle(&Vector3::new(0.0, 1.0, 0.0), std::f64::consts::PI),
+    }
 }
 
 /// Whether [`calculate_placement`] handles `mode`.
@@ -1097,6 +1529,194 @@ pub fn attached_placement(doc: &Document, id: ObjectId) -> Result<Option<Placeme
         return Ok(None);
     }
     Ok(Some(calculate_placement(doc, id, &mode)?))
+}
+
+/// The attachment parameters stored on one object (`readParametersFromFeature`).
+#[derive(Debug, Clone)]
+pub struct AttachmentParameters {
+    pub engine: String,
+    pub mode: String,
+    pub references: Vec<AttachReference>,
+    pub reverse: bool,
+    pub parameter: f64,
+    pub offset: Placement,
+}
+
+/// Read the attachment property set from `id`, without touching the document.
+pub fn attachment_parameters(
+    doc: &Document,
+    id: ObjectId,
+) -> Result<AttachmentParameters, String> {
+    if !has_attachment(doc, id) {
+        return Err("Supplied object has no Part::AttachExtension".to_string());
+    }
+    Ok(AttachmentParameters {
+        engine: property_string(doc, id, ATTACHER_TYPE).unwrap_or_default(),
+        mode: mode_name(doc, id).unwrap_or_else(|| MODE_DEACTIVATED.to_string()),
+        references: supports(doc, id),
+        reverse: map_reversed(doc, id),
+        parameter: map_path_parameter(doc, id),
+        offset: attachment_offset(doc, id),
+    })
+}
+
+/// The placement explicit references and mode produce, without writing anything.
+///
+/// This is upstream's `AttachEngine::calculateAttachedPlacement`: `Ok(None)` means
+/// the mode is `Deactivated` (upstream's `ExceptionCancel`).
+pub fn calculate_for_references(
+    doc: &Document,
+    references: &[AttachReference],
+    mode: &str,
+    reverse: bool,
+    parameter: f64,
+    offset: Placement,
+    original: Placement,
+) -> Result<Option<Placement>, String> {
+    if mode == MODE_DEACTIVATED {
+        return Ok(None);
+    }
+    let supports = resolve_references(doc, references)?;
+    calculate_from_supports(&supports, mode, parameter, &offset, original, reverse).map(Some)
+}
+
+/// Upstream `readLinks`' reference type for one `(object, subname)` pair.
+fn reference_ref_type(doc: &Document, reference: &AttachReference) -> Result<i32, String> {
+    let id = doc
+        .get_by_name(&reference.object)
+        .ok_or_else(|| format!("attachment reference '{}' does not exist", reference.object))?;
+    let object = doc
+        .object(id)
+        .ok_or_else(|| format!("attachment reference '{}' does not exist", reference.object))?;
+    let property = object.properties.get("Shape").and_then(shape_of);
+    if reference.sub.is_empty() {
+        let code = property
+            .and_then(|property| property.shape())
+            .map(|shape| shape_ref_type(&shape))
+            .unwrap_or(RT_PART);
+        return Ok(code | RT_HAS_PLACEMENT);
+    }
+    let property = property.ok_or_else(|| {
+        format!(
+            "attachment reference '{}' has no shape",
+            reference.object
+        )
+    })?;
+    let shape = property.resolve_element(&reference.sub).map_err(|error| {
+        format!(
+            "attachment reference '{}.{}' does not resolve: {error}",
+            reference.object, reference.sub
+        )
+    })?;
+    Ok(shape_ref_type(&shape))
+}
+
+/// Upstream `SuggestResult`, as the shared class reports it.
+#[derive(Debug, Clone, Default)]
+pub struct AttachmentSuggestion {
+    pub all_applicable_modes: Vec<String>,
+    pub best_fit_mode: String,
+    pub error: String,
+    pub message: String,
+    pub next_ref_type_hint: Vec<String>,
+    pub reachable_modes: Vec<(String, Vec<Vec<String>>)>,
+    pub reference_types: Vec<String>,
+}
+
+/// Upstream `AttachEngine::suggestMapModes`.
+pub fn suggest_attachment_modes(
+    doc: &Document,
+    references: &[AttachReference],
+    engine: &str,
+) -> AttachmentSuggestion {
+    let mut result = AttachmentSuggestion {
+        best_fit_mode: MODE_DEACTIVATED.to_string(),
+        message: "LinkBroken".to_string(),
+        ..AttachmentSuggestion::default()
+    };
+
+    let mut types = vec![RT_ANYTHING; references.len()];
+    for (slot, reference) in references.iter().enumerate() {
+        match reference_ref_type(doc, reference) {
+            Ok(code) => types[slot] = code,
+            Err(error) => {
+                result.error = error;
+                result.reference_types = types.iter().map(|code| ref_type_name(*code)).collect();
+                return result;
+            }
+        }
+    }
+    result.reference_types = types.iter().map(|code| ref_type_name(*code)).collect();
+    result.message = "NoModesFit".to_string();
+
+    let mut best_match = -1;
+    let mut hints = std::collections::BTreeSet::new();
+    let mut applicable: Vec<usize> = Vec::new();
+    let mut reachable: Vec<(usize, Vec<Vec<String>>)> = Vec::new();
+
+    for (index, mode) in ALL_MODES.iter().enumerate() {
+        let combinations = mode_reference_combinations(engine, mode);
+        if combinations.is_empty() {
+            continue;
+        }
+        for combination in &combinations {
+            let mut score = 1;
+            for (slot, requirement) in combination.iter().enumerate().take(types.len()) {
+                let requirement = ref_type_index(requirement).unwrap_or(RT_ANYTHING);
+                match is_shape_of_type(types[slot], requirement) {
+                    -1 => score = -1,
+                    0 => score = 0,
+                    1 => {}
+                    rank => {
+                        if score > 0 {
+                            score += rank;
+                        }
+                    }
+                }
+            }
+
+            if score > 0 && combination.len() > types.len() {
+                if let Ok(code) = ref_type_index(&combination[types.len()]) {
+                    hints.insert(code);
+                }
+                let extra: Vec<String> = combination[types.len()..].to_vec();
+                match reachable.iter_mut().find(|(mode, _)| *mode == index) {
+                    Some((_, list)) => list.push(extra),
+                    None => reachable.push((index, vec![extra])),
+                }
+            }
+
+            if combination.len() != types.len() {
+                score = -1;
+            }
+            if score > -1 && score > best_match {
+                best_match = score;
+                result.best_fit_mode = mode.to_string();
+                result.message = if score > 0 {
+                    "OK".to_string()
+                } else {
+                    "IncompatibleGeometry".to_string()
+                };
+            }
+            if score > 0 && applicable.last() != Some(&index) {
+                applicable.push(index);
+            }
+        }
+    }
+
+    // A mode already in `allApplicableModes` must not also appear as reachable.
+    reachable.retain(|(index, _)| !applicable.contains(index));
+
+    result.all_applicable_modes = applicable
+        .into_iter()
+        .map(|index| ALL_MODES[index].to_string())
+        .collect();
+    result.next_ref_type_hint = hints.into_iter().map(ref_type_name).collect();
+    result.reachable_modes = reachable
+        .into_iter()
+        .map(|(index, combinations)| (ALL_MODES[index].to_string(), combinations))
+        .collect();
+    result
 }
 
 #[cfg(test)]

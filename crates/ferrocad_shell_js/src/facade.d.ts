@@ -707,6 +707,41 @@ export interface PartFacade {
    */
   reflectLines(shape: ShapeHandle, viewDir: number[], viewPos?: number[], upDir?: number[], edgeType?: string, visible?: boolean, onShape?: boolean): unknown;
   /**
+   * The attach engines, their modes and the reference-type catalogue.
+   * @returns {unknown} {engines, modes, implemented, refTypes}
+   */
+  attachEngines(): unknown;
+  /**
+   * One mode's reference combinations and permanent index.
+   * @returns {unknown} {ReferenceCombinations: [[refType, …], …], ModeIndex: number}
+   */
+  attachModeInfo(mode: string, engine?: string): unknown;
+  /**
+   * One reference type's index, rank and downgrade.
+   * @returns {unknown} {TypeIndex, Rank, Downgrade}
+   */
+  attachRefTypeInfo(type: string): unknown;
+  /**
+   * The reference type a shape's topology and geometry imply.
+   * @returns {unknown} {refType}
+   */
+  attachRefTypeOfShape(shape: ShapeHandle): unknown;
+  /**
+   * The placement explicit references and a mode produce, without writing.
+   * @returns {unknown} {placement: placement|null}
+   */
+  attachedPlacement(mode: string, references: unknown[], document?: string, engine?: string, reverse?: boolean, parameter?: number, offset?: unknown, placement?: unknown): unknown;
+  /**
+   * The modes a reference set fits, as upstream's suggestModes.
+   * @returns {unknown} {allApplicableModes, bestFitMode, error, message, nextRefTypeHint, reachableModes, references_Types}
+   */
+  suggestAttachmentModes(references: unknown[], document?: string, engine?: string): unknown;
+  /**
+   * Read an object's engine, mode, references, reverse, parameter and offset.
+   * @returns {unknown} {engine, mode, references, reverse, parameter, offset}
+   */
+  attachmentParameters(object: string, document?: string): unknown;
+  /**
    * Build a face on an elementary surface, bounded by wires.
    * @returns {unknown} {shape}
    */

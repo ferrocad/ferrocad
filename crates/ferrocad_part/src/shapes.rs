@@ -4,10 +4,13 @@
 //! These are the verbs a shared `Part` class needs beside the builders and the reads:
 //! they take shape handles and either answer a value or park a new handle.
 
+use ferrocad_core::{Placement, Rotation};
+use ferrocad_doc_api::payload;
 use ferrocad_doc_api::schema::{Kind, arg};
 use ferrocad_doc_api::verb_group;
 use serde_json::Value;
 
+use crate::attach::{self, AttachReference};
 use crate::geometry::{
     backend, handle_id, handle_of, handle_of_shape, number, shape_by_id, shape_list, vector,
 };
@@ -324,6 +327,254 @@ fn replace_shape(request: &Value) -> Result<Value, String> {
     )?))
 }
 
+// ---------------------------------------------------------------------------
+// The shared `Part.AttachEngine` catalogue and reads
+// ---------------------------------------------------------------------------
+
+/// An optional string argument.
+fn optional_string(request: &Value, key: &str) -> Option<String> {
+    request.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+/// A required string argument.
+fn string_argument(request: &Value, key: &str) -> Result<String, String> {
+    optional_string(request, key).ok_or_else(|| format!("request has no `{key}` string"))
+}
+
+/// The document a request targets: the named one, else the active one.
+fn request_document(
+    request: &Value,
+) -> Result<(String, ferrocad_core::DocumentHandle), String> {
+    match request.get("document").and_then(Value::as_str) {
+        Some(name) => {
+            payload::named(name).ok_or_else(|| format!("no document {name:?}"))
+        }
+        None => payload::active().ok_or_else(|| "no active document".to_string()),
+    }
+}
+
+/// One reference: an object name, `[name, subname]`, or `{object, sub}`.
+fn reference_argument(value: &Value) -> Result<AttachReference, String> {
+    if let Some(name) = value.as_str() {
+        return Ok(AttachReference::new(name, ""));
+    }
+    if let Some(items) = value.as_array() {
+        if items.len() == 2 {
+            let object = items[0]
+                .as_str()
+                .ok_or_else(|| "a reference's object name is a string".to_string())?;
+            let sub = items[1].as_str().unwrap_or("");
+            return Ok(AttachReference::new(object, sub));
+        }
+        return Err("a reference array is [object, subname]".to_string());
+    }
+    if let Some(map) = value.as_object() {
+        let object = map
+            .get("object")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "a reference needs an `object` name".to_string())?;
+        let sub = map.get("sub").and_then(Value::as_str).unwrap_or("");
+        return Ok(AttachReference::new(object, sub));
+    }
+    Err("each reference is an object name, [name, subname] or {object, sub}".to_string())
+}
+
+fn references_argument(request: &Value) -> Result<Vec<AttachReference>, String> {
+    let items = request
+        .get("references")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "request has no `references` array".to_string())?;
+    items.iter().map(reference_argument).collect()
+}
+
+/// A placement argument: a tagged placement, or the identity when absent.
+fn placement_argument(request: &Value, key: &str) -> Result<Placement, String> {
+    match request.get(key) {
+        None | Some(Value::Null) => Ok(Placement::identity()),
+        Some(value) => placement_value_in(value),
+    }
+}
+
+fn placement_value_in(value: &Value) -> Result<Placement, String> {
+    let map = value
+        .as_object()
+        .ok_or_else(|| "a placement is a {$: placement, ...} object".to_string())?;
+    if map.get("$").and_then(Value::as_str) != Some("placement") {
+        return Err("a placement is a {$: placement, ...} object".to_string());
+    }
+    let base = vector(
+        map.get("base")
+            .ok_or_else(|| "a placement needs a base".to_string())?,
+    )?;
+    let rotation = map
+        .get("rotation")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "a placement needs a rotation".to_string())?;
+    if rotation.len() != 4 {
+        return Err("a rotation is four numbers".to_string());
+    }
+    let mut q = [0.0; 4];
+    for (slot, component) in q.iter_mut().zip(rotation) {
+        *slot = component
+            .as_f64()
+            .ok_or_else(|| "a rotation is four numbers".to_string())?;
+    }
+    Ok(Placement {
+        base,
+        rotation: Rotation {
+            q,
+            raw_axis: None,
+        },
+    })
+}
+
+fn placement_to_value(placement: &Placement) -> Value {
+    let q = placement.rotation.q;
+    serde_json::json!({
+        "$": "placement",
+        "base": [placement.base.x, placement.base.y, placement.base.z],
+        "rotation": [q[0], q[1], q[2], q[3]],
+    })
+}
+
+fn attach_engines(_request: &Value) -> Result<Value, String> {
+    let mut implemented = serde_json::Map::new();
+    for engine in attach::ENGINES {
+        implemented.insert(
+            engine.to_string(),
+            serde_json::json!(attach::implemented_modes(engine)),
+        );
+    }
+    Ok(serde_json::json!({
+        "engines": attach::ENGINES,
+        "modes": attach::mode_names(),
+        "implemented": implemented,
+        "refTypes": attach::ref_type_names(),
+    }))
+}
+
+fn attach_mode_info(request: &Value) -> Result<Value, String> {
+    let mode = string_argument(request, "mode")?;
+    let engine = optional_string(request, "engine")
+        .unwrap_or_else(|| attach::ATTACHER_3D.to_string());
+    if !attach::ENGINES.contains(&engine.as_str()) {
+        return Err(format!(
+            "Object if this type is not derived from AttachEngine: {engine}"
+        ));
+    }
+    let index = attach::mode_index(&mode).ok_or_else(|| {
+        format!("AttachEngine::getModeByName: mode with this name doesn't exist: {mode}")
+    })?;
+    Ok(serde_json::json!({
+        "ReferenceCombinations": attach::mode_reference_combinations(&engine, &mode),
+        "ModeIndex": index,
+    }))
+}
+
+fn attach_ref_type_info(request: &Value) -> Result<Value, String> {
+    let name = string_argument(request, "type")?;
+    let code = attach::ref_type_index(&name)?;
+    Ok(serde_json::json!({
+        "TypeIndex": code,
+        "Rank": attach::ref_type_rank(code),
+        "Downgrade": attach::ref_type_name(attach::downgrade_type(code)),
+    }))
+}
+
+fn attach_ref_type_of_shape(request: &Value) -> Result<Value, String> {
+    let shape = shape_by_id(handle_id(request, "shape")?)?;
+    Ok(serde_json::json!({
+        "refType": attach::ref_type_of_shape(&shape),
+    }))
+}
+
+fn attached_placement(request: &Value) -> Result<Value, String> {
+    let mode = string_argument(request, "mode")?;
+    let engine = optional_string(request, "engine")
+        .unwrap_or_else(|| attach::ATTACHER_3D.to_string());
+    if !attach::ENGINES.contains(&engine.as_str()) {
+        return Err(format!(
+            "Object if this type is not derived from AttachEngine: {engine}"
+        ));
+    }
+    let references = references_argument(request)?;
+    let reverse = optional_flag(request, "reverse");
+    let parameter = optional_number(request, "parameter", 0.0);
+    let offset = placement_argument(request, "offset")?;
+    let original = placement_argument(request, "placement")?;
+
+    let (_, handle) = request_document(request)?;
+    let document = payload::lock(&handle);
+    let placement = attach::calculate_for_references(
+        &document,
+        &references,
+        &mode,
+        reverse,
+        parameter,
+        offset,
+        original,
+    )?;
+    Ok(serde_json::json!({
+        "placement": placement
+            .as_ref()
+            .map(placement_to_value)
+            .unwrap_or(Value::Null),
+    }))
+}
+
+fn suggest_attachment_modes(request: &Value) -> Result<Value, String> {
+    let references = references_argument(request)?;
+    let engine = optional_string(request, "engine")
+        .unwrap_or_else(|| attach::ATTACHER_3D.to_string());
+    if !attach::ENGINES.contains(&engine.as_str()) {
+        return Err(format!(
+            "Object if this type is not derived from AttachEngine: {engine}"
+        ));
+    }
+
+    let (_, handle) = request_document(request)?;
+    let document = payload::lock(&handle);
+    let suggestion = attach::suggest_attachment_modes(&document, &references, &engine);
+    let mut reachable = serde_json::Map::new();
+    for (mode, combinations) in suggestion.reachable_modes {
+        reachable.insert(mode, serde_json::json!(combinations));
+    }
+    Ok(serde_json::json!({
+        "allApplicableModes": suggestion.all_applicable_modes,
+        "bestFitMode": suggestion.best_fit_mode,
+        "error": suggestion.error,
+        "message": suggestion.message,
+        "nextRefTypeHint": suggestion.next_ref_type_hint,
+        "reachableModes": reachable,
+        "references_Types": suggestion.reference_types,
+    }))
+}
+
+fn attachment_parameters(request: &Value) -> Result<Value, String> {
+    let object = string_argument(request, "object")?;
+    let (_, handle) = request_document(request)?;
+    let document = payload::lock(&handle);
+    let id = document
+        .get_by_name(&object)
+        .ok_or_else(|| format!("no object {object:?}"))?;
+    let parameters = attach::attachment_parameters(&document, id)?;
+    let references: Vec<Value> = parameters
+        .references
+        .iter()
+        .map(|reference| {
+            serde_json::json!({ "object": reference.object, "sub": reference.sub })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "engine": parameters.engine,
+        "mode": parameters.mode,
+        "references": references,
+        "reverse": parameters.reverse,
+        "parameter": parameters.parameter,
+        "offset": placement_to_value(&parameters.offset),
+    }))
+}
+
 verb_group! {
     "copyShape": "Copy a shape and park the copy.", writes: false,
     args: [ SHAPE ],
@@ -598,4 +849,67 @@ verb_group! {
     ],
     result: "{shape}",
     handler: crate::geometry::reflect_lines,
+
+    "attachEngines": "The attach engines, their modes and the reference-type catalogue.",
+    writes: false,
+    args: [],
+    result: "{engines, modes, implemented, refTypes}",
+    handler: attach_engines,
+
+    "attachModeInfo": "One mode's reference combinations and permanent index.",
+    writes: false,
+    args: [
+        arg("mode", Kind::String, true, None, "the MapMode name"),
+        arg("engine", Kind::String, false, Some("Attacher::AttachEngine3D"), "the engine whose table to read"),
+    ],
+    result: "{ReferenceCombinations: [[refType, …], …], ModeIndex: number}",
+    handler: attach_mode_info,
+
+    "attachRefTypeInfo": "One reference type's index, rank and downgrade.",
+    writes: false,
+    args: [
+        arg("type", Kind::String, true, None, "a reference type name, optionally suffixed |Placement"),
+    ],
+    result: "{TypeIndex, Rank, Downgrade}",
+    handler: attach_ref_type_info,
+
+    "attachRefTypeOfShape": "The reference type a shape's topology and geometry imply.",
+    writes: false,
+    args: [ SHAPE ],
+    result: "{refType}",
+    handler: attach_ref_type_of_shape,
+
+    "attachedPlacement": "The placement explicit references and a mode produce, without writing.",
+    writes: false,
+    args: [
+        arg("mode", Kind::String, true, None, "the MapMode name"),
+        arg("references", Kind::Array, true, None, "[{object, sub}, …] support references"),
+        arg("document", Kind::String, false, None, "the document name; absent means the active document"),
+        arg("engine", Kind::String, false, Some("Attacher::AttachEngine3D"), "the engine type"),
+        arg("reverse", Kind::Boolean, false, Some("false"), "the MapReversed flag"),
+        arg("parameter", Kind::Number, false, Some("0"), "the MapPathParameter"),
+        arg("offset", Kind::Any, false, None, "the AttachmentOffset placement"),
+        arg("placement", Kind::Any, false, None, "the object's current placement (Translate keeps its rotation)"),
+    ],
+    result: "{placement: placement|null}",
+    handler: attached_placement,
+
+    "suggestAttachmentModes": "The modes a reference set fits, as upstream's suggestModes.",
+    writes: false,
+    args: [
+        arg("references", Kind::Array, true, None, "[{object, sub}, …] support references"),
+        arg("document", Kind::String, false, None, "the document name; absent means the active document"),
+        arg("engine", Kind::String, false, Some("Attacher::AttachEngine3D"), "the engine whose tables to use"),
+    ],
+    result: "{allApplicableModes, bestFitMode, error, message, nextRefTypeHint, reachableModes, references_Types}",
+    handler: suggest_attachment_modes,
+
+    "attachmentParameters": "Read an object's engine, mode, references, reverse, parameter and offset.",
+    writes: false,
+    args: [
+        arg("object", Kind::String, true, None, "the object name"),
+        arg("document", Kind::String, false, None, "the document name; absent means the active document"),
+    ],
+    result: "{engine, mode, references, reverse, parameter, offset}",
+    handler: attachment_parameters,
 }

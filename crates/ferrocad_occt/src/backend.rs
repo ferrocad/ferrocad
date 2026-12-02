@@ -633,6 +633,43 @@ impl OcctBackend {
                 *value,
                 *multiplicity,
             ),
+            BsplineEdit::Segment { u1, u2 } => crate::curve::segment(
+                &coords,
+                weights,
+                knots,
+                multiplicities,
+                degree,
+                periodic,
+                check_rational,
+                *u1,
+                *u2,
+            ),
+            BsplineEdit::RemoveKnot {
+                index,
+                multiplicity,
+                tolerance,
+            } => crate::curve::remove_knot(
+                &coords,
+                weights,
+                knots,
+                multiplicities,
+                degree,
+                periodic,
+                check_rational,
+                *index,
+                *multiplicity,
+                *tolerance,
+            ),
+            BsplineEdit::SetPeriodicity { periodic: target } => crate::curve::set_periodic(
+                &coords,
+                weights,
+                knots,
+                multiplicities,
+                degree,
+                periodic,
+                check_rational,
+                *target,
+            ),
         }
     }
 
@@ -4203,6 +4240,11 @@ impl GeometryBackend for OcctBackend {
             !curve.is_rational(),
             edit,
         ) else {
+            // A refused `RemoveKnot` is upstream's `False`, not an error: answer
+            // the unchanged curve so the caller can compare states.
+            if matches!(edit, BsplineEdit::RemoveKnot { .. }) {
+                return Ok(curve.clone());
+            }
             return Err(OcctError::NotDone {
                 operation: "bspline_edit",
             }

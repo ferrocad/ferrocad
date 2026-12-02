@@ -3274,43 +3274,55 @@ class BSplineCurve(GeometryCurve):
         self._set_state(_call(call="bsplineCurveState", state=updated)["state"])
 
     def segment(self, u1, u2):
-        """Restrict the curve in place (`Geom_BSplineCurve::Segment`)."""
+        """Restrict the curve in place (`Geom_BSplineCurve::Segment`).
+
+        Restricting to the current domain is a no-op, as upstream's binding is.
+        """
         state = self._require_state()
-        if float(u1) == state["first"] and float(u2) == state["last"]:
+        u1, u2 = float(u1), float(u2)
+        if u1 > u2:
+            raise ValueError("segment: the first parameter is past the last")
+        if u1 == state["first"] and u2 == state["last"]:
             return None
-        raise NotImplementedError(
-            "Part.BSplineCurve.segment needs Geom_BSplineCurve::Segment, which the "
-            "geometry doorway does not expose in this build"
-        )
+        self._apply_edit({"kind": "segment", "first": u1, "last": u2})
 
     def removeKnot(self, index, mult, tol):
-        """Reduce a knot to multiplicity ``mult`` (`RemoveKnot`)."""
+        """Reduce a knot to multiplicity ``mult`` (`RemoveKnot`).
+
+        Answers whether the curve changed, as upstream's binding does; a kernel
+        refusal (or an already-reduced knot) answers ``False``/``True`` without
+        changing the state.
+        """
         state = self._require_state()
         position = self._index(len(state["knots"]), index)
-        if int(mult) == state["mults"][position - 1]:
+        mult = int(mult)
+        if mult >= state["mults"][position - 1]:
             return True
-        raise NotImplementedError(
-            "Part.BSplineCurve.removeKnot needs Geom_BSplineCurve::RemoveKnot, which "
-            "the geometry doorway does not expose in this build"
-        )
+        before = (list(state["knots"]), list(state["mults"]))
+        edited = _call(
+            call="bsplineCurveEdit",
+            state=state,
+            edit={
+                "kind": "removeKnot",
+                "index": position,
+                "multiplicity": mult,
+                "tolerance": float(tol),
+            },
+        )["state"]
+        self._set_state(edited)
+        return before != (list(edited["knots"]), list(edited["mults"]))
 
     def setPeriodic(self):
         """Convert to the periodic form (`Geom_BSplineCurve::SetPeriodic`)."""
         if self._require_state()["periodic"]:
             return None
-        raise NotImplementedError(
-            "Part.BSplineCurve.setPeriodic needs Geom_BSplineCurve::SetPeriodic, "
-            "which the geometry doorway does not expose in this build"
-        )
+        self._apply_edit({"kind": "setPeriodicity", "periodic": True})
 
     def setNotPeriodic(self):
         """Convert out of the periodic form (`Geom_BSplineCurve::SetNotPeriodic`)."""
         if not self._require_state()["periodic"]:
             return None
-        raise NotImplementedError(
-            "Part.BSplineCurve.setNotPeriodic needs Geom_BSplineCurve::SetNotPeriodic, "
-            "which the geometry doorway does not expose in this build"
-        )
+        self._apply_edit({"kind": "setPeriodicity", "periodic": False})
 
     def copy(self):
         """An independent copy (`Geometry.copy`)."""

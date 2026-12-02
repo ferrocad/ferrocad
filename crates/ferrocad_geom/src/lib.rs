@@ -1042,6 +1042,17 @@ pub enum BsplineEdit {
         value: f64,
         multiplicity: Option<i32>,
     },
+    /// `Geom_BSplineCurve::Segment`: restrict the curve to `[u1, u2]`.
+    Segment { u1: f64, u2: f64 },
+    /// `Geom_BSplineCurve::RemoveKnot`; `index` is 1-based. A refusal answers the
+    /// unchanged curve so the caller can report upstream's `False`.
+    RemoveKnot {
+        index: i32,
+        multiplicity: i32,
+        tolerance: f64,
+    },
+    /// `Geom_BSplineCurve::SetPeriodic` when `periodic`, `SetNotPeriodic` otherwise.
+    SetPeriodicity { periodic: bool },
 }
 
 pub trait GeometryBackend: Send + Sync {

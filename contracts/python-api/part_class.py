@@ -882,3 +882,36 @@ cubic.setKnot(2, 0.25)
 print(cubic.getKnot(2), cubic.getMultiplicity(2), cubic.NbPoles)
 print(rounded(cubic.getPole(1)))
 print(cubic.toShape().ShapeType)
+
+# --- B-spline segmentation, knot removal and periodicity ----------------------
+# The last four names on the class are real edits too: `segment` restricts the
+# curve in place, `removeKnot` answers upstream's boolean (a kernel refusal
+# leaves the state alone), and the periodicity pair converts the state through
+# `SetPeriodic`/`SetNotPeriodic`.
+trimmed = shared.BSplineCurve(
+    [
+        [0.0, 0.0, 0.0],
+        [1.0, 2.0, 0.0],
+        [3.0, 2.0, 0.0],
+        [4.0, 0.0, 0.0],
+    ],
+    degree=3,
+)
+trimmed.segment(0.0, 0.5)
+print(round(trimmed.FirstParameter, 6), round(trimmed.LastParameter, 6), trimmed.NbPoles)
+trimmed.insertKnots([0.25], [2])
+print(trimmed.getMultiplicity(2), trimmed.NbPoles)
+print(trimmed.removeKnot(2, 1, 1e-7), trimmed.getMultiplicity(2), trimmed.NbPoles)
+closed = shared.BSplineCurve(
+    [
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, -1.0, 0.0],
+    ],
+    degree=3,
+    periodic=True,
+)
+print(closed.NbPoles, closed.isPeriodic())
+closed.setNotPeriodic()
+print(closed.isPeriodic(), closed.NbPoles, len(closed.getKnots()))

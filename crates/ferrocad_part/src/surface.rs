@@ -362,8 +362,8 @@ fn edit_number(edit: &Value, key: &str) -> Result<f64, String> {
 /// One [`BsplineEdit`] from the edit object the shared class sends.
 ///
 /// `kind` names the OCCT mutator and every other member is that mutator's
-/// parameter, so the doorway carries the six seam edits without a second
-/// editing vocabulary.
+/// parameter, so the doorway carries every seam edit without a second editing
+/// vocabulary.
 pub(crate) fn bspline_edit(edit: &Value) -> Result<BsplineEdit, String> {
     let kind = edit
         .get("kind")
@@ -405,6 +405,21 @@ pub(crate) fn bspline_edit(edit: &Value) -> Result<BsplineEdit, String> {
                 .get("multiplicity")
                 .and_then(Value::as_i64)
                 .map(|multiplicity| multiplicity as i32),
+        },
+        "segment" => BsplineEdit::Segment {
+            u1: edit_number(edit, "first")?,
+            u2: edit_number(edit, "last")?,
+        },
+        "removeKnot" => BsplineEdit::RemoveKnot {
+            index: edit_integer(edit, "index")?,
+            multiplicity: edit_integer(edit, "multiplicity")?,
+            tolerance: edit
+                .get("tolerance")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0),
+        },
+        "setPeriodicity" => BsplineEdit::SetPeriodicity {
+            periodic: edit.get("periodic").and_then(Value::as_bool).unwrap_or(true),
         },
         other => return Err(format!("unknown B-spline edit {other:?}")),
     })

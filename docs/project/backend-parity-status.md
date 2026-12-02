@@ -49,7 +49,7 @@ every number was re-run, not inferred.
 | Shared `Mesh.Mesh` | **33 members**, **all 28 native names** (including `read`/`write`) |
 | Desktop Part audit | **273 / 408 methods (66.9%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **68 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
-| Test counts (passed) | `ferrocad_occt` 85, `ferrocad_mesh` 74, `ferrocad_part` 170, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 102, `ferrocad_part_py` 374, `ferrocad_mesh_py` 14 |
+| Test counts (passed) | `ferrocad_occt` 85, `ferrocad_mesh` 74, `ferrocad_part` 170, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 374, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
 
 The `Part.Shape` figure includes the aggregates, whole-shape edits, the BREP text
@@ -273,11 +273,12 @@ The closed detail is in
   it produced), and `increaseDegree`, `increaseMultiplicity` (one knot or a range),
   `incrementMultiplicity`, `insertKnots`, `setKnot`, `setPole` and `setWeight` run
   through the one edit seam. Because the state travels as JSON rather than a
-  handle, the browser edits with no handle registry. `segment`, `removeKnot`,
-  `setPeriodic` and `setNotPeriodic` are on the class but raise
-  `NotImplementedError`: the backend already has `bspline_segment`,
-  `bspline_remove_knot_state` and `bspline_periodic_state`, so wiring them is a
-  `ferrocad_geom` change, not a kernel one.
+  handle, the browser edits with no handle registry. The remaining four names are
+  wired too: `segment` restricts the curve in place, `removeKnot` answers
+  upstream's boolean (a kernel refusal answers the unchanged state, so the class
+  reports `False` rather than raising), and `setPeriodic`/`setNotPeriodic` convert
+  through one `setPeriodicity` edit. The shared `Part.BSplineCurve` is therefore
+  complete.
   Six simple object types landed beside `Part::Box` in `ferrocad_part`:
   `Part::Vertex`, `Part::Line`, `Part::Circle`, `Part::Ellipse`, `Part::Polygon`
   and `Part::Plane`, each a parametric rebuild over the existing shape verbs. The
@@ -344,10 +345,8 @@ The closed detail is in
   design, not to the store).
 - **`Part` remaining long tail**: full `ElementMap` queries, the periodicity reads
   (`Surface.isUPeriodic`/`isVPeriodic`/`UPeriod`/`VPeriod` — the 0.4.3 shims are
-  prepared but not published), the B-spline *surface* mutators, and the B-spline
-  curve edits still stubbed on the shared class (`segment`, `removeKnot`,
-  `setPeriodic`, `setNotPeriodic`). The next real object types are
-  `Part::Spiral`, `Part::ProjectOnSurface` and the
+  prepared but not published) and the B-spline *surface* mutators. The next real
+  object types are `Part::Spiral`, `Part::ProjectOnSurface` and the
   `Part::FeatureReference`/`Part::FeatureGeometrySet` infrastructure. `mapShapes`
   stays out until the naming design is settled (it *defines* element names), and
   `writeInventor` is Coin-only.

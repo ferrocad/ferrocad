@@ -34,6 +34,7 @@ mod dress;
 mod dress_up;
 mod edge;
 mod extrusion;
+mod extra_types;
 pub mod feature_python;
 pub mod geometry;
 pub mod schema;
@@ -46,6 +47,7 @@ mod faces;
 mod geomops;
 mod massprops;
 mod handles;
+mod io_types;
 mod partdesign;
 mod placement;
 mod polygon;
@@ -371,6 +373,8 @@ pub fn register(backend: Arc<dyn GeometryBackend>) {
     object_registry::register(REGULAR_POLYGON_TYPE, Arc::new(RegularPolygonPrimitive));
     simple_primitives::register();
     derived_types::register();
+    io_types::register();
+    extra_types::register();
     object_registry::register(
         FUSE_TYPE,
         Arc::new(containers::Boolean {

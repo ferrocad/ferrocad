@@ -1300,9 +1300,9 @@
         "crates/ferrocad_part/src",
         "crates/ferrocad_part_py/src"
       ],
-      "files": 43,
-      "constants": 44,
-      "registered": 45,
+      "files": 44,
+      "constants": 49,
+      "registered": 50,
       "names": [
         "App::Link",
         "App::LinkElement",
@@ -1310,18 +1310,21 @@
         "App::LinkList",
         "Part::Box",
         "Part::Chamfer",
+        "Part::Circle",
         "Part::Common",
         "Part::Compound",
         "Part::Cone",
         "Part::Cut",
         "Part::Cylinder",
         "Part::DatumPlane",
+        "Part::Ellipse",
         "Part::Extrusion",
         "Part::Feature",
         "Part::FeaturePython",
         "Part::Fillet",
         "Part::Fuse",
         "Part::Helix",
+        "Part::Line",
         "Part::LinkArrayCircular",
         "Part::LinkArrayElement",
         "Part::LinkArrayLinear",
@@ -1333,6 +1336,8 @@
         "Part::MultiFuse",
         "Part::Part2DObject",
         "Part::Part2DObjectPython",
+        "Part::Plane",
+        "Part::Polygon",
         "Part::Prism",
         "Part::RegularPolygon",
         "Part::Revolution",
@@ -1340,11 +1345,11 @@
         "Part::Sphere",
         "Part::Sweep",
         "Part::Torus",
+        "Part::Vertex",
         "Part::Wedge",
         "PartDesign::AdditiveBox",
         "PartDesign::Body",
         "PartDesign::Draft",
-        "PartDesign::Plane",
         "Sketcher::SketchObject",
         "TechDraw::DrawPage",
         "TechDraw::DrawSVGTemplate",
@@ -1355,6 +1360,7 @@
         "BODY_TYPE": "PartDesign::Body",
         "BOX_TYPE": "Part::Box",
         "CHAMFER_TYPE": "Part::Chamfer",
+        "CIRCLE_TYPE": "Part::Circle",
         "CIRCULAR_TYPE": "Part::LinkArrayCircular",
         "COMMON_TYPE": "Part::Common",
         "COMPOUND_TYPE": "Part::Compound",
@@ -1365,6 +1371,7 @@
         "DRAFT_TYPE": "PartDesign::Draft",
         "DRAFT_VIEW_TYPE": "TechDraw::DrawViewDraft",
         "ELEMENT_TYPE": "App::LinkElement",
+        "ELLIPSE_TYPE": "Part::Ellipse",
         "EXTRUSION_TYPE": "Part::Extrusion",
         "FEATURE_PYTHON_TYPE": "Part::FeaturePython",
         "FILLET_TYPE": "Part::Fillet",
@@ -1372,6 +1379,7 @@
         "HELIX_TYPE": "Part::Helix",
         "LEGACY_ELEMENT_TYPE": "Part::LinkArrayElement",
         "LINEAR_TYPE": "Part::LinkArrayLinear",
+        "LINE_TYPE": "Part::Line",
         "LINK_GROUP_TYPE": "App::LinkGroup",
         "LINK_LIST_TYPE": "App::LinkList",
         "LINK_TYPE": "App::Link",
@@ -1382,9 +1390,10 @@
         "PART2D_PYTHON_TYPE": "Part::Part2DObjectPython",
         "PART2D_TYPE": "Part::Part2DObject",
         "PATH_TYPE": "Part::LinkArrayPath",
-        "PLANE_TYPE": "PartDesign::Plane",
+        "PLANE_TYPE": "Part::Plane",
         "POINT_TYPE": "Part::LinkArrayPoint",
         "POLAR_TYPE": "Part::LinkArrayPolar",
+        "POLYGON_TYPE": "Part::Polygon",
         "PRISM_TYPE": "Part::Prism",
         "REGULAR_POLYGON_TYPE": "Part::RegularPolygon",
         "REVOLUTION_TYPE": "Part::Revolution",
@@ -1394,6 +1403,7 @@
         "SWEEP_TYPE": "Part::Sweep",
         "TEMPLATE_TYPE": "TechDraw::DrawSVGTemplate",
         "TORUS_TYPE": "Part::Torus",
+        "VERTEX_TYPE": "Part::Vertex",
         "WEDGE_TYPE": "Part::Wedge"
       },
       "literal_registrations": [
@@ -1401,9 +1411,9 @@
       ],
       "unresolved": []
     },
-    "methods_heuristic": 1047,
+    "methods_heuristic": 1049,
     "methods": {
-      "count": 2036,
+      "count": 2038,
       "distinct": 414,
       "classes": {
         "Part.ChFi2d::AnaFilletAlgo": [
@@ -2805,6 +2815,8 @@
           "TypeId",
           "__repr__",
           "bounds",
+          "curvature",
+          "normal",
           "parameter",
           "value"
         ],
@@ -3566,13 +3578,13 @@
         {
           "kind": "not_available_in_this_slice",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 8744,
+          "line": 8769,
           "text": "\"Part.{what} is not available in this slice (the seam exposes no such query)\""
         },
         {
           "kind": "not_available_in_this_slice",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 9294,
+          "line": 9319,
           "text": "\"Part.Edge.Tolerance is not available in this slice (the seam exposes \\"
         },
         {
@@ -3590,25 +3602,25 @@
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 4942,
+          "line": 4967,
           "text": "PyNotImplementedError::new_err(format!("
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 4952,
+          "line": 4977,
           "text": "/// `NotImplementedError`."
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 10028,
+          "line": 10053,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 10036,
+          "line": 10061,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
@@ -3722,7 +3734,6 @@
       "Part::AttachExtensionPython",
       "Part::BodyBase",
       "Part::Boolean",
-      "Part::Circle",
       "Part::CircularPatternExtension",
       "Part::Compound2",
       "Part::CurveNet",
@@ -3731,7 +3742,6 @@
       "Part::Datum",
       "Part::DatumLine",
       "Part::DatumPoint",
-      "Part::Ellipse",
       "Part::Ellipsoid",
       "Part::Face",
       "Part::FeatureExt",
@@ -3741,7 +3751,6 @@
       "Part::ImportBrep",
       "Part::ImportIges",
       "Part::ImportStep",
-      "Part::Line",
       "Part::LinearPatternExtension",
       "Part::LinkArray",
       "Part::LocalCoordinateSystem",
@@ -3749,10 +3758,8 @@
       "Part::Offset",
       "Part::Offset2D",
       "Part::PathPatternExtension",
-      "Part::Plane",
       "Part::PointPatternExtension",
       "Part::PolarPatternExtension",
-      "Part::Polygon",
       "Part::PreviewExtension",
       "Part::PreviewExtensionPython",
       "Part::Primitive",
@@ -3764,8 +3771,7 @@
       "Part::Section",
       "Part::Spiral",
       "Part::Spline",
-      "Part::Thickness",
-      "Part::Vertex"
+      "Part::Thickness"
     ],
     "methods": {
       "Part::ArcOfCircle": [
@@ -3920,7 +3926,6 @@
       "PartDesign::AdditiveBox",
       "PartDesign::Body",
       "PartDesign::Draft",
-      "PartDesign::Plane",
       "Sketcher::SketchObject",
       "TechDraw::DrawPage",
       "TechDraw::DrawSVGTemplate",
@@ -3930,7 +3935,7 @@
   "coverage": {
     "methods": {
       "upstream_declared": 609,
-      "ours_declared": 2036,
+      "ours_declared": 2038,
       "upstream_distinct": 408,
       "covered_distinct": 269,
       "fraction": 0.6593,

@@ -50,6 +50,7 @@ mod placement;
 mod polygon;
 mod primitives;
 mod reads;
+mod simple_primitives;
 mod shapes;
 mod solids;
 mod surface;
@@ -367,6 +368,7 @@ pub fn register(backend: Arc<dyn GeometryBackend>) {
     object_registry::register(SPHERE_TYPE, Arc::new(SpherePrimitive));
     object_registry::register(CONE_TYPE, Arc::new(ConePrimitive));
     object_registry::register(REGULAR_POLYGON_TYPE, Arc::new(RegularPolygonPrimitive));
+    simple_primitives::register();
     object_registry::register(
         FUSE_TYPE,
         Arc::new(containers::Boolean {

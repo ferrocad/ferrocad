@@ -12,10 +12,13 @@ cross-language gaps that landed) and the round measurement are archived in
 
 FerroCAD does **not** have full feature parity across its four scripting runtimes, and
 does not target parity on legacy desktop-only surfaces (such as Coin/`pivy`). What it
-has is **architectural alignment and single-contract parity on the shared spine**: one
+has **architectural alignment and single-contract parity on the shared spine**: one
 domain model, one doorway, one shared Python/JS facade per concept, and cross-engine
-contracts that fail CI when they drift. The remaining difference is surface area — the
-desktop's long tail of upstream FreeCAD methods — and intentional runtime limits.
+contracts that fail CI when they drift. The **CPython↔RustPython shared spine is
+complete** (see §5A): every upstream `Part::Shape` name except the deliberately
+postponed `mapShapes`, every native `Mesh.Mesh` name, and the shared `FreeCAD`
+document/view surface. What remains is the desktop's *extra* methods on concrete
+geometry classes (the Strangler Fig long tail) and intentional runtime limits.
 
 ---
 
@@ -40,11 +43,11 @@ was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 141, mesh 34** (193 total, one schema each) |
-| Shared modules | `Part._shared` **23 classes / 20 functions / 194 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
-| Shared `Part.Shape` | **130 members**, **104 of the 107 upstream `Part::Shape` names (97.2%)** |
+| Doorway verbs | **doc 18, part 142, mesh 34** (194 total, one schema each) |
+| Shared modules | `Part._shared` **23 classes / 20 functions / 195 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
+| Shared `Part.Shape` | **131 members**, **105 of the 107 upstream `Part::Shape` names (98.1%)** |
 | Shared `Mesh.Mesh` | **33 members**, **all 28 native names** (including `read`/`write`) |
-| Desktop Part audit | **268 / 408 methods (65.7%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
+| Desktop Part audit | **269 / 408 methods (65.9%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
 | Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 97, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 388, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
@@ -59,7 +62,7 @@ round trip, the repair family and the builder/query tail of the last rounds:
 `childShapes`/`ancestorsOfType` (the latter walking up only, as upstream does);
 the fork-backed `dumpToString`, the binary BREP pair and the STEP/IGES byte
 verbs are in there too. Only `mapShapes` (deliberately deferred: it *defines*
-element names), `proximity` and Coin's `writeInventor` remain of the 107 names.
+element names) and Coin's `writeInventor` remain of the 107 names.
 
 These are **surface sizes, not a quality score**. The shared `Part.Shape` deliberately
 does not carry the desktop's filesystem I/O, `ElementMap`, or the in-place mutation
@@ -145,6 +148,8 @@ Measured browser impact of adopting `FreeCAD._shared` (release, 2026-12-01):
 
 Macro-level transactions, the DAG/object helpers, the `UndoCount` cost and the
 presence-manifest scope all landed and are pinned by `object_api.py` on both engines.
+The shared `Part.Shape`/`Mesh.Mesh` surfaces are now complete as well: `proximity`
+was the last missing `Part.Shape` name, and mesh `write`/`read` closed `Mesh`.
 The closed detail is in
 [`record/2026-12-01-runtime-parity-round.md`](record/2026-12-01-runtime-parity-round.md#the-structural-gaps-that-closed-moved-from-the-status-doc).
 
@@ -157,8 +162,9 @@ The closed detail is in
   `getPlanarSegments`, `getSelfIntersections`). Pinned by `mesh_class.py` on both
   engines. `write`/`read` (STL and FreeCAD `.bms`) are shared too: the shared class
   does the file I/O over the `dumpsStl`/`loadsStl` and `dumpsBms`/`loadsBms` byte
-  verbs, so a host without a filesystem can still round-trip. What is left is mesh
-  boolean/editing support, which `ferrocad_mesh` does not implement yet.
+  verbs, so a host without a filesystem can still round-trip. Mesh boolean/editing is
+  not implemented on either engine, so it is a shared backlog item rather than a
+  CPython↔RustPython gap.
 - **`Part` geometry value classes** — done: `Point`, `LineSegment`, `Circle`,
   `ArcOfCircle` (including the three-point `(p1, p2, p3)` form), `Ellipse`,
   `ArcOfEllipse`, `BSplineCurve`, and the elementary surfaces `Plane`, `Cylinder`,
@@ -258,7 +264,9 @@ The closed detail is in
   backend answers unsupported there.
   Still missing from the shared class: upstream's `mapShapes(generated, modified,
   op)` (it *defines* element names and the naming design is unsettled, so a silent
-  no-op would hand out wrong names). `writeInventor` is Coin-only and a non-goal.
+  no-op would hand out wrong names) and Coin's `writeInventor` (a non-goal).
+  **The shared spine is otherwise complete**: every other upstream `Part::Shape`
+  name and every native `Mesh.Mesh` name is on both engines.
   (Upstream exposes no `ElementMap` Python property — only the `noElementMap` flags
   on the boolean verbs — so the map is reachable solely through the builders above.)
 - **Operation history across the doorway** — the two-shape booleans now record their
@@ -278,10 +286,10 @@ The closed detail is in
   and the sidecar does not evict, so a shape copied into a new TShape gets a new key and
   lineage does not follow `copy` (carrying it across a copy belongs to the naming
   design, not to the store).
-- **`Part` remaining long tail**: `proximity` (two-shape sub-element distance) and
-  full `ElementMap` queries. `mapShapes` stays out until the naming design is settled
-  (it *defines* element names), and `writeInventor` is Coin-only. Pull each in when a
-  browser or JS workbench needs it.
+- **`Part` remaining long tail**: full `ElementMap` queries (the shared class has the
+  element reads, not the map object). `mapShapes` stays out until the naming design is
+  settled (it *defines* element names), and `writeInventor` is Coin-only. Pull each in
+  when a browser or JS workbench needs it.
 
 ### C. Cross-language gaps (JS & Wasm) — closed
 

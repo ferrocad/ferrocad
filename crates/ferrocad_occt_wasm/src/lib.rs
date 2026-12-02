@@ -7,10 +7,15 @@
 //! ```text
 //! occt_init()                  // once, before anything else
 //! filleted_box_triangles()     // triangles of a filleted 10 mm box, 0 on error
+//! foreign_edge_error()         // 1 when MakeFillet::Build rejects a foreign edge
+//! safe_foreign_edge_error()    // 3 when the safe API rejects it before OCCT
+//! null_handle_error()          // 1 when a null handle is reported as an error
 //! ```
 
 use ferrocad_geom::{ElementKind, GeomError, GeometryBackend, Tessellation, TessellationOptions};
-use ferrocad_occt::OcctBackend;
+use ferrocad_occt::{OcctBackend, OcctError};
+use opencascade_sys as ffi;
+use opencascade_sys::top_abs::TopAbs_ShapeEnum;
 
 unsafe extern "C" {
     /// Emitted by wasm-ld: runs the module's static constructors. OCCT's C++
@@ -24,6 +29,9 @@ unsafe extern "C" {
 /// On non-wasm targets this is a no-op, so the crate still builds natively.
 #[unsafe(no_mangle)]
 pub extern "C" fn occt_init() {
+    // The stubs are referenced from OCCT's objects by name, so retaining them is
+    // what keeps the final module free of WASI imports.
+    ferrocad_wasm::install();
     // SAFETY: wasm-ld emits this symbol for every linked module, and calling it
     // more than once is harmless.
     #[cfg(target_arch = "wasm32")]
@@ -42,6 +50,87 @@ pub extern "C" fn filleted_box_triangles() -> u32 {
     }
 }
 
+/// Pass an edge from another shape to `MakeFillet::Build` through the safe API.
+///
+/// The backend's policy rejects the edge before calling OCCT, so this returns 3
+/// (`InvalidInput`). Kept as the contrast to the low-level kernel case.
+#[unsafe(no_mangle)]
+pub extern "C" fn safe_foreign_edge_error() -> u32 {
+    match foreign_edge_safe() {
+        Ok(()) => 0,
+        Err(error) => occt_error_code(&error),
+    }
+}
+
+/// Pass an edge from another shape directly to `BRepFilletAPI_MakeFillet::Build`.
+///
+/// Returns 1 when OCCT's `Standard_Failure` reaches the bridge and is translated
+/// into `Err`, 0 if the build unexpectedly succeeds, 2 if no edge was found.
+#[unsafe(no_mangle)]
+pub extern "C" fn foreign_edge_error() -> u32 {
+    let origin = ffi::gp::new_point(0.0, 0.0, 0.0);
+    let mut cube = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, 10.0, 10.0, 10.0);
+    let cube_shape = ffi::topo_ds::TopoDS_Shape_to_owned(cube.pin_mut().Shape());
+
+    let mut other = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, 5.0, 5.0, 5.0);
+    let explorer =
+        ffi::top_exp::TopExp_Explorer_new(other.pin_mut().Shape(), TopAbs_ShapeEnum::TopAbs_EDGE);
+    if !explorer.More() {
+        return 2;
+    }
+    let edge_shape = ffi::topo_ds::TopoDS_Shape_to_owned(explorer.Current());
+    let edge = ffi::topo_ds::TopoDS::Edge(&edge_shape);
+
+    let mut fillet = ffi::b_rep_fillet_api::BRepFilletAPI_MakeFillet_new(&cube_shape);
+    fillet.pin_mut().add_edge(1.0, edge);
+    match ffi::b_rep_fillet_api::BRepFilletAPI_MakeFillet_build(fillet.pin_mut()) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
+/// Dereference a null `Handle_Poly_Triangulation`.
+///
+/// Returns 0 if the binding unexpectedly succeeds and 1 if it reports the null
+/// handle as an `Err` instead of trapping.
+#[unsafe(no_mangle)]
+pub extern "C" fn null_handle_error() -> u32 {
+    let handle = ffi::poly::Handle_Poly_Triangulation_new(cxx::UniquePtr::null());
+    match ffi::poly::Handle_Poly_Triangulation_Get(&handle) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
+/// Write a box to in-memory STEP and read it back, then tessellate.
+///
+/// Returns the triangle count (12 for a box) or 0 on failure. This forces the
+/// STEP reader/writer into the module so its payload cost is measurable.
+#[unsafe(no_mangle)]
+pub extern "C" fn step_roundtrip_triangles() -> u32 {
+    occt_init();
+    match step_roundtrip() {
+        Ok(triangles) => triangles,
+        Err(_) => 0,
+    }
+}
+
+/// Run the whole spike sequence in one instance for CLI hosts.
+///
+/// Packed result: bits 0-31 = first triangle count, 32-39 = kernel foreign-edge
+/// code, 40-47 = safe foreign-edge code, 48-55 = null-handle code, 56-63 =
+/// triangle count after the error calls.
+#[unsafe(no_mangle)]
+pub extern "C" fn spike_run() -> u64 {
+    occt_init();
+    let first = filleted_box_triangles() as u64;
+    let kernel_foreign = foreign_edge_error() as u64;
+    let safe_foreign = safe_foreign_edge_error() as u64;
+    let null_handle = null_handle_error() as u64;
+    let after = filleted_box_triangles() as u64;
+    first | (kernel_foreign << 32) | (safe_foreign << 40) | (null_handle << 48) | (after << 56)
+}
+
 fn filleted_box() -> Result<Tessellation, GeomError> {
     let backend = OcctBackend::new();
     let shape = backend.make_box(10.0, 10.0, 10.0)?;
@@ -49,4 +138,33 @@ fn filleted_box() -> Result<Tessellation, GeomError> {
     let edge = edges.first().ok_or("the box has no edges")?;
     let filleted = backend.fillet(&shape, std::slice::from_ref(edge), 1.0)?;
     Ok(backend.tessellate(&filleted.shape, &TessellationOptions::absolute(0.2))?)
+}
+
+fn foreign_edge_safe() -> Result<(), GeomError> {
+    let backend = OcctBackend::new();
+    let cube = backend.make_box(10.0, 10.0, 10.0)?;
+    let other = backend.make_box(5.0, 5.0, 5.0)?;
+    let edges = backend.elements(&other, ElementKind::Edge);
+    let edge = edges.first().ok_or("the second box has no edges")?;
+    backend.fillet(&cube, std::slice::from_ref(edge), 1.0)?;
+    Ok(())
+}
+
+fn step_roundtrip() -> Result<u32, GeomError> {
+    let backend = OcctBackend::new();
+    let shape = backend.make_box(10.0, 10.0, 10.0)?;
+    let bytes = backend.step_bytes(&shape)?;
+    let imported = backend.from_step_bytes(&bytes)?;
+    let mesh = backend.tessellate(&imported, &TessellationOptions::absolute(0.2))?;
+    Ok((mesh.triangles.len() / 3) as u32)
+}
+
+fn occt_error_code(error: &GeomError) -> u32 {
+    match error.downcast_ref::<OcctError>() {
+        Some(OcctError::Exception { .. }) => 1,
+        Some(OcctError::NotDone { .. }) => 2,
+        Some(OcctError::InvalidInput { .. }) => 3,
+        Some(OcctError::WrongBackend) => 4,
+        None => 5,
+    }
 }

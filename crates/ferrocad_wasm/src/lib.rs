@@ -42,6 +42,7 @@ pub fn install() {
         fd_seek as *const () as usize,
         fd_write as *const () as usize,
         path_open as *const () as usize,
+        path_filestat_get as *const () as usize,
         proc_exit as *const () as usize,
     ));
 }
@@ -155,6 +156,17 @@ pub unsafe extern "C" fn path_open(
     _rights_inheriting: i64,
     _fdflags: i32,
     _opened_fd: *mut i32,
+) -> i32 {
+    ENOENT
+}
+
+#[unsafe(export_name = "__imported_wasi_snapshot_preview1_path_filestat_get")]
+pub unsafe extern "C" fn path_filestat_get(
+    _fd: i32,
+    _flags: i32,
+    _path: *const u8,
+    _path_len: i32,
+    _buf: *mut u8,
 ) -> i32 {
     ENOENT
 }

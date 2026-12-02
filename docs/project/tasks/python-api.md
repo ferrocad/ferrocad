@@ -268,8 +268,9 @@ Python surface only.
 | 18 | Repair family: `check` over `isValid`, `fix` over a new `GeometryBackend::fix_shape`, and copy-on-write `fixTolerance`/`limitTolerance` so a Part verb still never edits a document property | done; `isCoplanar`/`isInfinite` stay open (no backend method) | `ferrocad_part::massprops`, `python/_part_shared.py` |
 | 19 | Builder/query tail: `slices`, `findSubShape`, `isInfinite`, `defeaturing`, `makeParallelProjection`, `makePerspectiveProjection`, `makeOffset2D` (the last four over new `GeometryBackend` methods, `offset_2d` backed by the bound `BRepOffsetAPI_MakeOffset`) | done; `isCoplanar`/`findPlane` wait on fork bindings (`GeomLib_IsPlanarSurface`, `gp_Ax3::IsCoplanar`), `findSubShapesWithSharedVertex` and `makeShapeFromMesh` stay open | `ferrocad_part::{shapes,geomops}`, `python/_part_shared.py` |
 | 20 | Element graph reads: `childShapes` (`TopoDS_Iterator`) and `ancestorsOfType` (up-only, so an equal or finer kind answers nothing) | done | `ferrocad_part::elements`, `python/_part_shared.py` |
+| 21 | Element-map sidecar: `ferrocad_geom::lineage_store` (`attach`/`get`/`forget`/`len`, keyed by `shape_hash`, `Mutex` because `Shape` is not `Sync`) and the two-shape booleans recording `OpResult.history` into it | step 1 done; the read switch (`getElementHistory`/`getElement` using the map) and upstream's `mapShapes`/`mapSubElement` builders stay open, and lineage does not yet follow `copy` | `ferrocad_geom::lineage_store`, `ferrocad_part::geometry` |
 
-Items 3–6 and 13–20 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
+Items 3–6 and 13–21 are done. Item 4 reads `area`, `centerOfMass`, `shapeType`, `isValid`,
 `isNull`, `surfaceType`, `surface`, `curveType`, `curve` and the `faces`/`edges`/
 `vertexes`/`solids`/`shells`/`wires`/`outerWire` lists. Item 5 has `cut`/`fuse`/
 `common`, `translate`/`rotate`, and `placement` read with `setPlacement` write. The

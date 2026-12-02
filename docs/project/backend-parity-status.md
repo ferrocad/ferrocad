@@ -219,11 +219,20 @@ The closed detail is in
   `exportStl`, `exportStep`/`exportIges`, `importBrep`).
   (Upstream exposes no `ElementMap` Python property — only the `noElementMap` flags
   on the boolean verbs — so the map is reachable solely through the builders above.)
-- **Operation history across the doorway** — `getElementHistory` answers `None` for a
-  boolean result on *every* runtime, because the doorway's boolean verbs park the fused
-  shape and drop `OpResult.history`; the desktop keeps the lineage on `Part::Feature`.
-  Closing this means parking the lineage beside the handle (a handle-payload change),
-  not adding a verb.
+- **Operation history across the doorway** — the two-shape booleans now record their
+  element map in `ferrocad_geom::lineage_store`, a sidecar keyed by the shape's
+  `shape_hash`. Lineage is deliberately **not** a field on `Shape`: the topological
+  naming design is unsettled, so that one module decides where the map lives
+  (`attach`/`get`/`forget`/`len`) and a later solution can replace it without touching
+  producers or the doorway. `Shape` is `Send` but not `Sync`, which is why the table is
+  a `Mutex` rather than a `RwLock`.
+  Two things stay open, both recorded rather than faked: `getElementHistory` still
+  reads the intrinsic lineage, so a boolean result answers `None` until the read path
+  is switched (that switch changes observable output and needs a build to pin), and
+  upstream's `mapShapes(generated, modified, op)` / `mapSubElement` — which *build* a
+  map from relation pairs — are not implemented. The sidecar does not evict, and a shape
+  copied into a new TShape gets a new key, so lineage does not follow `copy`; carrying
+  it across a copy is part of the open design, not a bug in the store.
 - **`Part` remaining long tail**: the binary BREP form and `dumpToString`, STEP/IGES I/O
   (needs either a filesystem or a stream binding the fork does not expose yet), full
   `ElementMap` queries, and the helix/thread factories. Pull each in when a browser or

@@ -44,6 +44,8 @@
 //! assert!(result.history.is_empty()); // the null backend invents no lineage
 //! ```
 
+pub mod lineage_store;
+
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;

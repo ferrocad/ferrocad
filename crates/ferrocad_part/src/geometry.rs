@@ -268,6 +268,20 @@ pub(crate) fn boolean(request: &Value, kind: Boolean) -> Result<Value, String> {
     let result = kind
         .apply(backend.as_ref(), &shape, &tool, tolerance)
         .map_err(|error| format!("{} failed: {error}", kind.name()))?;
+    // Park the operation's element map beside the shape, keyed by the shape's own
+    // identity, so a later `getElement`/`getElementHistory` can use it. The doorway
+    // stores a bare shape; `ferrocad_geom::lineage_store` is the one place that
+    // decides where its lineage lives, so the naming design can change there alone.
+    // A backend without a stable hash simply records nothing.
+    if let Ok(key) = backend.shape_hash(&result.shape) {
+        ferrocad_geom::lineage_store::attach(
+            key,
+            ferrocad_geom::Lineage::from_history(
+                &result.history,
+                ferrocad_geom::MapVersion::default(),
+            ),
+        );
+    }
     Ok(handle_of_shape(result.shape))
 }
 

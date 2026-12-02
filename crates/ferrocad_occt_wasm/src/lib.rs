@@ -7,14 +7,25 @@
 //! ```text
 //! occt_init()                  // once, before anything else
 //! filleted_box_triangles()     // triangles of a filleted 10 mm box, 0 on error
+//! ```
+//!
+//! With `--features spike` it also exports the pre-implementation harness:
+//!
+//! ```text
 //! foreign_edge_error()         // 1 when MakeFillet::Build rejects a foreign edge
 //! safe_foreign_edge_error()    // 3 when the safe API rejects it before OCCT
 //! null_handle_error()          // 1 when a null handle is reported as an error
+//! step_roundtrip_triangles()   // 12 when in-memory STEP round-trips a box
+//! spike_run()                  // packed result of the whole sequence
 //! ```
 
 use ferrocad_geom::{ElementKind, GeomError, GeometryBackend, Tessellation, TessellationOptions};
-use ferrocad_occt::{OcctBackend, OcctError};
+use ferrocad_occt::OcctBackend;
+#[cfg(feature = "spike")]
+use ferrocad_occt::OcctError;
+#[cfg(feature = "spike")]
 use opencascade_sys as ffi;
+#[cfg(feature = "spike")]
 use opencascade_sys::top_abs::TopAbs_ShapeEnum;
 
 unsafe extern "C" {
@@ -54,6 +65,7 @@ pub extern "C" fn filleted_box_triangles() -> u32 {
 ///
 /// The backend's policy rejects the edge before calling OCCT, so this returns 3
 /// (`InvalidInput`). Kept as the contrast to the low-level kernel case.
+#[cfg(feature = "spike")]
 #[unsafe(no_mangle)]
 pub extern "C" fn safe_foreign_edge_error() -> u32 {
     match foreign_edge_safe() {
@@ -66,6 +78,7 @@ pub extern "C" fn safe_foreign_edge_error() -> u32 {
 ///
 /// Returns 1 when OCCT's `Standard_Failure` reaches the bridge and is translated
 /// into `Err`, 0 if the build unexpectedly succeeds, 2 if no edge was found.
+#[cfg(feature = "spike")]
 #[unsafe(no_mangle)]
 pub extern "C" fn foreign_edge_error() -> u32 {
     let origin = ffi::gp::new_point(0.0, 0.0, 0.0);
@@ -93,6 +106,7 @@ pub extern "C" fn foreign_edge_error() -> u32 {
 ///
 /// Returns 0 if the binding unexpectedly succeeds and 1 if it reports the null
 /// handle as an `Err` instead of trapping.
+#[cfg(feature = "spike")]
 #[unsafe(no_mangle)]
 pub extern "C" fn null_handle_error() -> u32 {
     let handle = ffi::poly::Handle_Poly_Triangulation_new(cxx::UniquePtr::null());
@@ -106,6 +120,7 @@ pub extern "C" fn null_handle_error() -> u32 {
 ///
 /// Returns the triangle count (12 for a box) or 0 on failure. This forces the
 /// STEP reader/writer into the module so its payload cost is measurable.
+#[cfg(feature = "spike")]
 #[unsafe(no_mangle)]
 pub extern "C" fn step_roundtrip_triangles() -> u32 {
     occt_init();
@@ -120,6 +135,7 @@ pub extern "C" fn step_roundtrip_triangles() -> u32 {
 /// Packed result: bits 0-31 = first triangle count, 32-39 = kernel foreign-edge
 /// code, 40-47 = safe foreign-edge code, 48-55 = null-handle code, 56-63 =
 /// triangle count after the error calls.
+#[cfg(feature = "spike")]
 #[unsafe(no_mangle)]
 pub extern "C" fn spike_run() -> u64 {
     occt_init();
@@ -140,6 +156,7 @@ fn filleted_box() -> Result<Tessellation, GeomError> {
     Ok(backend.tessellate(&filleted.shape, &TessellationOptions::absolute(0.2))?)
 }
 
+#[cfg(feature = "spike")]
 fn foreign_edge_safe() -> Result<(), GeomError> {
     let backend = OcctBackend::new();
     let cube = backend.make_box(10.0, 10.0, 10.0)?;
@@ -150,6 +167,7 @@ fn foreign_edge_safe() -> Result<(), GeomError> {
     Ok(())
 }
 
+#[cfg(feature = "spike")]
 fn step_roundtrip() -> Result<u32, GeomError> {
     let backend = OcctBackend::new();
     let shape = backend.make_box(10.0, 10.0, 10.0)?;
@@ -159,6 +177,7 @@ fn step_roundtrip() -> Result<u32, GeomError> {
     Ok((mesh.triangles.len() / 3) as u32)
 }
 
+#[cfg(feature = "spike")]
 fn occt_error_code(error: &GeomError) -> u32 {
     match error.downcast_ref::<OcctError>() {
         Some(OcctError::Exception { .. }) => 1,

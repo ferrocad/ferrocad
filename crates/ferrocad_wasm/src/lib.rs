@@ -7,10 +7,9 @@
 //! lets `wasm-bindgen`'s `--target web` glue feed it without a WASI polyfill.
 //!
 //! The set is per linked subset: `--gc-sections` keeps only the wrappers this
-//! code reaches. A new OCCT entry point can pull in more (for example
-//! `fd_filestat_get`); the CI smoke test asserts the final module has no
-//! `wasi_snapshot_preview1.*` imports, so a missing stub fails there rather than
-//! in a browser.
+//! code reaches. A new OCCT entry point can pull in more (STEP added
+//! `path_filestat_get`); the wasm CI job runs `tools/wasm_imports.py --check` on
+//! the linked module, so a missing stub fails there rather than in a browser.
 //!
 //! Behaviour: file APIs report `EBADF`/`ENOENT` (nothing is opened), the
 //! environment is empty, and `proc_exit` traps so a kernel abort is visible.

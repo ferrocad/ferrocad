@@ -503,7 +503,23 @@ jobs:
             exit 0
           fi
           node --test crates/ferrocad_web_gpui/www/addons/loader.test.mjs
-      - name: Link the wasm cdylib (box, fillet, tessellate)
+      - name: Link the wasm cdylib and assert the freestanding contract
         env:
           OCCT_WASM_ROOT: ${{ github.workspace }}/.occt-wasm/occt-8_0_1_rev3-wasm32_unknown_unknown
-        run: cargo build -p ferrocad_occt_wasm --target wasm32-unknown-unknown --locked
+        run: |
+          # `--features spike` exports the pre-implementation harness, so the gate can
+          # require `spike_run`; the default module keeps those exports out.
+          cargo build -p ferrocad_occt_wasm --target wasm32-unknown-unknown --locked --features spike
+          python3 tools/test_wasm_imports.py
+          # The kernel must stay freestanding: zero host imports, and the documented
+          # exports present. A new OCCT entry point that pulls in a WASI symbol fails
+          # here until `ferrocad_wasm` stubs it (STEP needed `path_filestat_get`).
+          python3 tools/wasm_imports.py --check \
+            --require-export occt_init \
+            --require-export filleted_box_triangles \
+            --require-export foreign_edge_error \
+            --require-export safe_foreign_edge_error \
+            --require-export null_handle_error \
+            --require-export step_roundtrip_triangles \
+            --require-export spike_run \
+            target/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm

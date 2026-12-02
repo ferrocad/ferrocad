@@ -15,6 +15,12 @@ description = "wasm32 link smoke test for the ferrocad_occt Part backend"
 name = "ferrocad_occt_wasm"
 crate-type = ["cdylib"]
 
+[features]
+# The pre-implementation spike exports (`spike_run`, the error probes, and the
+# STEP round-trip) stay out of the default module; the import/export gate builds
+# with `--features spike` and `tools/wasm_imports.py` requires them.
+spike = []
+
 [dependencies]
 ferrocad_geom.workspace = true
 ferrocad_occt.workspace = true

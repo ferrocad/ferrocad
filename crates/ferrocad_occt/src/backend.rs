@@ -3360,7 +3360,7 @@ impl GeometryBackend for OcctBackend {
             .into());
         }
         let progress = ffi::message::Message_ProgressRange_new();
-        ffi::step_control::TransferRoots(reader.pin_mut(), &progress);
+        reader.pin_mut().TransferRoots(&progress);
         let shape = ffi::step_control::one_shape_step(&reader);
         if shape.is_null() {
             return Err(OcctError::NotDone {
@@ -3380,13 +3380,13 @@ impl GeometryBackend for OcctBackend {
             .ok_or(OcctError::InvalidInput { what: "null shape" })?;
         let mut writer = ffi::iges_control::IGESControl_Writer_new();
         let progress = ffi::message::Message_ProgressRange_new();
-        if !ffi::iges_control::AddShape(writer.pin_mut(), inner, &progress) {
+        if !writer.pin_mut().AddShape(inner, &progress) {
             return Err(OcctError::NotDone {
                 operation: "iges_bytes",
             }
             .into());
         }
-        ffi::iges_control::ComputeModel(writer.pin_mut());
+        writer.pin_mut().ComputeModel();
         let mut bytes = Vec::new();
         if !ffi::iges_control::write_iges_stream(writer.pin_mut(), &mut bytes) {
             return Err(OcctError::NotDone {
@@ -3412,7 +3412,7 @@ impl GeometryBackend for OcctBackend {
             .into());
         }
         let progress = ffi::message::Message_ProgressRange_new();
-        ffi::iges_control::TransferRoots(reader.pin_mut(), &progress);
+        reader.pin_mut().TransferRoots(&progress);
         let shape = ffi::iges_control::one_shape_iges(&reader);
         if shape.is_null() {
             return Err(OcctError::NotDone {

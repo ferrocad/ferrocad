@@ -3764,6 +3764,31 @@ impl PySurface {
         Ok(PyTuple::new(py, [u, v])?.into_any().unbind())
     }
 
+    /// The `(min, max)` principal curvatures of the underlying surface at
+    /// `(u, v)` (`GeomSurface.curvature`).
+    fn curvature(&self, u: f64, v: f64) -> PyResult<(f64, f64)> {
+        let face = self.surface_face()?;
+        occt()
+            .face_curvature_at(&face, u, v)
+            .ok_or_else(|| OCCError::new_err("curvature not defined at these parameters"))
+    }
+
+    /// The surface normal at `(u, v)` (`GeomSurface.normal`). Unlike
+    /// `Face.normalAt`, the face orientation is **not** applied: this is the
+    /// underlying surface's own normal.
+    fn normal(&self, py: Python<'_>, u: f64, v: f64) -> PyResult<PyObject> {
+        let face = self.surface_face()?;
+        let normal = occt()
+            .face_normal_at(&face, u, v)
+            .ok_or_else(|| OCCError::new_err("normal not defined at these parameters"))?;
+        let normal = if occt().orientation(&face) == Some("Reversed") {
+            normal.neg()
+        } else {
+            normal
+        };
+        py_vector(py, normal)
+    }
+
     /// The point at surface parameters `(u, v)` (`GeomSurface.value`).
     fn value(&self, py: Python<'_>, u: f64, v: f64) -> PyResult<PyObject> {
         let face = self.surface_face()?;
@@ -10632,9 +10657,14 @@ impl PyFace {
         Ok(())
     }
 
+    /// The `(u, v)` nodes of this face's triangulation (`Face.getUVNodes`,
+    /// `Poly_Triangulation::UVNode`). A face with no triangulation raises.
     fn getUVNodes(slf: PyRef<'_, Self>) -> PyResult<Vec<(f64, f64)>> {
-        require_edge(slf.as_super(), "getUVNodes")?;
-        Err(edge_query_error("getUVNodes"))
+        let shape = slf
+            .as_super()
+            .shape()
+            .ok_or_else(|| empty_error("getUVNodes"))?;
+        backend().face_uv_nodes(&shape).map_err(kernel_error)
     }
 
     #[getter]

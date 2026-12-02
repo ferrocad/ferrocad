@@ -173,6 +173,25 @@ pub enum SurfaceSpec {
     },
 }
 
+/// A 2-D B-spline curve, as a face reports one of its edges in `(u, v)` space.
+///
+/// This is `Geom2d_BSplineCurve`'s pole/knot description plus the parameter
+/// range the pcurve shares with its edge. The knot vector is the **distinct**
+/// knots (`Geom_BSplineCurve::Knots`) with their multiplicities, not the expanded
+/// sequence.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bspline2dData {
+    pub degree: i32,
+    pub periodic: bool,
+    pub rational: bool,
+    pub poles: Vec<(f64, f64)>,
+    pub weights: Vec<f64>,
+    pub knots: Vec<f64>,
+    pub multiplicities: Vec<i32>,
+    pub first_parameter: f64,
+    pub last_parameter: f64,
+}
+
 /// The knot/bounds description an interpolating B-spline surface reports.
 ///
 /// The knot vectors are the **expanded** sequences (`Geom_BSplineSurface::
@@ -2045,6 +2064,21 @@ pub trait GeometryBackend: Send + Sync {
         Err(unsupported("edge_derivative_at"))
     }
 
+    /// The vertex an edge starts at in its own orientation (`Edge.firstVertex`,
+    /// `TopExp::FirstVertex` with the edge orientation applied).
+    ///
+    /// The default reports the operation as unsupported.
+    fn edge_first_vertex(&self, _edge: &Shape) -> Result<Shape, GeomError> {
+        Err(unsupported("edge_first_vertex"))
+    }
+
+    /// The vertex an edge ends at in its own orientation (`Edge.lastVertex`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn edge_last_vertex(&self, _edge: &Shape) -> Result<Shape, GeomError> {
+        Err(unsupported("edge_last_vertex"))
+    }
+
     /// Sample an edge into points (`Edge.discretize`).
     ///
     /// `mode` is upstream's keyword choice: `0` = `Number` (uniform arc-length
@@ -2152,6 +2186,96 @@ pub trait GeometryBackend: Send + Sync {
         _order: i32,
     ) -> Result<(Vector3, Vector3), GeomError> {
         Err(unsupported("face_derivative_at"))
+    }
+
+    /// The curve an edge follows in a face's `(u, v)` space
+    /// (`Face.curveOnSurface`, `BRep_Tool::CurveOnSurface`), or `None` when the
+    /// pair has no pcurve.
+    ///
+    /// The default reports the operation as unsupported.
+    fn face_curve_on_surface(
+        &self,
+        _face: &Shape,
+        _edge: &Shape,
+    ) -> Result<Option<Bspline2dData>, GeomError> {
+        Err(unsupported("face_curve_on_surface"))
+    }
+
+    /// The `(u, v)` nodes of a face's triangulation (`Face.getUVNodes`,
+    /// `BRep_Tool::Triangulation` + `Poly_Triangulation::UVNode`). A face with no
+    /// triangulation, or one whose triangulation has no UV nodes, is an error.
+    ///
+    /// The default reports the operation as unsupported.
+    fn face_uv_nodes(&self, _face: &Shape) -> Result<Vec<(f64, f64)>, GeomError> {
+        Err(unsupported("face_uv_nodes"))
+    }
+
+    /// Whether surface parameters `(u, v)` lie inside a face's trimmed domain
+    /// (`Face.isPartOfDomain`, `BRepTopAdaptor_FClass2d`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn face_is_part_of_domain(
+        &self,
+        _face: &Shape,
+        _u: f64,
+        _v: f64,
+    ) -> Result<bool, GeomError> {
+        Err(unsupported("face_is_part_of_domain"))
+    }
+
+    /// A repaired copy of a face (`Face.validate`, `ShapeFix_Face`). A valid face
+    /// is returned unchanged.
+    ///
+    /// The default reports the operation as unsupported.
+    fn face_validate(&self, _face: &Shape) -> Result<Shape, GeomError> {
+        Err(unsupported("face_validate"))
+    }
+
+    /// The untrimmed parameter bounds `(u1, u2, v1, v2)` of a face's underlying
+    /// surface (`Geom_Surface::Bounds`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn surface_bounds(&self, _face: &Shape) -> Result<(f64, f64, f64, f64), GeomError> {
+        Err(unsupported("surface_bounds"))
+    }
+
+    /// The `(u, v)` of `point` on a face's surface (`GeomSurface.parameter`,
+    /// `ShapeAnalysis_Surface::ValueOfUV`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn surface_parameter(
+        &self,
+        _face: &Shape,
+        _point: Vector3,
+    ) -> Result<(f64, f64), GeomError> {
+        Err(unsupported("surface_parameter"))
+    }
+
+    /// The `(min, max)` principal curvatures of a face's surface at `(u, v)`
+    /// (`GeomSurface.curvature`).
+    ///
+    /// The default reports the operation as unsupported.
+    fn surface_curvature(
+        &self,
+        _face: &Shape,
+        _u: f64,
+        _v: f64,
+    ) -> Result<(f64, f64), GeomError> {
+        Err(unsupported("surface_curvature"))
+    }
+
+    /// The unit normal of a face's **underlying surface** at `(u, v)`, without
+    /// the face orientation applied (`GeomSurface.normal`). Contrast
+    /// [`face_normal_at`](Self::face_normal_at), which is the outward face normal.
+    ///
+    /// The default reports the operation as unsupported.
+    fn surface_normal(
+        &self,
+        _face: &Shape,
+        _u: f64,
+        _v: f64,
+    ) -> Result<Vector3, GeomError> {
+        Err(unsupported("surface_normal"))
     }
 
     /// Whether two shapes are equal (`TopoDS_Shape::IsEqual`): they share the

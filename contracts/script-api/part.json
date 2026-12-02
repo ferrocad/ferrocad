@@ -1640,6 +1640,212 @@
           "summary": "a shape handle from an earlier verb"
         }
       ],
+      "name": "edgeFirstVertex",
+      "result": "{shape: handle}",
+      "summary": "The vertex an edge starts at, in its own orientation.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "edgeLastVertex",
+      "result": "{shape: handle}",
+      "summary": "The vertex an edge ends at, in its own orientation.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "edge",
+          "required": true,
+          "summary": "an edge handle"
+        }
+      ],
+      "name": "faceCurveOnSurface",
+      "result": "{curve: object|null}",
+      "summary": "The 2-D B-spline an edge follows in a face's (u, v) space.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "faceUVNodes",
+      "result": "{nodes: [[u, v], ...]}",
+      "summary": "The (u, v) nodes of a face's triangulation.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "u",
+          "required": true,
+          "summary": "the u parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "v",
+          "required": true,
+          "summary": "the v parameter"
+        }
+      ],
+      "name": "faceIsPartOfDomain",
+      "result": "{partOfDomain: boolean}",
+      "summary": "Whether (u, v) lies inside a face's trimmed domain.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "faceValidate",
+      "result": "{shape: handle}",
+      "summary": "Repair a face's wires and answer the repaired handle.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
+      "name": "surfaceBounds",
+      "result": "{bounds: [u1, u2, v1, v2]}",
+      "summary": "The untrimmed (u1, u2, v1, v2) bounds of a face's surface.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "vector",
+          "name": "point",
+          "required": true,
+          "summary": "the point to project"
+        }
+      ],
+      "name": "surfaceParameter",
+      "result": "{parameter: [u, v]}",
+      "summary": "The (u, v) of a point on a face's surface.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "u",
+          "required": true,
+          "summary": "the u parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "v",
+          "required": true,
+          "summary": "the v parameter"
+        }
+      ],
+      "name": "surfaceCurvature",
+      "result": "{curvature: [min, max]}",
+      "summary": "The (min, max) principal curvatures of a face's surface at (u, v).",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "u",
+          "required": true,
+          "summary": "the u parameter"
+        },
+        {
+          "default": null,
+          "kind": "number",
+          "name": "v",
+          "required": true,
+          "summary": "the v parameter"
+        }
+      ],
+      "name": "surfaceNormal",
+      "result": "{normal: [x, y, z]}",
+      "summary": "The surface normal at (u, v), without the face orientation.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        }
+      ],
       "name": "copyShape",
       "result": "{shape}",
       "summary": "Copy a shape and park the copy.",

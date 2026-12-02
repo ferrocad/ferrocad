@@ -811,3 +811,35 @@ print(rounded(face.derivative2At(u, v)[0]), rounded(face.derivative2At(u, v)[1])
 
 # `Surface.value` is the same evaluation through the face's backing surface.
 print(rounded(face.Surface.value(u, v)))
+
+# --- Curve and surface calculus, second slice ---------------------------------
+# An edge reports the vertices it starts and ends at, in its own orientation.
+edge = box.Edges[0]
+first, last = edge.firstVertex(), edge.lastVertex()
+print(first.ShapeType, last.ShapeType)
+print(rounded(first.Point), rounded(last.Point))
+
+# A face's pcurve for one of its own edges: the 2-D curve, its span, and the
+# `(u, v)` its midpoint maps to. The pcurve shares the edge's parameterisation.
+face = box.Faces[0]
+curve, curve_first, curve_last = face.curveOnSurface(face.Edges[0])
+uv = curve.value((curve_first + curve_last) / 2.0)
+print(curve is not None, round(curve_first, 3), round(curve_last, 3))
+print(round(uv.x, 3), round(uv.y, 3))
+
+# The face's parameter domain: its centre is inside, a far point is outside.
+u = (face.parameterRange[0] + face.parameterRange[1]) / 2.0
+v = (face.parameterRange[2] + face.parameterRange[3]) / 2.0
+print(face.isPartOfDomain(u, v), face.isPartOfDomain(u + 100000.0, v))
+
+# The backing surface reports its own normal, with no face orientation applied, so
+# a reversed face's surface normal is the opposite of `Face.normalAt`. The plane's
+# curvature is zero, and a sphere gives the finite case for the untrimmed bounds.
+surface = face.Surface
+print(rounded(surface.normal(u, v)))
+print(rounded(surface.parameter(FreeCAD.Vector(0.0, 20.0, 2.5))))
+print(tuple(round(value, 3) + 0.0 for value in surface.curvature(u, v)))
+print(tuple(round(value, 3) + 0.0 for value in sphere.Faces[0].Surface.bounds()))
+
+# `validate` repairs in place and answers None; a valid face keeps its area.
+print(face.validate() is None, round(face.Area, 3))

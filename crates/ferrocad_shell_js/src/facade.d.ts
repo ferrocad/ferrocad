@@ -447,6 +447,56 @@ export interface PartFacade {
    */
   faceDerivativeAt(shape: ShapeHandle, u: number, v: number, order: number): unknown;
   /**
+   * The vertex an edge starts at, in its own orientation.
+   * @returns {unknown} {shape: handle}
+   */
+  edgeFirstVertex(shape: ShapeHandle): unknown;
+  /**
+   * The vertex an edge ends at, in its own orientation.
+   * @returns {unknown} {shape: handle}
+   */
+  edgeLastVertex(shape: ShapeHandle): unknown;
+  /**
+   * The 2-D B-spline an edge follows in a face's (u, v) space.
+   * @returns {unknown} {curve: object|null}
+   */
+  faceCurveOnSurface(shape: ShapeHandle, edge: ShapeHandle): unknown;
+  /**
+   * The (u, v) nodes of a face's triangulation.
+   * @returns {unknown} {nodes: [[u, v], ...]}
+   */
+  faceUVNodes(shape: ShapeHandle): unknown;
+  /**
+   * Whether (u, v) lies inside a face's trimmed domain.
+   * @returns {unknown} {partOfDomain: boolean}
+   */
+  faceIsPartOfDomain(shape: ShapeHandle, u: number, v: number): unknown;
+  /**
+   * Repair a face's wires and answer the repaired handle.
+   * @returns {unknown} {shape: handle}
+   */
+  faceValidate(shape: ShapeHandle): unknown;
+  /**
+   * The untrimmed (u1, u2, v1, v2) bounds of a face's surface.
+   * @returns {unknown} {bounds: [u1, u2, v1, v2]}
+   */
+  surfaceBounds(shape: ShapeHandle): unknown;
+  /**
+   * The (u, v) of a point on a face's surface.
+   * @returns {unknown} {parameter: [u, v]}
+   */
+  surfaceParameter(shape: ShapeHandle, point: number[]): unknown;
+  /**
+   * The (min, max) principal curvatures of a face's surface at (u, v).
+   * @returns {unknown} {curvature: [min, max]}
+   */
+  surfaceCurvature(shape: ShapeHandle, u: number, v: number): unknown;
+  /**
+   * The surface normal at (u, v), without the face orientation.
+   * @returns {unknown} {normal: [x, y, z]}
+   */
+  surfaceNormal(shape: ShapeHandle, u: number, v: number): unknown;
+  /**
    * Copy a shape and park the copy.
    * @returns {unknown} {shape}
    */

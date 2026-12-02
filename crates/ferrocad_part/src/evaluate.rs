@@ -9,7 +9,7 @@ use ferrocad_doc_api::schema::{Kind, arg};
 use ferrocad_doc_api::verb_group;
 use serde_json::{Value, json};
 
-use crate::geometry::{number, with_shape};
+use crate::geometry::{handle_id, handle_of_shape, number, shape_by_id, vector, with_shape};
 use crate::schema::SHAPE;
 
 /// An edge's `(first, last)` or a face's `(u0, u1, v0, v1)`.
@@ -141,6 +141,117 @@ fn tangent(request: &Value) -> Result<Value, String> {
     })
 }
 
+fn edge_first_vertex(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let vertex = backend
+            .edge_first_vertex(shape)
+            .map_err(|error| format!("edgeFirstVertex failed: {error}"))?;
+        Ok(handle_of_shape(vertex))
+    })
+}
+
+fn edge_last_vertex(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let vertex = backend
+            .edge_last_vertex(shape)
+            .map_err(|error| format!("edgeLastVertex failed: {error}"))?;
+        Ok(handle_of_shape(vertex))
+    })
+}
+
+fn face_curve_on_surface(request: &Value) -> Result<Value, String> {
+    let face = shape_by_id(handle_id(request, "shape")?)?;
+    let edge = shape_by_id(handle_id(request, "edge")?)?;
+    let curve = crate::geometry::backend()?
+        .face_curve_on_surface(&face, &edge)
+        .map_err(|error| format!("faceCurveOnSurface failed: {error}"))?;
+    Ok(json!({ "curve": curve.map(curve_payload) }))
+}
+
+/// The JSON description of a 2-D B-spline pcurve.
+fn curve_payload(curve: ferrocad_geom::Bspline2dData) -> Value {
+    json!({
+        "type": "Part::Geom2dBSplineCurve",
+        "degree": curve.degree,
+        "periodic": curve.periodic,
+        "rational": curve.rational,
+        "poles": curve.poles.iter().map(|(u, v)| [*u, *v]).collect::<Vec<_>>(),
+        "weights": curve.weights,
+        "knots": curve.knots,
+        "multiplicities": curve.multiplicities,
+        "first": curve.first_parameter,
+        "last": curve.last_parameter,
+    })
+}
+
+fn face_uv_nodes(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let nodes = backend
+            .face_uv_nodes(shape)
+            .map_err(|error| format!("faceUVNodes failed: {error}"))?;
+        Ok(json!({ "nodes": nodes }))
+    })
+}
+
+fn face_is_part_of_domain(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let inside = backend
+            .face_is_part_of_domain(shape, number(request, "u")?, number(request, "v")?)
+            .map_err(|error| format!("faceIsPartOfDomain failed: {error}"))?;
+        Ok(json!({ "partOfDomain": inside }))
+    })
+}
+
+fn face_validate(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let repaired = backend
+            .face_validate(shape)
+            .map_err(|error| format!("faceValidate failed: {error}"))?;
+        Ok(handle_of_shape(repaired))
+    })
+}
+
+fn surface_bounds(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let (u1, u2, v1, v2) = backend
+            .surface_bounds(shape)
+            .map_err(|error| format!("surfaceBounds failed: {error}"))?;
+        Ok(json!({ "bounds": [u1, u2, v1, v2] }))
+    })
+}
+
+fn surface_parameter(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let point = request
+            .get("point")
+            .map(vector)
+            .transpose()?
+            .ok_or_else(|| "request has no `point`".to_string())?;
+        let (u, v) = backend
+            .surface_parameter(shape, point)
+            .map_err(|error| format!("surfaceParameter failed: {error}"))?;
+        Ok(json!({ "parameter": [u, v] }))
+    })
+}
+
+fn surface_curvature(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let (minimum, maximum) = backend
+            .surface_curvature(shape, number(request, "u")?, number(request, "v")?)
+            .map_err(|error| format!("surfaceCurvature failed: {error}"))?;
+        Ok(json!({ "curvature": [minimum, maximum] }))
+    })
+}
+
+fn surface_normal(request: &Value) -> Result<Value, String> {
+    with_shape(request, |backend, shape| {
+        let normal = backend
+            .surface_normal(shape, number(request, "u")?, number(request, "v")?)
+            .map_err(|error| format!("surfaceNormal failed: {error}"))?;
+        Ok(json!({ "normal": [normal.x, normal.y, normal.z] }))
+    })
+}
+
 verb_group! {
     "parameterRange": "An edge's (first, last) or a face's (u0, u1, v0, v1) parameter range.",
     writes: false,
@@ -225,4 +336,79 @@ verb_group! {
     ],
     result: "{derivatives: [[x, y, z], [x, y, z]]}",
     handler: face_derivative_at,
+
+    "edgeFirstVertex": "The vertex an edge starts at, in its own orientation.",
+    writes: false,
+    args: [ SHAPE ],
+    result: "{shape: handle}",
+    handler: edge_first_vertex,
+
+    "edgeLastVertex": "The vertex an edge ends at, in its own orientation.",
+    writes: false,
+    args: [ SHAPE ],
+    result: "{shape: handle}",
+    handler: edge_last_vertex,
+
+    "faceCurveOnSurface": "The 2-D B-spline an edge follows in a face's (u, v) space.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("edge", Kind::Handle, true, None, "an edge handle"),
+    ],
+    result: "{curve: object|null}",
+    handler: face_curve_on_surface,
+
+    "faceUVNodes": "The (u, v) nodes of a face's triangulation.", writes: false,
+    args: [ SHAPE ],
+    result: "{nodes: [[u, v], ...]}",
+    handler: face_uv_nodes,
+
+    "faceIsPartOfDomain": "Whether (u, v) lies inside a face's trimmed domain.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("u", Kind::Number, true, None, "the u parameter"),
+        arg("v", Kind::Number, true, None, "the v parameter"),
+    ],
+    result: "{partOfDomain: boolean}",
+    handler: face_is_part_of_domain,
+
+    "faceValidate": "Repair a face's wires and answer the repaired handle.", writes: false,
+    args: [ SHAPE ],
+    result: "{shape: handle}",
+    handler: face_validate,
+
+    "surfaceBounds": "The untrimmed (u1, u2, v1, v2) bounds of a face's surface.",
+    writes: false,
+    args: [ SHAPE ],
+    result: "{bounds: [u1, u2, v1, v2]}",
+    handler: surface_bounds,
+
+    "surfaceParameter": "The (u, v) of a point on a face's surface.", writes: false,
+    args: [
+        SHAPE,
+        arg("point", Kind::Vector, true, None, "the point to project"),
+    ],
+    result: "{parameter: [u, v]}",
+    handler: surface_parameter,
+
+    "surfaceCurvature": "The (min, max) principal curvatures of a face's surface at (u, v).",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("u", Kind::Number, true, None, "the u parameter"),
+        arg("v", Kind::Number, true, None, "the v parameter"),
+    ],
+    result: "{curvature: [min, max]}",
+    handler: surface_curvature,
+
+    "surfaceNormal": "The surface normal at (u, v), without the face orientation.",
+    writes: false,
+    args: [
+        SHAPE,
+        arg("u", Kind::Number, true, None, "the u parameter"),
+        arg("v", Kind::Number, true, None, "the v parameter"),
+    ],
+    result: "{normal: [x, y, z]}",
+    handler: surface_normal,
 }

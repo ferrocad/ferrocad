@@ -25,9 +25,9 @@ use ferrocad_curves::{
     Hyperbola, Line, NurbsCurve, OffsetCurve, Parabola, Vector3,
 };
 use ferrocad_geom::{
-    BsplineSurfaceData, Capabilities, Continuity, ElementId, ElementKind, ElementRef, FailureKind,
-    GeomError, GeometryBackend, History, Lineage, MapVersion, MassProperties, OpResult, OperandId,
-    PrincipalProperties, Shape, ShapeDistance, SurfaceData, SurfaceSpec, Tessellation,
+    Bspline2dData, BsplineSurfaceData, Capabilities, Continuity, ElementId, ElementKind, ElementRef,
+    FailureKind, GeomError, GeometryBackend, History, Lineage, MapVersion, MassProperties, OpResult,
+    OperandId, PrincipalProperties, Shape, ShapeDistance, SurfaceData, SurfaceSpec, Tessellation,
     TessellationOptions, ToleranceKind, unsupported,
 };
 use ferrocad_types::{Matrix4, Placement};
@@ -3182,6 +3182,142 @@ impl GeometryBackend for OcctBackend {
                 operation: "face_derivative_at",
             }
             .into()
+        })
+    }
+
+    fn edge_first_vertex(&self, edge: &Shape) -> Result<Shape, GeomError> {
+        crate::part_ops::edge_first_vertex(edge).ok_or_else(|| {
+            OcctError::NotDone {
+                operation: "edge_first_vertex",
+            }
+            .into()
+        })
+    }
+
+    fn edge_last_vertex(&self, edge: &Shape) -> Result<Shape, GeomError> {
+        crate::part_ops::edge_last_vertex(edge).ok_or_else(|| {
+            OcctError::NotDone {
+                operation: "edge_last_vertex",
+            }
+            .into()
+        })
+    }
+
+    fn face_curve_on_surface(
+        &self,
+        face: &Shape,
+        edge: &Shape,
+    ) -> Result<Option<Bspline2dData>, GeomError> {
+        let Some(state) = OcctBackend::edge_pcurve_state(self, edge, face) else {
+            return Ok(None);
+        };
+        Ok(Some(Bspline2dData {
+            degree: state.degree,
+            periodic: state.periodic,
+            rational: state.rational,
+            poles: state.poles.iter().map(|pole| (pole.x, pole.y)).collect(),
+            weights: state.weights,
+            knots: state.knots,
+            multiplicities: state.mults,
+            first_parameter: state.first_parameter,
+            last_parameter: state.last_parameter,
+        }))
+    }
+
+    fn face_uv_nodes(&self, face: &Shape) -> Result<Vec<(f64, f64)>, GeomError> {
+        let occt = downcast(face)?;
+        let guard = occt.borrow();
+        let inner = guard
+            .as_ref()
+            .ok_or(OcctError::InvalidInput { what: "null face" })?;
+        if !is_face(inner) {
+            return Err(OcctError::InvalidInput { what: "not a face" }.into());
+        }
+        let mut location = ffi::top_loc::Location_new();
+        let handle = ffi::b_rep::BRep_Tool_Triangulation(TopoDS::Face(inner), location.pin_mut());
+        if handle.IsNull() {
+            return Err(OcctError::NotDone {
+                operation: "face_uv_nodes",
+            }
+            .into());
+        }
+        let triangulation = ffi::poly::Handle_Poly_Triangulation_Get(&handle).map_err(|_| {
+            OcctError::InvalidInput {
+                what: "null triangulation",
+            }
+        })?;
+        if !triangulation.HasUVNodes() {
+            return Err(OcctError::NotDone {
+                operation: "face_uv_nodes",
+            }
+            .into());
+        }
+        let mut nodes = Vec::with_capacity(triangulation.NbNodes().max(0) as usize);
+        for index in 1..=triangulation.NbNodes() {
+            let uv = ffi::poly::Poly_Triangulation_UV(triangulation, index);
+            let Some(uv) = uv.as_ref() else {
+                continue;
+            };
+            nodes.push((uv.X(), uv.Y()));
+        }
+        Ok(nodes)
+    }
+
+    fn face_is_part_of_domain(
+        &self,
+        face: &Shape,
+        u: f64,
+        v: f64,
+    ) -> Result<bool, GeomError> {
+        crate::part_ops::face_is_part_of_domain(face, u, v)
+    }
+
+    fn face_validate(&self, face: &Shape) -> Result<Shape, GeomError> {
+        crate::part_ops::validate_face(face)
+    }
+
+    fn surface_bounds(&self, face: &Shape) -> Result<(f64, f64, f64, f64), GeomError> {
+        OcctBackend::face_surface_bounds(self, face).ok_or_else(|| {
+            OcctError::NotDone {
+                operation: "surface_bounds",
+            }
+            .into()
+        })
+    }
+
+    fn surface_parameter(
+        &self,
+        face: &Shape,
+        point: Vector3,
+    ) -> Result<(f64, f64), GeomError> {
+        crate::part_ops::face_parameter(face, point)
+    }
+
+    fn surface_curvature(
+        &self,
+        face: &Shape,
+        u: f64,
+        v: f64,
+    ) -> Result<(f64, f64), GeomError> {
+        OcctBackend::face_curvature_at(self, face, u, v).ok_or_else(|| {
+            GeomError::from(OcctError::NotDone {
+                operation: "surface_curvature",
+            })
+        })
+    }
+
+    fn surface_normal(&self, face: &Shape, u: f64, v: f64) -> Result<Vector3, GeomError> {
+        let normal = OcctBackend::face_normal_at(self, face, u, v).ok_or_else(|| {
+            GeomError::from(OcctError::NotDone {
+                operation: "surface_normal",
+            })
+        })?;
+        // `face_normal_at` applies the face orientation; the surface's own normal
+        // is the outward face normal un-flipped on a reversed face.
+        Ok(if self.orientation(face) == Some("Reversed") {
+            normal.neg()
+        } else {
+            normal
         })
     }
 

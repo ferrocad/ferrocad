@@ -1953,6 +1953,83 @@ class Shape:
         return self.scale(factor, center)
 
 
+class _Curve2d:
+    """A 2-D B-spline pcurve (`Part.Geom2d.BSplineCurve2d`) over a doorway payload.
+
+    `Face.curveOnSurface` answers one of these; it shares the edge's parameterisation,
+    so ``value(t)`` is the ``(u, v)`` of the 3-D point at edge parameter ``t``.
+    """
+
+    def __init__(self, payload):
+        self._payload = payload
+
+    @property
+    def TypeId(self):
+        return self._payload.get("type", "Part::Geom2dBSplineCurve")
+
+    @property
+    def Degree(self):
+        return self._payload["degree"]
+
+    @property
+    def FirstParameter(self):
+        return self._payload["first"]
+
+    @property
+    def LastParameter(self):
+        return self._payload["last"]
+
+    @property
+    def ParameterRange(self):
+        return (self.FirstParameter, self.LastParameter)
+
+    def value(self, parameter):
+        """The ``(u, v)`` point at ``parameter`` (rational de Boor)."""
+        u = float(parameter)
+        degree = int(self._payload["degree"])
+        knots = []
+        for knot, multiplicity in zip(self._payload["knots"], self._payload["multiplicities"]):
+            knots.extend([float(knot)] * int(multiplicity))
+        poles = self._payload["poles"]
+        weights = self._payload.get("weights") or [1.0] * len(poles)
+        rational = bool(self._payload.get("rational"))
+        last = len(poles) - 1
+        if u <= knots[degree]:
+            span = degree
+        elif u >= knots[last + 1]:
+            span = last
+        else:
+            span = degree
+            for index in range(degree, last + 1):
+                if knots[index] <= u < knots[index + 1]:
+                    span = index
+                    break
+        points = []
+        for offset in range(degree + 1):
+            index = span - degree + offset
+            weight = float(weights[index]) if rational else 1.0
+            points.append(
+                [poles[index][0] * weight, poles[index][1] * weight, weight]
+            )
+        for order in range(1, degree + 1):
+            for offset in range(degree, order - 1, -1):
+                index = span - degree + offset
+                denominator = knots[index + degree - order + 1] - knots[index]
+                alpha = 0.0 if denominator == 0.0 else (u - knots[index]) / denominator
+                points[offset] = [
+                    (1.0 - alpha) * points[offset - 1][component]
+                    + alpha * points[offset][component]
+                    for component in range(3)
+                ]
+        x, y, weight = points[degree]
+        if rational and weight != 0.0:
+            return _facade().Vector2d(x / weight, y / weight)
+        return _facade().Vector2d(x, y)
+
+    def __repr__(self):
+        return "<BSplineCurve2d object>"
+
+
 class Surface:
     """A face's backing surface, over the ``surface`` payload.
 
@@ -2060,6 +2137,41 @@ class Surface:
             call="faceValueAt", shape=self._face._handle, u=float(u), v=float(v)
         )["point"]
         return _facade().Vector(*point)
+
+    def bounds(self):
+        """The surface's untrimmed parameter bounds ``(u1, u2, v1, v2)`` (`surfaceBounds`)."""
+        return tuple(_call(call="surfaceBounds", shape=self._face._handle)["bounds"])
+
+    def parameter(self, point):
+        """The ``(u, v)`` of ``point`` on the surface (`surfaceParameter`)."""
+        return tuple(
+            _call(
+                call="surfaceParameter",
+                shape=self._face._handle,
+                point=_vector(point),
+            )["parameter"]
+        )
+
+    def curvature(self, u, v):
+        """The ``(min, max)`` principal curvatures at ``(u, v)`` (`surfaceCurvature`)."""
+        return tuple(
+            _call(
+                call="surfaceCurvature",
+                shape=self._face._handle,
+                u=float(u),
+                v=float(v),
+            )["curvature"]
+        )
+
+    def normal(self, u, v):
+        """The surface normal at ``(u, v)`` (`surfaceNormal`), with no face flip."""
+        normal = _call(
+            call="surfaceNormal",
+            shape=self._face._handle,
+            u=float(u),
+            v=float(v),
+        )["normal"]
+        return _facade().Vector(*normal)
 
 
 class Curve:
@@ -2751,6 +2863,18 @@ class Edge(Shape):
         )["derivative"]
         return _facade().Vector(*derivative)
 
+    def firstVertex(self):
+        """The vertex the edge starts at (`edgeFirstVertex`)."""
+        return _shape_from_handle(
+            _call(call="edgeFirstVertex", shape=self._handle)["shape"]
+        )
+
+    def lastVertex(self):
+        """The vertex the edge ends at (`edgeLastVertex`)."""
+        return _shape_from_handle(
+            _call(call="edgeLastVertex", shape=self._handle)["shape"]
+        )
+
 
 class Wire(Shape):
     """A topological wire (`Part.Wire`), built from edges (`makeWire`)."""
@@ -2848,6 +2972,51 @@ class Face(Shape):
             order=2,
         )["derivatives"]
         return tuple(_facade().Vector(*derivative) for derivative in derivatives)
+
+    def curveOnSurface(self, edge):
+        """The 2-D curve ``edge`` follows in this face (`faceCurveOnSurface`).
+
+        Answers ``(curve, first, last)``, as upstream's `Face.curveOnSurface`, or
+        ``None`` when the pair has no pcurve.
+        """
+        payload = _call(
+            call="faceCurveOnSurface",
+            shape=self._handle,
+            edge=_handle_of(edge),
+        )["curve"]
+        if payload is None:
+            return None
+        return (
+            _Curve2d(payload),
+            payload["first"],
+            payload["last"],
+        )
+
+    def getUVNodes(self):
+        """The ``(u, v)`` nodes of the face's triangulation (`faceUVNodes`).
+
+        Raises when the face carries no triangulation, as upstream's
+        `Face.getUVNodes` does.
+        """
+        return [tuple(node) for node in _call(call="faceUVNodes", shape=self._handle)["nodes"]]
+
+    def isPartOfDomain(self, u, v):
+        """Whether ``(u, v)`` lies inside the face's trimmed domain (`faceIsPartOfDomain`)."""
+        return _call(
+            call="faceIsPartOfDomain",
+            shape=self._handle,
+            u=float(u),
+            v=float(v),
+        )["partOfDomain"]
+
+    def validate(self):
+        """Repair the face's wires in place (`faceValidate`); answers ``None``.
+
+        Upstream's `Face.validate` mutates the face, so the wrapper swaps in the
+        repaired handle rather than answering a new shape.
+        """
+        self._handle = _call(call="faceValidate", shape=self._handle)["shape"]
+        self._mass_cache = None
 
 
 class Shell(Shape):

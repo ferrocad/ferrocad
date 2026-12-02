@@ -833,6 +833,94 @@
       return send("part", "faceDerivativeAt", { shape: shape, u: u, v: v, order: order });
     },
     /**
+     * The vertex an edge starts at, in its own orientation.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {shape: handle}
+     */
+    edgeFirstVertex: function (shape) {
+      return send("part", "edgeFirstVertex", { shape: shape });
+    },
+    /**
+     * The vertex an edge ends at, in its own orientation.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {shape: handle}
+     */
+    edgeLastVertex: function (shape) {
+      return send("part", "edgeLastVertex", { shape: shape });
+    },
+    /**
+     * The 2-D B-spline an edge follows in a face's (u, v) space.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {ShapeHandle} edge an edge handle
+     * @returns {unknown} {curve: object|null}
+     */
+    faceCurveOnSurface: function (shape, edge) {
+      return send("part", "faceCurveOnSurface", { shape: shape, edge: edge });
+    },
+    /**
+     * The (u, v) nodes of a face's triangulation.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {nodes: [[u, v], ...]}
+     */
+    faceUVNodes: function (shape) {
+      return send("part", "faceUVNodes", { shape: shape });
+    },
+    /**
+     * Whether (u, v) lies inside a face's trimmed domain.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} u the u parameter
+     * @param {number} v the v parameter
+     * @returns {unknown} {partOfDomain: boolean}
+     */
+    faceIsPartOfDomain: function (shape, u, v) {
+      return send("part", "faceIsPartOfDomain", { shape: shape, u: u, v: v });
+    },
+    /**
+     * Repair a face's wires and answer the repaired handle.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {shape: handle}
+     */
+    faceValidate: function (shape) {
+      return send("part", "faceValidate", { shape: shape });
+    },
+    /**
+     * The untrimmed (u1, u2, v1, v2) bounds of a face's surface.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @returns {unknown} {bounds: [u1, u2, v1, v2]}
+     */
+    surfaceBounds: function (shape) {
+      return send("part", "surfaceBounds", { shape: shape });
+    },
+    /**
+     * The (u, v) of a point on a face's surface.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number[]} point the point to project
+     * @returns {unknown} {parameter: [u, v]}
+     */
+    surfaceParameter: function (shape, point) {
+      return send("part", "surfaceParameter", { shape: shape, point: point });
+    },
+    /**
+     * The (min, max) principal curvatures of a face's surface at (u, v).
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} u the u parameter
+     * @param {number} v the v parameter
+     * @returns {unknown} {curvature: [min, max]}
+     */
+    surfaceCurvature: function (shape, u, v) {
+      return send("part", "surfaceCurvature", { shape: shape, u: u, v: v });
+    },
+    /**
+     * The surface normal at (u, v), without the face orientation.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {number} u the u parameter
+     * @param {number} v the v parameter
+     * @returns {unknown} {normal: [x, y, z]}
+     */
+    surfaceNormal: function (shape, u, v) {
+      return send("part", "surfaceNormal", { shape: shape, u: u, v: v });
+    },
+    /**
      * Copy a shape and park the copy.
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @returns {unknown} {shape}

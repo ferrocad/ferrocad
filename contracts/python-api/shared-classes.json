@@ -249,8 +249,18 @@
             },
             {
               "decorators": [],
+              "name": "firstVertex",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
               "name": "getParameterByLength",
               "signature": "(length, tolerance=1e-07)"
+            },
+            {
+              "decorators": [],
+              "name": "lastVertex",
+              "signature": "()"
             }
           ],
           "name": "Edge"
@@ -290,6 +300,11 @@
             },
             {
               "decorators": [],
+              "name": "curveOnSurface",
+              "signature": "(edge)"
+            },
+            {
+              "decorators": [],
               "name": "derivative1At",
               "signature": "(u, v)"
             },
@@ -300,8 +315,23 @@
             },
             {
               "decorators": [],
+              "name": "getUVNodes",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "isPartOfDomain",
+              "signature": "(u, v)"
+            },
+            {
+              "decorators": [],
               "name": "normalAt",
               "signature": "(u, v)"
+            },
+            {
+              "decorators": [],
+              "name": "validate",
+              "signature": "()"
             },
             {
               "decorators": [],
@@ -1267,6 +1297,26 @@
               "decorators": [],
               "name": "__init__",
               "signature": "(face, payload)"
+            },
+            {
+              "decorators": [],
+              "name": "bounds",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "curvature",
+              "signature": "(u, v)"
+            },
+            {
+              "decorators": [],
+              "name": "normal",
+              "signature": "(u, v)"
+            },
+            {
+              "decorators": [],
+              "name": "parameter",
+              "signature": "(point)"
             },
             {
               "decorators": [],

@@ -27,10 +27,5 @@ ferrocad_types.workspace = true
 # FerroCAD's hard fork, published on crates.io: the package is
 # `ferrocad_occt_cxx`, but its library target keeps the historical name
 # `opencascade_sys`, so `use opencascade_sys` paths in this crate stay unchanged.
-#
-# TEMPORARY: a path dependency on the local fork checkout (now 0.4.0) while the
-# new bindings (`BRepTools::Dump`, `BinTools` bytes, STEP/IGES streams,
-# `BRepOffsetAPI_MakeEvolved`, HLR) are published. Revert to
-# `ferrocad_occt_cxx = "0.4"` once the release is on crates.io.
-ferrocad_occt_cxx = { path = "../../../ferrocad_occt_cxx/crates/opencascade-sys" }
+ferrocad_occt_cxx = "0.4"
 cxx = "1"

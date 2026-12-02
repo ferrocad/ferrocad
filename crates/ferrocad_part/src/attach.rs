@@ -124,94 +124,6 @@ const ALL_MODES: [&str; 56] = [
     "MidPlane",
 ];
 
-/// Modes `AttachEngine3D` advertises (`modeRefTypes` entries with a reference
-/// combination). `AttachEnginePlane` reuses the 3D set.
-fn modes_3d() -> Vec<String> {
-    [
-        MODE_DEACTIVATED,
-        "Translate",
-        "ObjectXY",
-        "ObjectXZ",
-        "ObjectYZ",
-        "FlatFace",
-        "TangentPlane",
-        "NormalToEdge",
-        "FrenetNB",
-        "FrenetTN",
-        "FrenetTB",
-        "Concentric",
-        "SectionOfRevolution",
-        "ThreePointsPlane",
-        "ThreePointsNormal",
-        "Folding",
-        "InertialCS",
-        "ParallelPlane",
-        "MidPlane",
-    ]
-    .iter()
-    .map(|mode| mode.to_string())
-    .collect()
-}
-
-/// Modes `AttachEngineLine` advertises.
-fn modes_line() -> Vec<String> {
-    [
-        MODE_DEACTIVATED,
-        "ObjectX",
-        "ObjectY",
-        "ObjectZ",
-        "AxisOfCurvature",
-        "Binormal",
-        "Normal",
-        "Tangent",
-        "TangentU",
-        "TangentV",
-        "TwoPointLine",
-        "Asymptote1",
-        "Asymptote2",
-        "Directrix1",
-        "Directrix2",
-        "ProximityLine",
-        "AxisOfInertia1",
-        "AxisOfInertia2",
-        "AxisOfInertia3",
-        "FaceNormal",
-        "IntersectionLine",
-    ]
-    .iter()
-    .map(|mode| mode.to_string())
-    .collect()
-}
-
-/// Modes `AttachEnginePoint` advertises.
-fn modes_point() -> Vec<String> {
-    [
-        MODE_DEACTIVATED,
-        "ObjectOrigin",
-        "CenterOfCurvature",
-        "OnEdge",
-        "Vertex",
-        "Focus1",
-        "Focus2",
-        "ProximityPoint1",
-        "ProximityPoint2",
-        "CenterOfMass",
-    ]
-    .iter()
-    .map(|mode| mode.to_string())
-    .collect()
-}
-
-/// The modes `attacher` supports, in the order they appear in `MapMode`.
-fn modes_for(attacher: &str) -> Vec<String> {
-    match attacher {
-        ATTACHER_PLANE => modes_3d(),
-        ATTACHER_LINE => modes_line(),
-        ATTACHER_POINT => modes_point(),
-        _ => modes_3d(),
-    }
-}
-
 /// Whether `name` is one of the four attach engines upstream registers.
 fn is_attach_engine(name: &str) -> bool {
     matches!(name, ATTACHER_3D | ATTACHER_PLANE | ATTACHER_LINE | ATTACHER_POINT)
@@ -620,7 +532,13 @@ pub fn attachment_properties(attacher: &str) -> Vec<(String, Property, u32)> {
         ),
         (
             MAP_MODE.to_string(),
-            Property::Enumeration(modes_for(attacher), 0),
+            // Upstream's `MapMode` is one enumeration over `eMapModeStrings` for
+            // every engine (`AttachExtension::init`), not a per-engine subset; the
+            // engine only checks the chosen mode when the attachment is evaluated.
+            Property::Enumeration(
+                mode_names().iter().map(|mode| mode.to_string()).collect(),
+                0,
+            ),
             prop_status::NONE,
         ),
         // Upstream `AttachExtension` carries `MapReversed` beside the mode; the
@@ -681,11 +599,13 @@ pub fn has_attachment(doc: &Document, id: ObjectId) -> bool {
 
 /// `changeAttacherType(name)`: switch the engine driving the attachment.
 ///
-/// The mode goes back to `Deactivated` and `MapMode` advertises the new engine's
-/// modes, as upstream's `setAttacher` does before the user picks a mode.
+/// Only the engine changes: `MapMode` keeps the mode the script chose, exactly as
+/// upstream's `setAttacher` does (it re-runs `setUp` with the current mode). Upstream
+/// then rejects an unsupported pairing inside the engine (`throwWrongMode`); the
+/// shared compute here is engine-agnostic, so it evaluates whatever mode is set.
 pub fn change_attacher_type(doc: &mut Document, id: ObjectId, name: &str) -> Result<bool, String> {
     if name.is_empty() {
-        doc.set_property_raw(id, ATTACHER_TYPE, Property::String(String::new()));
+        doc.set_property(id, ATTACHER_TYPE, Property::String(String::new()))?;
         return Ok(true);
     }
     if !is_attach_engine(name) {
@@ -697,12 +617,7 @@ pub fn change_attacher_type(doc: &mut Document, id: ObjectId, name: &str) -> Res
     if current == name {
         return Ok(false);
     }
-    doc.set_property_raw(id, ATTACHER_TYPE, Property::String(name.to_string()));
-    doc.set_property_raw(
-        id,
-        MAP_MODE,
-        Property::Enumeration(modes_for(name), 0),
-    );
+    doc.set_property(id, ATTACHER_TYPE, Property::String(name.to_string()))?;
     Ok(true)
 }
 
@@ -1776,13 +1691,13 @@ mod tests {
         doc.set_property_raw(
             target,
             MAP_MODE,
-            Property::Enumeration(modes_3d(), 0),
-        );
-        doc.set_property_raw(
-            target,
-            MAP_MODE,
             Property::Enumeration(vec![mode.to_string()], 0),
         );
+    }
+
+    /// Upstream's `eMapModeStrings`, as the shared `MapMode` property holds it.
+    fn global_modes() -> Vec<String> {
+        mode_names().iter().map(|mode| mode.to_string()).collect()
     }
 
     fn placement_of(doc: &Document, id: ObjectId) -> Placement {
@@ -1877,12 +1792,12 @@ mod tests {
     }
 
     #[test]
-    fn every_engine_has_deactivated_first() {
-        for attacher in [ATTACHER_3D, ATTACHER_PLANE, ATTACHER_LINE, ATTACHER_POINT] {
-            let modes = modes_for(attacher);
-            assert_eq!(modes.first().map(String::as_str), Some(MODE_DEACTIVATED));
-            assert!(modes.contains(&"Deactivated".to_string()));
-        }
+    fn the_mode_enumeration_is_upstreams_global_list() {
+        let modes = global_modes();
+        assert_eq!(modes.len(), 56, "`eMapModeStrings` is 56 names");
+        assert_eq!(modes.first().map(String::as_str), Some(MODE_DEACTIVATED));
+        assert!(modes.iter().any(|mode| mode == "ObjectX"));
+        assert!(modes.iter().any(|mode| mode == "Vertex"));
     }
 
     #[test]
@@ -2111,7 +2026,7 @@ mod tests {
         );
 
         // The script's value survives a second `addExtension`.
-        doc.set_property_raw(id, MAP_MODE, Property::Enumeration(modes_3d(), 3));
+        doc.set_property_raw(id, MAP_MODE, Property::Enumeration(global_modes(), 3));
         assert!(provide(&mut doc, id));
         match doc.object(id).unwrap().properties.get(MAP_MODE) {
             Some(Property::Enumeration(_, index)) => assert_eq!(*index, 3),
@@ -2120,30 +2035,41 @@ mod tests {
     }
 
     #[test]
-    fn change_attacher_type_resets_the_mode_and_offers_its_modes() {
+    fn change_attacher_type_keeps_the_mode() {
         let _guard = ENGINE_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         setup();
         let mut doc = Document::new();
         let id = doc.add_object("Scripted", "Part::FeaturePython");
         assert!(provide(&mut doc, id));
-        doc.set_property_raw(id, MAP_MODE, Property::Enumeration(modes_3d(), 5));
+        doc.set_property_raw(id, MAP_MODE, Property::Enumeration(global_modes(), 5));
 
         assert!(change_attacher_type(&mut doc, id, ATTACHER_PLANE).unwrap());
         assert_eq!(
             property_string(&doc, id, ATTACHER_TYPE).as_deref(),
             Some(ATTACHER_PLANE)
         );
+        // Upstream's `setAttacher` re-runs `setUp` with the current mode; it does
+        // not reset `MapMode`.
         match doc.object(id).unwrap().properties.get(MAP_MODE) {
             Some(Property::Enumeration(modes, index)) => {
-                assert_eq!(*index, 0, "the mode is reset to Deactivated");
-                assert_eq!(modes.first().map(String::as_str), Some(MODE_DEACTIVATED));
-                assert!(modes.iter().any(|mode| mode == "FlatFace"));
+                assert_eq!(*index, 5, "the mode survives the engine change");
+                assert_eq!(modes.get(*index).map(String::as_str), Some("FlatFace"));
+            }
+            other => panic!("MapMode is not an enumeration: {other:?}"),
+        }
+
+        // Even an engine that does not support the mode keeps it: upstream also
+        // keeps it and only fails later, inside the engine.
+        assert!(change_attacher_type(&mut doc, id, ATTACHER_LINE).unwrap());
+        match doc.object(id).unwrap().properties.get(MAP_MODE) {
+            Some(Property::Enumeration(modes, index)) => {
+                assert_eq!(modes.get(*index).map(String::as_str), Some("FlatFace"));
             }
             other => panic!("MapMode is not an enumeration: {other:?}"),
         }
 
         // Changing to the same engine is a no-op, as upstream's `setAttacher`.
-        assert!(!change_attacher_type(&mut doc, id, ATTACHER_PLANE).unwrap());
+        assert!(!change_attacher_type(&mut doc, id, ATTACHER_LINE).unwrap());
         // An unknown engine is refused.
         let error = change_attacher_type(&mut doc, id, "Attacher::Nope").unwrap_err();
         assert!(error.contains("Attacher::Nope"), "{error}");

@@ -224,7 +224,10 @@ fn add_extension_exposes_the_attacher_methods() {
             assert!(properties.iter().any(|property| property == name), "missing {name}");
         }
 
-        // wpproxy's exact call: a new engine resets the mode to Deactivated.
+        // wpproxy's exact call: the engine changes, the mode survives (upstream's
+        // `setAttacher` re-runs `setUp` with the current mode).
+        obj.setattr("MapMode", "FlatFace")
+            .expect("MapMode assignment");
         let changed = obj
             .call_method1("changeAttacherType", ("Attacher::AttachEnginePlane",))
             .expect("changeAttacherType")
@@ -237,7 +240,7 @@ fn add_extension_exposes_the_attacher_methods() {
         );
         assert_eq!(
             obj.getattr("MapMode").unwrap().extract::<String>().unwrap(),
-            "Deactivated"
+            "FlatFace"
         );
         // Changing to the same engine reports false, exactly as upstream.
         assert!(!obj
@@ -316,8 +319,12 @@ fn a_part2d_object_has_the_attachment_surface() {
             obj.setattr("MapMode", mode)
                 .unwrap_or_else(|error| panic!("MapMode = {mode}: {error}"));
         }
-        // A mode the engine does not offer is rejected.
-        let rejected = obj.setattr("MapMode", "Vertex").unwrap_err();
+        // Upstream's `MapMode` is one enumeration over every engine's modes, not a
+        // per-engine subset, so a mode this engine does not use is still a legal
+        // value; only an unknown name is refused.
+        obj.setattr("MapMode", "Vertex")
+            .unwrap_or_else(|error| panic!("MapMode = Vertex: {error}"));
+        let rejected = obj.setattr("MapMode", "NoSuchMode").unwrap_err();
         assert!(rejected.is_instance_of::<pyo3::exceptions::PyValueError>(py));
 
         close_document(py, "Part2DAttachmentProps");

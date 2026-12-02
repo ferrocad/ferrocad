@@ -129,9 +129,13 @@ These layers cannot drift across runtimes without failing CI:
   `attachmentParameters`) landed on top of it, and the writable/object-level
   surface followed: `writeParametersToFeature`, `obj.positionBySupport()`,
   `obj.changeAttacherType()` and `obj.Attacher` (one transaction per write, so
-  the attachment state is one undo step). The native `changeAttacherType`
-  trampoline still resets `MapMode`; align it when the desktop extension set is
-  updated.
+  the attachment state is one undo step). `changeAttacherType` matches upstream on
+  both engines: only `AttacherType` changes, `MapMode` keeps its value, and the
+  native trampoline now writes through `Document::set_property` like the shared
+  class instead of resetting the mode with a raw write. `MapMode` is one
+  enumeration over upstream's global `eMapModeStrings` list rather than a
+  per-engine subset, so a mode survives an engine switch exactly as it does
+  upstream.
 - **The generated JS facade**: `crates/ferrocad_shell_js/src/facade.js` (plus
   `facade.d.ts`), one function per schema verb, installed by both JS hosts after the
   kernel; `tools/script_api.py --check` fails when a verb reaches

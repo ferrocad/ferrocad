@@ -850,6 +850,16 @@
       return send("part", "distToShape", { shape: shape, other: other });
     },
     /**
+     * The face indexes of two shapes within a tolerance.
+     * @param {ShapeHandle} shape a shape handle from an earlier verb
+     * @param {ShapeHandle} other the other shape handle
+     * @param {number} tolerance the proximity tolerance (0 uses 1e-7) (default 0)
+     * @returns {unknown} {first, second}
+     */
+    proximity: function (shape, other, tolerance) {
+      return send("part", "proximity", { shape: shape, other: other, tolerance: tolerance });
+    },
+    /**
      * Measure a shape's tighter, oriented bounds.
      * @param {ShapeHandle} shape a shape handle from an earlier verb
      * @param {boolean} useTriangulation use the mesh's points (default false)

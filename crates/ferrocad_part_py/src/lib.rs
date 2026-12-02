@@ -1372,6 +1372,20 @@ impl PartShape {
         .unbind())
     }
 
+    /// `Shape.proximity(other, tol=0)` — the 1-based face indexes of this shape and
+    /// of `other` that lie within `tolerance` (`proximity`).
+    #[pyo3(signature = (other, tolerance = 0.0))]
+    fn proximity(
+        &self,
+        other: &Bound<'_, PyAny>,
+        tolerance: f64,
+    ) -> PyResult<(Vec<usize>, Vec<usize>)> {
+        let first = self.named_shape()?;
+        let second = shape_argument(other)?;
+        ferrocad_part::geometry::face_proximity(&first, &second, tolerance)
+            .map_err(curves::OCCError::new_err)
+    }
+
     /// Whether two handles are the same kernel object.
     fn isSame(&self, other: &Bound<'_, PyAny>) -> bool {
         let Ok(other) = other.downcast::<PartShape>() else {

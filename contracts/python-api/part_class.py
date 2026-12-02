@@ -771,3 +771,11 @@ print(len(children), children[0].ShapeType)
 edge = box.Edges[0]
 print(len(box.ancestorsOfType(edge, "Face")), len(box.ancestorsOfType(edge, shared.Face)))
 print(len(box.ancestorsOfType(edge, "Vertex")))
+
+# `proximity` reports the face indexes within a tolerance: a shape is all its faces
+# close to itself, and a far box answers nothing.
+near_first, near_second = box.proximity(box)
+print("proximity", len(near_first), len(near_second))
+far_box = shared.makeBox(1.0, 1.0, 1.0, FreeCAD.Vector(100.0, 100.0, 100.0))
+far_first, far_second = box.proximity(far_box)
+print("apart", far_first, far_second)

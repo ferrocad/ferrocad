@@ -952,6 +952,11 @@
             },
             {
               "decorators": [],
+              "name": "proximity",
+              "signature": "(shape, tolerance=0.0)"
+            },
+            {
+              "decorators": [],
               "name": "read",
               "signature": "(filename)"
             },

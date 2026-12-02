@@ -1401,10 +1401,10 @@
       ],
       "unresolved": []
     },
-    "methods_heuristic": 1046,
+    "methods_heuristic": 1047,
     "methods": {
-      "count": 2030,
-      "distinct": 413,
+      "count": 2036,
+      "distinct": 414,
       "classes": {
         "Part.ChFi2d::AnaFilletAlgo": [
           "__repr__",
@@ -2561,6 +2561,7 @@
           "optimalBoundingBox",
           "overTolerance",
           "project",
+          "proximity",
           "read",
           "reflectLines",
           "removeInternalWires",
@@ -2703,6 +2704,7 @@
           "optimalBoundingBox",
           "overTolerance",
           "project",
+          "proximity",
           "read",
           "reflectLines",
           "removeInternalWires",
@@ -3036,6 +3038,7 @@
           "optimalBoundingBox",
           "overTolerance",
           "project",
+          "proximity",
           "read",
           "reflectLines",
           "removeInternalWires",
@@ -3186,6 +3189,7 @@
           "overTolerance",
           "perform",
           "project",
+          "proximity",
           "read",
           "reflectLines",
           "removeInternalWires",
@@ -3336,6 +3340,7 @@
           "overTolerance",
           "perform",
           "project",
+          "proximity",
           "read",
           "reflectLines",
           "removeInternalWires",
@@ -3519,6 +3524,7 @@
           "optimalBoundingBox",
           "overTolerance",
           "project",
+          "proximity",
           "read",
           "reflectLines",
           "removeInternalWires",
@@ -3608,37 +3614,37 @@
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1418,
+          "line": 1432,
           "text": "/// raising. A non-shape operand returns `NotImplemented`, letting Python try"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1422,
+          "line": 1436,
           "text": "return Ok(py.NotImplemented());"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1431,
+          "line": 1445,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1440,
+          "line": 1454,
           "text": "return Ok(py.NotImplemented());"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 1447,
+          "line": 1461,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
           "kind": "not_implemented_yet",
           "file": "crates/ferrocad_part_py/src/lib.rs",
-          "line": 3977,
+          "line": 3991,
           "text": "\"{operation}: partial revolutions are not implemented yet\""
         },
         {
@@ -3842,7 +3848,6 @@
       ],
       "Part::Shape": [
         "mapShapes",
-        "proximity",
         "writeInventor"
       ],
       "Part::Sphere": [
@@ -3925,10 +3930,10 @@
   "coverage": {
     "methods": {
       "upstream_declared": 609,
-      "ours_declared": 2030,
+      "ours_declared": 2036,
       "upstream_distinct": 408,
-      "covered_distinct": 268,
-      "fraction": 0.6569,
+      "covered_distinct": 269,
+      "fraction": 0.6593,
       "missing_distinct": [
         "Attacher",
         "AttacherType",
@@ -4021,7 +4026,6 @@
         "offsetFaces",
         "period",
         "positionBySupport",
-        "proximity",
         "readParametersFromFeature",
         "remove",
         "removePoleCol",

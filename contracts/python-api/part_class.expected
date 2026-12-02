@@ -155,3 +155,5 @@ Face True 378.5
 1 Shell
 2 2
 0
+proximity 6 6
+apart [] []

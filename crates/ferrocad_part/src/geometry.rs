@@ -999,6 +999,45 @@ pub(crate) fn is_coplanar(request: &Value) -> Result<Value, String> {
     Ok(json!({ "coplanar": shapes_are_coplanar_with(&first, &second, tolerance, angular) }))
 }
 
+/// The 1-based face indexes of two shapes that lie within `tolerance`
+/// (`Shape.proximity`), as `(first, second)`.
+///
+/// Upstream uses `BRepExtrema_ShapeProximity`, which is not in the seam's bridge;
+/// this is the same predicate over every face pair with the two-shape distance.
+/// Fine for a handful of faces; a large shape pays `faces1 × faces2` distance
+/// queries. A non-positive `tolerance` uses the kernel's confusion (1e-7).
+pub fn face_proximity(
+    first: &Shape,
+    second: &Shape,
+    tolerance: f64,
+) -> Result<(Vec<usize>, Vec<usize>), String> {
+    let tolerance = if tolerance > 0.0 { tolerance } else { 1e-7 };
+    let backend = backend()?;
+    let faces1 = backend.elements(first, ElementKind::Face);
+    let faces2 = backend.elements(second, ElementKind::Face);
+    let mut indices1 = Vec::new();
+    let mut indices2 = Vec::new();
+    for (index1, face1) in faces1.iter().enumerate() {
+        for (index2, face2) in faces2.iter().enumerate() {
+            let close = backend
+                .dist_to_shape(&face1.shape, &face2.shape)
+                .map(|distance| distance.distance <= tolerance)
+                .unwrap_or(false);
+            if close {
+                if !indices1.contains(&(index1 + 1)) {
+                    indices1.push(index1 + 1);
+                }
+                if !indices2.contains(&(index2 + 1)) {
+                    indices2.push(index2 + 1);
+                }
+            }
+        }
+    }
+    indices1.sort_unstable();
+    indices2.sort_unstable();
+    Ok((indices1, indices2))
+}
+
 /// `Shape.getChildShapes(type, avoid=None)` — sub-shapes of a type, minus those
 /// that have an ancestor of `avoid`.
 pub(crate) fn get_child_shapes(request: &Value) -> Result<Value, String> {

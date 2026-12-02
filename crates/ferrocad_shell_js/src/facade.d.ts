@@ -462,6 +462,11 @@ export interface PartFacade {
    */
   distToShape(shape: ShapeHandle, other: ShapeHandle): unknown;
   /**
+   * The face indexes of two shapes within a tolerance.
+   * @returns {unknown} {first, second}
+   */
+  proximity(shape: ShapeHandle, other: ShapeHandle, tolerance?: number): unknown;
+  /**
    * Measure a shape's tighter, oriented bounds.
    * @returns {unknown} {boundBox: {min, max, valid}}
    */

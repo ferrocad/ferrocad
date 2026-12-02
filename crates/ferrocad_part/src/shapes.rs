@@ -108,6 +108,14 @@ fn dist_to_shape(request: &Value) -> Result<Value, String> {
     }))
 }
 
+fn proximity(request: &Value) -> Result<Value, String> {
+    let first = shape_by_id(handle_id(request, "shape")?)?;
+    let second = shape_by_id(handle_id(request, "other")?)?;
+    let tolerance = optional_number(request, "tolerance", 0.0);
+    let (first, second) = crate::geometry::face_proximity(&first, &second, tolerance)?;
+    Ok(serde_json::json!({ "first": first, "second": second }))
+}
+
 fn optimal_bound_box(request: &Value) -> Result<Value, String> {
     let shape = shape_by_id(handle_id(request, "shape")?)?;
     let bounds = backend()?.optimal_bounds(
@@ -371,6 +379,15 @@ verb_group! {
     ],
     result: "{distance, first: [x, y, z], second: [x, y, z]}",
     handler: dist_to_shape,
+
+    "proximity": "The face indexes of two shapes within a tolerance.", writes: false,
+    args: [
+        SHAPE,
+        arg("other", Kind::Handle, true, None, "the other shape handle"),
+        arg("tolerance", Kind::Number, false, Some("0"), "the proximity tolerance (0 uses 1e-7)"),
+    ],
+    result: "{first, second}",
+    handler: proximity,
 
     "optimalBoundBox": "Measure a shape's tighter, oriented bounds.", writes: false,
     args: [

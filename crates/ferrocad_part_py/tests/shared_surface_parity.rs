@@ -110,6 +110,12 @@ assert top.isCoplanar(top.copy())
 parallel_elsewhere = Part.makeBox(1, 1, 1, FreeCAD.Vector(100, 100, 100)).Faces[0]
 assert not top.isCoplanar(parallel_elsewhere), "distinct planes must not be coplanar"
 
+# `proximity` answers the overlapping face indexes of two shapes.
+near_first, near_second = box.proximity(box)
+assert (len(near_first), len(near_second)) == (6, 6)
+far = Part.makeBox(1, 1, 1, FreeCAD.Vector(100, 100, 100))
+assert box.proximity(far) == ([], [])
+
 # `makeShapeFromMesh` rebuilds a shape from the tessellation.
 points, facets = box.tessellate(1.0)
 rebuilt = Part.Shape()

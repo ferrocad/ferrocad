@@ -1636,6 +1636,35 @@
           "summary": "a shape handle from an earlier verb"
         },
         {
+          "default": null,
+          "kind": "handle",
+          "name": "other",
+          "required": true,
+          "summary": "the other shape handle"
+        },
+        {
+          "default": "0",
+          "kind": "number",
+          "name": "tolerance",
+          "required": false,
+          "summary": "the proximity tolerance (0 uses 1e-7)"
+        }
+      ],
+      "name": "proximity",
+      "result": "{first, second}",
+      "summary": "The face indexes of two shapes within a tolerance.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "shape",
+          "required": true,
+          "summary": "a shape handle from an earlier verb"
+        },
+        {
           "default": "false",
           "kind": "boolean",
           "name": "useTriangulation",

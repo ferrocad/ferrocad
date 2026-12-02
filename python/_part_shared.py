@@ -1245,6 +1245,21 @@ class Shape:
             "second": facade.Vector(*answer["second"]),
         }
 
+    def proximity(self, shape, tolerance=0.0):
+        """The face indexes within ``tolerance`` (`proximity`).
+
+        Upstream's `(indexes1, indexes2)`: the 1-based faces of this shape and of
+        ``shape`` that lie within the tolerance. A non-positive tolerance uses the
+        kernel's confusion (1e-7).
+        """
+        answer = _call(
+            call="proximity",
+            shape=self._handle,
+            other=_handle_of(shape),
+            tolerance=float(tolerance),
+        )
+        return answer["first"], answer["second"]
+
     def optimalBoundingBox(self):
         """The tighter oriented bounds (`optimalBoundBox`) as ``FreeCAD.BoundBox``."""
         payload = _call(call="optimalBoundBox", shape=self._handle)["boundBox"]

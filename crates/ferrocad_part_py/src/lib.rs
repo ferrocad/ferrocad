@@ -2315,30 +2315,6 @@ impl PartShape {
         Ok(PartShape::from_shape_with_lineage(shape, lineage))
     }
 
-    /// `Shape.removeShape(subshape)` — a copy with `subshape` removed.
-    fn removeShape(&self, subshape: &Bound<'_, PyAny>) -> PyResult<PartShape> {
-        let shape = self.named_shape()?;
-        let sub = shape_argument(subshape)?;
-        let result = ferrocad_part::geometry::remove_shape(&shape, &sub)
-            .map_err(OCCError::new_err)?;
-        Ok(PartShape::from_shape(result))
-    }
-
-    /// `Shape.replaceShape(shape1, shape2)` — a copy with `shape1` replaced by
-    /// `shape2`.
-    fn replaceShape(
-        &self,
-        shape1: &Bound<'_, PyAny>,
-        shape2: &Bound<'_, PyAny>,
-    ) -> PyResult<PartShape> {
-        let shape = self.named_shape()?;
-        let from = shape_argument(shape1)?;
-        let to = shape_argument(shape2)?;
-        let result = ferrocad_part::geometry::replace_shape(&shape, &from, &to)
-            .map_err(OCCError::new_err)?;
-        Ok(PartShape::from_shape(result))
-    }
-
     /// `Shape.extrude(vector)` — sweep the shape along `vector`.
     fn extrude(&self, vector: &Bound<'_, PyAny>) -> PyResult<PartShape> {
         let shape = self.named_shape()?;

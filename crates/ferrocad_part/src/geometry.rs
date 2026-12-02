@@ -1216,64 +1216,14 @@ pub(crate) fn reflect_lines(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(lines))
 }
 
-/// Base64 (RFC 4648, standard alphabet with padding) for the byte-valued verbs.
+/// Base64 for the byte-valued verbs (one implementation in `ferrocad_doc_api`).
 pub(crate) fn base64_encode(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
-    for chunk in bytes.chunks(3) {
-        let second = chunk.get(1).copied().unwrap_or(0);
-        let third = chunk.get(2).copied().unwrap_or(0);
-        out.push(ALPHABET[(chunk[0] >> 2) as usize] as char);
-        out.push(ALPHABET[(((chunk[0] & 0x03) << 4) | (second >> 4)) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(ALPHABET[(((second & 0x0f) << 2) | (third >> 6)) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(ALPHABET[(third & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
+    ferrocad_doc_api::base64::encode(bytes)
 }
 
 /// Decode standard base64 (padding optional), ignoring whitespace.
 pub(crate) fn base64_decode(text: &str) -> Result<Vec<u8>, String> {
-    fn value(byte: u8) -> Option<u8> {
-        match byte {
-            b'A'..=b'Z' => Some(byte - b'A'),
-            b'a'..=b'z' => Some(byte - b'a' + 26),
-            b'0'..=b'9' => Some(byte - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    }
-    let bytes: Vec<u8> = text
-        .bytes()
-        .filter(|byte| !byte.is_ascii_whitespace())
-        .collect();
-    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.chunks(4) {
-        if chunk.len() < 2 {
-            break;
-        }
-        let first = value(chunk[0]).ok_or_else(|| "invalid base64".to_string())?;
-        let second = value(chunk[1]).ok_or_else(|| "invalid base64".to_string())?;
-        out.push((first << 2) | (second >> 4));
-        if chunk.len() > 2 && chunk[2] != b'=' {
-            let third = value(chunk[2]).ok_or_else(|| "invalid base64".to_string())?;
-            out.push(((second & 0x0f) << 4) | (third >> 2));
-            if chunk.len() > 3 && chunk[3] != b'=' {
-                let fourth = value(chunk[3]).ok_or_else(|| "invalid base64".to_string())?;
-                out.push(((third & 0x03) << 6) | fourth);
-            }
-        }
-    }
-    Ok(out)
+    ferrocad_doc_api::base64::decode(text)
 }
 
 /// Park every sub-shape of one kind and answer their handles.

@@ -975,6 +975,26 @@ export interface MeshFacade {
    * @returns {unknown} `{"flag": boolean}`
    */
   hasSelfIntersections(mesh: MeshHandle): unknown;
+  /**
+   * Serialise the mesh to binary STL, as base64.
+   * @returns {unknown} `{"data": base64 string}`
+   */
+  dumpsStl(mesh: MeshHandle): unknown;
+  /**
+   * A mesh from binary or ASCII STL bytes, as base64.
+   * @returns {unknown} `{"mesh": handle}`
+   */
+  loadsStl(data: string): unknown;
+  /**
+   * Serialise the mesh to FreeCAD BMS, as base64.
+   * @returns {unknown} `{"data": base64 string}`
+   */
+  dumpsBms(mesh: MeshHandle): unknown;
+  /**
+   * A mesh from FreeCAD BMS bytes, as base64.
+   * @returns {unknown} `{"mesh": handle}`
+   */
+  loadsBms(data: string): unknown;
 }
 
 /** The page object a host installs: the kernel and the facade. */

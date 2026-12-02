@@ -1,6 +1,6 @@
 # Backend parity status: scripting runtimes and API surface
 
-Status: reference (measured 2026-12-01). Companion to
+Status: reference (measured 2026-12-02). Companion to
 [`../developer/architecture.md`](../developer/architecture.md),
 [`../developer/architecture/host-backends.md`](../developer/architecture/host-backends.md),
 [`../developer/architecture/python-api.md`](../developer/architecture/python-api.md), and
@@ -33,20 +33,20 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 
 ---
 
-## 2. The measurement (2026-12-01)
+## 2. The measurement (2026-12-02)
 
-Set against tree `c0e0506` plus the ElementMap and dependency-rename round; every number
+Set against tree `344b97ec` plus the mesh file-format round; every number
 was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 119, mesh 30** (167 total, one schema each) |
-| Shared modules | `Part._shared` **23 classes / 19 functions / 164 members**; `Mesh._shared` **2 / 1 / 32**; `FreeCAD` **3 / 9 / 73** |
-| Shared `Part.Shape` | **106 members**, **83 of the 107 upstream `Part::Shape` names (77.6%)** |
-| Shared `Mesh.Mesh` | **30 members**, **26 of the 28 native names** (missing only `read`/`write`) |
+| Doorway verbs | **doc 18, part 141, mesh 34** (193 total, one schema each) |
+| Shared modules | `Part._shared` **23 classes / 20 functions / 194 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
+| Shared `Part.Shape` | **130 members**, **104 of the 107 upstream `Part::Shape` names (97.2%)** |
+| Shared `Mesh.Mesh` | **33 members**, **all 28 native names** (including `read`/`write`) |
 | Desktop Part audit | **254 / 408 methods (62.3%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
-| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 93, `ferrocad_doc_api` 28, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 387, `ferrocad_mesh_py` 14 |
+| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 93, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 387, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
 
 The `Part.Shape` figure includes the aggregates, whole-shape edits, the BREP text
@@ -56,11 +56,15 @@ round trip, the repair family and the builder/query tail of the last rounds:
 `exportBrepToString`/`importBrepFromString`, `check`/`fix`/`fixTolerance`/
 `limitTolerance`, and `slices`/`findSubShape`/`isInfinite`/`defeaturing`/
 `makeParallelProjection`/`makePerspectiveProjection`/`makeOffset2D`, plus
-`childShapes`/`ancestorsOfType` (the latter walking up only, as upstream does).
+`childShapes`/`ancestorsOfType` (the latter walking up only, as upstream does);
+the fork-backed `dumpToString`, the binary BREP pair and the STEP/IGES byte
+verbs are in there too. Only `mapShapes` (deliberately deferred: it *defines*
+element names), `proximity` and Coin's `writeInventor` remain of the 107 names.
 
 These are **surface sizes, not a quality score**. The shared `Part.Shape` deliberately
 does not carry the desktop's filesystem I/O, `ElementMap`, or the in-place mutation
-family, which is why 51/107 is the honest figure rather than a near-100% claim.
+family, which is why the upstream-name figure is not a near-100% claim on every
+class.
 
 ---
 

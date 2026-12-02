@@ -310,6 +310,46 @@ const VERBS: &[VerbSpec] = &[
         &[MESH],
         "`{\"flag\": boolean}`",
     ),
+    verb(
+        "dumpsStl",
+        "Serialise the mesh to binary STL, as base64.",
+        false,
+        &[MESH],
+        "`{\"data\": base64 string}`",
+    ),
+    verb(
+        "loadsStl",
+        "A mesh from binary or ASCII STL bytes, as base64.",
+        false,
+        &[arg(
+            "data",
+            Kind::String,
+            true,
+            None,
+            "STL bytes, as base64",
+        )],
+        "`{\"mesh\": handle}`",
+    ),
+    verb(
+        "dumpsBms",
+        "Serialise the mesh to FreeCAD BMS, as base64.",
+        false,
+        &[MESH],
+        "`{\"data\": base64 string}`",
+    ),
+    verb(
+        "loadsBms",
+        "A mesh from FreeCAD BMS bytes, as base64.",
+        false,
+        &[arg(
+            "data",
+            Kind::String,
+            true,
+            None,
+            "BMS bytes, as base64",
+        )],
+        "`{\"mesh\": handle}`",
+    ),
 ];
 
 /// The `"mesh"` namespace: handles over triangle meshes.

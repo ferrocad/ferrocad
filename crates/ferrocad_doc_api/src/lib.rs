@@ -79,6 +79,7 @@
 use ferrocad_protocol::{DocumentApi, DocumentEvent, DocumentEventSink};
 use serde_json::{Value, json};
 
+pub mod base64;
 pub mod handles;
 pub mod namespace;
 pub mod payload;

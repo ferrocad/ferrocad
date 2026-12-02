@@ -514,6 +514,66 @@
       "result": "`{\"flag\": boolean}`",
       "summary": "Whether two facets cross each other.",
       "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "dumpsStl",
+      "result": "`{\"data\": base64 string}`",
+      "summary": "Serialise the mesh to binary STL, as base64.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "data",
+          "required": true,
+          "summary": "STL bytes, as base64"
+        }
+      ],
+      "name": "loadsStl",
+      "result": "`{\"mesh\": handle}`",
+      "summary": "A mesh from binary or ASCII STL bytes, as base64.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "handle",
+          "name": "mesh",
+          "required": true,
+          "summary": "a mesh handle from an earlier verb"
+        }
+      ],
+      "name": "dumpsBms",
+      "result": "`{\"data\": base64 string}`",
+      "summary": "Serialise the mesh to FreeCAD BMS, as base64.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
+          "name": "data",
+          "required": true,
+          "summary": "BMS bytes, as base64"
+        }
+      ],
+      "name": "loadsBms",
+      "result": "`{\"mesh\": handle}`",
+      "summary": "A mesh from FreeCAD BMS bytes, as base64.",
+      "writes": false
     }
   ]
 }

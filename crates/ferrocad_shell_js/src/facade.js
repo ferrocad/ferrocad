@@ -1762,6 +1762,38 @@
     hasSelfIntersections: function (mesh) {
       return send("mesh", "hasSelfIntersections", { mesh: mesh });
     },
+    /**
+     * Serialise the mesh to binary STL, as base64.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"data": base64 string}`
+     */
+    dumpsStl: function (mesh) {
+      return send("mesh", "dumpsStl", { mesh: mesh });
+    },
+    /**
+     * A mesh from binary or ASCII STL bytes, as base64.
+     * @param {string} data STL bytes, as base64
+     * @returns {unknown} `{"mesh": handle}`
+     */
+    loadsStl: function (data) {
+      return send("mesh", "loadsStl", { data: data });
+    },
+    /**
+     * Serialise the mesh to FreeCAD BMS, as base64.
+     * @param {MeshHandle} mesh a mesh handle from an earlier verb
+     * @returns {unknown} `{"data": base64 string}`
+     */
+    dumpsBms: function (mesh) {
+      return send("mesh", "dumpsBms", { mesh: mesh });
+    },
+    /**
+     * A mesh from FreeCAD BMS bytes, as base64.
+     * @param {string} data BMS bytes, as base64
+     * @returns {unknown} `{"mesh": handle}`
+     */
+    loadsBms: function (data) {
+      return send("mesh", "loadsBms", { data: data });
+    },
   };
 
 })(typeof globalThis === "undefined" ? undefined : globalThis.ferrocad);

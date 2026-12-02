@@ -1506,6 +1506,13 @@
               "signature": "()"
             },
             {
+              "decorators": [
+                "staticmethod"
+              ],
+              "name": "read",
+              "signature": "(filename)"
+            },
+            {
               "decorators": [],
               "name": "removeDuplicatedFacets",
               "signature": "()"
@@ -1514,6 +1521,11 @@
               "decorators": [],
               "name": "removeDuplicatedPoints",
               "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "write",
+              "signature": "(filename)"
             }
           ],
           "name": "Mesh"

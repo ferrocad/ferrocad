@@ -23,3 +23,6 @@ flags False False False
 1 1
 [2, 2, 2, 2, 2, 2]
 []
+stl True
+reload 8 12 True
+bms 8 12 True

@@ -174,3 +174,23 @@ print(len(points), len(facets), len(clean))
 print(clean.countComponents(), len(clean.getSeparateComponents()))
 print(sorted(len(group) for group in clean.getPlanarSegments(0.5)))
 print(clean.getSelfIntersections())
+
+
+# The file formats travel as base64 over the doorway, so the shared class can write
+# and read them even where the host has no filesystem. Binary STL round-trips to a
+# welded, closed mesh with the same counts on both engines.
+import json as _json
+
+
+def _mesh_call(**request):
+    return _json.loads(Mesh.call(_json.dumps(request)))['result']
+
+
+stl = _mesh_call(call="dumpsStl", mesh=mesh._handle)["data"]
+print("stl", len(stl) > 0)
+reloaded = shared.Mesh(_mesh_call(call="loadsStl", data=stl)["mesh"])
+print("reload", reloaded.CountPoints, reloaded.CountFacets, reloaded.isSolid())
+
+bms = _mesh_call(call="dumpsBms", mesh=mesh._handle)["data"]
+round_tripped = shared.Mesh(_mesh_call(call="loadsBms", data=bms)["mesh"])
+print("bms", round_tripped.CountPoints, round_tripped.CountFacets, round_tripped.isValid())

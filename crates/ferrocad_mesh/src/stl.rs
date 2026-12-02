@@ -21,17 +21,17 @@ const HEADER_LEN: usize = 80;
 const RECORD_LEN: usize = 50;
 
 impl Mesh {
-    /// Write this mesh to `path` as binary STL.
+    /// Serialise this mesh to **binary** STL bytes.
     ///
     /// Facet normals are computed from the winding; the placement is not applied.
     /// A mesh with more facets than `u32` can count is rejected with
     /// [`io::ErrorKind::InvalidInput`].
-    pub fn write_stl(&self, path: impl AsRef<Path>) -> io::Result<()> {
-        let mut writer = io::BufWriter::new(fs::File::create(path)?);
+    pub fn write_stl_bytes(&self) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::with_capacity(HEADER_LEN + 4 + self.count_facets() * RECORD_LEN);
         let mut header = [0u8; HEADER_LEN];
         let label = b"FerroCAD binary STL";
         header[..label.len()].copy_from_slice(label);
-        writer.write_all(&header)?;
+        bytes.extend_from_slice(&header);
 
         let count = u32::try_from(self.count_facets()).map_err(|_| {
             io::Error::new(
@@ -39,32 +39,41 @@ impl Mesh {
                 "the mesh has too many facets for binary STL",
             )
         })?;
-        writer.write_all(&count.to_le_bytes())?;
+        bytes.extend_from_slice(&count.to_le_bytes());
 
         for facet in self.facets() {
             let a = self.points()[facet[0] as usize];
             let b = self.points()[facet[1] as usize];
             let c = self.points()[facet[2] as usize];
-            write_vector(&mut writer, facet_normal(a, b, c))?;
-            write_vector(&mut writer, a)?;
-            write_vector(&mut writer, b)?;
-            write_vector(&mut writer, c)?;
-            writer.write_all(&0u16.to_le_bytes())?;
+            write_vector(&mut bytes, facet_normal(a, b, c))?;
+            write_vector(&mut bytes, a)?;
+            write_vector(&mut bytes, b)?;
+            write_vector(&mut bytes, c)?;
+            bytes.extend_from_slice(&0u16.to_le_bytes());
         }
-        writer.flush()
+        Ok(bytes)
+    }
+
+    /// Write this mesh to `path` as binary STL.
+    pub fn write_stl(&self, path: impl AsRef<Path>) -> io::Result<()> {
+        fs::write(path, self.write_stl_bytes()?)
+    }
+
+    /// Read a binary or ASCII STL from bytes, welding exactly equal points.
+    ///
+    /// The placement is the identity: STL has no placement field.
+    pub fn read_stl_from(bytes: &[u8]) -> Result<Mesh, MeshError> {
+        let triangles = if is_binary(bytes) {
+            parse_binary(bytes)?
+        } else {
+            parse_ascii(bytes)?
+        };
+        Mesh::from_facet_points(&triangles)
     }
 
     /// Read a binary or ASCII STL file into a mesh, welding exactly equal points.
-    ///
-    /// The placement is the identity: STL has no placement field.
     pub fn read_stl(path: impl AsRef<Path>) -> Result<Mesh, MeshError> {
-        let bytes = fs::read(path)?;
-        let triangles = if is_binary(&bytes) {
-            parse_binary(&bytes)?
-        } else {
-            parse_ascii(&bytes)?
-        };
-        Mesh::from_facet_points(&triangles)
+        Mesh::read_stl_from(&fs::read(path)?)
     }
 }
 

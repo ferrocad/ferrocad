@@ -231,6 +231,35 @@ pub(crate) fn dispatch(request: &Value) -> Result<Value, String> {
         "hasSelfIntersections" => {
             with_mesh(request, |mesh| json!({ "flag": mesh.has_self_intersections() }))
         }
+        // The file formats are byte-valued: the shared class does the file I/O and
+        // the doorway carries the bytes as base64, so a host without a filesystem
+        // can still round-trip (the same split `part` uses).
+        "dumpsStl" => {
+            let mesh = mesh_of(request)?;
+            let bytes = mesh
+                .write_stl_bytes()
+                .map_err(|error| format!("dumpsStl failed: {error}"))?;
+            Ok(json!({ "data": ferrocad_doc_api::base64::encode(&bytes) }))
+        }
+        "loadsStl" => {
+            let bytes = payload_bytes(request)?;
+            let mesh = Mesh::read_stl_from(&bytes)
+                .map_err(|error| format!("loadsStl failed: {error}"))?;
+            Ok(park(mesh))
+        }
+        "dumpsBms" => {
+            let mesh = mesh_of(request)?;
+            let bytes = mesh
+                .write_bms_bytes()
+                .map_err(|error| format!("dumpsBms failed: {error}"))?;
+            Ok(json!({ "data": ferrocad_doc_api::base64::encode(&bytes) }))
+        }
+        "loadsBms" => {
+            let bytes = payload_bytes(request)?;
+            let mesh = Mesh::read_bms_from(&bytes)
+                .map_err(|error| format!("loadsBms failed: {error}"))?;
+            Ok(park(mesh))
+        }
         _ => Err(format!("unknown mesh call {call:?}")),
     }
 }
@@ -264,6 +293,15 @@ fn with_mesh(
     f: impl FnOnce(&Mesh) -> Value,
 ) -> Result<Value, String> {
     Ok(f(&mesh_of(request)?))
+}
+
+/// The base64 `data` a byte-valued load verb takes back.
+fn payload_bytes(request: &Value) -> Result<Vec<u8>, String> {
+    let data = request
+        .get("data")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "request has no `data` string".to_string())?;
+    ferrocad_doc_api::base64::decode(data)
 }
 
 /// A placement in the protocol's `{"$": "placement"}` form.

@@ -57,6 +57,29 @@ def _point(value):
         return [float(value[0]), float(value[1]), float(value[2])]
 
 
+def _suffix(path):
+    """The lower-case extension of a path or path-like, without the dot."""
+    name = str(path)
+    _, _, suffix = name.rpartition(".")
+    return suffix.lower()
+
+
+def _read_handle(path):
+    """Read a ``.stl``/``.bms`` file into a parked mesh handle."""
+    import base64
+
+    suffix = _suffix(path)
+    if suffix == "stl":
+        verb = "loadsStl"
+    elif suffix == "bms":
+        verb = "loadsBms"
+    else:
+        raise ValueError("Mesh.read supports .stl and .bms, not %r" % (suffix,))
+    with open(path, "rb") as handle:
+        data = base64.b64encode(handle.read()).decode("ascii")
+    return _call(call=verb, data=data)["mesh"]
+
+
 def _placement(value):
     """A ``FreeCAD.Placement`` or the protocol dict as a placement value."""
     if isinstance(value, dict):
@@ -107,6 +130,9 @@ class Mesh:
             self._handle = _call(call="empty")["mesh"]
         elif _is_handle(value):
             self._handle = value
+        elif isinstance(value, str) or hasattr(value, "__fspath__"):
+            # Upstream's `Mesh.Mesh(path)` reads a `.stl`/`.bms` file.
+            self._handle = _read_handle(value)
         else:
             # The bridge returns a live `Mesh`; take its handle and disarm the
             # temporary, or its `__del__` would release the handle this object now
@@ -323,6 +349,39 @@ class Mesh:
                 "intersections"
             ]
         ]
+
+    def write(self, filename):
+        """Write the mesh as binary ``.stl`` or FreeCAD ``.bms`` (`Mesh.write`).
+
+        A host without a filesystem raises ``OSError`` and points at the byte verb.
+        """
+        import base64
+
+        suffix = _suffix(filename)
+        if suffix == "stl":
+            verb = "dumpsStl"
+        elif suffix == "bms":
+            verb = "dumpsBms"
+        else:
+            raise ValueError("Mesh.write supports .stl and .bms, not %r" % (suffix,))
+        data = base64.b64decode(_call(call=verb, mesh=self._handle)["data"])
+        stream = getattr(filename, "write", None)
+        if stream is not None:
+            stream(data)
+            return
+        try:
+            with open(filename, "wb") as handle:
+                handle.write(data)
+        except OSError as error:
+            raise OSError(
+                "Mesh.write needs a filesystem path; this host has none. "
+                "Use the %s verb instead." % (verb,)
+            ) from error
+
+    @staticmethod
+    def read(filename):
+        """Read a ``.stl``/``.bms`` file into a new mesh (`Mesh.read`)."""
+        return Mesh(_read_handle(filename))
 
     @property
     def Topology(self):

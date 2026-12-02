@@ -1534,6 +1534,166 @@ impl PartShape {
             .map_err(|_| curves::OCCError::new_err("the BREP export is not valid UTF-8"))
     }
 
+    /// `Shape.dumps()` — upstream's alias for `exportBrepToString`.
+    fn dumps(&self) -> PyResult<String> {
+        self.exportBrepToString()
+    }
+
+    /// `Shape.loads(brep)` — upstream's alias for `importBrepFromString`.
+    fn loads(&self, brep: &Bound<'_, PyAny>) -> PyResult<()> {
+        self.importBrepFromString(brep, 1)
+    }
+
+    /// `Shape.dumpToString()` — the kernel's detailed `BRepTools::Dump` text.
+    fn dumpToString(&self) -> PyResult<String> {
+        let shape = self
+            .shape()
+            .ok_or_else(|| PyValueError::new_err("cannot dump a null shape"))?;
+        ferrocad_part::backend()
+            .dump_string(&shape)
+            .map_err(kernel_error)
+    }
+
+    /// `Shape.clearCache()` — upstream drops the sub-shape cache and answers the
+    /// shape. This wrapper measures on demand, so there is nothing to drop.
+    fn clearCache(slf: &Bound<'_, Self>) -> PyResult<PyObject> {
+        Ok(slf.clone().into_any().unbind())
+    }
+
+    /// `Shape.isInfinite()` — whether the shape's bounds expand without limit.
+    fn isInfinite(&self) -> PyResult<bool> {
+        let shape = self
+            .shape()
+            .ok_or_else(|| PyValueError::new_err("cannot measure a null shape"))?;
+        Ok(ferrocad_part::backend().is_infinite(&shape))
+    }
+
+    /// `Shape.isCoplanar(other, tol=-1)` — whether both shapes lie in one plane.
+    #[pyo3(signature = (other, tol = -1.0))]
+    fn isCoplanar(&self, other: &Bound<'_, PyAny>, tol: f64) -> PyResult<bool> {
+        let first = self.named_shape()?;
+        let second = shape_argument(other)?;
+        Ok(ferrocad_part::geometry::shapes_are_coplanar(
+            &first, &second, tol,
+        ))
+    }
+
+    /// `Shape.exportBinary(filename)` — the kernel's binary BREP format.
+    fn exportBinary(&self, filename: &str) -> PyResult<()> {
+        let shape = self
+            .shape()
+            .ok_or_else(|| PyValueError::new_err("cannot export a null shape"))?;
+        let bytes = ferrocad_part::backend()
+            .brep_binary(&shape)
+            .map_err(kernel_error)?;
+        std::fs::write(filename, bytes).map_err(|e| PyIOError::new_err(e.to_string()))
+    }
+
+    /// `Shape.importBinary(filename)` — read the kernel's binary BREP format.
+    fn importBinary(&self, filename: &str) -> PyResult<()> {
+        let bytes = std::fs::read(filename).map_err(|e| PyIOError::new_err(e.to_string()))?;
+        let shape = ferrocad_part::backend()
+            .from_brep_binary(&bytes)
+            .map_err(kernel_error)?;
+        self.replace_shape(Some(shape));
+        Ok(())
+    }
+
+    /// `Shape.exportStep(filename)` — write the shape as STEP.
+    fn exportStep(&self, filename: &str) -> PyResult<()> {
+        let shape = self
+            .shape()
+            .ok_or_else(|| PyValueError::new_err("cannot export a null shape"))?;
+        let bytes = ferrocad_part::backend()
+            .step_bytes(&shape)
+            .map_err(kernel_error)?;
+        std::fs::write(filename, bytes).map_err(|e| PyIOError::new_err(e.to_string()))
+    }
+
+    /// `Shape.exportIges(filename)` — write the shape as IGES.
+    fn exportIges(&self, filename: &str) -> PyResult<()> {
+        let shape = self
+            .shape()
+            .ok_or_else(|| PyValueError::new_err("cannot export a null shape"))?;
+        let bytes = ferrocad_part::backend()
+            .iges_bytes(&shape)
+            .map_err(kernel_error)?;
+        std::fs::write(filename, bytes).map_err(|e| PyIOError::new_err(e.to_string()))
+    }
+
+    /// `Shape.importBrep(filename_or_stream)` — read BREP text into this shape.
+    fn importBrep(&self, source: &Bound<'_, PyAny>) -> PyResult<()> {
+        let text = read_brep_text(source)?;
+        let shape = ferrocad_part::backend()
+            .from_brep_string(&text)
+            .map_err(kernel_error)?;
+        self.replace_shape(Some(shape));
+        Ok(())
+    }
+
+    /// `Shape.makeEvolved(Profile, …)` — sweep `Profile` along this shape.
+    #[pyo3(signature = (Profile, Join = 0, AxeProf = true, Solid = false, ProfOnSpine = false, Tolerance = 1e-7))]
+    fn makeEvolved(
+        &self,
+        Profile: &Bound<'_, PyAny>,
+        Join: i32,
+        AxeProf: bool,
+        Solid: bool,
+        ProfOnSpine: bool,
+        Tolerance: f64,
+    ) -> PyResult<PartShape> {
+        let spine = self.named_shape()?;
+        let profile = shape_argument(Profile)?;
+        let evolved = ferrocad_part::backend()
+            .make_evolved(&spine, &profile, Join, AxeProf, Solid, ProfOnSpine, Tolerance)
+            .map_err(kernel_error)?;
+        Ok(PartShape::from_shape(evolved))
+    }
+
+    /// `Shape.makeShapeFromMesh((points, facets), tolerance, sew)` — build a
+    /// shape from a mesh's triangulation, replacing this shape in place.
+    #[pyo3(signature = (mesh, tolerance = 1e-6, sew = true))]
+    fn makeShapeFromMesh(
+        &self,
+        mesh: &Bound<'_, PyAny>,
+        tolerance: f64,
+        sew: bool,
+    ) -> PyResult<()> {
+        let (points, facets) = mesh_points_and_facets(mesh)?;
+        let shape = ferrocad_part::backend()
+            .make_shape_from_mesh(&points, &facets, tolerance, sew)
+            .map_err(kernel_error)?;
+        self.replace_shape(Some(shape));
+        Ok(())
+    }
+
+    /// `Shape.reflectLines(ViewDir, …)` — the outline lines seen from a view.
+    #[pyo3(signature = (ViewDir, ViewPos = None, UpDir = None, EdgeType = "OutLine", Visible = true, OnShape = false))]
+    fn reflectLines(
+        &self,
+        ViewDir: &Bound<'_, PyAny>,
+        ViewPos: Option<&Bound<'_, PyAny>>,
+        UpDir: Option<&Bound<'_, PyAny>>,
+        EdgeType: &str,
+        Visible: bool,
+        OnShape: bool,
+    ) -> PyResult<PartShape> {
+        let shape = self.named_shape()?;
+        let view = curves::vector(ViewDir)?;
+        let position = match ViewPos {
+            Some(value) => curves::vector(value)?,
+            None => Vector3::zero(),
+        };
+        let up = match UpDir {
+            Some(value) => curves::vector(value)?,
+            None => Vector3::new(0.0, 1.0, 0.0),
+        };
+        let lines = ferrocad_part::backend()
+            .reflect_lines(&shape, view, position, up, EdgeType, Visible, OnShape)
+            .map_err(kernel_error)?;
+        Ok(PartShape::from_shape(lines))
+    }
+
     /// A display mesh with per-primitive sub-element ids and names.
     ///
     /// A FerroCAD extension (upstream `Shape.tessellate` returns bare vertices and
@@ -4286,6 +4446,58 @@ fn read_brep_file(filename: &str) -> PyResult<Shape> {
     ferrocad_part::backend()
         .load_shape(&bytes)
         .ok_or_else(|| curves::OCCError::new_err(format!("{filename} is not a valid BREP shape")))
+}
+
+/// The BREP text from a path, a text stream or a binary stream (`importBrep`).
+fn read_brep_text(source: &Bound<'_, PyAny>) -> PyResult<String> {
+    if let Ok(path) = source.extract::<String>() {
+        let bytes = std::fs::read(&path).map_err(|error| PyIOError::new_err(error.to_string()))?;
+        return String::from_utf8(bytes)
+            .map_err(|_| curves::OCCError::new_err("the BREP file is not valid UTF-8"));
+    }
+    let reader = source.getattr("read").map_err(|_| {
+        PyTypeError::new_err("importBrep expects a path or a file object")
+    })?;
+    let data = reader.call0()?;
+    if let Ok(text) = data.extract::<String>() {
+        return Ok(text);
+    }
+    if let Ok(raw) = data.downcast::<PyBytes>() {
+        return String::from_utf8(raw.as_bytes().to_vec())
+            .map_err(|_| curves::OCCError::new_err("the BREP stream is not valid UTF-8"));
+    }
+    Err(PyTypeError::new_err(
+        "importBrep expects a path or a binary file object",
+    ))
+}
+
+/// `(points, facets)` from a `(points, facets)` pair or an object exposing
+/// `Points`/`Facets` (a native or shared `Mesh`), for `makeShapeFromMesh`.
+fn mesh_points_and_facets(
+    value: &Bound<'_, PyAny>,
+) -> PyResult<(Vec<Vector3>, Vec<[usize; 3]>)> {
+    let (points, facets) = if value.hasattr("Points")? && value.hasattr("Facets")? {
+        (value.getattr("Points")?, value.getattr("Facets")?)
+    } else if let Ok(tuple) = value.downcast::<PyTuple>() {
+        (tuple.get_item(0)?, tuple.get_item(1)?)
+    } else {
+        return Err(PyTypeError::new_err(
+            "makeShapeFromMesh expects a (points, facets) pair or a Mesh",
+        ));
+    };
+    let points = points
+        .try_iter()?
+        .map(|item| curves::vector(&item?))
+        .collect::<PyResult<Vec<_>>>()?;
+    let mut triangles = Vec::new();
+    for facet in facets.try_iter()? {
+        let facet = facet?;
+        let index = |position: usize| -> PyResult<usize> {
+            facet.get_item(position)?.extract::<usize>()
+        };
+        triangles.push([index(0)?, index(1)?, index(2)?]);
+    }
+    Ok((points, triangles))
 }
 
 /// Wrap a sub-element in the Python subclass for its kind.

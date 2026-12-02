@@ -962,23 +962,44 @@ class Shape:
         return _shape_from_handle(answer["shape"])
 
     def removeShape(self, subshape):
-        """A copy with ``subshape`` removed (`removeShape`)."""
-        return _shape_from_handle(
-            _call(
-                call="removeShape", shape=self._handle, subshape=_handle_of(subshape)
-            )["shape"]
-        )
+        """A copy with every sub-shape removed (`removeShape`).
 
-    def replaceShape(self, shape1, shape2):
-        """A copy with ``shape1`` replaced by ``shape2`` (`replaceShape`)."""
-        return _shape_from_handle(
-            _call(
-                call="replaceShape",
-                shape=self._handle,
-                old=_handle_of(shape1),
-                newshape=_handle_of(shape2),
+        ``subshape`` is a shape or a sequence of shapes, as upstream's
+        `getPyShapes` accepts both; each removal is a name-preserving edit, so
+        the copies chain.
+        """
+        if isinstance(subshape, (Shape, dict)):
+            removals = [subshape]
+        else:
+            removals = list(subshape)
+        handle = self._handle
+        for sub in removals:
+            handle = _call(
+                call="removeShape", shape=handle, subshape=_handle_of(sub)
             )["shape"]
-        )
+        return _shape_from_handle(handle)
+
+    def replaceShape(self, replacements):
+        """A copy with each ``(old, new)`` pair replaced (`replaceShape`).
+
+        ``replacements`` is upstream's sequence of pairs; a single pair is
+        accepted too. The copies chain, so a pair that is not part of the
+        current result is refused by the doorway rather than aliasing a stale
+        handle.
+        """
+        pairs = list(replacements)
+        if len(pairs) == 2 and all(isinstance(item, (Shape, dict)) for item in pairs):
+            pairs = [pairs]
+        handle = self._handle
+        for pair in pairs:
+            old, new = pair
+            handle = _call(
+                call="replaceShape",
+                shape=handle,
+                old=_handle_of(old),
+                newshape=_handle_of(new),
+            )["shape"]
+        return _shape_from_handle(handle)
 
     def removeInternalWires(self, minimalArea=0.0):
         """Drop holes smaller than ``minimalArea`` **in place**, answering whether

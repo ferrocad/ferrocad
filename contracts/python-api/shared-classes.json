@@ -978,7 +978,7 @@
             {
               "decorators": [],
               "name": "replaceShape",
-              "signature": "(shape1, shape2)"
+              "signature": "(replacements)"
             },
             {
               "decorators": [],

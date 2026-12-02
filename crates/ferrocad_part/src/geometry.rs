@@ -948,30 +948,55 @@ pub(crate) fn find_plane(request: &Value) -> Result<Value, String> {
     })
 }
 
+/// Whether `first` and `second` lie in one plane (`Shape.isCoplanar`).
+///
+/// The one implementation behind the doorway verb and the desktop's
+/// `Part.Shape.isCoplanar` method.
+pub fn shapes_are_coplanar(first: &Shape, second: &Shape, tolerance: f64) -> bool {
+    shapes_are_coplanar_with(first, second, tolerance, 1e-12)
+}
+
+/// The plane a shape lies in (`Shape.findPlane`), for a host calling the seam
+/// directly instead of the doorway.
+pub fn plane_of_shape(shape: &Shape, tolerance: f64) -> Option<(Vector3, Vector3)> {
+    let backend = backend().ok()?;
+    plane_of(backend.as_ref(), shape, tolerance)
+}
+
+fn shapes_are_coplanar_with(
+    first: &Shape,
+    second: &Shape,
+    tolerance: f64,
+    angular: f64,
+) -> bool {
+    let tolerance = if tolerance < 0.0 { 1e-7 } else { tolerance };
+    let Ok(backend) = backend() else {
+        return false;
+    };
+    if backend.same_shape(first, second) {
+        return true;
+    }
+    let (Some((origin1, normal1)), Some((origin2, normal2))) = (
+        plane_of(backend.as_ref(), first, tolerance),
+        plane_of(backend.as_ref(), second, tolerance),
+    ) else {
+        return false;
+    };
+    let delta = origin2.sub(&origin1);
+    // Upstream's `gp_Ax3::IsCoplanar`: both origins lie on the other plane and the
+    // normals are parallel within the angular tolerance.
+    delta.dot(&normal1).abs() <= tolerance.max(1e-12)
+        && delta.dot(&normal2).abs() <= tolerance.max(1e-12)
+        && normal1.dot(&normal2).abs() >= angular.cos()
+}
+
 /// `Shape.isCoplanar(other, tol=-1)` — whether both shapes lie in one plane.
 pub(crate) fn is_coplanar(request: &Value) -> Result<Value, String> {
     let first = shape_by_id(handle_id(request, "shape")?)?;
     let second = shape_by_id(handle_id(request, "other")?)?;
     let tolerance = request.get("tol").and_then(Value::as_f64).unwrap_or(-1.0);
-    let tolerance = if tolerance < 0.0 { 1e-7 } else { tolerance };
     let angular = request.get("atol").and_then(Value::as_f64).unwrap_or(1e-12);
-    let backend = backend()?;
-    if backend.same_shape(&first, &second) {
-        return Ok(json!({ "coplanar": true }));
-    }
-    let (Some((origin1, normal1)), Some((origin2, normal2))) = (
-        plane_of(backend.as_ref(), &first, tolerance),
-        plane_of(backend.as_ref(), &second, tolerance),
-    ) else {
-        return Ok(json!({ "coplanar": false }));
-    };
-    let delta = origin2.sub(&origin1);
-    // Upstream's `gp_Ax3::IsCoplanar`: both origins lie on the other plane and the
-    // normals are parallel within the angular tolerance.
-    let coplanar = delta.dot(&normal1).abs() <= tolerance.max(1e-12)
-        && delta.dot(&normal2).abs() <= tolerance.max(1e-12)
-        && normal1.dot(&normal2).abs() >= angular.cos();
-    Ok(json!({ "coplanar": coplanar }))
+    Ok(json!({ "coplanar": shapes_are_coplanar_with(&first, &second, tolerance, angular) }))
 }
 
 /// `Shape.getChildShapes(type, avoid=None)` — sub-shapes of a type, minus those
@@ -1355,12 +1380,28 @@ fn placements() -> &'static Mutex<HashMap<u64, Placement>> {
 }
 
 /// The placement recorded for a handle, or the identity if none was recorded.
+///
+/// A handle parked by a verb carries the sidecar entry. A handle minted from a
+/// document property (`property_to_handle_value`) has none, so the stored
+/// `ShapeProperty`'s placement is the fallback — that is what makes `obj.Shape`
+/// read back the object's datum, not a reset identity.
 pub(crate) fn placement_of(id: u64) -> Placement {
-    placements()
+    if let Some(placement) = placements()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .get(&id)
         .copied()
+    {
+        return placement;
+    }
+    handles::get(id)
+        .and_then(|value| {
+            value
+                .data()
+                .as_any()
+                .downcast_ref::<ShapeProperty>()
+                .map(ShapeProperty::placement)
+        })
         .unwrap_or_else(Placement::identity)
 }
 
@@ -1371,7 +1412,12 @@ pub(crate) fn placement_of(id: u64) -> Placement {
 /// then costs no second verb call.
 pub(crate) fn handle_of_placed(shape: Shape, placement: Placement) -> Value {
     let kind = crate::registered_backend().and_then(|backend| backend.shape_type(&shape));
-    let id = handles::insert(ExtensionValue::new(Box::new(ShapeProperty::new(shape))));
+    // The placement travels **with** the parked value, not only in the sidecar: when
+    // the document stores this handle it stores the extension, and a later
+    // `obj.Shape` read mints a fresh id with no sidecar entry.
+    let id = handles::insert(ExtensionValue::new(Box::new(ShapeProperty::with_placement(
+        shape, placement,
+    ))));
     placements()
         .lock()
         .unwrap_or_else(|error| error.into_inner())

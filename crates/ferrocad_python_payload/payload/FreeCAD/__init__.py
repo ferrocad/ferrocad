@@ -933,6 +933,19 @@ def _shared_json_to_py(value, document=None):
             return shared.Shape(value)
         if tag == "quantity":
             return _fc.Quantity(value["text"])
+        if tag == "placement":
+            # The read side of the write path below: a `PropertyPlacement` crosses the
+            # doorway as `base` plus the quaternion `Q` (`x, y, z, w`), and the
+            # script sees the same `FreeCAD.Placement` it reads from a native host.
+            placement = getattr(_fc, "Placement", None)
+            if placement is None:
+                return dict(value)
+            base = value["base"]
+            rotation = value["rotation"]
+            return placement(
+                _fc.Vector(base[0], base[1], base[2]),
+                _fc.Rotation(rotation[0], rotation[1], rotation[2], rotation[3]),
+            )
         wrapper = _VALUE_WRAPPERS.get(tag)
         if wrapper is not None:
             return wrapper(value)

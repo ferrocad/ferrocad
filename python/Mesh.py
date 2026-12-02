@@ -10,15 +10,19 @@ import sys
 import _shim
 
 if _shim.core_is_builtin():
-    raise ImportError(
+    # See `Part.py`: a built-in core means the module is absent, not broken.
+    raise ModuleNotFoundError(
         "Mesh is not linked in this host; the combined extension would replace its "
         "built-in ferrocad core"
     )
 
 try:
     import ferrocad_combined  # noqa: F401  publishes sys.modules["Mesh"]
-except ImportError as error:  # pragma: no cover - depends on the build
-    raise ImportError(
+except ModuleNotFoundError as error:
+    # See `Part.py`: no image, no module; a broken image still fails loudly.
+    if error.name != "ferrocad_combined":
+        raise
+    raise ModuleNotFoundError(
         "Mesh needs the combined ferrocad_combined extension; run ./build.sh"
     ) from error
 

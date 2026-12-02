@@ -38,18 +38,18 @@ runtime and answers through `DocumentBackend` + `PartEngine` alone.)*
 
 ## 2. The measurement (2026-12-02)
 
-Set against tree `344b97ec` plus the mesh file-format round; every number
-was re-run, not inferred.
+Set against the tree after the curve/surface-differential and attachment-extraction
+round; every number was re-run, not inferred.
 
 | Measure | Value |
 | --- | --- |
-| Doorway verbs | **doc 18, part 142, mesh 34** (194 total, one schema each) |
-| Shared modules | `Part._shared` **23 classes / 20 functions / 195 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
+| Doorway verbs | **doc 18, part 148, mesh 34** (200 total, one schema each) |
+| Shared modules | `Part._shared` **23 classes / 20 functions / 205 members**; `Mesh._shared` **2 / 1 / 34**; `FreeCAD` **3 / 9 / 73** |
 | Shared `Part.Shape` | **131 members**, **105 of the 107 upstream `Part::Shape` names (98.1%)** |
 | Shared `Mesh.Mesh` | **33 members**, **all 28 native names** (including `read`/`write`) |
 | Desktop Part audit | **269 / 408 methods (65.9%)** in 21 classes; **42 / 50 functions**, **60 / 96 classes**, **45 / 80 object types** (upstream `33adf61`) |
 | Cross-engine contracts | `object_api`, `part_api`, `part_class`, `mesh_class` — green on CPython **and** RustPython |
-| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 97, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 388, `ferrocad_mesh_py` 14 |
+| Test counts (passed) | `ferrocad_occt` 84, `ferrocad_mesh` 74, `ferrocad_part` 112, `ferrocad_doc_api` 31, `ferrocad_shell_pywasm` 103, `ferrocad_part_py` 373, `ferrocad_mesh_py` 14 |
 | Gates | `python_payload`, `script_api`, `api_docs`, `build_book`, `userdocs`, `mods_pack`, `wasm_audit`, `cargo xtask editions --check` (14 editions) — all current |
 
 The `Part.Shape` figure includes the aggregates, whole-shape edits, the BREP text
@@ -119,6 +119,11 @@ These layers cannot drift across runtimes without failing CI:
   `ScriptHost` methods), `python/ferrocad_shell`, `python/FreeCAD`, `python/FreeCADGui`,
   `python/FerroCAD`, `python/_part_shared.py`, `python/_mesh_shared.py`, and
   `ferrocad_ui::state`.
+- **Attachment engine (`ferrocad_part::attach`)**: the pure-Rust `Part.AttachEngine`
+  logic and the `Part::FeaturePython`/`Part2DObjectPython` types now live in
+  `ferrocad_part`; `ferrocad_part_py` keeps only the PyO3 extension registration and
+  the trampolines. A future browser host reuses the same engine instead of a second
+  implementation.
 - **The generated JS facade**: `crates/ferrocad_shell_js/src/facade.js` (plus
   `facade.d.ts`), one function per schema verb, installed by both JS hosts after the
   kernel; `tools/script_api.py --check` fails when a verb reaches
@@ -238,6 +243,13 @@ The closed detail is in
   `ancestorsOfType(element, kind)` walks **up only** — the backend's `ancestors`
   also walks down for continuity work, so the verb filters the direction and an
   equal or finer kind answers nothing, as upstream does.
+  The local differential reads landed next: `Edge.curvatureAt`,
+  `Edge.centerOfCurvatureAt`, `Edge.derivative1At`–`derivative3At`, and
+  `Face.normalAt`/`Face.curvatureAt`/`Face.derivative1At`/`Face.derivative2At`,
+  over new `GeometryBackend` methods (`edge_curvature_at`, `edge_derivative_at`,
+  `face_normal_at`, `face_curvature_at`, `face_derivative_at`). No fork release was
+  needed: the OCCT calls already lived on `OcctBackend`, only the trait/verb/shared
+  class were missing.
   The structural tail landed next: `getChildShapes(type, avoid)` filters a kind
   by an avoided ancestor (`MapShapes` + `findAncestor`), `nullify()` swaps the
   handle for a null shape, and `findPlane(tol)`/`isCoplanar(other, tol)` answer the
@@ -286,10 +298,11 @@ The closed detail is in
   and the sidecar does not evict, so a shape copied into a new TShape gets a new key and
   lineage does not follow `copy` (carrying it across a copy belongs to the naming
   design, not to the store).
-- **`Part` remaining long tail**: full `ElementMap` queries (the shared class has the
-  element reads, not the map object). `mapShapes` stays out until the naming design is
-  settled (it *defines* element names), and `writeInventor` is Coin-only. Pull each in
-  when a browser or JS workbench needs it.
+- **`Part` remaining long tail**: full `ElementMap` queries, the calculus reads that
+  still need new fork bindings (`Edge.parameters`/`curveOnSurface`, `Face.getUVNodes`,
+  surface periodicity), B-spline/Bezier editing, the shared `AttachEngine` class, and
+  the remaining object types. `mapShapes` stays out until the naming design is settled
+  (it *defines* element names), and `writeInventor` is Coin-only.
 
 ### C. Cross-language gaps (JS & Wasm) — closed
 

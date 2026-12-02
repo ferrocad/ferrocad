@@ -62,7 +62,6 @@ pub(crate) const SHAPE: ArgSpec = arg(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ferrocad_doc_api::namespace::NamespaceHandler;
 
     /// Every described verb reaches a handler: the base table or a group.
     ///

@@ -44,7 +44,6 @@ use ferrocad_curves::{
     Parabola, TOLERANCE, Vector3, polygon,
 };
 use ferrocad_geom::{BsplineEdit, ElementKind, GeometryBackend, Shape, SurfaceData, SurfaceSpec};
-use ferrocad_occt::surface_ops;
 use ferrocad_occt::BsplineState;
 use ferrocad_part::backend;
 use ferrocad_types::Matrix4;

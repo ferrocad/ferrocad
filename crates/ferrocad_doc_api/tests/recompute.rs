@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ferrocad_doc_api::{DocApi, PendingRunner};
-use ferrocad_protocol::DocumentApi;
 use serde_json::{Value, json};
 
 /// The document registry is process-wide; these tests take turns with it.

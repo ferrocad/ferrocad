@@ -51,8 +51,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ferrocad_core::{
-    Document, ExtensionData, ExtensionValue, ObjectId, Placement, Property, Rotation, ScaleType,
-    Vector3,
+    ExtensionData, ExtensionValue, Placement, Rotation, ScaleType, Vector3,
 };
 use ferrocad_geom::{
     ElementKind, Lineage, MapVersion, Shape, SurfaceData, TessellationOptions, ToleranceKind,
@@ -60,8 +59,7 @@ use ferrocad_geom::{
 use ferrocad_occt::surface_ops;
 use ferrocad_occt::OcctBackend;
 use ferrocad_part::{
-    make_shape_property, resolve_element_in, ShapeListProperty, ShapeProperty,
-    SHAPE_LIST_TYPE_NAME, TYPE_NAME,
+    resolve_element_in, ShapeListProperty, ShapeProperty, SHAPE_LIST_TYPE_NAME, TYPE_NAME,
 };
 use ferrocad_py::PyVector;
 use pyo3::exceptions::{
@@ -3645,15 +3643,6 @@ fn boolean_error(error: ferrocad_geom::GeomError) -> PyErr {
     }
 }
 
-fn translation_matrix(offset: ferrocad_curves::Vector3) -> ferrocad_types::Matrix4 {
-    let mut values = ferrocad_types::Matrix4::identity().m;
-    values[3] = offset.x;
-    values[7] = offset.y;
-    values[11] = offset.z;
-    ferrocad_types::Matrix4::from_values(values)
-}
-
-
 /// Whether upstream's `_makeTransform` routes `matrix` through
 /// `BRepBuilderAPI_GTransform` rather than the `gp_Trsf` path.
 ///
@@ -3681,16 +3670,6 @@ fn matrix_from_py(value: &Bound<'_, PyAny>) -> PyResult<ferrocad_types::Matrix4>
         }
     }
     Ok(ferrocad_types::Matrix4::from_values(values))
-}
-
-/// Python truthiness for an optional flag argument.
-///
-/// Upstream parses the `glue`/`refine` style flags with `PyObject_IsTrue`, so
-/// any object is accepted (SimpleCAD passes a float `glue`).
-fn truthy(value: Option<&Bound<'_, PyAny>>) -> bool {
-    value
-        .and_then(|value| value.is_truthy().ok())
-        .unwrap_or(false)
 }
 
 /// The id a shared `Part._shared.Shape` keeps (`{"$": "shape", "id": N}`).

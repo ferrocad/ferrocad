@@ -5,7 +5,6 @@
 //! through `ferrocad_part::geometry`.
 
 use ferrocad_core::Document;
-use ferrocad_shell_api::ScriptHost as _;
 use serde_json::Value;
 
 const SCRIPT: &str = include_str!("../../../contracts/python-api/part_api.py");

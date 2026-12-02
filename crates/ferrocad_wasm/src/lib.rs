@@ -161,5 +161,10 @@ pub unsafe extern "C" fn path_open(
 
 #[unsafe(export_name = "__imported_wasi_snapshot_preview1_proc_exit")]
 pub unsafe extern "C" fn proc_exit(_code: i32) -> ! {
-    core::arch::wasm32::unreachable()
+    // The stubs only ever link into a wasm module; the host arm keeps
+    // `cargo check --workspace` (and any host tooling) compiling this crate.
+    #[cfg(target_arch = "wasm32")]
+    core::arch::wasm32::unreachable();
+    #[cfg(not(target_arch = "wasm32"))]
+    std::process::abort()
 }

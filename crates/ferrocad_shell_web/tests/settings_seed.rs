@@ -5,7 +5,6 @@
 //! script half before boot; without that, the facade's `appearance_view` answers
 //! with its defaults and overrides an imported settings file.
 
-use ferrocad_shell_api::app::AppBackend;
 use ferrocad_shell_api::settings::{MemorySettings, SettingsBackend};
 use ferrocad_shell_web::{Runtime, backend_with_settings};
 

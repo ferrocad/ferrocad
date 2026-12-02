@@ -7,7 +7,7 @@
 //! message into an `AttributeError`.
 
 pub(crate) use ferrocad_ui::state::{
-    Found, LayoutEntry, LayoutEntryKind, LayoutState, Query, build_state as build_generic_state,
+    Found, LayoutEntry, LayoutEntryKind, Query, build_state as build_generic_state,
     clamp, class_query, descendants, find_descendant, find_in_form, is_dialog_root, is_grid_layout,
     is_signal, layout_contains, text_query,
 };

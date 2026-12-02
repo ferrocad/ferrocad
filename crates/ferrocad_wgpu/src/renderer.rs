@@ -3271,7 +3271,7 @@ pub(crate) mod tests {
             vec![[-0.9, -0.9, 0.5], [-0.1, -0.9, 0.5], [-0.5, 0.9, 0.5]],
             vec![0, 1, 2],
         ));
-        let mut draw = |renderer: &mut WgpuRenderer| {
+        let draw = |renderer: &mut WgpuRenderer| {
             renderer
                 .draw_frame(&[ViewSpec {
                     queue: &queue,

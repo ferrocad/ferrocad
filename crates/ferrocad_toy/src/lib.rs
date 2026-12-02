@@ -29,7 +29,7 @@ use ferrocad_stage::gizmo::{GizmoStyle, MIN_HIT_RADIUS_PX};
 use ferrocad_stage::screen::{
     camera_forward, point_segment_distance, project_device, push_ribbon_uv, scale_for,
 };
-use ferrocad_stage::{DrawMode, DressUpKind, InteractionCommit, Manipulator, ShapeItem, Stage};
+use ferrocad_stage::{DrawMode, InteractionCommit, Manipulator, ShapeItem, Stage};
 use ferrocad_stage::{
     GizmoAxis, GizmoCommitEvent, GizmoConstraint, GizmoDragEvent, GizmoHandle, GizmoKind,
     GizmoTarget, GizmoValue, ManipulatorFrame, TransformGizmo,
@@ -885,7 +885,7 @@ pub fn move_gizmo(selection: &SelectionRef, stage: &Stage) -> Option<TransformGi
 mod tests {
     use super::*;
     use ferrocad_graphics::{Projection, Viewport};
-    use ferrocad_stage::ShapeItem;
+    use ferrocad_stage::{DressUpKind, ShapeItem};
     use ferrocad_types::{Placement, Rotation};
 
     fn camera(eye_z: f64) -> Camera {

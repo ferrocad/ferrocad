@@ -3230,7 +3230,7 @@ mod tests {
 
     #[test]
     fn a_selection_change_is_announced_as_a_mod_event() {
-        let (mut backend, log) = backend_with_script();
+        let (backend, log) = backend_with_script();
 
         backend
             .set_selection(&[SelectionItem::with_elements(

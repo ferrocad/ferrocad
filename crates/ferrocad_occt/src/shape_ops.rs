@@ -588,7 +588,7 @@ fn measure_properties(shape: &TopoDS_Shape) -> Option<UniquePtr<ffi::g_prop::GPr
         TopAbs_ShapeEnum::TopAbs_FACE,
         TopAbs_ShapeEnum::TopAbs_EDGE,
     ] {
-        let mut explorer = ffi::top_exp::TopExp_Explorer_new(shape, kind);
+        let explorer = ffi::top_exp::TopExp_Explorer_new(shape, kind);
         if !explorer.More() {
             continue;
         }
@@ -730,7 +730,7 @@ pub(crate) fn split_edge(
         if !piece.IsDone() {
             return None;
         }
-        let mut piece_edge = ffi::topo_ds::TopoDS_Edge_to_owned(piece.pin_mut().Edge());
+        let piece_edge = ffi::topo_ds::TopoDS_Edge_to_owned(piece.pin_mut().Edge());
         ffi::b_rep::BRep_Builder_Transfert(&builder, edge, &piece_edge);
         ffi::b_rep::BRep_Builder_Range(&builder, &piece_edge, params[i], params[i + 1]);
         make.pin_mut().add_edge(&piece_edge);

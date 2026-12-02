@@ -355,7 +355,7 @@ pub(crate) fn conic_to_spline(
         )
     };
 
-    let mut spline = if nurbs {
+    let spline = if nurbs {
         let trimmed = ffi::geom::Geom_TrimmedCurve_new(&conic, first, last).ok()?;
         let trimmed = ffi::geom::new_HandleGeomCurve_from_HandleGeom_TrimmedCurve(&trimmed);
         let mut spline = ffi::geom_convert::GeomConvert_CurveToBSplineCurve(&trimmed).ok()?;
@@ -1081,16 +1081,6 @@ fn classify(
             if ffi::geom::HandleGeomBSplineCurve_Segment(segment.pin_mut(), first, last).is_err() {
                 return Err(unsupported("curve_of: unsupported B-spline range"));
             }
-            first = ffi::geom::HandleGeomCurve_FirstParameter(
-                ffi::geom::new_HandleGeomCurve_from_HandleGeom_BSplineCurve(&segment)
-                    .as_ref()
-                    .unwrap(),
-            );
-            last = ffi::geom::HandleGeomCurve_LastParameter(
-                ffi::geom::new_HandleGeomCurve_from_HandleGeom_BSplineCurve(&segment)
-                    .as_ref()
-                    .unwrap(),
-            );
             segment
         } else {
             spline

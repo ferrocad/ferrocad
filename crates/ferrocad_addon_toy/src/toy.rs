@@ -217,7 +217,6 @@ fn slab_mesh(object: &Value, height: f64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ferrocad_shell_api::DocumentApi;
     use std::sync::{Mutex, MutexGuard};
 
     /// The document registry is process-wide; these tests take turns with it.

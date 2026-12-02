@@ -7,9 +7,9 @@
 
 use std::sync::Once;
 
-use ferrocad_shell_api::app::{AppBackend, ScriptHost};
+use ferrocad_shell_api::app::AppBackend;
 use ferrocad_shell_python::{PythonScriptHost, python};
-use ferrocad_shell_rust::{DocumentBackend, PartEngine};
+use ferrocad_shell_rust::PartEngine;
 
 #[test]
 fn the_desktop_boot_installs_the_shared_part_class() {

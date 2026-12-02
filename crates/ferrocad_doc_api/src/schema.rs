@@ -149,7 +149,7 @@ impl NamespaceSpec {
             "verbs".to_string(),
             Value::Array(self.verbs.iter().map(VerbSpec::to_json).collect()),
         );
-        Value::Object(map)
+        canonical(Value::Object(map))
     }
 
     /// [`Self::to_json`], pretty-printed with a trailing newline (a dumped file).
@@ -173,7 +173,7 @@ impl VerbSpec {
             "args".to_string(),
             Value::Array(self.args.iter().map(ArgSpec::to_json).collect()),
         );
-        Value::Object(map)
+        canonical(Value::Object(map))
     }
 }
 
@@ -192,7 +192,29 @@ impl ArgSpec {
             },
         );
         map.insert("summary".to_string(), json!(self.summary));
-        Value::Object(map)
+        canonical(Value::Object(map))
+    }
+}
+
+/// Sort every object's keys, so a dumped file does not depend on the feature graph.
+///
+/// `serde_json`'s map is a `BTreeMap` (sorted) unless some crate in the build turns on
+/// `preserve_order`, which makes it an insertion-ordered `IndexMap`. The shell builds
+/// do that through gpui, and the package selection differs between the example that
+/// writes a contract and the test that reads it back. Sorting here keeps both byte
+/// orders identical, exactly as `ferrocad_shell_api::catalog` does for its file.
+fn canonical(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(String, Value)> = map
+                .into_iter()
+                .map(|(key, value)| (key, canonical(value)))
+                .collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(canonical).collect()),
+        other => other,
     }
 }
 

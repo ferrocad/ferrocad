@@ -29,6 +29,7 @@
 pub mod attach;
 mod containers;
 mod datum;
+mod derived_types;
 mod dress;
 mod dress_up;
 mod edge;
@@ -369,6 +370,7 @@ pub fn register(backend: Arc<dyn GeometryBackend>) {
     object_registry::register(CONE_TYPE, Arc::new(ConePrimitive));
     object_registry::register(REGULAR_POLYGON_TYPE, Arc::new(RegularPolygonPrimitive));
     simple_primitives::register();
+    derived_types::register();
     object_registry::register(
         FUSE_TYPE,
         Arc::new(containers::Boolean {

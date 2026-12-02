@@ -26,12 +26,14 @@
 //! The library needs no kernel. Its tests use OCCT through a dev-dependency, so they
 //! still need OCCT 7.8+; the crate is **not** a default member.
 
+pub mod attach;
 mod containers;
 mod datum;
 mod dress;
 mod dress_up;
 mod edge;
 mod extrusion;
+pub mod feature_python;
 pub mod geometry;
 pub mod schema;
 mod booleans;

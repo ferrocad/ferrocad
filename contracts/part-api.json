@@ -1300,7 +1300,7 @@
         "crates/ferrocad_part/src",
         "crates/ferrocad_part_py/src"
       ],
-      "files": 41,
+      "files": 43,
       "constants": 44,
       "registered": 45,
       "names": [
@@ -3602,13 +3602,13 @@
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 10015,
+          "line": 10028,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {
           "kind": "not_implemented",
           "file": "crates/ferrocad_part_py/src/curves.rs",
-          "line": 10023,
+          "line": 10036,
           "text": "Err(_) => Ok(py.NotImplemented()),"
         },
         {

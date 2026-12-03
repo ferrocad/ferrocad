@@ -78,19 +78,23 @@ Then open <http://localhost:8081> (the script opens it for you unless `--no-open
 The module is tens of MB (GPUI + wgpu + OCCT, plus RustPython for `?pywasm`); the
 first load takes a moment.
 
-The document links the prebuilt wasm OCCT kernel, so the build happens inside the
-digest-pinned `ghcr.io/lzpel/cross-wasm32-unknown-unknown` image (the C++ bindings and
-the kernel must agree on the wasm-EH encoding). On the first run the script:
+The document links FerroCAD's prebuilt wasm OCCT kernel, so the build needs a wasm32
+C++ toolchain: `tools/wasm-prepare.sh` fetches wasi-sdk 33 from upstream (pinned by
+SHA-256) and the `occt-dist` prefix built with it, so the C++ bindings and the kernel
+agree on the modern-EH encoding. No container image is involved. On the first run the
+script:
 
-1. downloads cadrum's prebuilt **OCCT 8.0.1** for `wasm32-unknown-unknown` into
-   `.occt-wasm/` and builds the one toolkit that tarball prunes (**`TKFeat`**) — both
-   prepared by `tools/wasm-prepare.sh`;
-2. installs the **wasm-bindgen CLI version pinned by `Cargo.lock`** into
+1. downloads **wasi-sdk 33** into `target/wasi-sdk/` and exports the wasm32
+   compiler/flag environment (`CC`/`CXX`/`CFLAGS`/`CXXFLAGS`/`AR`/`CXXSTDLIB` and the
+   link flags);
+2. downloads FerroCAD's **`occt-dist` OCCT 8.0.1** prefix for
+   `wasm32-unknown-unknown` into `.occt-wasm/`, verifying the pinned artifact hash and
+   the release manifest (`wasm_eh = exnref`);
+3. installs the **wasm-bindgen CLI version pinned by `Cargo.lock`** into
    `target/wasm-bindgen/`;
-3. builds `ferrocad_web_gpui` in the cross image, with the build output and Cargo's
-   home kept on the host (`target/wasm-cargo/`, `target/wasm-cargo-home/`) so later
-   runs are incremental;
-4. generates `www/pkg/` with wasm-bindgen, packs `mods/` into `www/mods/`, and serves
+4. builds `ferrocad_web_gpui` on the host with the build output in
+   `target/wasm-cargo/`, so later runs are incremental;
+5. generates `www/pkg/` with wasm-bindgen, packs `mods/` into `www/mods/`, and serves
    `www/` with `python3 -m http.server`.
 
 Options:

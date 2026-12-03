@@ -81,22 +81,24 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
 
-      # The kernel tarball, the one-off TKFeat archive and the wasm-bindgen CLI are
-      # deterministic inputs; the compiled target is keyed to the lockfile. This is why
-      # a re-tag does not refetch OCCT or rebuild TKFeat.
-      - uses: actions/cache@v4
+      # The wasi-sdk toolchain, the OCCT prefix and the wasm-bindgen CLI are
+      # deterministic inputs; the compiled target is keyed to the lockfile. This is
+      # why a re-tag does not refetch them.
+      - uses: actions/cache@v6
         with:
           path: |
             .occt-wasm
+            target/wasi-sdk
             target/wasm-bindgen
-          key: wasm-toolchain-${{ runner.os }}-${{ hashFiles('tools/wasm-prepare.sh', 'tools/wasm-tkfeat.sh', 'Cargo.lock') }}
+          key: wasm-toolchain-${{ runner.os }}-${{ hashFiles('tools/wasm-prepare.sh', 'Cargo.lock') }}
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
-          path: |
-            target/wasm-cargo
-            target/wasm-cargo-home
+          path: target/wasm-cargo
           key: wasm-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             wasm-cargo-${{ runner.os }}-

@@ -1,57 +1,176 @@
 #!/usr/bin/env sh
 # Preparation for the browser host.
 #
-# Sourced by `crates/ferrocad_web_gpui/run.sh` (the GPUI shell). It prepares the
-# one thing the host needs and should not duplicate:
+# Sourced by `crates/ferrocad_web_gpui/run.sh` and by the `wasm` CI job. It
+# provides the three things a wasm32 build needs and should not duplicate:
 #
-#   1. cadrum's prebuilt OCCT 8.0.1 for `wasm32-unknown-unknown`, fetched into
-#      `.occt-wasm/`;
-#   2. `TKFeat`, the one toolkit that tarball prunes but `ferrocad_part` needs (35
-#      translation units compiled in the cross image, cached once);
+#   1. wasi-sdk 33, the clang/wasm-ld toolchain, from upstream and pinned by
+#      SHA-256 (no container image, no third-party wrapper);
+#   2. FerroCAD's `occt-dist` wasm OCCT prefix, from the pinned GitHub release
+#      and verified against its manifest;
 #   3. the wasm-bindgen CLI at exactly the version `Cargo.lock` pins.
 #
-# The caller must be at the repository root and own `set -e`; these functions assume
-# it. Nothing here is host-specific, so a second host only writes its build, glue and
-# serve steps.
+# The caller must be at the repository root and own `set -e`; these functions
+# assume it.
+#
+# Functions:
+#   prepare_wasm_toolchain  fetch wasi-sdk and export CC/CXX/CFLAGS/CXXFLAGS/
+#                           AR/CXXSTDLIB and the wasm32 rustflags
+#   prepare_wasm_kernel     fetch and verify the OCCT prefix into $KERNEL
+#   prepare_wasm_bindgen    fetch the wasm-bindgen CLI into $BINDGEN
 #
 # Variables set for the caller:
-#   IMAGE      the digest-pinned cross image (the wasm-EH encoding must match the kernel)
-#   OCCT_NAME  the kernel's directory name
-#   KERNEL     the kernel's path, also what `OCCT_WASM_ROOT` must point at
-#   BINDGEN    the wasm-bindgen CLI, once `prepare_wasm_bindgen` has run
+#   WASI_SDK     the toolchain root
+#   SYSROOT      its wasi-libc sysroot
+#   OCCT_RELEASE the pinned occt-dist release
+#   KERNEL       the OCCT prefix, also what `OCCT_WASM_ROOT` must point at
+#   BINDGEN      the wasm-bindgen CLI
 
-IMAGE='ghcr.io/lzpel/cross-wasm32-unknown-unknown@sha256:4dc88df287da141e67588ba80ebf1d14d5cb24f5b05302c57b11b2a1e9bed1df'
-OCCT_TARBALL='https://github.com/lzpel/cadrum/releases/download/occt-8_0_1_rev3/occt-8_0_1_rev3-wasm32_unknown_unknown.tar.gz'
-OCCT_NAME='occt-8_0_1_rev3-wasm32_unknown_unknown'
+WASI_SDK_VERSION='33.0'
+WASI_SDK_BASE_URL='https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33'
+WASI_SDK_DIR='target/wasi-sdk'
+
+# Pinned by tag rather than `latest`, so a newer OCCT release cannot quietly
+# change what this checkout links, and by the artifact hash the release
+# manifest records. Bump all three together with `occt-dist`'s `occt.lock`.
+OCCT_RELEASE='v8.0.1-r1'
+OCCT_ASSET='occt-8.0.1-wasm32-unknown-unknown-exnref-abi1.tar.gz'
+OCCT_SHA256='fad2dfa51db3d3e334699337597dd758de2610145421fac7a0afcdc3c0d58bd8'
+OCCT_MANIFEST='manifest-wasm-wasm32-unknown-unknown.json'
+OCCT_NAME='occt-dist-8.0.1'
+OCCT_BASE_URL="https://github.com/ferrocad/occt-dist/releases/download/$OCCT_RELEASE"
+
 KERNEL=".occt-wasm/$OCCT_NAME"
 BINDGEN='target/wasm-bindgen/wasm-bindgen'
 
-# The prebuilt wasm kernel, plus the TKFeat archive it prunes. Idempotent.
+sha256_ok() {
+    # $1 expected digest, $2 file
+    if command -v sha256sum >/dev/null 2>&1; then
+        echo "$1  $2" | sha256sum -c - >/dev/null
+    else
+        echo "$1  $2" | shasum -a 256 -c - >/dev/null
+    fi
+}
+
+# wasi-sdk is the compiler *and* the sysroot OCCT was built against. Nothing
+# else may provide clang here: the prefix's libc++ is modern-EH and the bridge
+# must be compiled with the matching LLVM revision.
+prepare_wasm_toolchain() {
+    case "$(uname -s)-$(uname -m)" in
+        Linux-x86_64)
+            asset="wasi-sdk-$WASI_SDK_VERSION-x86_64-linux.tar.gz"
+            sha='0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce'
+            ;;
+        Darwin-arm64)
+            asset="wasi-sdk-$WASI_SDK_VERSION-arm64-macos.tar.gz"
+            sha='85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78'
+            ;;
+        Darwin-x86_64)
+            asset="wasi-sdk-$WASI_SDK_VERSION-x86_64-macos.tar.gz"
+            sha='18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3'
+            ;;
+        *)
+            echo "no pinned wasi-sdk for $(uname -s)-$(uname -m)." >&2
+            echo "Install wasi-sdk $WASI_SDK_VERSION and set WASI_SDK to its root." >&2
+            exit 1
+            ;;
+    esac
+
+    if [ ! -x "$WASI_SDK_DIR/bin/clang++" ]; then
+        echo "fetching wasi-sdk $WASI_SDK_VERSION ($asset) ..." >&2
+        mkdir -p target
+        curl -sSL -o "target/$asset" "$WASI_SDK_BASE_URL/$asset"
+        sha256_ok "$sha" "target/$asset" || {
+            echo "the $asset download does not match its pinned SHA-256" >&2
+            exit 1
+        }
+        rm -rf "$WASI_SDK_DIR"
+        mkdir -p "$WASI_SDK_DIR"
+        tar xzf "target/$asset" -C "$WASI_SDK_DIR" --strip-components=1
+        rm -f "target/$asset"
+    fi
+
+    WASI_SDK="$PWD/$WASI_SDK_DIR"
+    SYSROOT="$WASI_SDK/share/wasi-sysroot"
+
+    # The same defines OCCT itself was built with, so the bridge compiles
+    # against the same feature set as the archives it links. The EH flags must
+    # match too: without `-mllvm -wasm-use-legacy-eh=false` the bridge emits
+    # legacy `try` for any inline OCCT function it instantiates (e.g. the weak
+    # `TopoDS_Builder::MakeWire`), and Wasmtime then rejects the module.
+    WASM_DEFINES='-D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_GETPID'
+    WASM_EH='-fwasm-exceptions -fexceptions -mllvm -wasm-use-legacy-eh=false'
+
+    export CC_wasm32_unknown_unknown="$WASI_SDK/bin/clang"
+    export CXX_wasm32_unknown_unknown="$WASI_SDK/bin/clang++"
+    export AR_wasm32_unknown_unknown="$WASI_SDK/bin/llvm-ar"
+    export CFLAGS_wasm32_unknown_unknown="--target=wasm32-wasip1 --sysroot=$SYSROOT $WASM_EH $WASM_DEFINES"
+    export CXXFLAGS_wasm32_unknown_unknown="--target=wasm32-wasip1 --sysroot=$SYSROOT $WASM_EH $WASM_DEFINES"
+    export CXXSTDLIB=c++
+
+    # Link flags are ours, not a wrapper image's: the prefix's modern-EH
+    # archives come first, and the sysroot only supplies wasi-libc. The bridge's
+    # build script adds `-lc++ -lc++abi -lunwind -lc` after the OCCT archives.
+    export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-L native=$PWD/$KERNEL/lib -L native=$SYSROOT/lib/wasm32-wasip1"
+
+    if [ -n "${GITHUB_ENV:-}" ]; then
+        {
+            echo "WASI_SDK=$WASI_SDK"
+            echo "SYSROOT=$SYSROOT"
+            echo "CC_wasm32_unknown_unknown=$CC_wasm32_unknown_unknown"
+            echo "CXX_wasm32_unknown_unknown=$CXX_wasm32_unknown_unknown"
+            echo "AR_wasm32_unknown_unknown=$AR_wasm32_unknown_unknown"
+            echo "CFLAGS_wasm32_unknown_unknown=$CFLAGS_wasm32_unknown_unknown"
+            echo "CXXFLAGS_wasm32_unknown_unknown=$CXXFLAGS_wasm32_unknown_unknown"
+            echo "CXXSTDLIB=$CXXSTDLIB"
+            echo "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS=$CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS"
+        } >> "$GITHUB_ENV"
+    fi
+}
+
+# The prebuilt wasm prefix. Idempotent.
 prepare_wasm_kernel() {
-    mkdir -p .occt-wasm target/wasm-bindgen
-
-    if [ ! -d "$KERNEL" ]; then
-        echo "fetching the prebuilt wasm OCCT (8.0.1) ..." >&2
-        curl -sSL -o .occt-wasm/occt.tar.gz "$OCCT_TARBALL"
-        tar xzf .occt-wasm/occt.tar.gz -C .occt-wasm
-        rm -f .occt-wasm/occt.tar.gz
+    mkdir -p .occt-wasm
+    export OCCT_WASM_ROOT="$PWD/$KERNEL"
+    if [ -n "${GITHUB_ENV:-}" ]; then
+        echo "OCCT_WASM_ROOT=$OCCT_WASM_ROOT" >> "$GITHUB_ENV"
+    fi
+    if [ -f "$KERNEL/lib/libTKernel.a" ] && [ -f "$KERNEL/manifest.json" ]; then
+        return 0
     fi
 
-    # `ferrocad_part` coerces its backend to `Arc<dyn GeometryBackend>`, which keeps
-    # `split_shape` (BRepFeat) in the vtable, and the tarball prunes TKFeat. The build
-    # itself lives in `tools/wasm-tkfeat.sh` so CI (which runs it inside the cross
-    # image directly) shares one recipe. The container runs as the invoking user so
-    # the archive is not root-owned.
-    if [ ! -f "$KERNEL/lib/libTKFeat.a" ]; then
-        echo "building TKFeat into the wasm kernel (one-off) ..." >&2
-        docker run --rm --user "$(id -u):$(id -g)" \
-            -v "$PWD":/work -w /work \
-            -e SRC=/work/target/occt-src \
-            -e OUT="/work/$KERNEL" \
-            -e SYSROOT=/opt/wasi-sdk/share/wasi-sysroot \
-            "$IMAGE" sh /work/tools/wasm-tkfeat.sh
-        echo "built $KERNEL/lib/libTKFeat.a" >&2
-    fi
+    echo "fetching FerroCAD's wasm OCCT prefix ($OCCT_RELEASE) ..." >&2
+    curl -sSL -o ".occt-wasm/$OCCT_ASSET" "$OCCT_BASE_URL/$OCCT_ASSET"
+    curl -sSL -o .occt-wasm/manifest.json "$OCCT_BASE_URL/$OCCT_MANIFEST"
+
+    # Fail closed on any disagreement: the pinned hash, the release manifest and
+    # the bytes on disk all have to name the same artifact, because the manifest
+    # is what the loader reads.
+    sha256_ok "$OCCT_SHA256" ".occt-wasm/$OCCT_ASSET" || {
+        echo "the $OCCT_ASSET download does not match its pinned SHA-256" >&2
+        exit 1
+    }
+    grep -q "\"sha256\": \"$OCCT_SHA256\"" .occt-wasm/manifest.json || {
+        echo "$OCCT_MANIFEST does not describe $OCCT_SHA256" >&2
+        exit 1
+    }
+    grep -q '"wasm_eh": "exnref"' .occt-wasm/manifest.json || {
+        echo "$OCCT_MANIFEST is not a modern-EH (exnref) build" >&2
+        exit 1
+    }
+
+    rm -rf "$KERNEL"
+    mkdir -p "$KERNEL"
+    tar xzf ".occt-wasm/$OCCT_ASSET" -C "$KERNEL"
+    # Keep the manifest next to the prefix: the runtime reports the kernel's
+    # version/flags from it, so a swapped prefix cannot claim another build.
+    mv .occt-wasm/manifest.json "$KERNEL/manifest.json"
+    rm -f ".occt-wasm/$OCCT_ASSET"
+
+    [ -f "$KERNEL/lib/libTKFeat.a" ] || {
+        echo "$KERNEL has no libTKFeat.a, so split_shape would not link" >&2
+        exit 1
+    }
 }
 
 # The wasm-bindgen CLI, at the version the lockfile pins (the CLI and the crate must

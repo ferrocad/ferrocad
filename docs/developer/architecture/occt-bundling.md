@@ -218,32 +218,27 @@ and [`../../project/research/occt-8-api-audit.md`](../../project/research/occt-8
 ### 8.1 The prebuilt wasm kernel
 
 The browser build does not use the conda prefix: `wasm32-unknown-unknown` links
-cadrum's prebuilt OCCT 8.0.1 (`occt-8_0_1_rev3-wasm32_unknown_unknown`, fetched into
-`.occt-wasm/` by `crates/ferrocad_web_gpui/run.sh`) and must be compiled inside
-`ghcr.io/lzpel/cross-wasm32-unknown-unknown` so the C++ and the kernel agree on the
-wasm-EH encoding. It ships **19 headless `TK*` libraries** — `TKernel`, `TKMath`,
-`TKG2d`, `TKG3d`, `TKGeomBase`, `TKGeomAlgo`, `TKBRep`, `TKTopAlgo`, `TKPrim`,
-`TKBO`, `TKBool`, `TKFillet`, `TKOffset`, `TKMesh`, `TKShHealing`, `TKDE`,
-`TKDECascade`, `TKDESTEP`, `TKXSBase` — plus the `cadrum_*` C++ runtime.
+FerroCAD's own [`occt-dist`](https://github.com/ferrocad/occt-dist) wasm prefix
+(`occt-8.0.1-wasm32-unknown-unknown-exnref-abi1`), fetched into `.occt-wasm/` by
+`tools/wasm-prepare.sh`. It is built from the pinned upstream OCCT source with the
+modern `exnref` exception encoding, `-msimd128`, and rebuilt `libc++`/`libc++abi`, so
+no post-link `--translate-to-exnref` pass is needed. It ships **48 headless `TK*`
+libraries** — including `TKFeat` (`BRepFeat`/`LocOpe`, which
+`GeometryBackend::split_shape` needs) and `TKDESTEP` — plus the
+`libc++`/`libc++abi`/`libunwind` runtime the kernel was built against.
 
-It omits the data-exchange and application-framework libraries the desktop prefix has
-(`TKDESTL`, `TKDEIGES`, `TKCAF`, `TKLCAF`, `TKXCAF`) as well as **`TKFeat`**, which
-`ferrocad_occt` needs: it binds `BRepFeat_SplitShape` for
-`GeometryBackend::split_shape`, and `ferrocad_part::register(Arc<OcctBackend>)`
-materialises the whole trait vtable, so that binding is reachable even when nothing
-calls it. Rebuilding OCCT for that is unnecessary — `TKFeat` is 35 translation units
-(`src/ModelingAlgorithms/TKFeat/{BRepFeat,LocOpe}/*.cxx`) that compile against the
-kernel's own headers. `crates/ferrocad_web_gpui/run.sh` sparse-clones those sources into
-`target/occt-src` (tag `V8_0_1`, ~1 MB) and compiles them in the same cross image
-with the kernel's flags, writing `.occt-wasm/<kernel>/lib/libTKFeat.a`; the step is
-skipped once the archive exists. The fork links `-lTKFeat` only when the archive is
-present, and otherwise emits a `cargo:warning` naming this recipe instead of failing
-the link with barrel-shifted `BRepFeat` symbols. A host that points `OCCT_WASM_ROOT`
-at a bare cadrum tarball and builds without `run.sh` has to run that recipe itself
-for `Part.makeSplitShape` to work in the browser. The Node smoke test calls the
-demo's exported `split_check()` (a 1×2×2 box face cut by a shifted edge → one
-direct and one left piece), so the archive is proven by behaviour and not only by
-linking.
+There is no container image in this path. `tools/wasm-prepare.sh` fetches **wasi-sdk
+33** from upstream, pinned by SHA-256, and exports the wasm32 environment: `CC`/`CXX`
+point at the SDK's clang, `CFLAGS`/`CXXFLAGS` carry `--target=wasm32-wasip1`,
+`--sysroot` and the `_WASI_EMULATED_*` defines, and
+`CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS` puts the prefix's `lib/` ahead of the
+sysroot. The fork's build script then links `-lc++ -lc++abi -lunwind -lc` *after* the
+OCCT archives, so the prefix's modern-EH C++ runtime wins over the sysroot's legacy
+archives and wasi-libc resolves the remaining C symbols.
+
+The Node smoke test still calls the demo's exported `split_check()` (a 1×2×2 box face
+cut by a shifted edge → one direct and one left piece), so `TKFeat` is proven by
+behaviour and not only by linking.
 
 **Decision:** ship on **8.0.1** with
 [`ferrocad/ferrocad_occt_cxx`](https://github.com/ferrocad/ferrocad_occt_cxx)

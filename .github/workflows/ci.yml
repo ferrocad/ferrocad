@@ -405,24 +405,25 @@ jobs:
           fi
 
   # WASM. The model side is kernel-free (`wasm-example`); the OCCT-backed Part
-  # layer compiles and links against a prebuilt wasm kernel. The tarball is
-  # cadrum's OCCT 8.0.1 build, and the image supplies the wasi-sdk toolchain
-  # whose rebuilt sysroot matches its wasm-EH encoding. The tarball is headless
-  # (no IGES, STL, BRepFeat or OCAF toolkits): unused bindings are dropped by
-  # --gc-sections, so a normal geometry path links, but calling those does not.
+  # layer compiles and links against a prebuilt wasm kernel. The prefix is
+  # FerroCAD's own `occt-dist` release (pinned tag, manifest-verified), and
+  # `tools/wasm-prepare.sh` fetches the wasi-sdk 33 toolchain it was built with
+  # from upstream, pinned by SHA-256 — no container image in the chain. The
+  # prefix is headless: no Visualization, OCAF, IGES or STL toolkits; unused
+  # bindings are dropped by --gc-sections, so a normal geometry path links.
   wasm:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      # A container job runs with HOME=/github/home, so rustup would look for its
-      # toolchains there and find none. The image installs them under /root/.rustup.
-      RUSTUP_HOME: /root/.rustup
-    container:
-      # Pinned by digest: the toolchain's wasm-EH encoding must match the OCCT
-      # tarball, so an image update is a deliberate change.
-      image: ghcr.io/lzpel/cross-wasm32-unknown-unknown@sha256:4dc88df287da141e67588ba80ebf1d14d5cb24f5b05302c57b11b2a1e9bed1df
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Fetch the pinned wasi-sdk and occt-dist prefix
+        run: |
+          . tools/wasm-prepare.sh
+          prepare_wasm_toolchain
+          prepare_wasm_kernel
       - name: Build the kernel-free model to wasm32
         run: cargo check -p ferrocad_core --target wasm32-unknown-unknown --locked
       # The platform-neutral shell: `ferrocad_shell_core` and the AppBackend seam must
@@ -453,32 +454,16 @@ jobs:
       # if it ever grows a Part edge, this fails here rather than inside the host link.
       - name: Check the document doorway for wasm32
         run: cargo check -p ferrocad_doc_api --target wasm32-unknown-unknown --locked
-      - name: Fetch the prebuilt wasm OCCT 8.0.1 and build TKFeat
-        env:
-          OCCT_WASM_URL: https://github.com/lzpel/cadrum/releases/download/occt-8_0_1_rev3/occt-8_0_1_rev3-wasm32_unknown_unknown.tar.gz
-        run: |
-          curl -sSL -o /tmp/occt-wasm.tar.gz "$OCCT_WASM_URL"
-          mkdir -p "$GITHUB_WORKSPACE/.occt-wasm"
-          tar xzf /tmp/occt-wasm.tar.gz -C "$GITHUB_WORKSPACE/.occt-wasm"
-          # The tarball prunes TKFeat, which `ferrocad_part`'s vtable keeps alive.
-          # This step already runs inside the cross image, so the toolkit is built
-          # directly (no docker-in-docker).
-          SRC="$GITHUB_WORKSPACE/target/occt-src" \
-            OUT="$GITHUB_WORKSPACE/.occt-wasm/occt-8_0_1_rev3-wasm32_unknown_unknown" \
-            sh tools/wasm-tkfeat.sh
       # The wasm-Python script half (S8): RustPython pulls `getrandom`, whose
       # wasm32-unknown-unknown backend is named by the `target.cfg(wasm32)` rustflags in
-      # `.cargo/config.toml`. That entry is *joined* with the cross image's
-      # `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS`, so the image's wasi-sdk link
-      # paths survive; no RUSTFLAGS here, which would replace both. The half links the
-      # kernel (B18b item 2), so it needs the fetched kernel and comes after the fetch.
+      # `.cargo/config.toml`. Cargo *joins* that entry with the
+      # `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS` exported by
+      # `prepare_wasm_toolchain`, which is where the wasi-sdk link paths live; no
+      # RUSTFLAGS here, which would replace both. The half links the kernel
+      # (B18b item 2), so it comes after the fetch above.
       - name: Check the wasm-Python backend for wasm32
-        env:
-          OCCT_WASM_ROOT: ${{ github.workspace }}/.occt-wasm/occt-8_0_1_rev3-wasm32_unknown_unknown
         run: cargo check -p ferrocad_shell_pywasm --target wasm32-unknown-unknown --locked
       - name: Check the bridge and the Part layer for wasm32
-        env:
-          OCCT_WASM_ROOT: ${{ github.workspace }}/.occt-wasm/occt-8_0_1_rev3-wasm32_unknown_unknown
         run: |
           cargo check -p ferrocad_occt_cxx --target wasm32-unknown-unknown --locked
           cargo check -p ferrocad_occt --target wasm32-unknown-unknown --locked
@@ -488,8 +473,6 @@ jobs:
       # now links RustPython (the `?runtime=pywasm` half) too, so this step is also
       # the interpreter's wasm link check.
       - name: Link the browser host (document + kernel)
-        env:
-          OCCT_WASM_ROOT: ${{ github.workspace }}/.occt-wasm/occt-8_0_1_rev3-wasm32_unknown_unknown
         run: cargo build -p ferrocad_web_gpui -p ferrocad_addon_toy -p ferrocad_addon_spring --release --target wasm32-unknown-unknown --locked
 
       # The bundle ABI: a wasm addon reaching the document through an import, with the
@@ -504,8 +487,6 @@ jobs:
           fi
           node --test crates/ferrocad_web_gpui/www/addons/loader.test.mjs
       - name: Link the wasm cdylib and assert the freestanding contract
-        env:
-          OCCT_WASM_ROOT: ${{ github.workspace }}/.occt-wasm/occt-8_0_1_rev3-wasm32_unknown_unknown
         run: |
           # `--features spike` exports the pre-implementation harness, so the gate can
           # require `spike_run`; the default module keeps those exports out.

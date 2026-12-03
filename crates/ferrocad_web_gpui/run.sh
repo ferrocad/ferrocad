@@ -11,14 +11,13 @@
 # This is the shell host: `ferrocad_shell_core`'s window with a real
 # `ferrocad_core::Document` on the wasm OCCT kernel.
 #
-# The document tessellates through the kernel, so the build happens inside the
-# digest-pinned cross image (`tools/wasm-prepare.sh` fetches the kernel, the TKFeat
-# archive and the wasm-bindgen CLI). Requirements: Docker (usable without sudo),
-# curl, tar, git and python3. Node is not needed.
+# The document tessellates through the kernel, so the build needs a wasm32
+# C++ toolchain: `tools/wasm-prepare.sh` fetches wasi-sdk 33 (upstream, pinned by
+# SHA-256), the `occt-dist` OCCT prefix and the wasm-bindgen CLI. Requirements:
+# rustup with the wasm32-unknown-unknown target, curl, tar, git and python3.
+# No container and no Docker.
 #
-# `CARGO_TARGET` and `CARGO_HOME_HOST` are relative to the repository root and are
-# mounted into the container; both caches are kept on the host so repeat builds are
-# incremental and only the changed crates rebuild. Point `CARGO_HOME_HOST` at a cargo
+# `CARGO_TARGET` is relative to the repository root. Point `CARGO_HOME` at a cargo
 # home with the lock's crates to build without network (with `WASM_OFFLINE=1`).
 set -eu
 
@@ -29,7 +28,6 @@ cd "$SCRIPT_DIR/../.."
 
 PORT="${PORT:-8081}"
 CARGO_TARGET="${CARGO_TARGET:-target/wasm-cargo}"
-CARGO_HOME_HOST="${CARGO_HOME_HOST:-target/wasm-cargo-home}"
 BUILD_ONLY=0
 CHECK=0
 NO_OPEN=0
@@ -52,28 +50,22 @@ for arg in "$@"; do
     esac
 done
 
-command -v docker >/dev/null 2>&1 || { echo "docker is required" >&2; exit 1; }
+rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown || {
+    echo "rustup target add wasm32-unknown-unknown" >&2
+    exit 1
+}
 
-mkdir -p "$CARGO_TARGET" "$CARGO_HOME_HOST"
+prepare_wasm_toolchain
 prepare_wasm_kernel
 prepare_wasm_bindgen
 
+export OCCT_WASM_ROOT="$PWD/$KERNEL"
+export CARGO_TARGET_DIR="$CARGO_TARGET"
+export CARGO_NET_OFFLINE="$OFFLINE"
+
 echo "building ferrocad_web_gpui for wasm32 ..."
-docker run --rm \
-    -v "$PWD":/work -w /work \
-    -v "$PWD/$CARGO_HOME_HOST":/cargo-home \
-    -v "$PWD/$CARGO_TARGET":/cargo-target \
-    -e OCCT_WASM_ROOT="/work/$KERNEL" \
-    -e CARGO_HOME=/cargo-home \
-    -e CARGO_TARGET_DIR=/cargo-target \
-    -e CARGO_NET_OFFLINE="$OFFLINE" \
-    -e HTTP_PROXY -e HTTPS_PROXY -e ALL_PROXY \
-    "$IMAGE" \
-    cargo build --release -j "${JOBS:-2}" -p ferrocad_web_gpui -p ferrocad_addon_toy \
-        --target wasm32-unknown-unknown --locked
-# The container runs as root; hand the caches back to the invoking user.
-docker run --rm -v "$PWD":/work "$IMAGE" \
-    chown -R "$(id -u):$(id -g)" "/work/$CARGO_TARGET" "/work/$CARGO_HOME_HOST"
+cargo build --release -j "${JOBS:-2}" -p ferrocad_web_gpui -p ferrocad_addon_toy \
+    --target wasm32-unknown-unknown --locked
 
 # The wasm bundle the page fetches (`?addons=wasm`). A plain module with no
 # wasm-bindgen glue: the loader provides its one import. Its manifest travels beside it:

@@ -12,3 +12,4 @@ description = "Wire protocol shared by the FerroCAD OCCT wasm kernel and its hos
 
 [dependencies]
 ferrocad_geom.workspace = true
+ferrocad_types.workspace = true

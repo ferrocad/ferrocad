@@ -20,6 +20,7 @@
 use std::fmt;
 
 use ferrocad_geom::Tessellation;
+use ferrocad_types::{Placement, Rotation, Vector3};
 
 /// Bumped whenever the request/response layout changes incompatibly.
 pub const ABI_VERSION: u8 = 1;
@@ -59,6 +60,10 @@ pub enum Op {
     StepBytes = 11,
     /// raw STEP bytes → `u32 shape_id`.
     FromStepBytes = 12,
+    /// `u32 shape_id, placement` → `u32 shape_id`.
+    Place = 13,
+    /// `u32 shape_id, placement` → `u32 shape_id`.
+    Relocate = 14,
 }
 
 impl Op {
@@ -78,6 +83,8 @@ impl Op {
             10 => Some(Self::Elements),
             11 => Some(Self::StepBytes),
             12 => Some(Self::FromStepBytes),
+            13 => Some(Self::Place),
+            14 => Some(Self::Relocate),
             _ => None,
         }
     }
@@ -324,6 +331,42 @@ pub fn decode_tessellation(bytes: &[u8]) -> Result<Tessellation, WireError> {
     })
 }
 
+/// Encode a placement: base, quaternion, and the optional explicit axis.
+pub fn write_placement<'a>(writer: &'a mut Writer, placement: &Placement) -> &'a mut Writer {
+    writer
+        .f64(placement.base.x)
+        .f64(placement.base.y)
+        .f64(placement.base.z)
+        .f64(placement.rotation.q[0])
+        .f64(placement.rotation.q[1])
+        .f64(placement.rotation.q[2])
+        .f64(placement.rotation.q[3]);
+    match placement.rotation.raw_axis {
+        Some(axis) => {
+            writer.u8(1).f64(axis.x).f64(axis.y).f64(axis.z);
+        }
+        None => {
+            writer.u8(0);
+        }
+    }
+    writer
+}
+
+/// Decode a placement written by [`write_placement`].
+pub fn read_placement(reader: &mut Reader<'_>) -> Result<Placement, WireError> {
+    let base = Vector3::new(reader.f64()?, reader.f64()?, reader.f64()?);
+    let q = [reader.f64()?, reader.f64()?, reader.f64()?, reader.f64()?];
+    let raw_axis = match reader.u8()? {
+        0 => None,
+        1 => Some(Vector3::new(reader.f64()?, reader.f64()?, reader.f64()?)),
+        _ => return Err(WireError("invalid placement axis flag")),
+    };
+    Ok(Placement {
+        base,
+        rotation: Rotation { q, raw_axis },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,6 +391,25 @@ mod tests {
     #[test]
     fn packs_and_unpacks() {
         assert_eq!(unpack(pack(0x1234_5678, 0x9abc)), (0x1234_5678, 0x9abc));
+    }
+
+    #[test]
+    fn round_trips_a_placement() {
+        let placement = Placement {
+            base: Vector3::new(1.0, 2.0, 3.0),
+            rotation: Rotation {
+                q: [0.0, 0.0, 0.0, 1.0],
+                raw_axis: Some(Vector3::new(0.0, 0.0, 1.0)),
+            },
+        };
+        let mut writer = Writer::new();
+        write_placement(&mut writer, &placement);
+        let bytes = writer.finish();
+        let mut reader = Reader::new(&bytes);
+        let decoded = read_placement(&mut reader).unwrap();
+        assert_eq!(decoded.base, placement.base);
+        assert_eq!(decoded.rotation.q, placement.rotation.q);
+        assert_eq!(decoded.rotation.raw_axis, placement.rotation.raw_axis);
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 use ferrocad_geom::{ElementKind, GeometryBackend, TessellationOptions};
 use ferrocad_occt_wasm_host::OcctWasmBackend;
+use ferrocad_types::{Placement, Rotation, Vector3};
 
 fn backend() -> Option<OcctWasmBackend> {
     let path = std::env::var("OCCT_WASM_MODULE").ok()?;
@@ -41,6 +42,28 @@ fn conformance_slice() {
         backend
             .tessellate(&loaded, &options)
             .expect("tessellate BRep")
+            .triangles
+            .len()
+            / 3,
+        12
+    );
+
+    let placement = Placement::new(Vector3::new(5.0, 0.0, 0.0), Rotation::identity());
+    let placed = backend.place(&boxed, &placement).expect("place");
+    assert_eq!(
+        backend
+            .tessellate(&placed, &options)
+            .expect("tessellate placed")
+            .triangles
+            .len()
+            / 3,
+        12
+    );
+    let relocated = backend.relocate(&boxed, &placement).expect("relocate");
+    assert_eq!(
+        backend
+            .tessellate(&relocated, &options)
+            .expect("tessellate relocated")
             .triangles
             .len()
             / 3,

@@ -215,6 +215,18 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let shape = backend.from_step_bytes(&bytes).map_err(geom)?;
             Ok(shape_id(shape))
         }),
+        abi::Op::Place | abi::Op::Relocate => run(|| {
+            let mut reader = abi::Reader::new(request);
+            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
+            let placement = abi::read_placement(&mut reader).map_err(wire)?;
+            let moved = if op == abi::Op::Place {
+                backend.place(&shape, &placement)
+            } else {
+                backend.relocate(&shape, &placement)
+            }
+            .map_err(geom)?;
+            Ok(shape_id(moved))
+        }),
     }
 }
 

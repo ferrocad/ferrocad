@@ -10,8 +10,7 @@
 //! traffic happens above it, through the command channel.
 //!
 //! Current coverage: box, fuse/cut, fillet, tessellation, element enumeration
-//! and resolution, BRep and STEP round-trips. `place`/`relocate` are not in the
-//! wire format yet and return an explicit error rather than a stale shape.
+//! and resolution, BRep and STEP round-trips, and placement/relocation.
 
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -165,6 +164,19 @@ impl OcctWasmBackend {
         let response = self.call(op, &request.finish())?;
         read_u32(&response)
     }
+
+    fn moved(
+        &self,
+        op: abi::Op,
+        shape: &Shape,
+        placement: &ferrocad_types::Placement,
+    ) -> HostResult<Shape> {
+        let mut request = abi::Writer::new();
+        request.u32(Self::shape_id(shape)?);
+        abi::write_placement(&mut request, placement);
+        let response = self.call(op, &request.finish())?;
+        Ok(self.shape(read_u32(&response)?))
+    }
 }
 
 impl Drop for OcctWasmBackend {
@@ -246,14 +258,18 @@ impl GeometryBackend for OcctWasmBackend {
 
     fn place(
         &self,
-        _shape: &Shape,
-        _placement: &ferrocad_types::Placement,
+        shape: &Shape,
+        placement: &ferrocad_types::Placement,
     ) -> Result<Shape, GeomError> {
-        // The wire format has no placement op yet; report it rather than
-        // returning a shape that has not moved.
-        Err(Box::new(HostError::Protocol(
-            "place is not implemented by the wasm host yet",
-        )))
+        Ok(self.moved(abi::Op::Place, shape, placement)?)
+    }
+
+    fn relocate(
+        &self,
+        shape: &Shape,
+        placement: &ferrocad_types::Placement,
+    ) -> Result<Shape, GeomError> {
+        Ok(self.moved(abi::Op::Relocate, shape, placement)?)
     }
 
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {

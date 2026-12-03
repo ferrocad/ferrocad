@@ -1,5 +1,9 @@
 //! Desktop Wasmtime host for the OCCT wasm kernel (spec §4).
 //!
+//! Layer 3B: a pure-Rust peer of the native `ferrocad_occt` backend behind
+//! `dyn GeometryBackend`. It links neither C++ nor OCCT; it loads the guest
+//! `.wasm` as bytes and forwards `alloc`/`dealloc`/`invoke`.
+//!
 //! One process-wide [`wasmtime::Engine`] with SIMD, epoch interruption and the
 //! built-in AOT cache; a dedicated OS thread owns the [`Store`](wasmtime::Store)
 //! and receives [`Command`]s over a channel. [`OcctWasmBackend`] is the

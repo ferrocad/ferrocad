@@ -1,5 +1,8 @@
-//! A wasm32 link smoke test for the OCCT Part backend.
+//! The sandboxed OCCT wasm guest.
 //!
+//! Bundles `ferrocad_occt` (Layer 3A), the `ferrocad_occt_cxx` bridge
+//! (Layer 2) and OCCT (Layer 1), and exports `alloc`/`dealloc`/`invoke` for the
+//! Layer 3B host. The spike exports below are the link harness.
 //! It exercises the full path a browser app needs: acquire the kernel, build
 //! geometry, run a real operation, tessellate. The exports use the plain C ABI
 //! so the module can be driven without wasm-bindgen.

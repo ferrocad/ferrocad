@@ -344,8 +344,38 @@ jobs:
           path: ${{ matrix.artifact_path }}
           if-no-files-found: error
 
+  # The linked kernel artifact: the Layer 3B host downloads this instead of
+  # building it. `tools/package-kernel.sh` optimizes, compresses and hashes the
+  # default module and writes its manifest; the `release` job attaches both.
+  kernel:
+    needs: verify
+    if: ${{ !inputs.web_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install Brotli
+        # Brotli is required for the `.br` asset. `wasm-opt` comes from the
+        # pinned Binaryen below, because the distro package may predate exnref.
+        run: sudo apt-get update && sudo apt-get install -y brotli
+      - name: Fetch the pinned Binaryen
+        run: echo "WASM_OPT=$(tools/fetch-binaryen.sh)" >> "$GITHUB_ENV"
+      - name: Package the kernel
+        run: |
+          . tools/wasm-prepare.sh
+          prepare_wasm_toolchain
+          prepare_wasm_kernel
+          tools/package-kernel.sh target/kernel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ferrocad-kernel-wasm
+          path: target/kernel/*
+
   release:
-    needs: [build, edition]
+    needs: [build, edition, kernel]
     if: ${{ !inputs.web_only }}
     runs-on: ubuntu-latest
     steps:

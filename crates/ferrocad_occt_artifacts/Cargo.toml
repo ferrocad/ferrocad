@@ -1,0 +1,17 @@
+# Manifest and verification for the linked OCCT wasm kernel artifact.
+#
+# Pure Rust and native-only: the browser host verifies at publish time and pins
+# the hash in its own manifest, so it does not link this crate.
+[package]
+name = "ferrocad_occt_artifacts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Manifest and verification for the linked OCCT wasm kernel artifact"
+
+[dependencies]
+ferrocad_occt_wasm_abi.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"

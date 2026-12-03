@@ -1,6 +1,7 @@
 //! Integration test against the real OCCT wasm kernel.
 //!
 //! Run it with `OCCT_WASM_MODULE=target/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm`.
+//! Set `OCCT_WASM_MANIFEST` as well to load through the verified artifact path.
 //! Without the variable the test is skipped, so an ordinary `cargo test` does
 //! not need the wasm artifact.
 
@@ -9,8 +10,13 @@ use ferrocad_occt_wasm_host::OcctWasmBackend;
 use ferrocad_types::{Placement, Rotation, Vector3};
 
 fn backend() -> Option<OcctWasmBackend> {
-    let path = std::env::var("OCCT_WASM_MODULE").ok()?;
-    Some(OcctWasmBackend::from_path(path).expect("load the OCCT wasm kernel"))
+    let wasm = std::env::var("OCCT_WASM_MODULE").ok()?;
+    match std::env::var("OCCT_WASM_MANIFEST") {
+        Ok(manifest) => Some(
+            OcctWasmBackend::from_verified_path(manifest, wasm).expect("verified OCCT wasm kernel"),
+        ),
+        Err(_) => Some(OcctWasmBackend::from_path(wasm).expect("load the OCCT wasm kernel")),
+    }
 }
 
 #[test]

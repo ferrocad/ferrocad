@@ -34,6 +34,7 @@ WASI_SDK_DIR='target/wasi-sdk'
 # change what this checkout links, and by the artifact hash the release
 # manifest records. Bump all three together with `occt-dist`'s `occt.lock`.
 OCCT_RELEASE='v8.0.2-r2'
+export OCCT_RELEASE
 OCCT_ASSET='occt-8.0.2-wasm32-unknown-unknown-exnref-abi1.tar.gz'
 OCCT_SHA256='881f9b1af084e85400ed333742ed14a42982a42e7e158067ac2efe475575dcc4'
 OCCT_MANIFEST='manifest-wasm-wasm32-unknown-unknown.json'
@@ -41,6 +42,7 @@ OCCT_NAME='occt-dist-8.0.2'
 OCCT_BASE_URL="https://github.com/ferrocad/occt-dist/releases/download/$OCCT_RELEASE"
 
 KERNEL=".occt-wasm/$OCCT_NAME"
+export KERNEL
 BINDGEN='target/wasm-bindgen/wasm-bindgen'
 
 sha256_ok() {

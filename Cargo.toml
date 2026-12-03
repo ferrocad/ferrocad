@@ -23,6 +23,7 @@ members = [
     "crates/ferrocad_occt_wasm",
     "crates/ferrocad_occt_wasm_abi",
     "crates/ferrocad_occt_wasm_host",
+    "crates/ferrocad_occt_artifacts",
     "crates/ferrocad_web_gpui",
     "crates/ferrocad_wasm",
     "crates/ferrocad_part",
@@ -159,6 +160,8 @@ ferrocad_wasm = { path = "crates/ferrocad_wasm" }
 ferrocad_occt_wasm_abi = { path = "crates/ferrocad_occt_wasm_abi" }
 # Not published: the desktop Wasmtime host for that kernel.
 ferrocad_occt_wasm_host = { path = "crates/ferrocad_occt_wasm_host" }
+# Not published: manifest and verification for the linked kernel artifact.
+ferrocad_occt_artifacts = { path = "crates/ferrocad_occt_artifacts" }
 ferrocad_viewport = { path = "crates/ferrocad_viewport", version = "0.1.5" }
 ferrocad_inventor_py = { path = "crates/ferrocad_inventor_py", version = "0.1.5" }
 ferrocad_stage_py = { path = "crates/ferrocad_stage_py", version = "0.1.5" }

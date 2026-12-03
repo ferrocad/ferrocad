@@ -25,6 +25,7 @@ use ferrocad_geom::{
     Capabilities, ElementKind, ElementRef, GeomError, GeometryBackend, History, OpResult, Shape,
     Tessellation, TessellationOptions,
 };
+use ferrocad_occt_artifacts::KernelManifest;
 use ferrocad_occt_wasm_abi as abi;
 
 mod wasmtime_host;
@@ -128,6 +129,26 @@ impl OcctWasmBackend {
         let bytes = std::fs::read(path)
             .map_err(|error| HostError::Instantiate(format!("read module: {error}")))?;
         Self::from_bytes(&bytes)
+    }
+
+    /// Verify `wasm` against `manifest`, then start the kernel.
+    pub fn from_verified(manifest: &KernelManifest, wasm: &[u8]) -> HostResult<Self> {
+        manifest
+            .verify_wasm(wasm)
+            .map_err(|error| HostError::Instantiate(error.to_string()))?;
+        Self::from_bytes(wasm)
+    }
+
+    /// Read and verify a manifest/artifact pair, then start the kernel.
+    pub fn from_verified_path(
+        manifest_path: impl AsRef<std::path::Path>,
+        wasm_path: impl AsRef<std::path::Path>,
+    ) -> HostResult<Self> {
+        let manifest = KernelManifest::from_file(manifest_path.as_ref())
+            .map_err(|error| HostError::Instantiate(error.to_string()))?;
+        let wasm = std::fs::read(wasm_path.as_ref())
+            .map_err(|error| HostError::Instantiate(format!("read module: {error}")))?;
+        Self::from_verified(&manifest, &wasm)
     }
 
     /// Abort a hung operation. The worker's store traps and the next call can
@@ -463,6 +484,43 @@ mod tests {
         let backend = OcctWasmBackend::from_bytes(&wat::parse_str(ECHO).unwrap()).unwrap();
         let response = backend.call(abi::Op::Ping, b"hello").unwrap();
         assert_eq!(response, b"hello");
+    }
+
+    fn manifest_for(wasm: &[u8]) -> ferrocad_occt_artifacts::KernelManifest {
+        use ferrocad_occt_artifacts::{
+            KERNEL_KIND, KERNEL_TARGET, KernelArtifact, KernelManifest, MANIFEST_SCHEMA,
+            OcctDistPin, sha256_hex,
+        };
+        KernelManifest {
+            schema: MANIFEST_SCHEMA,
+            kind: KERNEL_KIND.to_string(),
+            abi_version: u32::from(abi::ABI_VERSION),
+            occt_version: "8.0.2".to_string(),
+            target: KERNEL_TARGET.to_string(),
+            wasm_eh: "exnref".to_string(),
+            simd128: true,
+            occt_dist: OcctDistPin {
+                release: "v8.0.2-r2".to_string(),
+                manifest_sha256: "00".repeat(32),
+            },
+            artifacts: vec![KernelArtifact {
+                name: "ferrocad_occt_wasm.wasm".to_string(),
+                sha256: sha256_hex(wasm),
+                size: wasm.len() as u64,
+            }],
+        }
+    }
+
+    #[test]
+    fn verifies_the_artifact_before_loading() {
+        let wasm = wat::parse_str(ECHO).unwrap();
+        let manifest = manifest_for(&wasm);
+        let backend = OcctWasmBackend::from_verified(&manifest, &wasm).unwrap();
+        assert_eq!(backend.call(abi::Op::Ping, b"hi").unwrap(), b"hi");
+
+        let mut tampered = wasm.clone();
+        tampered.push(0);
+        assert!(OcctWasmBackend::from_verified(&manifest, &tampered).is_err());
     }
 
     #[test]

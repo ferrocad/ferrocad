@@ -515,3 +515,18 @@ jobs:
         run: |
           OCCT_WASM_MODULE="$PWD/target/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm" \
             cargo test --release -p ferrocad_occt_wasm_host
+      - name: Install Brotli
+        run: sudo apt-get update && sudo apt-get install -y brotli
+      - name: Fetch the pinned Binaryen
+        run: echo "WASM_OPT=$(tools/fetch-binaryen.sh)" >> "$GITHUB_ENV"
+      # Package the default (non-spike) module the way the release does, then
+      # load it through the manifest so the verifier is exercised end-to-end.
+      - name: Package and verify the kernel artifact
+        run: |
+          . tools/wasm-prepare.sh
+          prepare_wasm_toolchain
+          prepare_wasm_kernel
+          tools/package-kernel.sh target/kernel
+          OCCT_WASM_MODULE="$PWD/target/kernel/ferrocad_occt_wasm.wasm" \
+          OCCT_WASM_MANIFEST="$PWD/target/kernel/manifest-kernel-wasm32-unknown-unknown.json" \
+            cargo test --release -p ferrocad_occt_wasm_host --test kernel

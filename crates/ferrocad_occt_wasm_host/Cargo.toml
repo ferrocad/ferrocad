@@ -15,6 +15,7 @@ name = "ferrocad_occt_wasm_host"
 
 [dependencies]
 ferrocad_geom.workspace = true
+ferrocad_occt_artifacts.workspace = true
 ferrocad_occt_wasm_abi.workspace = true
 ferrocad_types.workspace = true
 # Keep the feature set the spec pins: Cranelift, runtime, AOT cache and std.

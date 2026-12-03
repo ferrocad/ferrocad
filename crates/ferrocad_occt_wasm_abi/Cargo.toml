@@ -1,0 +1,14 @@
+# The wire protocol shared by the OCCT wasm kernel and its hosts.
+#
+# Pure Rust, no kernel and no Wasmtime, so both sides of the boundary can depend
+# on it: the `wasm32-unknown-unknown` kernel module and the native host.
+[package]
+name = "ferrocad_occt_wasm_abi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Wire protocol shared by the FerroCAD OCCT wasm kernel and its hosts"
+
+[dependencies]
+ferrocad_geom.workspace = true

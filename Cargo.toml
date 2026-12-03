@@ -21,6 +21,8 @@ members = [
     "crates/ferrocad_combined_py",
     "crates/ferrocad_occt",
     "crates/ferrocad_occt_wasm",
+    "crates/ferrocad_occt_wasm_abi",
+    "crates/ferrocad_occt_wasm_host",
     "crates/ferrocad_web_gpui",
     "crates/ferrocad_wasm",
     "crates/ferrocad_part",
@@ -153,6 +155,10 @@ ferrocad_wgpu = { path = "crates/ferrocad_wgpu", version = "0.1.5" }
 # Not published: link-time stubs for the prebuilt wasm OCCT, used by the browser
 # shell host (`ferrocad_web_gpui`).
 ferrocad_wasm = { path = "crates/ferrocad_wasm" }
+# Not published: the wire protocol between the wasm OCCT kernel and its hosts.
+ferrocad_occt_wasm_abi = { path = "crates/ferrocad_occt_wasm_abi" }
+# Not published: the desktop Wasmtime host for that kernel.
+ferrocad_occt_wasm_host = { path = "crates/ferrocad_occt_wasm_host" }
 ferrocad_viewport = { path = "crates/ferrocad_viewport", version = "0.1.5" }
 ferrocad_inventor_py = { path = "crates/ferrocad_inventor_py", version = "0.1.5" }
 ferrocad_stage_py = { path = "crates/ferrocad_stage_py", version = "0.1.5" }

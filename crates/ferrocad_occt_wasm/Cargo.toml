@@ -25,5 +25,6 @@ spike = []
 ferrocad_geom.workspace = true
 ferrocad_occt.workspace = true
 ferrocad_occt_cxx = "0.4"
+ferrocad_occt_wasm_abi.workspace = true
 ferrocad_wasm.workspace = true
 cxx = "1"

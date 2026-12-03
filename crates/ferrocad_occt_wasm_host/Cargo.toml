@@ -1,0 +1,32 @@
+# Desktop Wasmtime host for the FerroCAD OCCT wasm kernel.
+#
+# Native-only by construction: `wasmtime` has no `wasm32` build. Browser builds
+# use the separate `fc-occt-wasm-web` path.
+[package]
+name = "ferrocad_occt_wasm_host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Desktop Wasmtime host for the FerroCAD OCCT wasm kernel"
+
+[lib]
+name = "ferrocad_occt_wasm_host"
+
+[dependencies]
+ferrocad_geom.workspace = true
+ferrocad_occt_wasm_abi.workspace = true
+ferrocad_types.workspace = true
+# Keep the feature set the spec pins: Cranelift, runtime, AOT cache and std.
+# No Component Model until WIT plugins are scheduled.
+wasmtime = { version = "51", default-features = false, features = [
+    "cranelift",
+    "runtime",
+    "cache",
+    "std",
+    "gc",
+    "gc-null",
+] }
+
+[dev-dependencies]
+wat = "1"

@@ -498,6 +498,9 @@ jobs:
           # here until `ferrocad_wasm` stubs it (STEP needed `path_filestat_get`).
           python3 tools/wasm_imports.py --check \
             --require-export occt_init \
+            --require-export alloc \
+            --require-export dealloc \
+            --require-export invoke \
             --require-export filleted_box_triangles \
             --require-export foreign_edge_error \
             --require-export safe_foreign_edge_error \
@@ -505,3 +508,10 @@ jobs:
             --require-export step_roundtrip_triangles \
             --require-export spike_run \
             target/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm
+      # The host transport against the real kernel: box, fillet, boolean,
+      # tessellation, BRep and STEP round-trips. Release, because a debug
+      # Cranelift compile of the 15 MB module takes minutes.
+      - name: Run the Wasmtime host against the kernel
+        run: |
+          OCCT_WASM_MODULE="$PWD/target/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm" \
+            cargo test --release -p ferrocad_occt_wasm_host

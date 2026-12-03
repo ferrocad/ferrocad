@@ -9,6 +9,9 @@
 //! filleted_box_triangles()     // triangles of a filleted 10 mm box, 0 on error
 //! ```
 //!
+//! The host ABI is the separate `alloc`/`dealloc`/`invoke` pair in
+//! [`kernel_abi`]; the exports below are the link/spike harness.
+//!
 //! With `--features spike` it also exports the pre-implementation harness:
 //!
 //! ```text
@@ -27,6 +30,8 @@ use ferrocad_occt::OcctError;
 use opencascade_sys as ffi;
 #[cfg(feature = "spike")]
 use opencascade_sys::top_abs::TopAbs_ShapeEnum;
+
+mod kernel_abi;
 
 unsafe extern "C" {
     /// Emitted by wasm-ld: runs the module's static constructors. OCCT's C++

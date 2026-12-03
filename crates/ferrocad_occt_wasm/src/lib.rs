@@ -119,15 +119,51 @@ pub extern "C" fn null_handle_error() -> u32 {
 /// Write a box to in-memory STEP and read it back, then tessellate.
 ///
 /// Returns the triangle count (12 for a box) or 0 on failure. This forces the
-/// STEP reader/writer into the module so its payload cost is measurable.
+/// STEP reader/writer into the module so its payload cost is measurable. On
+/// failure the message is kept for [`step_error_ptr`]/[`step_error_len`].
 #[cfg(feature = "spike")]
 #[unsafe(no_mangle)]
 pub extern "C" fn step_roundtrip_triangles() -> u32 {
     occt_init();
     match step_roundtrip() {
         Ok(triangles) => triangles,
-        Err(_) => 0,
+        Err(error) => {
+            record_step_error(&error.to_string());
+            0
+        }
     }
+}
+
+/// The message from the last failed STEP round-trip, as a pointer into linear
+/// memory. Read `step_error_len()` bytes from it immediately: the buffer is
+/// reused by the next failure and is not otherwise stable.
+#[cfg(feature = "spike")]
+static STEP_ERROR: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(feature = "spike")]
+fn record_step_error(message: &str) {
+    if let Ok(mut buffer) = STEP_ERROR.lock() {
+        buffer.clear();
+        buffer.extend_from_slice(message.as_bytes());
+    }
+}
+
+#[cfg(feature = "spike")]
+#[unsafe(no_mangle)]
+pub extern "C" fn step_error_ptr() -> u32 {
+    STEP_ERROR
+        .lock()
+        .map(|buffer| buffer.as_ptr() as u32)
+        .unwrap_or(0)
+}
+
+#[cfg(feature = "spike")]
+#[unsafe(no_mangle)]
+pub extern "C" fn step_error_len() -> u32 {
+    STEP_ERROR
+        .lock()
+        .map(|buffer| buffer.len() as u32)
+        .unwrap_or(0)
 }
 
 /// Run the whole spike sequence in one instance for CLI hosts.

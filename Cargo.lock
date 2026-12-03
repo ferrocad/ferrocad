@@ -2678,9 +2678,9 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_occt_cxx"
-version = "0.4.4"
+version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "416a8f8c152b4959d5c9ad47eba931a13820298211a474fdc352671f0d89906a"
+checksum = "d505eac6924ba7f6bdd0ea31d94121693c08beee8e814048ee94101ead45cb62"
 dependencies = [
  "cmake",
  "cxx",

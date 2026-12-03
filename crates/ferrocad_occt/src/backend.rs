@@ -3698,7 +3698,12 @@ impl GeometryBackend for OcctBackend {
             .as_ref()
             .ok_or(OcctError::InvalidInput { what: "null shape" })?;
         let mut writer = ffi::step_control::STEPControl_Writer_new();
-        let status = ffi::step_control::transfer_shape(writer.pin_mut(), inner);
+        let status = ffi::step_control::transfer_shape(writer.pin_mut(), inner).map_err(|e| {
+            OcctError::Exception {
+                operation: "step_bytes",
+                message: e.what().to_string(),
+            }
+        })?;
         if status != ffi::if_select::IFSelect_ReturnStatus::IFSelect_RetDone {
             return Err(OcctError::NotDone {
                 operation: "step_bytes",
@@ -3706,7 +3711,12 @@ impl GeometryBackend for OcctBackend {
             .into());
         }
         let mut bytes = Vec::new();
-        let status = ffi::step_control::write_step_stream(writer.pin_mut(), &mut bytes);
+        let status = ffi::step_control::write_step_stream(writer.pin_mut(), &mut bytes).map_err(
+            |e| OcctError::Exception {
+                operation: "step_bytes",
+                message: e.what().to_string(),
+            },
+        )?;
         if status != ffi::if_select::IFSelect_ReturnStatus::IFSelect_RetDone {
             return Err(OcctError::NotDone {
                 operation: "step_bytes",
@@ -3722,7 +3732,11 @@ impl GeometryBackend for OcctBackend {
             reader.pin_mut(),
             "buffer.step".to_string(),
             bytes,
-        );
+        )
+        .map_err(|e| OcctError::Exception {
+            operation: "from_step_bytes",
+            message: e.what().to_string(),
+        })?;
         if status != ffi::if_select::IFSelect_ReturnStatus::IFSelect_RetDone {
             return Err(OcctError::InvalidInput {
                 what: "STEP bytes",
@@ -3730,8 +3744,17 @@ impl GeometryBackend for OcctBackend {
             .into());
         }
         let progress = ffi::message::Message_ProgressRange_new();
-        reader.pin_mut().TransferRoots(&progress);
-        let shape = ffi::step_control::one_shape_step(&reader);
+        reader
+            .pin_mut()
+            .TransferRoots(&progress)
+            .map_err(|e| OcctError::Exception {
+                operation: "from_step_bytes",
+                message: e.what().to_string(),
+            })?;
+        let shape = ffi::step_control::one_shape_step(&reader).map_err(|e| OcctError::Exception {
+            operation: "from_step_bytes",
+            message: e.what().to_string(),
+        })?;
         if shape.is_null() {
             return Err(OcctError::NotDone {
                 operation: "from_step_bytes",

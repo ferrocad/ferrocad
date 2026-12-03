@@ -23,6 +23,13 @@
 const EBADF: i32 = 8;
 const ENOENT: i32 = 44;
 
+/// Fixed wall-clock instant reported to the kernel: 2020-01-01T00:00:00Z in
+/// nanoseconds, the unit WASI's `clock_time_get` uses. A freestanding module has
+/// no host clock, and OCCT's `Quantity_Date` rejects years before 1979, so
+/// reporting the epoch (1970) makes every STEP export fail while writing its
+/// header timestamp. A fixed instant keeps exports deterministic and valid.
+const FIXED_WALL_CLOCK_NANOS: u64 = 1_577_836_800_000_000_000;
+
 /// Keeps the stubs in the final link.
 ///
 /// Taking each stub's address is what retains its section; the call is otherwise
@@ -66,11 +73,15 @@ pub unsafe extern "C" fn environ_sizes_get(count: *mut i32, size: *mut i32) -> i
 }
 
 #[unsafe(export_name = "__imported_wasi_snapshot_preview1_clock_time_get")]
-pub unsafe extern "C" fn clock_time_get(_id: i32, _precision: i64, time: *mut u64) -> i32 {
+pub unsafe extern "C" fn clock_time_get(id: i32, _precision: i64, time: *mut u64) -> i32 {
+    // WASI clock ids: 0 = realtime, 1 = monotonic, 2/3 = process/thread CPU.
+    // Only realtime has a meaningful wall-clock value here; the others start at
+    // zero so duration measurements are unaffected.
+    let now = if id == 0 { FIXED_WALL_CLOCK_NANOS } else { 0 };
     // SAFETY: WASI passes a writable out-pointer; null is tolerated here.
     unsafe {
         if !time.is_null() {
-            *time = 0;
+            *time = now;
         }
     }
     0

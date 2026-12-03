@@ -43,6 +43,8 @@ pub enum HostError {
     Closed,
     /// The guest trapped.
     Trap(String),
+    /// A host-side call panicked; the kernel instance is no longer usable.
+    Panic(String),
     /// A linear-memory access failed.
     Memory(String),
     /// The guest reported a kernel error.
@@ -60,6 +62,7 @@ impl std::fmt::Display for HostError {
             Self::Worker(message) => write!(f, "kernel worker failed: {message}"),
             Self::Closed => f.write_str("kernel worker is not running"),
             Self::Trap(message) => write!(f, "kernel trapped: {message}"),
+            Self::Panic(message) => write!(f, "kernel host panicked: {message}"),
             Self::Memory(message) => write!(f, "kernel memory access failed: {message}"),
             Self::Kernel(message) => write!(f, "kernel error: {message}"),
             Self::Protocol(message) => write!(f, "kernel protocol error: {message}"),
@@ -151,8 +154,12 @@ impl OcctWasmBackend {
         Self::from_verified(&manifest, &wasm)
     }
 
-    /// Abort a hung operation. The worker's store traps and the next call can
-    /// proceed; the kernel instance itself stays alive.
+    /// Abort a hung operation. Epoch interruption is a wasm trap: the process
+    /// survives, but the guest instance may be left inconsistent.
+    ///
+    /// TODO: respawn the worker and invalidate the shape arena after a trap,
+    /// instead of reusing the store; callers must currently recreate the
+    /// backend if it becomes unusable.
     pub fn cancel(&self) {
         self.engine.increment_epoch();
     }
@@ -396,13 +403,45 @@ fn worker_loop(
     while let Ok(command) = receiver.recv() {
         match command {
             Command::Invoke { op, request, reply } => {
-                let _ = reply.send(host.call(op, &request));
+                let result = call_host(&mut host, op, &request);
+                let poisoned = matches!(result, Err(HostError::Panic(_)));
+                let _ = reply.send(result);
+                if poisoned {
+                    // TODO: respawn the worker and invalidate the shape arena.
+                    // Until then the worker is dead, so callers must recreate
+                    // the backend instead of reusing a possibly corrupt store.
+                    break;
+                }
             }
             Command::DropShape(id) => {
-                let _ = host.call(abi::Op::DropShape as u32, &id.to_le_bytes());
+                if matches!(
+                    call_host(&mut host, abi::Op::DropShape as u32, &id.to_le_bytes()),
+                    Err(HostError::Panic(_))
+                ) {
+                    break;
+                }
             }
             Command::Shutdown => break,
         }
+    }
+}
+
+/// Run one host call, converting a panic into a `HostError` so a kernel bug can
+/// never unwind into (and terminate) FerroCAD.
+fn call_host(host: &mut WasmtimeHost, op: u32, request: &[u8]) -> HostResult<Vec<u8>> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| host.call(op, request))) {
+        Ok(result) => result,
+        Err(payload) => Err(HostError::Panic(panic_message(payload))),
+    }
+}
+
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_string()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "unknown panic".to_string()
     }
 }
 
@@ -521,6 +560,14 @@ mod tests {
         let mut tampered = wasm.clone();
         tampered.push(0);
         assert!(OcctWasmBackend::from_verified(&manifest, &tampered).is_err());
+    }
+
+    #[test]
+    fn formats_a_panic_message() {
+        let payload = std::panic::catch_unwind(|| panic!("boom")).unwrap_err();
+        assert_eq!(panic_message(payload), "boom");
+        let payload = std::panic::catch_unwind(|| std::panic::panic_any(42u32)).unwrap_err();
+        assert_eq!(panic_message(payload), "unknown panic");
     }
 
     #[test]

@@ -1,133 +1,340 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 720" width="1100" height="720" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1420 1294" width="1420" height="1294" role="img" aria-labelledby="title desc">
   <title id="title">One Gui app, one document half: who answers what</title>
   <desc id="desc">FreeCAD's App/Gui split as ferrocad_shell_api's two traits enforce it. ferrocad_shell_core is the app (window, tree, panes, viewport) and a client of one AppBackend. The App half is DocumentBackend: documents, objects, property rows, meshes, edits, undo, visibility and the selection mirror, read from ferrocad_core. The Gui half is an optional ScriptHost: the command registry and execution, Settings nodes, providers and their claims, dialogs, tools, the scene and events, and the view state; it is PythonScriptHost (CPython), PywasmScriptHost (RustPython) or JsScriptHost, or absent. A table names the executor of every verb family, and one shared ferrocad_core registry under both halves is what makes FreeCAD.ActiveDocument and the model tree the same document.</desc>
 
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#4a5568" />
+    
+    <linearGradient id="canvas-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#131824" />
+      <stop offset="100%" stop-color="#0b0e17" />
+    </linearGradient>
+
+    <radialGradient id="grid-fade" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="74%" stop-color="#ffffff" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.18" />
+    </radialGradient>
+
+    <mask id="grid-mask">
+      <rect width="1420" height="1294" fill="url(#grid-fade)" />
+    </mask>
+
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94a3b8" stroke-opacity="0.08" stroke-width="1" />
+    </pattern>
+
+    
+    <linearGradient id="band-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#313a4a" stop-opacity="0.44" />
+      <stop offset="100%" stop-color="#141924" stop-opacity="0.30" />
+    </linearGradient>
+
+    <linearGradient id="shell-pill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5d94a8" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#14222e" stop-opacity="0.36" />
+    </linearGradient>
+
+    <linearGradient id="card-purple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#564187" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#191829" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="card-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#855222" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#211814" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="engine-band" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#356482" stop-opacity="0.46" />
+      <stop offset="100%" stop-color="#111d29" stop-opacity="0.30" />
+    </linearGradient>
+
+    <linearGradient id="engine-card" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3f7799" stop-opacity="0.62" />
+      <stop offset="100%" stop-color="#172838" stop-opacity="0.44" />
+    </linearGradient>
+
+    
+    <linearGradient id="stroke-slate" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a8b6c9" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#475569" stop-opacity="0.30" />
+    </linearGradient>
+
+    <linearGradient id="stroke-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.80" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="stroke-purple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="stroke-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fcd34d" stop-opacity="0.70" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.32" />
+    </linearGradient>
+
+    
+    <linearGradient id="sheen-purple" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="sheen-amber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="sheen-cyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </linearGradient>
+
+    
+    <clipPath id="clip-app-half"><rect x="102" y="226" width="588" height="136" rx="10" /></clipPath>
+    <clipPath id="clip-gui-half"><rect x="726" y="226" width="640" height="136" rx="10" /></clipPath>
+    <clipPath id="clip-core-left"><rect x="102" y="906" width="398" height="98" rx="10" /></clipPath>
+    <clipPath id="clip-core-mid"><rect x="536" y="906" width="396" height="98" rx="10" /></clipPath>
+    <clipPath id="clip-core-right"><rect x="968" y="906" width="398" height="98" rx="10" /></clipPath>
+
+    
+    <filter id="card-shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="6" result="blur" />
+      <feOffset in="blur" dx="0" dy="6" result="offset" />
+      <feFlood flood-color="#000000" flood-opacity="0.38" result="color" />
+      <feComposite in="color" in2="offset" operator="in" result="shadow" />
+      <feMerge>
+        <feMergeNode in="shadow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    
+    <marker id="chevron" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 3 1.5 L 9.5 6 L 3 10.5" fill="none" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
     </marker>
-    <marker id="dash-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7b8794" />
+    <marker id="chevron-dash" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 3 1.5 L 9.5 6 L 3 10.5" fill="none" stroke="#94a3b8" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" />
     </marker>
+
     <style>
-      .t { font-family: Inter, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
-      .title { font-size: 24px; font-weight: 700; fill: #1a202c; }
-      .subtitle { font-size: 13px; fill: #4a5568; }
-      .band { stroke-width: 1.5; }
-      .band-label { font-size: 11px; font-weight: 700; letter-spacing: 0.4px; fill: #4a5568; }
-      .box-title { font-size: 13px; font-weight: 600; fill: #1a202c; }
-      .box-sub { font-size: 11px; fill: #4a5568; }
-      .col-head { font-size: 11px; font-weight: 700; fill: #4a5568; }
-      .row { font-size: 11px; fill: #1a202c; }
-      .row-note { font-size: 10.5px; fill: #4a5568; }
-      .note { font-size: 11px; fill: #4a5568; }
-      .note-italic { font-size: 11px; font-style: italic; fill: #4a5568; }
-      .wire { stroke: #4a5568; stroke-width: 1.6; fill: none; }
-      .dash { stroke: #7b8794; stroke-width: 1.4; stroke-dasharray: 6 4; fill: none; }
-      .rule { stroke: #cbd5e0; stroke-width: 1; }
-      .box { stroke-width: 1.5; }
+      .mono { font-family: "JetBrains Mono", "Fira Code", "SF Mono", "Cascadia Code", Consolas, ui-monospace, monospace; }
+      .title { font-size: 27px; font-weight: 600; letter-spacing: 1.4px; fill: #f1f5f9; }
+      .subtitle { font-size: 15px; fill: #94a3b8; }
+      .band-label { font-size: 14px; font-weight: 700; letter-spacing: 1.3px; fill: #94a3b8; }
+      .band-label-cyan { font-size: 14px; font-weight: 700; letter-spacing: 1.3px; fill: #67e8f9; }
+      .box-title { font-size: 17.5px; font-weight: 600; fill: #f1f5f9; }
+      .box-title-sm { font-size: 16.5px; font-weight: 600; fill: #f1f5f9; }
+      .box-sub { font-size: 13.5px; fill: #b8c3d4; }
+      .col-head { font-size: 13px; font-weight: 700; letter-spacing: 1px; fill: #67e8f9; }
+      .row-cmd { font-size: 13.3px; font-weight: 500; fill: #f1f5f9; }
+      .row-pill { font-size: 12.8px; font-weight: 600; }
+      .row-note { font-size: 13.2px; fill: #aeb8c7; }
+      .seam-pill-text { font-size: 13.5px; font-style: italic; font-weight: 500; }
+      .note { font-size: 13.5px; fill: #cbd5e1; }
+      .note-italic { font-style: italic; fill: #7dd3fc; }
+      .footnote { font-size: 13.8px; font-style: italic; fill: #94a3b8; }
+      .wire { fill: none; stroke: #cbd5e1; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+      .dash { fill: none; stroke: #94a3b8; stroke-width: 1.55; stroke-dasharray: 5 4; stroke-linecap: round; stroke-linejoin: round; }
+      .rule { stroke: #94a3b8; stroke-opacity: 0.24; stroke-width: 1.1; }
+      .row-rule { stroke: #94a3b8; stroke-opacity: 0.11; stroke-width: 1; }
     </style>
   </defs>
 
-  <rect x="0" y="0" width="1100" height="720" fill="#f7f9fc" />
+  
+  <rect width="1420" height="1294" fill="url(#canvas-bg)" />
+  <rect width="1420" height="1294" fill="url(#grid)" mask="url(#grid-mask)" />
 
-  <text class="t title" x="550" y="32" text-anchor="middle">ONE GUI APP, ONE DOCUMENT HALF</text>
-  <text class="t subtitle" x="550" y="54" text-anchor="middle">FreeCAD's App/Gui split as the seam enforces it: Rust answers the document, the script half answers the Gui</text>
+  
+  <text class="mono title" x="734" y="52" text-anchor="middle">ONE GUI APP, ONE DOCUMENT HALF</text>
+  <text class="mono subtitle" x="734" y="82" text-anchor="middle">FreeCAD's App/Gui split as the seam enforces it: Rust answers the document, the script half answers the Gui</text>
 
-  <!-- ============ layer 1: the split ============ -->
-  <rect class="band" x="76" y="74" width="1000" height="170" rx="10" fill="#eef2f8" stroke="#b6c2d2" />
-  <text class="t band-label" transform="translate(64,159) rotate(-90)" text-anchor="middle">1. THE SPLIT</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="82" y="112" width="1304" height="306" rx="12" fill="url(#band-dark)" stroke="url(#stroke-slate)" stroke-width="1.25" />
+  </g>
+  <text class="mono band-label" transform="translate(46, 265) rotate(-90)" text-anchor="middle">1. THE SPLIT</text>
 
-  <rect class="box" x="92" y="82" width="968" height="40" rx="6" fill="#c6d9ee" stroke="#7d9ec4" />
-  <text class="t box-title" x="576" y="100" text-anchor="middle">ferrocad_shell_core — the app: window · tree · panes · viewport</text>
-  <text class="t box-sub" x="576" y="114" text-anchor="middle">a client of one AppBackend; it names no workbench and no engine</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="234" y="128" width="1000" height="66" rx="33" fill="url(#shell-pill)" stroke="url(#stroke-cyan)" stroke-width="1.45" />
+  </g>
+  <text class="mono box-title" x="734" y="156" text-anchor="middle">ferrocad_shell_core — the app: window · tree · panes · viewport</text>
+  <text class="mono box-sub" x="734" y="179" text-anchor="middle">a client of one AppBackend; it names no workbench and no engine</text>
 
-  <line class="dash" x1="307" y1="122" x2="307" y2="132" marker-end="url(#dash-arrow)" />
-  <line class="dash" x1="804" y1="122" x2="804" y2="132" marker-end="url(#dash-arrow)" />
+  
+  <path class="dash" marker-end="url(#chevron-dash)" d="M 396 194 L 396 221" />
+  <path class="dash" marker-end="url(#chevron-dash)" d="M 1046 194 L 1046 221" />
 
-  <rect class="box" x="92" y="132" width="430" height="100" rx="6" fill="#dcb8e2" stroke="#b184b9" />
-  <text class="t box-title" x="307" y="152" text-anchor="middle">APP HALF — DocumentBackend</text>
-  <text class="t box-sub" x="307" y="170" text-anchor="middle">documents · objects · property rows · meshes · edits</text>
-  <text class="t box-sub" x="307" y="186" text-anchor="middle">undo history · visibility · the selection mirror</text>
-  <text class="t box-sub" x="307" y="202" text-anchor="middle">lists every document, marks the active one, switches on request</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="102" y="226" width="588" height="136" rx="10" fill="url(#card-purple)" />
+  </g>
+  <g clip-path="url(#clip-app-half)">
+    <rect x="102" y="226" width="120" height="136" fill="url(#sheen-purple)" />
+    <rect x="102" y="226" width="5" height="136" fill="#a78bfa" />
+  </g>
+  <rect x="102" y="226" width="588" height="136" rx="10" fill="none" stroke="url(#stroke-purple)" stroke-width="1.35" />
+  <text class="mono box-title" x="396" y="258" text-anchor="middle">APP HALF — DocumentBackend</text>
+  <text class="mono box-sub" x="396" y="287" text-anchor="middle">documents · objects · property rows · meshes · edits</text>
+  <text class="mono box-sub" x="396" y="312" text-anchor="middle">undo history · visibility · the selection mirror</text>
+  <text class="mono box-sub" x="396" y="337" text-anchor="middle">lists every document, marks the active one, switches on request</text>
 
-  <line class="dash" x1="535" y1="136" x2="535" y2="228" />
-  <text class="t note-italic" x="535" y="246" text-anchor="middle">AppBackend | ScriptHost (optional)</text>
+  
+  <line class="dash" x1="708" y1="234" x2="708" y2="356" />
+  <rect x="524" y="374" width="368" height="30" rx="15" fill="#0f1420" fill-opacity="0.68" stroke="url(#stroke-cyan)" stroke-width="1.15" />
+  <text class="mono seam-pill-text" x="708" y="394" text-anchor="middle">
+    <tspan fill="#d8b4fe">AppBackend</tspan><tspan fill="#64748b">&#160;&#160;|&#160;&#160;</tspan><tspan fill="#fcd34d">ScriptHost (optional)</tspan>
+  </text>
 
-  <rect class="box" x="548" y="132" width="512" height="100" rx="6" fill="#f6cfa6" stroke="#cf9a55" />
-  <text class="t box-title" x="804" y="152" text-anchor="middle">GUI HALF — ScriptHost</text>
-  <text class="t box-sub" x="804" y="170" text-anchor="middle">the command registry and its execution · Settings/&lt;Feature&gt;</text>
-  <text class="t box-sub" x="804" y="186" text-anchor="middle">providers and their claims · dialogs · tools · the scene and events</text>
-  <text class="t box-sub" x="804" y="202" text-anchor="middle">view state (the FreeCADGui authority) · CPython, RustPython, JS, or none</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="726" y="226" width="640" height="136" rx="10" fill="url(#card-amber)" />
+  </g>
+  <g clip-path="url(#clip-gui-half)">
+    <rect x="726" y="226" width="120" height="136" fill="url(#sheen-amber)" />
+    <rect x="726" y="226" width="5" height="136" fill="#f59e0b" />
+  </g>
+  <rect x="726" y="226" width="640" height="136" rx="10" fill="none" stroke="url(#stroke-amber)" stroke-width="1.35" />
+  <text class="mono box-title" x="1046" y="258" text-anchor="middle">GUI HALF — ScriptHost</text>
+  <text class="mono box-sub" x="1046" y="287" text-anchor="middle">the command registry and its execution · Settings/&lt;Feature&gt;</text>
+  <text class="mono box-sub" x="1046" y="312" text-anchor="middle">providers and their claims · dialogs · tools · the scene and events</text>
+  <text class="mono box-sub" x="1046" y="337" text-anchor="middle">view state (the FreeCADGui authority) · CPython, RustPython, JS, or none</text>
 
-  <!-- ============ layer 2: the executor table ============ -->
-  <rect class="band" x="76" y="250" width="1000" height="250" rx="10" fill="#eef2f8" stroke="#b6c2d2" />
-  <text class="t band-label" transform="translate(64,375) rotate(-90)" text-anchor="middle">2. WHO RUNS WHAT</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="82" y="440" width="1304" height="424" rx="12" fill="url(#band-dark)" stroke="url(#stroke-slate)" stroke-width="1.25" />
+  </g>
+  <text class="mono band-label" transform="translate(46, 652) rotate(-90)" text-anchor="middle">2. WHO RUNS WHAT</text>
 
-  <text class="t col-head" x="96" y="272">command</text>
-  <text class="t col-head" x="486" y="272">executor</text>
-  <text class="t col-head" x="700" y="272">where it runs</text>
-  <line class="rule" x1="96" y1="280" x2="1056" y2="280" />
+  
+  <text class="mono col-head" x="118" y="472">COMMAND</text>
+  <text class="mono col-head" x="594" y="472">EXECUTOR</text>
+  <text class="mono col-head" x="812" y="472">WHERE IT RUNS</text>
+  <line class="rule" x1="102" y1="484" x2="1366" y2="484" />
 
-  <text class="t row" x="96" y="300">App_Move · App_Rotate</text>
-  <text class="t row" x="486" y="300">document (Rust)</text>
-  <text class="t row-note" x="700" y="300">a mod may take the id over through ScriptHost::claims</text>
+  
+  <text class="mono row-cmd" x="118" y="517">App_Move · App_Rotate</text>
+  <rect x="586" y="498" width="204" height="28" rx="14" fill="#a78bfa" fill-opacity="0.16" stroke="#c4b5fd" stroke-opacity="0.48" stroke-width="1.1" />
+  <text class="mono row-pill" x="688" y="517" text-anchor="middle" fill="#d8b4fe">document (Rust)</text>
+  <text class="mono row-note" x="812" y="517">a mod may take the id over through ScriptHost::claims</text>
+  <line class="row-rule" x1="102" y1="534" x2="1366" y2="534" />
 
-  <text class="t row" x="96" y="324">App_Undo · App_Redo · App_Fit · App_ToggleVisibility</text>
-  <text class="t row" x="486" y="324">document (Rust)</text>
-  <text class="t row-note" x="700" y="324">one transaction each; the history belongs to the document</text>
+  
+  <rect x="102" y="534" width="1264" height="44" rx="4" fill="#ffffff" fill-opacity="0.025" />
+  <text class="mono row-cmd" x="118" y="561">App_Undo · App_Redo · App_Fit · App_ToggleVisibility</text>
+  <rect x="586" y="542" width="204" height="28" rx="14" fill="#a78bfa" fill-opacity="0.16" stroke="#c4b5fd" stroke-opacity="0.48" stroke-width="1.1" />
+  <text class="mono row-pill" x="688" y="561" text-anchor="middle" fill="#d8b4fe">document (Rust)</text>
+  <text class="mono row-note" x="812" y="561">one transaction each; the history belongs to the document</text>
+  <line class="row-rule" x1="102" y1="578" x2="1366" y2="578" />
 
-  <text class="t row" x="96" y="348">App_ViewWorkplane · App_ToggleGrid / AxisCross / Gizmo</text>
-  <text class="t row" x="486" y="348">Gui policy (script)</text>
-  <text class="t row-note" x="700" y="348">the script flips the store and derives the provider claim</text>
+  
+  <text class="mono row-cmd" x="118" y="605">App_ViewWorkplane · App_ToggleGrid / AxisCross / Gizmo</text>
+  <rect x="586" y="586" width="204" height="28" rx="14" fill="#f59e0b" fill-opacity="0.16" stroke="#fcd34d" stroke-opacity="0.48" stroke-width="1.1" />
+  <text class="mono row-pill" x="688" y="605" text-anchor="middle" fill="#fcd34d">Gui policy (script)</text>
+  <text class="mono row-note" x="812" y="605">the script flips the store and derives the provider claim</text>
+  <line class="row-rule" x1="102" y1="622" x2="1366" y2="622" />
 
-  <text class="t row" x="96" y="372">Dev_ToggleTools</text>
-  <text class="t row" x="486" y="372">Gui policy (script)</text>
-  <text class="t row-note" x="700" y="372">the shell intercepts it in the window; the script answers headless</text>
+  
+  <rect x="102" y="622" width="1264" height="44" rx="4" fill="#ffffff" fill-opacity="0.025" />
+  <text class="mono row-cmd" x="118" y="649">Dev_ToggleTools</text>
+  <rect x="586" y="630" width="204" height="28" rx="14" fill="#f59e0b" fill-opacity="0.16" stroke="#fcd34d" stroke-opacity="0.48" stroke-width="1.1" />
+  <text class="mono row-pill" x="688" y="649" text-anchor="middle" fill="#fcd34d">Gui policy (script)</text>
+  <text class="mono row-note" x="812" y="649">the shell intercepts it in the window; the script answers headless</text>
+  <line class="row-rule" x1="102" y1="666" x2="1366" y2="666" />
 
-  <text class="t row" x="96" y="396">Draft_Snap_Lock</text>
-  <text class="t row" x="486" y="396">Draft's command</text>
-  <text class="t row-note" x="700" y="396">Draft's row, label and check state; the Rust switch is the fallback</text>
+  
+  <text class="mono row-cmd" x="118" y="693">Draft_Snap_Lock</text>
+  <rect x="586" y="674" width="204" height="28" rx="14" fill="#4ade80" fill-opacity="0.15" stroke="#6ee7b7" stroke-opacity="0.48" stroke-width="1.1" />
+  <text class="mono row-pill" x="688" y="693" text-anchor="middle" fill="#6ee7b7">Draft's command</text>
+  <text class="mono row-note" x="812" y="693">Draft's row, label and check state; the Rust switch is the fallback</text>
+  <line class="row-rule" x1="102" y1="710" x2="1366" y2="710" />
 
-  <text class="t row" x="96" y="420">transform / apply (the gizmo commit)</text>
-  <text class="t row" x="486" y="420">the edition's provider</text>
-  <text class="t row-note" x="700" y="420">Rust arm is the fallback (?runtime=plain, JS, wasm-Python)</text>
+  
+  <rect x="102" y="710" width="1264" height="44" rx="4" fill="#ffffff" fill-opacity="0.025" />
+  <text class="mono row-cmd" x="118" y="737">transform / apply (the gizmo commit)</text>
+  <rect x="586" y="718" width="204" height="28" rx="14" fill="#38bdf8" fill-opacity="0.16" stroke="#7dd3fc" stroke-opacity="0.48" stroke-width="1.1" />
+  <text class="mono row-pill" x="688" y="737" text-anchor="middle" fill="#7dd3fc">the edition's provider</text>
+  <text class="mono row-note" x="812" y="737">Rust arm is the fallback (?runtime=plain, JS, wasm-Python)</text>
+  <line class="row-rule" x1="102" y1="754" x2="1366" y2="754" />
 
-  <text class="t row" x="96" y="444">Toy_* · App_Delete · workbench verbs</text>
-  <text class="t row" x="486" y="444">the script's registry</text>
-  <text class="t row-note" x="700" y="444">appended to the palette; a catalogue id keeps its metadata</text>
+  
+  <text class="mono row-cmd" x="118" y="781">Toy_* · App_Delete · workbench verbs</text>
+  <rect x="586" y="762" width="204" height="28" rx="14" fill="#f59e0b" fill-opacity="0.16" stroke="#fcd34d" stroke-opacity="0.48" stroke-width="1.1" />
+  <text class="mono row-pill" x="688" y="781" text-anchor="middle" fill="#fcd34d">the script's registry</text>
+  <text class="mono row-note" x="812" y="781">appended to the palette; a catalogue id keeps its metadata</text>
+  <line class="row-rule" x1="102" y1="798" x2="1366" y2="798" />
 
-  <text class="t row" x="96" y="468">App_Open · App_Save</text>
-  <text class="t row" x="486" y="468">the host</text>
-  <text class="t row-note" x="700" y="468">the FilePicker supplies the bytes; a backend only moves them</text>
+  
+  <rect x="102" y="798" width="1264" height="44" rx="4" fill="#ffffff" fill-opacity="0.025" />
+  <text class="mono row-cmd" x="118" y="825">App_Open · App_Save</text>
+  <rect x="586" y="806" width="204" height="28" rx="14" fill="#94a3b8" fill-opacity="0.16" stroke="#cbd5e1" stroke-opacity="0.42" stroke-width="1.1" />
+  <text class="mono row-pill" x="688" y="825" text-anchor="middle" fill="#e2e8f0">the host</text>
+  <text class="mono row-note" x="812" y="825">the FilePicker supplies the bytes; a backend only moves them</text>
+  <line class="rule" x1="102" y1="846" x2="1366" y2="846" />
 
-  <line class="rule" x1="96" y1="482" x2="1056" y2="482" />
+  
+  <g filter="url(#card-shadow)">
+    <rect x="82" y="886" width="1304" height="220" rx="12" fill="url(#engine-band)" stroke="url(#stroke-cyan)" stroke-width="1.45" />
+  </g>
+  <text class="mono band-label-cyan" transform="translate(46, 996) rotate(-90)" text-anchor="middle">3. ONE CORE</text>
 
-  <!-- ============ layer 3: one core ============ -->
-  <rect class="band" x="76" y="516" width="1000" height="118" rx="10" fill="#cfdceb" stroke="#8fa9c6" />
-  <text class="t band-label" transform="translate(64,575) rotate(-90)" text-anchor="middle">3. ONE CORE</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="102" y="906" width="398" height="98" rx="10" fill="url(#card-purple)" />
+  </g>
+  <g clip-path="url(#clip-core-left)">
+    <rect x="102" y="906" width="106" height="98" fill="url(#sheen-purple)" />
+    <rect x="102" y="906" width="5" height="98" fill="#a78bfa" />
+  </g>
+  <rect x="102" y="906" width="398" height="98" rx="10" fill="none" stroke="url(#stroke-purple)" stroke-width="1.35" />
+  <text class="mono box-title-sm" x="301" y="936" text-anchor="middle">the document half reads it</text>
+  <text class="mono box-sub" x="301" y="963" text-anchor="middle">FreeCAD.ActiveDocument ==</text>
+  <text class="mono box-sub" x="301" y="984" text-anchor="middle">the tree's active row</text>
 
-  <rect class="box" x="96" y="526" width="286" height="52" rx="6" fill="#dcb8e2" stroke="#b184b9" />
-  <text class="t box-title" x="239" y="546" text-anchor="middle">the document half reads it</text>
-  <text class="t box-sub" x="239" y="562" text-anchor="middle">FreeCAD.ActiveDocument == the tree's active row</text>
+  <path class="wire" marker-end="url(#chevron)" d="M 500 955 L 531 955" />
 
-  <path class="wire" d="M 382 552 L 410 552" marker-end="url(#arrow)" />
+  
+  <g filter="url(#card-shadow)">
+    <rect x="536" y="906" width="396" height="98" rx="10" fill="url(#engine-card)" />
+  </g>
+  <g clip-path="url(#clip-core-mid)">
+    <rect x="536" y="906" width="106" height="98" fill="url(#sheen-cyan)" />
+    <rect x="536" y="906" width="5" height="98" fill="#38bdf8" />
+  </g>
+  <rect x="536" y="906" width="396" height="98" rx="10" fill="none" stroke="url(#stroke-cyan)" stroke-width="1.45" />
+  <text class="mono box-title-sm" x="734" y="936" text-anchor="middle">ferrocad_core · one registry</text>
+  <text class="mono box-sub" x="734" y="963" text-anchor="middle">a Document per open name ·</text>
+  <text class="mono box-sub" x="734" y="984" text-anchor="middle">one active document</text>
 
-  <rect class="box" x="410" y="526" width="280" height="52" rx="6" fill="#b9cde4" stroke="#7d9ec4" />
-  <text class="t box-title" x="550" y="546" text-anchor="middle">ferrocad_core · one registry</text>
-  <text class="t box-sub" x="550" y="562" text-anchor="middle">a Document per open name · one active document</text>
+  <path class="wire" marker-end="url(#chevron)" d="M 932 955 L 963 955" />
 
-  <path class="wire" d="M 690 552 L 718 552" marker-end="url(#arrow)" />
+  
+  <g filter="url(#card-shadow)">
+    <rect x="968" y="906" width="398" height="98" rx="10" fill="url(#card-amber)" />
+  </g>
+  <g clip-path="url(#clip-core-right)">
+    <rect x="968" y="906" width="106" height="98" fill="url(#sheen-amber)" />
+    <rect x="968" y="906" width="5" height="98" fill="#f59e0b" />
+  </g>
+  <rect x="968" y="906" width="398" height="98" rx="10" fill="none" stroke="url(#stroke-amber)" stroke-width="1.35" />
+  <text class="mono box-title-sm" x="1167" y="936" text-anchor="middle">the script half reads the same one</text>
+  <text class="mono box-sub" x="1167" y="963" text-anchor="middle">python/FreeCADGui over</text>
+  <text class="mono box-sub" x="1167" y="984" text-anchor="middle">ferrocad_py (PyO3) or _ferrocad</text>
 
-  <rect class="box" x="718" y="526" width="342" height="52" rx="6" fill="#f6cfa6" stroke="#cf9a55" />
-  <text class="t box-title" x="889" y="546" text-anchor="middle">the script half reads the same one</text>
-  <text class="t box-sub" x="889" y="562" text-anchor="middle">python/FreeCADGui over ferrocad_py (PyO3) or _ferrocad</text>
+  
+  <text class="mono note" x="108" y="1036" text-anchor="start">A linked host registers the bindings as built-ins (<tspan class="note-italic">register_test_core</tspan>); a second <tspan class="note-italic">ferrocad_core</tspan> — a stray <tspan class="note-italic">.so</tspan> — is the</text>
+  <text class="mono note" x="108" y="1057" text-anchor="start">one failure the surface suite refuses to tolerate.</text>
+  <text class="mono note" x="108" y="1087" text-anchor="start">CPython and RustPython answer the same script-visible rows over that document; <tspan class="note-italic">composition_surface.rs</tspan> compares them field for field.</text>
 
-  <text class="t note" x="96" y="606" text-anchor="start">A linked host registers the bindings as built-ins (<tspan class="note-italic">register_test_core</tspan>); a second <tspan class="note-italic">ferrocad_core</tspan> — a stray <tspan class="note-italic">.so</tspan> — is the one failure the surface suite refuses to tolerate.</text>
-  <text class="t note" x="96" y="624" text-anchor="start">CPython and RustPython answer the same script-visible rows over that document; <tspan class="note-italic">composition_surface.rs</tspan> compares them field for field.</text>
+  
+  <text class="mono footnote" x="82" y="1142" text-anchor="start">• The seam is ferrocad_shell_api: AppBackend is the document half, ScriptHost the Gui half. DocumentBackend implements</text>
+  <text class="mono footnote" x="98" y="1162" text-anchor="start">the first and holds the second (with_script_host).</text>
 
-  <!-- footnotes -->
-  <text class="t note-italic" x="76" y="658" text-anchor="start">The seam is ferrocad_shell_api: AppBackend is the document half, ScriptHost the Gui half. DocumentBackend implements the first and holds the second (with_script_host).</text>
-  <text class="t note-italic" x="76" y="676" text-anchor="start">A catalogue row keeps the catalogue's metadata and takes the script's live IsActive/IsChecked, so the palette greys exactly what the interpreter would.</text>
-  <text class="t note-italic" x="76" y="694" text-anchor="start">Gates: ferrocad_shell_core's suite boots this composition; composition_surface.rs asserts its surface, the document switch, the transform commit and the two script halves.</text>
+  <text class="mono footnote" x="82" y="1190" text-anchor="start">• A catalogue row keeps the catalogue's metadata and takes the script's live IsActive/IsChecked, so the palette greys</text>
+  <text class="mono footnote" x="98" y="1210" text-anchor="start">exactly what the interpreter would.</text>
+
+  <text class="mono footnote" x="82" y="1238" text-anchor="start">• Gates: ferrocad_shell_core's suite boots this composition; composition_surface.rs asserts its surface, the document</text>
+  <text class="mono footnote" x="98" y="1258" text-anchor="start">switch, the transform commit and the two script halves.</text>
 </svg>

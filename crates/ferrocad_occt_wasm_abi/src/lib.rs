@@ -277,6 +277,30 @@ op_registry! {
     MakeVertex => "make_vertex", Trait, VertexRequest => ShapeId;
     /// A compound of the given shapes.
     MakeCompound => "make_compound", Trait, CompoundRequest => ShapeId;
+    /// An edge from an analytic curve.
+    MakeEdge => "make_edge", Trait, CurveWire => ShapeId;
+    /// A wire from edges, in call order.
+    MakeWire => "make_wire", Trait, ShapeListRequest => ShapeId;
+    /// A face from its wires (the first is the outer wire).
+    MakeFace => "make_face", Trait, ShapeListRequest => ShapeId;
+    /// One face per wire.
+    MakeFaces => "make_faces", Trait, ShapeListRequest => ShapeId;
+    /// Add an inner wire to a face.
+    AddWireToFace => "add_wire_to_face", Trait, EqualRequest => ShapeId;
+    /// A solid from a shell.
+    MakeSolid => "make_solid", Trait, ShapeId => ShapeId;
+    /// A shell from faces.
+    MakeShell => "make_shell", Trait, ShapeListRequest => ShapeId;
+    /// A shell from boundary wires.
+    MakeShellFromWires => "make_shell_from_wires", Trait, ShapeListRequest => ShapeId;
+    /// A composite solid from solids.
+    MakeCompSolid => "make_comp_solid", Trait, ShapeListRequest => ShapeId;
+    /// Sew a shape's faces within a tolerance.
+    Sew => "sew", Trait, SewRequest => ShapeId;
+    /// Connect edges into wires.
+    ConnectEdgesToWires => "connect_edges_to_wires", Trait, ConnectEdgesRequest => ShapeId;
+    /// Build a wire set from a shape (`Shape.makeWires`).
+    MakeWires => "make_wires", Trait, MakeWiresRequest => ShapeId;
     /// Boolean intersection.
     Common => "common", Trait, BinaryRequest => ShapeId;
     /// Whether two shapes are geometrically equal.
@@ -508,6 +532,35 @@ pub struct ConeRequest {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct VertexRequest {
     pub point: [f64; 3],
+}
+
+/// A list of arena shape ids, in call order.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ShapeListRequest {
+    pub shapes: Vec<u32>,
+}
+
+/// A shape and the sewing tolerance.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct SewRequest {
+    pub shape: u32,
+    pub tolerance: f64,
+}
+
+/// `Shape.connectEdgesToWires`: shared-edge policy and tolerance.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ConnectEdgesRequest {
+    pub shape: u32,
+    pub shared: bool,
+    pub tolerance: f64,
+}
+
+/// `Shape.makeWires`: the operation name and tolerance.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MakeWiresRequest {
+    pub shape: u32,
+    pub op: String,
+    pub tolerance: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1328,6 +1381,10 @@ postcard_codec!(
     ConeRequest,
     VertexRequest,
     CompoundRequest,
+    ShapeListRequest,
+    SewRequest,
+    ConnectEdgesRequest,
+    MakeWiresRequest,
     EqualRequest,
     RangeWire,
     UvBoundsWire,

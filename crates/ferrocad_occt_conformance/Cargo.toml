@@ -21,6 +21,8 @@ name = "ferrocad_occt_conformance"
 [dependencies]
 ferrocad_geom.workspace = true
 ferrocad_types.workspace = true
+# `make_edge` takes an `EdgeCurve`; the suite builds a bounded line segment.
+ferrocad_curves.workspace = true
 
 [dev-dependencies]
 # The native reference. Only the conformance crate's own test builds this, so

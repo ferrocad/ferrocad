@@ -22,6 +22,8 @@ crate-type = ["cdylib"]
 spike = []
 
 [dependencies]
+# `CurveWire` converts to `EdgeCurve`, which `make_edge` takes.
+ferrocad_curves.workspace = true
 ferrocad_geom.workspace = true
 ferrocad_occt.workspace = true
 ferrocad_occt_cxx = "0.4"

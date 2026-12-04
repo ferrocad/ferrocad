@@ -413,6 +413,14 @@ impl OcctWasmBackend {
         Ok(shape.id())
     }
 
+    /// The arena ids of `shapes`, in call order (the list-request form).
+    fn shape_ids(&self, shapes: &[Shape]) -> Result<Vec<u32>, GeomError> {
+        shapes
+            .iter()
+            .map(|shape| self.shape_id(shape).map_err(to_geom))
+            .collect()
+    }
+
     /// The only way to talk to the guest: encode a typed request, send
     /// [`abi::KernelOp::ID`], and decode the typed response.
     ///
@@ -787,6 +795,119 @@ impl GeometryBackend for OcctWasmBackend {
         let id = self
             .exchange::<abi::MakeCompound>(&request)
             .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_edge(&self, curve: &EdgeCurve) -> Result<Shape, GeomError> {
+        let request = abi::CurveWire::from(curve);
+        let id = self.exchange::<abi::MakeEdge>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_wire(&self, edges: &[Shape]) -> Result<Shape, GeomError> {
+        let request = abi::ShapeListRequest {
+            shapes: self.shape_ids(edges)?,
+        };
+        let id = self.exchange::<abi::MakeWire>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_face(&self, wires: &[Shape]) -> Result<Shape, GeomError> {
+        let request = abi::ShapeListRequest {
+            shapes: self.shape_ids(wires)?,
+        };
+        let id = self.exchange::<abi::MakeFace>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_faces(&self, wires: &[Shape]) -> Result<Shape, GeomError> {
+        let request = abi::ShapeListRequest {
+            shapes: self.shape_ids(wires)?,
+        };
+        let id = self.exchange::<abi::MakeFaces>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn add_wire_to_face(&self, face: &Shape, wire: &Shape) -> Result<Shape, GeomError> {
+        let request = abi::EqualRequest {
+            a: self.shape_id(face).map_err(to_geom)?,
+            b: self.shape_id(wire).map_err(to_geom)?,
+        };
+        let id = self
+            .exchange::<abi::AddWireToFace>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_solid(&self, shell: &Shape) -> Result<Shape, GeomError> {
+        let id = self.shape_id(shell).map_err(to_geom)?;
+        let solid = self
+            .exchange::<abi::MakeSolid>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(self.shape(solid.id))
+    }
+
+    fn make_shell(&self, faces: &[Shape]) -> Result<Shape, GeomError> {
+        let request = abi::ShapeListRequest {
+            shapes: self.shape_ids(faces)?,
+        };
+        let id = self.exchange::<abi::MakeShell>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_shell_from_wires(&self, wires: &[Shape]) -> Result<Shape, GeomError> {
+        let request = abi::ShapeListRequest {
+            shapes: self.shape_ids(wires)?,
+        };
+        let id = self
+            .exchange::<abi::MakeShellFromWires>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_comp_solid(&self, solids: &[Shape]) -> Result<Shape, GeomError> {
+        let request = abi::ShapeListRequest {
+            shapes: self.shape_ids(solids)?,
+        };
+        let id = self
+            .exchange::<abi::MakeCompSolid>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn sew(&self, shape: &Shape, tolerance: f64) -> Result<Shape, GeomError> {
+        let request = abi::SewRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            tolerance,
+        };
+        let id = self.exchange::<abi::Sew>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn connect_edges_to_wires(
+        &self,
+        shape: &Shape,
+        shared: bool,
+        tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::ConnectEdgesRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            shared,
+            tolerance,
+        };
+        let id = self
+            .exchange::<abi::ConnectEdgesToWires>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_wires(&self, shape: &Shape, op: &str, tolerance: f64) -> Result<Shape, GeomError> {
+        let request = abi::MakeWiresRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            op: op.to_string(),
+            tolerance,
+        };
+        let id = self.exchange::<abi::MakeWires>(&request).map_err(to_geom)?;
         Ok(self.shape(id.id))
     }
 

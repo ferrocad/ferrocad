@@ -20,6 +20,7 @@
 //! [`UnsupportedOperation`], `None` or an empty collection). Any other failure
 //! is a real conformance failure.
 
+use ferrocad_curves::{EdgeCurve, LineSegment};
 use ferrocad_geom::{
     ElementKind, ElementRef, GeomError, GeometryBackend, Shape, TessellationOptions,
     UnsupportedOperation,
@@ -291,6 +292,14 @@ const CHECKS: &[(&str, Check)] = &[
     ("reversed", reversed),
     ("common", common),
     ("make_compound", make_compound),
+    ("make_edge", make_edge),
+    ("make_wire", make_wire),
+    ("make_face", make_face),
+    ("make_shell", make_shell),
+    ("make_solid", make_solid),
+    ("sew", sew),
+    ("connect_edges_to_wires", connect_edges_to_wires),
+    ("make_wires", make_wires),
     ("make_sphere", make_sphere),
     ("make_cylinder", make_cylinder),
     ("make_cone", make_cone),
@@ -751,6 +760,127 @@ fn face_is_part_of_domain(backend: &dyn GeometryBackend, fixture: &Fixture) -> O
     match attempt!(backend.face_is_part_of_domain(face, u, v)) {
         true => Outcome::Pass,
         false => Outcome::Fail("the mid-UV point is outside the face domain".to_string()),
+    }
+}
+
+/// The fixture box's six faces.
+fn box_faces(backend: &dyn GeometryBackend, fixture: &Fixture) -> Result<Vec<Shape>, Outcome> {
+    let faces: Vec<Shape> = backend
+        .elements(&fixture.a, ElementKind::Face)
+        .into_iter()
+        .map(|element| element.shape)
+        .collect();
+    if faces.is_empty() {
+        Err(Outcome::Fail("the box has no faces".to_string()))
+    } else {
+        Ok(faces)
+    }
+}
+
+fn make_edge(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    // A box edge's `curve_of` is the *infinite* line through it, which
+    // `make_edge` refuses by design; build a bounded segment instead.
+    let Ok(segment) = LineSegment::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0))
+    else {
+        return Outcome::Fail("could not build the line segment".to_string());
+    };
+    let made = attempt!(backend.make_edge(&EdgeCurve::LineSegment(segment)));
+    match backend.element_kind(&made) {
+        Some(ElementKind::Edge) => Outcome::Pass,
+        other => Outcome::Fail(format!("make_edge produced {other:?}")),
+    }
+}
+
+fn make_wire(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(edge) = &fixture.edge else {
+        return Outcome::Fail("the fixture has no edge".to_string());
+    };
+    let wire = attempt!(backend.make_wire(std::slice::from_ref(edge)));
+    match backend.element_kind(&wire) {
+        Some(ElementKind::Wire) => Outcome::Pass,
+        other => Outcome::Fail(format!("make_wire produced {other:?}")),
+    }
+}
+
+fn make_face(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let Some(wire) = backend.outer_wire(face) else {
+        return Outcome::Unsupported;
+    };
+    let made = attempt!(backend.make_face(&[wire]));
+    match backend.element_kind(&made) {
+        Some(ElementKind::Face) => Outcome::Pass,
+        other => Outcome::Fail(format!("make_face produced {other:?}")),
+    }
+}
+
+fn make_shell(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let faces = match box_faces(backend, fixture) {
+        Ok(faces) => faces,
+        Err(outcome) => return outcome,
+    };
+    let shell = attempt!(backend.make_shell(&faces));
+    let face_count = attempt!(backend.count_sub_shapes(&shell, "Face"));
+    match backend.element_kind(&shell) {
+        Some(ElementKind::Shell) if face_count == faces.len() => Outcome::Pass,
+        Some(ElementKind::Shell) => Outcome::Fail(format!(
+            "the shell has {face_count} faces, expected {}",
+            faces.len()
+        )),
+        other => Outcome::Fail(format!("make_shell produced {other:?}")),
+    }
+}
+
+fn make_solid(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let faces = match box_faces(backend, fixture) {
+        Ok(faces) => faces,
+        Err(outcome) => return outcome,
+    };
+    let shell = attempt!(backend.make_shell(&faces));
+    let solid = attempt!(backend.make_solid(&shell));
+    if backend.element_kind(&solid) != Some(ElementKind::Solid) {
+        return Outcome::Fail(format!(
+            "make_solid produced {:?}",
+            backend.element_kind(&solid)
+        ));
+    }
+    let volume = backend
+        .mass_properties(&solid)
+        .map(|mass| mass.volume)
+        .unwrap_or(0.0);
+    if (volume - 1000.0).abs() <= 1.0 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("the rebuilt solid has volume {volume}"))
+    }
+}
+
+fn sew(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let sewn = attempt!(backend.sew(&fixture.a, 1e-6));
+    if backend.is_valid(&sewn) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("sewing the box produced an invalid shape".to_string())
+    }
+}
+
+fn connect_edges_to_wires(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let wires = attempt!(backend.connect_edges_to_wires(&fixture.a, false, 1e-6));
+    if backend.is_valid(&wires) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the connected wires are invalid".to_string())
+    }
+}
+
+fn make_wires(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let wires = attempt!(backend.make_wires(&fixture.a, "Face", 1e-6));
+    if backend.is_valid(&wires) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the made wires are invalid".to_string())
     }
 }
 

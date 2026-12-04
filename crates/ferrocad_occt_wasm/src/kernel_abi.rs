@@ -13,6 +13,7 @@
 
 use std::sync::Mutex;
 
+use ferrocad_curves::EdgeCurve;
 use ferrocad_geom::{
     ElementKind, ElementRef, GeomError, GeometryBackend, Shape, TessellationOptions,
 };
@@ -44,6 +45,10 @@ fn get(id: u32) -> Result<Shape, abi::WireError> {
         .and_then(|slot| slot.as_ref())
         .cloned()
         .ok_or(abi::WireError("unknown shape id"))
+}
+
+fn shapes(ids: &[u32]) -> Result<Vec<Shape>, abi::WireError> {
+    ids.iter().map(|id| get(*id)).collect()
 }
 
 fn drop_shape(id: u32) {
@@ -408,6 +413,79 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let shape = backend.make_compound(&shapes).map_err(geom)?;
             Ok(shape_id(shape))
         }),
+        abi::Op::MakeEdge => run(|| {
+            let curve_wire = abi::CurveWire::decode(request).map_err(wire)?;
+            let curve = EdgeCurve::try_from(curve_wire).map_err(wire)?;
+            Ok(shape_id(backend.make_edge(&curve).map_err(geom)?))
+        }),
+        abi::Op::MakeWire => run(|| {
+            let req = abi::ShapeListRequest::decode(request).map_err(wire)?;
+            let edges = shapes(&req.shapes).map_err(wire)?;
+            Ok(shape_id(backend.make_wire(&edges).map_err(geom)?))
+        }),
+        abi::Op::MakeFace => run(|| {
+            let req = abi::ShapeListRequest::decode(request).map_err(wire)?;
+            let wires = shapes(&req.shapes).map_err(wire)?;
+            Ok(shape_id(backend.make_face(&wires).map_err(geom)?))
+        }),
+        abi::Op::MakeFaces => run(|| {
+            let req = abi::ShapeListRequest::decode(request).map_err(wire)?;
+            let wires = shapes(&req.shapes).map_err(wire)?;
+            Ok(shape_id(backend.make_faces(&wires).map_err(geom)?))
+        }),
+        abi::Op::AddWireToFace => run(|| {
+            let req = abi::EqualRequest::decode(request).map_err(wire)?;
+            let face = get(req.a).map_err(wire)?;
+            let wire = get(req.b).map_err(wire)?;
+            Ok(shape_id(
+                backend.add_wire_to_face(&face, &wire).map_err(geom)?,
+            ))
+        }),
+        abi::Op::MakeSolid => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shell = get(req.id).map_err(wire)?;
+            Ok(shape_id(backend.make_solid(&shell).map_err(geom)?))
+        }),
+        abi::Op::MakeShell => run(|| {
+            let req = abi::ShapeListRequest::decode(request).map_err(wire)?;
+            let faces = shapes(&req.shapes).map_err(wire)?;
+            Ok(shape_id(backend.make_shell(&faces).map_err(geom)?))
+        }),
+        abi::Op::MakeShellFromWires => run(|| {
+            let req = abi::ShapeListRequest::decode(request).map_err(wire)?;
+            let wires = shapes(&req.shapes).map_err(wire)?;
+            Ok(shape_id(
+                backend.make_shell_from_wires(&wires).map_err(geom)?,
+            ))
+        }),
+        abi::Op::MakeCompSolid => run(|| {
+            let req = abi::ShapeListRequest::decode(request).map_err(wire)?;
+            let solids = shapes(&req.shapes).map_err(wire)?;
+            Ok(shape_id(backend.make_comp_solid(&solids).map_err(geom)?))
+        }),
+        abi::Op::Sew => run(|| {
+            let req = abi::SewRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            Ok(shape_id(backend.sew(&shape, req.tolerance).map_err(geom)?))
+        }),
+        abi::Op::ConnectEdgesToWires => run(|| {
+            let req = abi::ConnectEdgesRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .connect_edges_to_wires(&shape, req.shared, req.tolerance)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::MakeWires => run(|| {
+            let req = abi::MakeWiresRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .make_wires(&shape, &req.op, req.tolerance)
+                    .map_err(geom)?,
+            ))
+        }),
         abi::Op::Common => run(|| {
             let req = abi::BinaryRequest::decode(request).map_err(wire)?;
             let a = get(req.a).map_err(wire)?;
@@ -568,8 +646,8 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let edge = get(req.edge).map_err(wire)?;
             // Fully qualified: `OcctBackend` has an inherent `Option`-returning
             // helper of the same name that would shadow the trait method.
-            let curvature = GeometryBackend::edge_curvature_at(&backend, &edge, req.t)
-                .map_err(geom)?;
+            let curvature =
+                GeometryBackend::edge_curvature_at(&backend, &edge, req.t).map_err(geom)?;
             Ok(curvature.encode())
         }),
         abi::Op::EdgeCenterOfCurvatureAt => run(|| {
@@ -627,16 +705,15 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
         abi::Op::FaceNormalAt => run(|| {
             let req = abi::SurfaceParameterRequest::decode(request).map_err(wire)?;
             let face = get(req.face).map_err(wire)?;
-            let normal = GeometryBackend::face_normal_at(&backend, &face, req.u, req.v)
-                .map_err(geom)?;
+            let normal =
+                GeometryBackend::face_normal_at(&backend, &face, req.u, req.v).map_err(geom)?;
             Ok(abi::PointWire([normal.x, normal.y, normal.z]).encode())
         }),
         abi::Op::FaceCurvatureAt => run(|| {
             let req = abi::SurfaceParameterRequest::decode(request).map_err(wire)?;
             let face = get(req.face).map_err(wire)?;
             let (first, second) =
-                GeometryBackend::face_curvature_at(&backend, &face, req.u, req.v)
-                    .map_err(geom)?;
+                GeometryBackend::face_curvature_at(&backend, &face, req.u, req.v).map_err(geom)?;
             Ok(abi::CurvatureWire { first, second }.encode())
         }),
         abi::Op::FaceDerivativeAt => run(|| {

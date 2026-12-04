@@ -33,13 +33,13 @@ fn arena() -> std::sync::MutexGuard<'static, Vec<Option<Shape>>> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn insert(shape: Shape) -> u32 {
+pub(crate) fn insert(shape: Shape) -> u32 {
     let mut shapes = arena();
     shapes.push(Some(shape));
     (shapes.len() - 1) as u32
 }
 
-fn get(id: u32) -> Result<Shape, abi::WireError> {
+pub(crate) fn get(id: u32) -> Result<Shape, abi::WireError> {
     arena()
         .get(id as usize)
         .and_then(|slot| slot.as_ref())
@@ -878,6 +878,84 @@ pub(crate) fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let edit: BsplineEdit = req.edit.into();
             let edited = backend.bspline_edit(&curve, &edit).map_err(geom)?;
             Ok(abi::NurbsCurveWire::from(&edited).encode())
+        }),
+        abi::Op::Revolve => run(|| {
+            let req = abi::RevolveRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let center = Vector3::new(req.center[0], req.center[1], req.center[2]);
+            let axis = Vector3::new(req.axis[0], req.axis[1], req.axis[2]);
+            Ok(shape_id(
+                backend
+                    .revolve(&shape, center, axis, req.angle)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::Chamfer => run(|| {
+            let req = abi::ChamferRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let available = backend.elements(&shape, ElementKind::Edge);
+            let mut edges = Vec::with_capacity(req.edges.len());
+            for name in &req.edges {
+                let edge = available
+                    .iter()
+                    .find(|element| &element.name == name)
+                    .map(|element| ElementRef {
+                        shape: element.shape.clone(),
+                        name: element.name.clone(),
+                    })
+                    .ok_or_else(|| format!("unknown edge {name}"))?;
+                edges.push(edge);
+            }
+            let result = backend
+                .chamfer(&shape, &edges, req.d1, req.d2)
+                .map_err(geom)?;
+            Ok(shape_id(result.shape))
+        }),
+        abi::Op::RemoveShapes => run(|| {
+            let req = abi::ShapeAndListRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let subs = shapes(&req.others).map_err(wire)?;
+            Ok(shape_id(
+                backend.remove_shapes(&shape, &subs).map_err(geom)?,
+            ))
+        }),
+        abi::Op::ReplaceShapes => run(|| {
+            let req = abi::ReplaceManyRequest::decode(request).map_err(wire)?;
+            if req.from.len() != req.to.len() {
+                return Err("replace_shapes needs matching from/to lists".to_string());
+            }
+            let shape = get(req.shape).map_err(wire)?;
+            let mut replacements = Vec::with_capacity(req.from.len());
+            for (from, to) in req.from.iter().zip(&req.to) {
+                replacements.push((get(*from).map_err(wire)?, get(*to).map_err(wire)?));
+            }
+            Ok(shape_id(
+                backend
+                    .replace_shapes(&shape, &replacements)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::SubShapesOfType => run(|| {
+            let req = abi::KindRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let subs = backend.sub_shapes_of_type(&shape, &req.kind);
+            let ids: Vec<abi::ShapeId> = subs
+                .into_iter()
+                .map(|sub| abi::ShapeId { id: insert(sub) })
+                .collect();
+            Ok(ids.encode())
+        }),
+        abi::Op::ChildShapesOfType => run(|| {
+            let req = abi::ChildKindRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let subs = backend
+                .child_shapes_of_type(&shape, &req.kind, req.avoid.as_deref())
+                .map_err(geom)?;
+            let ids: Vec<abi::ShapeId> = subs
+                .into_iter()
+                .map(|sub| abi::ShapeId { id: insert(sub) })
+                .collect();
+            Ok(ids.encode())
         }),
         abi::Op::Common => run(|| {
             let req = abi::BinaryRequest::decode(request).map_err(wire)?;

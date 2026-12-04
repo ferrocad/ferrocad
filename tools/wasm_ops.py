@@ -47,8 +47,10 @@ REGISTRY_MARKER = "op_registry! {"
 GUEST_MARKER = "fn dispatch("
 HOST_MARKER = "impl GeometryBackend for OcctWasmBackend"
 
-#: A trait method the host implements locally; it is not a wire op.
-CAPABILITIES = "capabilities"
+#: Trait methods the host implements locally; they are not wire ops.
+#: `capabilities` reports what the doorway can do, and `classify` classifies an
+#: error the host already holds; neither has anything to send to the guest.
+LOCAL_METHODS = {"capabilities", "classify"}
 
 # ``Variant => "wire", Kind, Request => Response``. The request/response types
 # are displayed but not validated here; the ABI crate owns the wire layout.
@@ -185,13 +187,13 @@ def check(
             problems.append(f"host proxy references unknown op {variant}")
 
     trait_names = {by_variant[variant].name for variant in trait}
-    methods = set(chunks) - {CAPABILITIES}
+    methods = set(chunks) - LOCAL_METHODS
     for name in sorted(trait_names - methods):
         problems.append(f"trait op {name!r} has no host method")
     for name in sorted(methods - trait_names):
         problems.append(f"host method {name!r} backs no trait op")
     for name, body in sorted(chunks.items()):
-        if name == CAPABILITIES:
+        if name in LOCAL_METHODS:
             continue
         refs = set(OP_REF.findall(body)) | set(EXCHANGE.findall(body))
         expected = pascal(name)
@@ -232,7 +234,7 @@ def main(argv: list[str]) -> int:
 
     trait = [entry for entry in registry if entry.kind == "Trait"]
     internal = [entry for entry in registry if entry.kind == "Internal"]
-    methods = len([name for name in chunks if name != CAPABILITIES])
+    methods = len([name for name in chunks if name not in LOCAL_METHODS])
 
     if not args.check:
         print("variant           kind      wire name            request -> response")
@@ -245,7 +247,10 @@ def main(argv: list[str]) -> int:
             f"\n{len(registry)} ops: {len(trait)} trait, {len(internal)} internal"
         )
         print(f"guest dispatch: {len(guest_ops)} op(s)")
-        print(f"host proxy:     {len(host_ops)} op(s), {methods} method(s) (+{CAPABILITIES})")
+        print(
+            f"host proxy:     {len(host_ops)} op(s), {methods} method(s) "
+            f"(+{', '.join(sorted(LOCAL_METHODS))})"
+        )
         print(f"wasm baseline:  {len(baseline)} op(s)")
         return 0
 

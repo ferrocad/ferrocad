@@ -333,6 +333,9 @@ const CHECKS: &[(&str, Check)] = &[
     ("face_curve_on_surface", face_curve_on_surface),
     ("face_validate", face_validate),
     ("bspline_edit", bspline_edit),
+    ("revolve", revolve),
+    ("chamfer", chamfer),
+    ("child_shapes_of_type", child_shapes_of_type),
     ("make_sphere", make_sphere),
     ("make_cylinder", make_cylinder),
     ("make_cone", make_cone),
@@ -1406,6 +1409,50 @@ fn bspline_edit(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
         Outcome::Pass
     } else {
         Outcome::Fail(format!("IncreaseDegree gave degree {}", edited.degree()))
+    }
+}
+
+fn revolve(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let faces = backend.elements(&fixture.a, ElementKind::Face);
+    let Some(face) = faces.first() else {
+        return Outcome::Fail("the box has no face".to_string());
+    };
+    let solid = attempt!(backend.revolve(
+        &face.shape,
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, 1.0),
+        std::f64::consts::TAU,
+    ));
+    if backend.is_valid(&solid) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("revolving a box face produced an invalid shape".to_string())
+    }
+}
+
+fn chamfer(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let edges = backend.elements(&fixture.a, ElementKind::Edge);
+    let Some(edge) = edges.first() else {
+        return Outcome::Fail("the box has no edge".to_string());
+    };
+    let result = attempt!(backend.chamfer(&fixture.a, std::slice::from_ref(edge), 1.0, None));
+    if !backend.is_valid(&result.shape) {
+        return Outcome::Fail("the chamfered box is invalid".to_string());
+    }
+    let volume = volume_of(backend, &result.shape);
+    if volume > 0.0 && volume < 1000.0 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("the chamfered box has volume {volume}"))
+    }
+}
+
+fn child_shapes_of_type(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let faces = attempt!(backend.child_shapes_of_type(&fixture.a, "Face", None));
+    if faces.len() == 6 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("the box reports {} face children", faces.len()))
     }
 }
 

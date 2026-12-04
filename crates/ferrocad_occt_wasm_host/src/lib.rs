@@ -36,8 +36,9 @@ use std::thread::JoinHandle;
 use ferrocad_curves::{EdgeCurve, NurbsCurve};
 use ferrocad_geom::{
     Bspline2dData, BsplineEdit, BsplineSurfaceData, Capabilities, ElementKind, ElementRef,
-    GeomError, GeometryBackend, History, MassProperties, OpResult, PrincipalProperties, Shape,
-    ShapeDistance, SurfaceData, Tessellation, TessellationOptions, ToleranceKind,
+    FailureKind, GeomError, GeometryBackend, History, InvalidReason, MassProperties, OpResult,
+    PrincipalProperties, Shape, ShapeDistance, SurfaceData, Tessellation, TessellationOptions,
+    ToleranceKind, UnsupportedOperation,
 };
 use ferrocad_occt_artifacts::KernelManifest;
 use ferrocad_occt_wasm_abi::{self as abi, WireDecode, WireEncode};
@@ -1872,6 +1873,137 @@ impl GeometryBackend for OcctWasmBackend {
             .exchange::<abi::BsplineEdit>(&request)
             .map_err(to_geom)?;
         NurbsCurve::try_from(edited).map_err(|error| -> GeomError { Box::new(error) })
+    }
+
+    fn revolve(
+        &self,
+        shape: &Shape,
+        center: Vector3,
+        axis: Vector3,
+        angle: f64,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::RevolveRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            center: [center.x, center.y, center.z],
+            axis: [axis.x, axis.y, axis.z],
+            angle,
+        };
+        let id = self.exchange::<abi::Revolve>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn chamfer(
+        &self,
+        shape: &Shape,
+        edges: &[ElementRef],
+        d1: f64,
+        d2: Option<f64>,
+    ) -> Result<OpResult, GeomError> {
+        let request = abi::ChamferRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            edges: edges.iter().map(|edge| edge.name.clone()).collect(),
+            d1,
+            d2,
+        };
+        let id = self.exchange::<abi::Chamfer>(&request).map_err(to_geom)?;
+        Ok(OpResult::new(self.shape(id.id), History::default()))
+    }
+
+    fn remove_shapes(&self, shape: &Shape, shapes: &[Shape]) -> Result<Shape, GeomError> {
+        let request = abi::ShapeAndListRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            others: self.shape_ids(shapes)?,
+        };
+        let id = self
+            .exchange::<abi::RemoveShapes>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn replace_shapes(
+        &self,
+        shape: &Shape,
+        replacements: &[(Shape, Shape)],
+    ) -> Result<Shape, GeomError> {
+        let mut from = Vec::with_capacity(replacements.len());
+        let mut to = Vec::with_capacity(replacements.len());
+        for (old, new) in replacements {
+            from.push(self.shape_id(old).map_err(to_geom)?);
+            to.push(self.shape_id(new).map_err(to_geom)?);
+        }
+        let request = abi::ReplaceManyRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            from,
+            to,
+        };
+        let id = self
+            .exchange::<abi::ReplaceShapes>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn sub_shapes_of_type(&self, shape: &Shape, kind: &str) -> Vec<Shape> {
+        let Ok(id) = self.shape_id(shape) else {
+            return Vec::new();
+        };
+        let request = abi::KindRequest {
+            shape: id,
+            kind: kind.to_string(),
+        };
+        let Ok(ids) = self.exchange::<abi::SubShapesOfType>(&request) else {
+            return Vec::new();
+        };
+        ids.into_iter().map(|id| self.shape(id.id)).collect()
+    }
+
+    fn child_shapes_of_type(
+        &self,
+        shape: &Shape,
+        kind: &str,
+        avoid: Option<&str>,
+    ) -> Result<Vec<Shape>, GeomError> {
+        let request = abi::ChildKindRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            kind: kind.to_string(),
+            avoid: avoid.map(str::to_string),
+        };
+        let ids = self
+            .exchange::<abi::ChildShapesOfType>(&request)
+            .map_err(to_geom)?;
+        Ok(ids.into_iter().map(|id| self.shape(id.id)).collect())
+    }
+
+    /// Classify a failed call for the UI.
+    ///
+    /// The classifier is host-local: the error is already here, and the guest
+    /// cannot know how a transport failure maps to a user-visible verdict. An
+    /// unsupported op or a shape from another arena is the caller's mistake; a
+    /// trap, a protocol error or a guest kernel error is a kernel anomaly.
+    fn classify(&self, error: &GeomError) -> FailureKind {
+        if error.downcast_ref::<UnsupportedOperation>().is_some() {
+            return FailureKind::Invalid {
+                reason: InvalidReason::Other(error.to_string()),
+                message: error.to_string(),
+            };
+        }
+        match error.downcast_ref::<HostError>() {
+            Some(HostError::Unsupported(name)) => FailureKind::Invalid {
+                reason: InvalidReason::Other((*name).to_string()),
+                message: error.to_string(),
+            },
+            Some(HostError::WrongBackend) | Some(HostError::StaleShape) => FailureKind::Invalid {
+                reason: InvalidReason::NullShape,
+                message: error.to_string(),
+            },
+            Some(host) => FailureKind::Kernel {
+                operation: "wasm",
+                message: host.to_string(),
+            },
+            None => FailureKind::Kernel {
+                operation: "wasm",
+                message: error.to_string(),
+            },
+        }
     }
 
     fn load_shape(&self, bytes: &[u8]) -> Option<Shape> {

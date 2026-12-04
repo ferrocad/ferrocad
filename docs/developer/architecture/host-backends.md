@@ -318,16 +318,21 @@ wire does not yet cover the whole `GeometryBackend` trait:
   self-names; a workflow that depends on lineage-tracked sub-element names should run
   `--geometry-backend=native`.
 - **Unwired operations.** The methods with a default stub in the trait —
-  `make_face_on_surface`, `make_face_on_band`, `revolve`, `reflect_lines`,
-  `make_shape_from_mesh`, `split_shape`, `general_fuse`, `remove_shapes`/`replace_shapes`,
-  `fillet_variable`, `make_helix`, `make_thread`, `chamfer`, and the
-  `ancestors`/`continuity` reads — answer `UnsupportedOperation`/`None`/`false` over the
-  wasm kernel. They are the remaining wire backlog (see
+  `make_face_on_surface`, `make_face_on_band`, `general_fuse`, `split_shape`,
+  `make_shape_from_mesh`, `reflect_lines`, `fillet_variable`, `make_helix`, `make_thread`,
+  and the `ancestors`/`continuity` reads — answer `UnsupportedOperation`/`None`/`false`
+  over the wasm kernel. They are the remaining wire backlog (see
   `docs/project/tasks/backend-parity.md` and the op registry). The transforms and state
   reads, parameter ranges, curve/surface queries, construction verbs (wires/faces/shells/
-  solids and swept surfaces), edit/offset/section/slice, the byte round-trips, `dist_to_shape`,
-  tolerance/containment, and the B-spline family are wired and asserted by the shared
-  conformance suite.
+  solids and swept surfaces), edit/offset/section/slice, the byte round-trips,
+  `dist_to_shape`, tolerance/containment, the B-spline family, and the
+  revolve/chamfer/remove/replace edits are wired and asserted by the shared conformance
+  suite.
+
+  Three methods are host-local by nature: `classify` maps a transport failure to
+  Invalid vs Kernel on the host, `intrinsic_lineage` reports an empty lineage (the wire
+  carries no lineage, matching the empty `History` on op results), and `null_shape` is
+  `None`.
 
   `iges_bytes`/`from_iges_bytes` are wired but the wasm kernel does not build OCCT's IGES
   support, so they report a kernel error over the guest; the native backend serves them.

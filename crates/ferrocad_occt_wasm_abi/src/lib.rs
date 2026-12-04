@@ -395,6 +395,18 @@ op_registry! {
     FaceValidate => "face_validate", Trait, ShapeId => ShapeId;
     /// Apply one edit to a NURBS curve.
     BsplineEdit => "bspline_edit", Trait, BsplineEditRequest => NurbsCurveWire;
+    /// Revolve a shape about an axis.
+    Revolve => "revolve", Trait, RevolveRequest => ShapeId;
+    /// Chamfer named edges.
+    Chamfer => "chamfer", Trait, ChamferRequest => ShapeId;
+    /// Remove a set of sub-shapes.
+    RemoveShapes => "remove_shapes", Trait, ShapeAndListRequest => ShapeId;
+    /// Replace sub-shapes with their partners.
+    ReplaceShapes => "replace_shapes", Trait, ReplaceManyRequest => ShapeId;
+    /// The compound/comp-solid members of a shape.
+    SubShapesOfType => "sub_shapes_of_type", Trait, KindRequest => Vec<ShapeId>;
+    /// The immediate children of a kind, excluding `avoid`.
+    ChildShapesOfType => "child_shapes_of_type", Trait, ChildKindRequest => Vec<ShapeId>;
     /// Boolean intersection.
     Common => "common", Trait, BinaryRequest => ShapeId;
     /// Whether two shapes are geometrically equal.
@@ -1172,6 +1184,47 @@ impl From<BsplineEditWire> for GeomBsplineEdit {
             BsplineEditWire::SetPeriodicity { periodic } => Self::SetPeriodicity { periodic },
         }
     }
+}
+
+/// `Shape.revolve` (an axis and a sweep angle in radians).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct RevolveRequest {
+    pub shape: u32,
+    pub center: [f64; 3],
+    pub axis: [f64; 3],
+    pub angle: f64,
+}
+
+/// `Shape.makeChamfer` (named edges and the two distances).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChamferRequest {
+    pub shape: u32,
+    pub edges: Vec<String>,
+    pub d1: f64,
+    pub d2: Option<f64>,
+}
+
+/// `Shape.replaceShapes` (parallel `from`/`to` lists).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReplaceManyRequest {
+    pub shape: u32,
+    pub from: Vec<u32>,
+    pub to: Vec<u32>,
+}
+
+/// A shape and the sub-shape kind name.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KindRequest {
+    pub shape: u32,
+    pub kind: String,
+}
+
+/// A shape, the sub-shape kind name and an optional name to skip.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChildKindRequest {
+    pub shape: u32,
+    pub kind: String,
+    pub avoid: Option<String>,
 }
 
 /// A NURBS curve and the edit to apply to it.
@@ -2055,6 +2108,11 @@ postcard_codec!(
     NurbsCurveWire,
     BsplineEditWire,
     BsplineEditRequest,
+    RevolveRequest,
+    ChamferRequest,
+    ReplaceManyRequest,
+    KindRequest,
+    ChildKindRequest,
     Option<Bspline2dWire>,
     EqualRequest,
     RangeWire,

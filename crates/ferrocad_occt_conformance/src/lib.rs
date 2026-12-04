@@ -309,6 +309,10 @@ const CHECKS: &[(&str, Check)] = &[
     ("split_edge", split_edge),
     ("with_orientation", with_orientation),
     ("slice", slice),
+    ("make_loft", make_loft),
+    ("make_ruled_surface", make_ruled_surface),
+    ("make_pipe", make_pipe),
+    ("make_filled_face", make_filled_face),
     ("make_sphere", make_sphere),
     ("make_cylinder", make_cylinder),
     ("make_cone", make_cone),
@@ -1001,6 +1005,129 @@ fn slice(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
         Outcome::Fail("the slice produced no pieces".to_string())
     } else {
         Outcome::Pass
+    }
+}
+
+fn edge_between(
+    backend: &dyn GeometryBackend,
+    from: Vector3,
+    to: Vector3,
+) -> Result<Shape, Outcome> {
+    let segment = LineSegment::new(from, to)
+        .map_err(|_| Outcome::Fail("could not build the line segment".to_string()))?;
+    classify(backend.make_edge(&EdgeCurve::LineSegment(segment)))
+}
+
+/// A closed 10×10 square wire at height `z`.
+fn rectangle_wire(backend: &dyn GeometryBackend, z: f64) -> Result<Shape, Outcome> {
+    let corners = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+    let mut edges = Vec::new();
+    for index in 0..4 {
+        let (ax, ay) = corners[index];
+        let (bx, by) = corners[(index + 1) % 4];
+        edges.push(edge_between(
+            backend,
+            Vector3::new(ax, ay, z),
+            Vector3::new(bx, by, z),
+        )?);
+    }
+    classify(backend.make_wire(&edges))
+}
+
+fn make_loft(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let bottom = match rectangle_wire(backend, 0.0) {
+        Ok(wire) => wire,
+        Err(outcome) => return outcome,
+    };
+    let top = match rectangle_wire(backend, 10.0) {
+        Ok(wire) => wire,
+        Err(outcome) => return outcome,
+    };
+    let loft = attempt!(backend.make_loft(&[bottom, top], false));
+    match backend.bounds(&loft) {
+        Some((min, max)) if close3(min, 0.0, 0.0, 0.0) && close3(max, 10.0, 10.0, 10.0) => {
+            Outcome::Pass
+        }
+        Some((min, max)) => Outcome::Fail(format!(
+            "loft bounds ({}, {}, {})..({}, {}, {})",
+            min.x, min.y, min.z, max.x, max.y, max.z
+        )),
+        None => Outcome::Fail("the loft has no bounds".to_string()),
+    }
+}
+
+fn make_ruled_surface(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let first = match edge_between(
+        backend,
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(10.0, 0.0, 0.0),
+    ) {
+        Ok(edge) => edge,
+        Err(outcome) => return outcome,
+    };
+    let second = match edge_between(
+        backend,
+        Vector3::new(0.0, 10.0, 0.0),
+        Vector3::new(10.0, 10.0, 0.0),
+    ) {
+        Ok(edge) => edge,
+        Err(outcome) => return outcome,
+    };
+    let ruled = attempt!(backend.make_ruled_surface(&first, &second));
+    match backend.element_kind(&ruled) {
+        Some(ElementKind::Face) => Outcome::Pass,
+        other => Outcome::Fail(format!("make_ruled_surface produced {other:?}")),
+    }
+}
+
+fn make_pipe(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let spine = match edge_between(
+        backend,
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, 10.0),
+    ) {
+        Ok(edge) => edge,
+        Err(outcome) => return outcome,
+    };
+    let profile = match rectangle_wire(backend, 0.0) {
+        Ok(wire) => wire,
+        Err(outcome) => return outcome,
+    };
+    let pipe = attempt!(backend.make_pipe(&spine, &profile, 1e-6));
+    if !backend.is_valid(&pipe) {
+        return Outcome::Fail("the piped shell is invalid".to_string());
+    }
+    match backend.bounds(&pipe) {
+        Some((min, max)) if close3(min, 0.0, 0.0, 0.0) && close3(max, 10.0, 10.0, 10.0) => {
+            Outcome::Pass
+        }
+        Some((min, max)) => Outcome::Fail(format!(
+            "pipe bounds ({}, {}, {})..({}, {}, {})",
+            min.x, min.y, min.z, max.x, max.y, max.z
+        )),
+        None => Outcome::Fail("the pipe has no bounds".to_string()),
+    }
+}
+
+fn make_filled_face(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let Some(wire) = backend.outer_wire(face) else {
+        return Outcome::Unsupported;
+    };
+    let edges: Vec<Shape> = backend
+        .elements(&wire, ElementKind::Edge)
+        .into_iter()
+        .map(|element| element.shape)
+        .collect();
+    if edges.is_empty() {
+        return Outcome::Fail("the outer wire has no edges".to_string());
+    }
+    let filled = attempt!(backend.make_filled_face(&edges));
+    match backend.element_kind(&filled) {
+        Some(ElementKind::Face) => Outcome::Pass,
+        other => Outcome::Fail(format!("make_filled_face produced {other:?}")),
     }
 }
 

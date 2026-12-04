@@ -1135,6 +1135,76 @@ impl GeometryBackend for OcctWasmBackend {
         Ok(ids.into_iter().map(|id| self.shape(id.id)).collect())
     }
 
+    fn make_loft(&self, wires: &[Shape], solid: bool) -> Result<Shape, GeomError> {
+        let request = abi::LoftRequest {
+            wires: self.shape_ids(wires)?,
+            solid,
+        };
+        let id = self.exchange::<abi::MakeLoft>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_ruled_surface(&self, first: &Shape, second: &Shape) -> Result<Shape, GeomError> {
+        let request = abi::EqualRequest {
+            a: self.shape_id(first).map_err(to_geom)?,
+            b: self.shape_id(second).map_err(to_geom)?,
+        };
+        let id = self
+            .exchange::<abi::MakeRuledSurface>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_pipe(
+        &self,
+        spine: &Shape,
+        profile: &Shape,
+        tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::PipeRequest {
+            spine: self.shape_id(spine).map_err(to_geom)?,
+            profile: self.shape_id(profile).map_err(to_geom)?,
+            tolerance,
+        };
+        let id = self.exchange::<abi::MakePipe>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_filled_face(&self, edges: &[Shape]) -> Result<Shape, GeomError> {
+        let request = abi::ShapeListRequest {
+            shapes: self.shape_ids(edges)?,
+        };
+        let id = self
+            .exchange::<abi::MakeFilledFace>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_evolved(
+        &self,
+        spine: &Shape,
+        profile: &Shape,
+        join: i32,
+        axe_profile: bool,
+        solid: bool,
+        profile_on_spine: bool,
+        tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::EvolvedRequest {
+            spine: self.shape_id(spine).map_err(to_geom)?,
+            profile: self.shape_id(profile).map_err(to_geom)?,
+            join,
+            axe_profile,
+            solid,
+            profile_on_spine,
+            tolerance,
+        };
+        let id = self
+            .exchange::<abi::MakeEvolved>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
     fn common(&self, a: &Shape, b: &Shape, tolerance: f64) -> Result<OpResult, GeomError> {
         let request = abi::BinaryRequest {
             a: self.shape_id(a).map_err(to_geom)?,

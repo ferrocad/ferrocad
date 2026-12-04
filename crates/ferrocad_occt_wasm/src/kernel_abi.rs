@@ -637,6 +637,54 @@ pub(crate) fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                 .collect();
             Ok(ids.encode())
         }),
+        abi::Op::MakeLoft => run(|| {
+            let req = abi::LoftRequest::decode(request).map_err(wire)?;
+            let wires = shapes(&req.wires).map_err(wire)?;
+            Ok(shape_id(
+                backend.make_loft(&wires, req.solid).map_err(geom)?,
+            ))
+        }),
+        abi::Op::MakeRuledSurface => run(|| {
+            let req = abi::EqualRequest::decode(request).map_err(wire)?;
+            let first = get(req.a).map_err(wire)?;
+            let second = get(req.b).map_err(wire)?;
+            Ok(shape_id(
+                backend.make_ruled_surface(&first, &second).map_err(geom)?,
+            ))
+        }),
+        abi::Op::MakePipe => run(|| {
+            let req = abi::PipeRequest::decode(request).map_err(wire)?;
+            let spine = get(req.spine).map_err(wire)?;
+            let profile = get(req.profile).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .make_pipe(&spine, &profile, req.tolerance)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::MakeFilledFace => run(|| {
+            let req = abi::ShapeListRequest::decode(request).map_err(wire)?;
+            let edges = shapes(&req.shapes).map_err(wire)?;
+            Ok(shape_id(backend.make_filled_face(&edges).map_err(geom)?))
+        }),
+        abi::Op::MakeEvolved => run(|| {
+            let req = abi::EvolvedRequest::decode(request).map_err(wire)?;
+            let spine = get(req.spine).map_err(wire)?;
+            let profile = get(req.profile).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .make_evolved(
+                        &spine,
+                        &profile,
+                        req.join,
+                        req.axe_profile,
+                        req.solid,
+                        req.profile_on_spine,
+                        req.tolerance,
+                    )
+                    .map_err(geom)?,
+            ))
+        }),
         abi::Op::Common => run(|| {
             let req = abi::BinaryRequest::decode(request).map_err(wire)?;
             let a = get(req.a).map_err(wire)?;

@@ -335,6 +335,16 @@ op_registry! {
     WithOrientation => "with_orientation", Trait, OrientationRequest => ShapeId;
     /// Slice a shape with a plane normal to `direction`.
     Slice => "slice", Trait, SliceRequest => Vec<ShapeId>;
+    /// Loft a solid or shell through wires.
+    MakeLoft => "make_loft", Trait, LoftRequest => ShapeId;
+    /// A ruled surface between two shapes.
+    MakeRuledSurface => "make_ruled_surface", Trait, EqualRequest => ShapeId;
+    /// Sweep a profile along a spine.
+    MakePipe => "make_pipe", Trait, PipeRequest => ShapeId;
+    /// A face filling a set of edges.
+    MakeFilledFace => "make_filled_face", Trait, ShapeListRequest => ShapeId;
+    /// An evolved (draft-angle) sweep.
+    MakeEvolved => "make_evolved", Trait, EvolvedRequest => ShapeId;
     /// Boolean intersection.
     Common => "common", Trait, BinaryRequest => ShapeId;
     /// Whether two shapes are geometrically equal.
@@ -700,6 +710,33 @@ pub struct SliceRequest {
     pub shape: u32,
     pub direction: [f64; 3],
     pub distance: f64,
+}
+
+/// `Shape.makeLoft` (wires, and whether to close the result into a solid).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LoftRequest {
+    pub wires: Vec<u32>,
+    pub solid: bool,
+}
+
+/// `Shape.makePipe`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct PipeRequest {
+    pub spine: u32,
+    pub profile: u32,
+    pub tolerance: f64,
+}
+
+/// `Shape.makeEvolved`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct EvolvedRequest {
+    pub spine: u32,
+    pub profile: u32,
+    pub join: i32,
+    pub axe_profile: bool,
+    pub solid: bool,
+    pub profile_on_spine: bool,
+    pub tolerance: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1537,6 +1574,9 @@ postcard_codec!(
     ReplaceRequest,
     OrientationRequest,
     SliceRequest,
+    LoftRequest,
+    PipeRequest,
+    EvolvedRequest,
     EqualRequest,
     RangeWire,
     UvBoundsWire,

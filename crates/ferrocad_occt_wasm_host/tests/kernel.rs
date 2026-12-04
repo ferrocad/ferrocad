@@ -58,6 +58,11 @@ const BASELINE: &[&str] = &[
     "count_sub_shapes",
     "clean",
     "reversed",
+    "make_sphere",
+    "make_cylinder",
+    "make_cone",
+    "make_vertex",
+    "make_compound",
 ];
 
 #[test]

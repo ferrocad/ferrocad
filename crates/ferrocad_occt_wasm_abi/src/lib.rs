@@ -249,6 +249,16 @@ op_registry! {
     Clean => "clean", Trait, ShapeId => Option<ShapeId>;
     /// The shape with reversed orientation.
     Reversed => "reversed", Trait, ShapeId => ShapeId;
+    /// A sphere of `radius` at `center`.
+    MakeSphere => "make_sphere", Trait, SphereRequest => ShapeId;
+    /// A cylinder from `base` along `direction`.
+    MakeCylinder => "make_cylinder", Trait, CylinderRequest => ShapeId;
+    /// A (truncated) cone from `base` along `direction`.
+    MakeCone => "make_cone", Trait, ConeRequest => ShapeId;
+    /// A vertex at a point.
+    MakeVertex => "make_vertex", Trait, VertexRequest => ShapeId;
+    /// A compound of the given shapes.
+    MakeCompound => "make_compound", Trait, CompoundRequest => ShapeId;
 }
 
 // ---------------------------------------------------------------------------
@@ -382,6 +392,39 @@ pub struct SubShapeCountRequest {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct SphereRequest {
+    pub radius: f64,
+    pub center: [f64; 3],
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct CylinderRequest {
+    pub radius: f64,
+    pub height: f64,
+    pub base: [f64; 3],
+    pub direction: [f64; 3],
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ConeRequest {
+    pub radius1: f64,
+    pub radius2: f64,
+    pub height: f64,
+    pub base: [f64; 3],
+    pub direction: [f64; 3],
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct VertexRequest {
+    pub point: [f64; 3],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CompoundRequest {
+    pub shapes: Vec<ShapeId>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct OptimalBoundsRequest {
     pub shape: u32,
     pub use_triangulation: bool,
@@ -438,6 +481,11 @@ postcard_codec!(
     u64,
     Vec<ShapeId>,
     SubShapeCountRequest,
+    SphereRequest,
+    CylinderRequest,
+    ConeRequest,
+    VertexRequest,
+    CompoundRequest,
     OptimalBoundsRequest,
     Option<ShapeId>,
     Option<MassPropertiesWire>,

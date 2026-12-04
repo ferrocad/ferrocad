@@ -18,6 +18,7 @@ use ferrocad_geom::{
 };
 use ferrocad_occt::OcctBackend;
 use ferrocad_occt_wasm_abi as abi;
+use ferrocad_types::Vector3;
 
 use abi::{WireDecode, WireEncode};
 
@@ -361,6 +362,52 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let reversed = backend.reversed(&shape).map_err(geom)?;
             Ok(shape_id(reversed))
         }),
+        abi::Op::MakeSphere => run(|| {
+            let req = abi::SphereRequest::decode(request).map_err(wire)?;
+            let shape = backend
+                .make_sphere(req.radius, vector3(req.center))
+                .map_err(geom)?;
+            Ok(shape_id(shape))
+        }),
+        abi::Op::MakeCylinder => run(|| {
+            let req = abi::CylinderRequest::decode(request).map_err(wire)?;
+            let shape = backend
+                .make_cylinder(
+                    req.radius,
+                    req.height,
+                    vector3(req.base),
+                    vector3(req.direction),
+                )
+                .map_err(geom)?;
+            Ok(shape_id(shape))
+        }),
+        abi::Op::MakeCone => run(|| {
+            let req = abi::ConeRequest::decode(request).map_err(wire)?;
+            let shape = backend
+                .make_cone(
+                    req.radius1,
+                    req.radius2,
+                    req.height,
+                    vector3(req.base),
+                    vector3(req.direction),
+                )
+                .map_err(geom)?;
+            Ok(shape_id(shape))
+        }),
+        abi::Op::MakeVertex => run(|| {
+            let req = abi::VertexRequest::decode(request).map_err(wire)?;
+            let shape = backend.make_vertex(vector3(req.point)).map_err(geom)?;
+            Ok(shape_id(shape))
+        }),
+        abi::Op::MakeCompound => run(|| {
+            let req = abi::CompoundRequest::decode(request).map_err(wire)?;
+            let mut shapes = Vec::with_capacity(req.shapes.len());
+            for id in req.shapes {
+                shapes.push(get(id.id).map_err(wire)?);
+            }
+            let shape = backend.make_compound(&shapes).map_err(geom)?;
+            Ok(shape_id(shape))
+        }),
     }
 }
 
@@ -389,6 +436,10 @@ fn kind_code(kind: ElementKind) -> u8 {
 
 fn shape_id(shape: Shape) -> Vec<u8> {
     abi::ShapeId { id: insert(shape) }.encode()
+}
+
+fn vector3(v: [f64; 3]) -> Vector3 {
+    Vector3::new(v[0], v[1], v[2])
 }
 
 fn run(body: impl FnOnce() -> Result<Vec<u8>, String>) -> Vec<u8> {

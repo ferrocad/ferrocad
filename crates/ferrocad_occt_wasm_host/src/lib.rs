@@ -557,6 +557,79 @@ impl GeometryBackend for OcctWasmBackend {
         Ok(self.shape(reversed.id))
     }
 
+    fn make_sphere(&self, radius: f64, center: Vector3) -> Result<Shape, GeomError> {
+        let request = abi::SphereRequest {
+            radius,
+            center: [center.x, center.y, center.z],
+        };
+        let id = self
+            .exchange::<abi::MakeSphere>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_cylinder(
+        &self,
+        radius: f64,
+        height: f64,
+        base: Vector3,
+        direction: Vector3,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::CylinderRequest {
+            radius,
+            height,
+            base: [base.x, base.y, base.z],
+            direction: [direction.x, direction.y, direction.z],
+        };
+        let id = self
+            .exchange::<abi::MakeCylinder>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_cone(
+        &self,
+        radius1: f64,
+        radius2: f64,
+        height: f64,
+        base: Vector3,
+        direction: Vector3,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::ConeRequest {
+            radius1,
+            radius2,
+            height,
+            base: [base.x, base.y, base.z],
+            direction: [direction.x, direction.y, direction.z],
+        };
+        let id = self.exchange::<abi::MakeCone>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_vertex(&self, point: Vector3) -> Result<Shape, GeomError> {
+        let request = abi::VertexRequest {
+            point: [point.x, point.y, point.z],
+        };
+        let id = self
+            .exchange::<abi::MakeVertex>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_compound(&self, shapes: &[Shape]) -> Result<Shape, GeomError> {
+        let mut members = Vec::with_capacity(shapes.len());
+        for shape in shapes {
+            members.push(abi::ShapeId {
+                id: self.shape_id(shape).map_err(to_geom)?,
+            });
+        }
+        let request = abi::CompoundRequest { shapes: members };
+        let id = self
+            .exchange::<abi::MakeCompound>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {
         let Ok(id) = self.shape_id(shape) else {
             return Vec::new();

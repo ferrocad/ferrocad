@@ -36,9 +36,9 @@ The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 | Measure | Value |
 | --- | --- |
 | `GeometryBackend` trait methods | **155** |
-| ABI `Op` variants | **30** (28 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
-| guest `dispatch` arms | **28** (30 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
-| host proxy methods | **29** (the 28 trait ops plus `capabilities`, which is not an op) |
+| ABI `Op` variants | **35** (33 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
+| guest `dispatch` arms | **33** (35 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
+| host proxy methods | **34** (the 33 trait ops plus `capabilities`, which is not an op) |
 | op registry | one `op_registry!` macro in `ferrocad_occt_wasm_abi` |
 | wire ABI version | **2** (typed `postcard` bodies; opcodes are name hashes, not hand numbers) |
 | op gate | `tools/wasm_ops.py --check` (ABI ↔ guest ↔ host ↔ baseline) |
@@ -47,12 +47,12 @@ The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 | app demand (distinct methods called via `backend()`) | **~45** |
 | shared conformance checks | **47** |
 | native doorway | **47 / 47 supported**, 0 failed |
-| wasm doorway | **30 supported, 17 unsupported, 0 failed** |
+| wasm doorway | **35 supported, 12 unsupported, 0 failed** |
 
-The wasm "30 supported" is the 28 baseline checks plus `copy_shape` (whose
+The wasm "35 supported" is the 33 baseline checks plus `copy_shape` (whose
 trait default clones the handle, the blessed behaviour for an immutable-handle
 backend) and `center_of_mass` (whose trait default derives it from
-`mass_properties`). The 17 unsupported checks are the demand backlog in §5.
+`mass_properties`). The 12 unsupported checks are the demand backlog in §5.
 `same_shape` is deliberately **not** in the suite: its trait default compares
 `Shape` handle identity (`Arc::ptr_eq`), not OCCT `TShape + location`, so across
 the wasm arena it would pass only by accident. It is a wire-backlog op (§5).
@@ -76,7 +76,7 @@ compute-heavy booleans are close to native.
 | Capability | Native | Wasm host | Notes |
 | --- | --- | --- | --- |
 | Box primitive | ✅ | ✅ | `make_box` |
-| Sphere / cylinder / cone | ✅ | — | backlog |
+| Sphere / cylinder / cone | ✅ | ✅ | `make_sphere`, `make_cylinder`, `make_cone` |
 | Fuse / cut | ✅ | ✅ | |
 | Common / general fuse | ✅ | — | backlog |
 | Fillet | ✅ | ✅ | edge list by name |
@@ -101,7 +101,7 @@ compute-heavy booleans are close to native.
 | Shape identity (`same_shape`) | ✅ | — | backlog: needs arena-id semantics, not handle `Arc` |
 | Clean / reversed | ✅ | ✅ | |
 | Refine | ✅ | — | backlog |
-| Compound / vertex construction | ✅ | — | backlog |
+| Compound / vertex construction | ✅ | ✅ | `make_compound`, `make_vertex` |
 | Extrude | ✅ | — | backlog |
 | IGES read / write | ✅ | ❌ | **non-goal** (kernel carries no `TKDEIGES`) |
 | HLR / reflect lines | ✅ | ❌ | **non-goal** (kernel carries no `TKHLR`) |
@@ -157,7 +157,7 @@ compute-heavy booleans are close to native.
 
 ## 5. Demand-driven backlog (Strangler Fig)
 
-The 17 checks the wasm doorway leaves on the default implementation, plus
+The 12 checks the wasm doorway leaves on the default implementation, plus
 `sub_shapes_of_type` (whose OCCT implementation accepts only `"Compound"` /
 `"CompSolid"`, so the box fixture cannot assert it):
 
@@ -165,8 +165,7 @@ The 17 checks the wasm doorway leaves on the default implementation, plus
 - **Topology**: `vertex_point`.
 - **Surface / curve reads**: `surface_type`, `surface_data`, `curve_of`.
 - **Shape queries**: `shape_type`, `is_equal`, `orientation`.
-- **Edits / builders**: `refine`, `common`, `make_compound`, `make_sphere`,
-  `make_cylinder`, `make_cone`, `make_vertex`, `extrude`.
+- **Edits / builders**: `refine`, `common`, `extrude`.
 - **Persistence**: `brep_string` (the ASCII form; the binary/STEP forms are
   already on the wire).
 - **Not yet asserted** (needs a richer fixture or correct semantics):

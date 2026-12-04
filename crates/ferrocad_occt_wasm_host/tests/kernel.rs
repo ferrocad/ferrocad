@@ -72,6 +72,9 @@ const BASELINE: &[&str] = &[
     "orientation",
     "surface_type",
     "brep_string",
+    "principal_properties",
+    "surface_data",
+    "curve_of",
 ];
 
 #[test]

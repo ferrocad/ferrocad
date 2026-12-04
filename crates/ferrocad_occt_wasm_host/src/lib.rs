@@ -33,9 +33,10 @@
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
+use ferrocad_curves::EdgeCurve;
 use ferrocad_geom::{
     Capabilities, ElementKind, ElementRef, GeomError, GeometryBackend, History, MassProperties,
-    OpResult, Shape, Tessellation, TessellationOptions,
+    OpResult, PrincipalProperties, Shape, SurfaceData, Tessellation, TessellationOptions,
 };
 use ferrocad_occt_artifacts::KernelManifest;
 use ferrocad_occt_wasm_abi::{self as abi, WireDecode, WireEncode};
@@ -695,6 +696,30 @@ impl GeometryBackend for OcctWasmBackend {
         let id = self.shape_id(shape).map_err(to_geom)?;
         self.exchange::<abi::BrepString>(&abi::ShapeId { id })
             .map_err(to_geom)
+    }
+
+    fn principal_properties(&self, shape: &Shape) -> Option<PrincipalProperties> {
+        let id = self.shape_id(shape).ok()?;
+        let props = self
+            .exchange::<abi::PrincipalProperties>(&abi::ShapeId { id })
+            .ok()?;
+        props.map(Into::into)
+    }
+
+    fn surface_data(&self, shape: &Shape) -> Option<SurfaceData> {
+        let id = self.shape_id(shape).ok()?;
+        let data = self
+            .exchange::<abi::SurfaceData>(&abi::ShapeId { id })
+            .ok()?;
+        data.map(Into::into)
+    }
+
+    fn curve_of(&self, shape: &Shape) -> Result<EdgeCurve, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        let wire = self
+            .exchange::<abi::CurveOf>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        EdgeCurve::try_from(wire).map_err(|error| -> GeomError { Box::new(error) })
     }
 
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {

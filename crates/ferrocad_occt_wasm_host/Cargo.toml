@@ -14,6 +14,7 @@ description = "Desktop Wasmtime host for the FerroCAD OCCT wasm kernel"
 name = "ferrocad_occt_wasm_host"
 
 [dependencies]
+ferrocad_curves.workspace = true
 ferrocad_geom.workspace = true
 ferrocad_occt_artifacts.workspace = true
 ferrocad_occt_wasm_abi.workspace = true

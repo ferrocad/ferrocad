@@ -11,6 +11,7 @@ publish = false
 description = "Wire protocol shared by the FerroCAD OCCT wasm kernel and its hosts"
 
 [dependencies]
+ferrocad_curves.workspace = true
 ferrocad_geom.workspace = true
 ferrocad_types.workspace = true
 serde.workspace = true

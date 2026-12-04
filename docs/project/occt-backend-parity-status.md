@@ -36,9 +36,9 @@ The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 | Measure | Value |
 | --- | --- |
 | `GeometryBackend` trait methods | **155** |
-| ABI `Op` variants | **44** (42 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
-| guest `dispatch` arms | **42** (44 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
-| host proxy methods | **43** (the 42 trait ops plus `capabilities`, which is not an op) |
+| ABI `Op` variants | **47** (45 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
+| guest `dispatch` arms | **45** (47 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
+| host proxy methods | **46** (the 45 trait ops plus `capabilities`, which is not an op) |
 | op registry | one `op_registry!` macro in `ferrocad_occt_wasm_abi` |
 | wire ABI version | **2** (typed `postcard` bodies; opcodes are name hashes, not hand numbers) |
 | op gate | `tools/wasm_ops.py --check` (ABI ↔ guest ↔ host ↔ baseline) |
@@ -47,12 +47,13 @@ The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 | app demand (distinct methods called via `backend()`) | **~45** |
 | shared conformance checks | **47** |
 | native doorway | **47 / 47 supported**, 0 failed |
-| wasm doorway | **44 supported, 3 unsupported, 0 failed** |
+| wasm doorway | **47 supported, 0 unsupported, 0 failed** |
 
-The wasm "44 supported" is the 42 baseline checks plus `copy_shape` (whose
+The wasm "47 supported" is the 45 baseline checks plus `copy_shape` (whose
 trait default clones the handle, the blessed behaviour for an immutable-handle
 backend) and `center_of_mass` (whose trait default derives it from
-`mass_properties`). The 3 unsupported checks are the demand backlog in §5.
+`mass_properties`). The wasm doorway now matches native: no conformance check
+is left on the default implementation.
 `same_shape` is deliberately **not** in the suite: its trait default compares
 `Shape` handle identity (`Arc::ptr_eq`), not OCCT `TShape + location`, so across
 the wasm arena it would pass only by accident. It is a wire-backlog op (§5).
@@ -92,11 +93,11 @@ compute-heavy booleans are close to native.
 | Optimal bounds | ✅ | ✅ | `optimal_bounds` (same codec, two flags) |
 | Mass properties / centre of mass | ✅ | ✅ | `mass_properties`; `center_of_mass` derives from it |
 | Static moments / inertia matrix | ✅ | ✅ | `static_moments`, `inertia_matrix` |
-| Principal properties | ✅ | — | backlog |
+| Principal properties | ✅ | ✅ | `principal_properties` |
 | Topology reads (`children`, `count_sub_shapes`, `outer_wire`) | ✅ | ✅ | |
 | Vertex point | ✅ | ✅ | `vertex_point` |
 | Surface type (`surface_type`) | ✅ | ✅ | |
-| Surface data / curve (`surface_data`, `curve_of`) | ✅ | — | backlog |
+| Surface data / curve (`surface_data`, `curve_of`) | ✅ | ✅ | |
 | Shape kind / state (`element_kind`, `is_degenerate`, `is_closed`, `shape_tolerance`, `shape_hash`) | ✅ | ✅ | |
 | Shape type / orientation (`shape_type`, `orientation`) | ✅ | ✅ | |
 | Validity (`is_valid`) | ✅ | — | backlog |
@@ -158,14 +159,11 @@ compute-heavy booleans are close to native.
   abort, and the host respawns on the next call (`HostError::StaleShape`
   invalidates the old arena). See the host crate docs.
 
-## 5. Demand-driven backlog (Strangler Fig)
+## 5. What is not on the wire yet
 
-The 3 checks the wasm doorway leaves on the default implementation, plus
-`sub_shapes_of_type` (whose OCCT implementation accepts only `"Compound"` /
-`"CompSolid"`, so the box fixture cannot assert it):
+The conformance suite now passes end to end on the wasm doorway (47 / 47), the
+same as native. What remains is deliberately outside the suite:
 
-- **Measurement**: `principal_properties`.
-- **Surface / curve reads**: `surface_data`, `curve_of`.
 - **Not yet asserted** (needs a richer fixture or correct semantics):
   `make_edge`, `make_wire`, `make_face`, `make_faces`, `transform`, `moved`,
   `face_value_at`, `face_uv_nodes`, `is_infinite`, `is_valid`.

@@ -47,6 +47,10 @@
 
 use std::fmt;
 
+use ferrocad_curves::{
+    Arc, ArcOfHyperbola, ArcOfParabola, BezierCurve, Circle, CurveError, EdgeCurve, Ellipse,
+    EllipticalArc, Hyperbola, Line, LineSegment, NurbsCurve, OffsetCurve, Parabola,
+};
 use ferrocad_geom::Tessellation;
 use ferrocad_types::{Matrix4, Placement, Rotation, Vector3};
 use serde::{Deserialize, Serialize};
@@ -277,6 +281,12 @@ op_registry! {
     SurfaceType => "surface_type", Trait, ShapeId => Option<String>;
     /// The kernel's ASCII BRep text.
     BrepString => "brep_string", Trait, ShapeId => String;
+    /// Principal moments, axes and radii of gyration.
+    PrincipalProperties => "principal_properties", Trait, ShapeId => Option<PrincipalPropertiesWire>;
+    /// The elementary description of a face's backing surface.
+    SurfaceData => "surface_data", Trait, ShapeId => Option<SurfaceDataWire>;
+    /// The analytic curve behind an edge.
+    CurveOf => "curve_of", Trait, ShapeId => CurveWire;
 }
 
 // ---------------------------------------------------------------------------
@@ -465,6 +475,635 @@ pub struct OptimalBoundsRequest {
     pub use_tolerance: bool,
 }
 
+/// Principal moments, principal axes and radii of gyration.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct PrincipalPropertiesWire {
+    pub symmetry_axis: bool,
+    pub symmetry_point: bool,
+    pub moments: [f64; 3],
+    pub axes: [[f64; 3]; 3],
+    pub radius_of_gyration: [f64; 3],
+}
+
+impl From<&ferrocad_geom::PrincipalProperties> for PrincipalPropertiesWire {
+    fn from(props: &ferrocad_geom::PrincipalProperties) -> Self {
+        Self {
+            symmetry_axis: props.symmetry_axis,
+            symmetry_point: props.symmetry_point,
+            moments: [props.moments.0, props.moments.1, props.moments.2],
+            axes: [arr(props.axes.0), arr(props.axes.1), arr(props.axes.2)],
+            radius_of_gyration: [
+                props.radius_of_gyration.0,
+                props.radius_of_gyration.1,
+                props.radius_of_gyration.2,
+            ],
+        }
+    }
+}
+
+impl From<PrincipalPropertiesWire> for ferrocad_geom::PrincipalProperties {
+    fn from(wire: PrincipalPropertiesWire) -> Self {
+        Self {
+            symmetry_axis: wire.symmetry_axis,
+            symmetry_point: wire.symmetry_point,
+            moments: (wire.moments[0], wire.moments[1], wire.moments[2]),
+            axes: (v3(wire.axes[0]), v3(wire.axes[1]), v3(wire.axes[2])),
+            radius_of_gyration: (
+                wire.radius_of_gyration[0],
+                wire.radius_of_gyration[1],
+                wire.radius_of_gyration[2],
+            ),
+        }
+    }
+}
+
+/// A face's elementary surface description, in wire form.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum SurfaceDataWire {
+    Plane {
+        origin: [f64; 3],
+        x_dir: [f64; 3],
+        y_dir: [f64; 3],
+        normal: [f64; 3],
+    },
+    Cylinder {
+        origin: [f64; 3],
+        axis: [f64; 3],
+        x_dir: [f64; 3],
+        radius: f64,
+        direct: bool,
+    },
+    Sphere {
+        center: [f64; 3],
+        axis: [f64; 3],
+        x_dir: [f64; 3],
+        radius: f64,
+        direct: bool,
+    },
+    Cone {
+        origin: [f64; 3],
+        axis: [f64; 3],
+        x_dir: [f64; 3],
+        radius: f64,
+        semi_angle: f64,
+        direct: bool,
+    },
+    Torus {
+        center: [f64; 3],
+        axis: [f64; 3],
+        x_dir: [f64; 3],
+        major_radius: f64,
+        minor_radius: f64,
+        direct: bool,
+    },
+    Other {
+        type_id: String,
+    },
+}
+
+impl From<&ferrocad_geom::SurfaceData> for SurfaceDataWire {
+    fn from(data: &ferrocad_geom::SurfaceData) -> Self {
+        match data {
+            ferrocad_geom::SurfaceData::Plane {
+                origin,
+                x_dir,
+                y_dir,
+                normal,
+            } => SurfaceDataWire::Plane {
+                origin: arr(*origin),
+                x_dir: arr(*x_dir),
+                y_dir: arr(*y_dir),
+                normal: arr(*normal),
+            },
+            ferrocad_geom::SurfaceData::Cylinder {
+                origin,
+                axis,
+                x_dir,
+                radius,
+                direct,
+            } => SurfaceDataWire::Cylinder {
+                origin: arr(*origin),
+                axis: arr(*axis),
+                x_dir: arr(*x_dir),
+                radius: *radius,
+                direct: *direct,
+            },
+            ferrocad_geom::SurfaceData::Sphere {
+                center,
+                axis,
+                x_dir,
+                radius,
+                direct,
+            } => SurfaceDataWire::Sphere {
+                center: arr(*center),
+                axis: arr(*axis),
+                x_dir: arr(*x_dir),
+                radius: *radius,
+                direct: *direct,
+            },
+            ferrocad_geom::SurfaceData::Cone {
+                origin,
+                axis,
+                x_dir,
+                radius,
+                semi_angle,
+                direct,
+            } => SurfaceDataWire::Cone {
+                origin: arr(*origin),
+                axis: arr(*axis),
+                x_dir: arr(*x_dir),
+                radius: *radius,
+                semi_angle: *semi_angle,
+                direct: *direct,
+            },
+            ferrocad_geom::SurfaceData::Torus {
+                center,
+                axis,
+                x_dir,
+                major_radius,
+                minor_radius,
+                direct,
+            } => SurfaceDataWire::Torus {
+                center: arr(*center),
+                axis: arr(*axis),
+                x_dir: arr(*x_dir),
+                major_radius: *major_radius,
+                minor_radius: *minor_radius,
+                direct: *direct,
+            },
+            ferrocad_geom::SurfaceData::Other { type_id } => SurfaceDataWire::Other {
+                type_id: type_id.clone(),
+            },
+        }
+    }
+}
+
+impl From<SurfaceDataWire> for ferrocad_geom::SurfaceData {
+    fn from(wire: SurfaceDataWire) -> Self {
+        match wire {
+            SurfaceDataWire::Plane {
+                origin,
+                x_dir,
+                y_dir,
+                normal,
+            } => ferrocad_geom::SurfaceData::Plane {
+                origin: v3(origin),
+                x_dir: v3(x_dir),
+                y_dir: v3(y_dir),
+                normal: v3(normal),
+            },
+            SurfaceDataWire::Cylinder {
+                origin,
+                axis,
+                x_dir,
+                radius,
+                direct,
+            } => ferrocad_geom::SurfaceData::Cylinder {
+                origin: v3(origin),
+                axis: v3(axis),
+                x_dir: v3(x_dir),
+                radius,
+                direct,
+            },
+            SurfaceDataWire::Sphere {
+                center,
+                axis,
+                x_dir,
+                radius,
+                direct,
+            } => ferrocad_geom::SurfaceData::Sphere {
+                center: v3(center),
+                axis: v3(axis),
+                x_dir: v3(x_dir),
+                radius,
+                direct,
+            },
+            SurfaceDataWire::Cone {
+                origin,
+                axis,
+                x_dir,
+                radius,
+                semi_angle,
+                direct,
+            } => ferrocad_geom::SurfaceData::Cone {
+                origin: v3(origin),
+                axis: v3(axis),
+                x_dir: v3(x_dir),
+                radius,
+                semi_angle,
+                direct,
+            },
+            SurfaceDataWire::Torus {
+                center,
+                axis,
+                x_dir,
+                major_radius,
+                minor_radius,
+                direct,
+            } => ferrocad_geom::SurfaceData::Torus {
+                center: v3(center),
+                axis: v3(axis),
+                x_dir: v3(x_dir),
+                major_radius,
+                minor_radius,
+                direct,
+            },
+            SurfaceDataWire::Other { type_id } => ferrocad_geom::SurfaceData::Other { type_id },
+        }
+    }
+}
+
+/// The analytic curve behind an edge, in wire form (a tagged union of the
+/// `ferrocad_curves` primitives). Arc variants flatten their basis curve.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum CurveWire {
+    Line {
+        origin: [f64; 3],
+        direction: [f64; 3],
+    },
+    LineSegment {
+        start: [f64; 3],
+        end: [f64; 3],
+    },
+    Circle {
+        center: [f64; 3],
+        normal: [f64; 3],
+        x_axis: [f64; 3],
+        radius: f64,
+    },
+    Arc {
+        center: [f64; 3],
+        normal: [f64; 3],
+        x_axis: [f64; 3],
+        radius: f64,
+        first: f64,
+        last: f64,
+    },
+    Ellipse {
+        center: [f64; 3],
+        normal: [f64; 3],
+        x_axis: [f64; 3],
+        major_radius: f64,
+        minor_radius: f64,
+    },
+    EllipticalArc {
+        center: [f64; 3],
+        normal: [f64; 3],
+        x_axis: [f64; 3],
+        major_radius: f64,
+        minor_radius: f64,
+        first: f64,
+        last: f64,
+    },
+    Hyperbola {
+        center: [f64; 3],
+        normal: [f64; 3],
+        x_axis: [f64; 3],
+        major_radius: f64,
+        minor_radius: f64,
+    },
+    ArcOfHyperbola {
+        center: [f64; 3],
+        normal: [f64; 3],
+        x_axis: [f64; 3],
+        major_radius: f64,
+        minor_radius: f64,
+        first: f64,
+        last: f64,
+    },
+    Parabola {
+        vertex: [f64; 3],
+        normal: [f64; 3],
+        x_axis: [f64; 3],
+        focal: f64,
+    },
+    ArcOfParabola {
+        vertex: [f64; 3],
+        normal: [f64; 3],
+        x_axis: [f64; 3],
+        focal: f64,
+        first: f64,
+        last: f64,
+    },
+    Bezier {
+        poles: Vec<[f64; 3]>,
+        weights: Vec<f64>,
+        first: f64,
+        last: f64,
+    },
+    BSpline {
+        degree: i32,
+        knots: Vec<f64>,
+        mults: Vec<i32>,
+        poles: Vec<[f64; 3]>,
+        weights: Vec<f64>,
+        periodic: bool,
+    },
+    Offset {
+        basis: Box<CurveWire>,
+        offset: f64,
+        direction: [f64; 3],
+        first: f64,
+        last: f64,
+    },
+}
+
+fn v3(point: [f64; 3]) -> Vector3 {
+    Vector3::new(point[0], point[1], point[2])
+}
+
+fn arr(point: Vector3) -> [f64; 3] {
+    [point.x, point.y, point.z]
+}
+
+fn curve_invalid(_: CurveError) -> WireError {
+    WireError("invalid curve parameters")
+}
+
+fn pole_arr(pole: &Vector3) -> [f64; 3] {
+    arr(*pole)
+}
+
+impl From<&EdgeCurve> for CurveWire {
+    fn from(curve: &EdgeCurve) -> Self {
+        match curve {
+            EdgeCurve::Line(line) => CurveWire::Line {
+                origin: arr(line.origin()),
+                direction: arr(line.direction()),
+            },
+            EdgeCurve::LineSegment(segment) => CurveWire::LineSegment {
+                start: arr(segment.start()),
+                end: arr(segment.end()),
+            },
+            EdgeCurve::Circle(circle) => CurveWire::Circle {
+                center: arr(circle.center()),
+                normal: arr(circle.normal()),
+                x_axis: arr(circle.x_axis()),
+                radius: circle.radius(),
+            },
+            EdgeCurve::Arc(arc) => {
+                let circle = arc.circle();
+                CurveWire::Arc {
+                    center: arr(circle.center()),
+                    normal: arr(circle.normal()),
+                    x_axis: arr(circle.x_axis()),
+                    radius: circle.radius(),
+                    first: arc.first(),
+                    last: arc.last(),
+                }
+            }
+            EdgeCurve::Ellipse(ellipse) => CurveWire::Ellipse {
+                center: arr(ellipse.center()),
+                normal: arr(ellipse.normal()),
+                x_axis: arr(ellipse.x_axis()),
+                major_radius: ellipse.major_radius(),
+                minor_radius: ellipse.minor_radius(),
+            },
+            EdgeCurve::EllipticalArc(arc) => {
+                let ellipse = arc.ellipse();
+                CurveWire::EllipticalArc {
+                    center: arr(ellipse.center()),
+                    normal: arr(ellipse.normal()),
+                    x_axis: arr(ellipse.x_axis()),
+                    major_radius: ellipse.major_radius(),
+                    minor_radius: ellipse.minor_radius(),
+                    first: arc.first(),
+                    last: arc.last(),
+                }
+            }
+            EdgeCurve::Hyperbola(hyperbola) => CurveWire::Hyperbola {
+                center: arr(hyperbola.center()),
+                normal: arr(hyperbola.normal()),
+                x_axis: arr(hyperbola.x_axis()),
+                major_radius: hyperbola.major_radius(),
+                minor_radius: hyperbola.minor_radius(),
+            },
+            EdgeCurve::ArcOfHyperbola(arc) => {
+                let hyperbola = arc.hyperbola();
+                CurveWire::ArcOfHyperbola {
+                    center: arr(hyperbola.center()),
+                    normal: arr(hyperbola.normal()),
+                    x_axis: arr(hyperbola.x_axis()),
+                    major_radius: hyperbola.major_radius(),
+                    minor_radius: hyperbola.minor_radius(),
+                    first: arc.first(),
+                    last: arc.last(),
+                }
+            }
+            EdgeCurve::Parabola(parabola) => CurveWire::Parabola {
+                vertex: arr(parabola.vertex()),
+                normal: arr(parabola.normal()),
+                x_axis: arr(parabola.x_axis()),
+                focal: parabola.focal(),
+            },
+            EdgeCurve::ArcOfParabola(arc) => {
+                let parabola = arc.parabola();
+                CurveWire::ArcOfParabola {
+                    vertex: arr(parabola.vertex()),
+                    normal: arr(parabola.normal()),
+                    x_axis: arr(parabola.x_axis()),
+                    focal: parabola.focal(),
+                    first: arc.first(),
+                    last: arc.last(),
+                }
+            }
+            EdgeCurve::BezierCurve(bezier) => CurveWire::Bezier {
+                poles: bezier.poles().iter().map(pole_arr).collect(),
+                weights: bezier.weights().to_vec(),
+                first: bezier.first(),
+                last: bezier.last(),
+            },
+            EdgeCurve::BSplineCurve(nurbs) => CurveWire::BSpline {
+                degree: nurbs.degree(),
+                knots: nurbs.knots().to_vec(),
+                mults: nurbs.mults().to_vec(),
+                poles: nurbs.poles().iter().map(pole_arr).collect(),
+                weights: nurbs.weights().to_vec(),
+                periodic: nurbs.is_periodic(),
+            },
+            EdgeCurve::OffsetCurve(offset) => CurveWire::Offset {
+                basis: Box::new(CurveWire::from(offset.basis())),
+                offset: offset.offset(),
+                direction: arr(offset.direction()),
+                first: offset.first(),
+                last: offset.last(),
+            },
+        }
+    }
+}
+
+impl TryFrom<CurveWire> for EdgeCurve {
+    type Error = WireError;
+
+    fn try_from(wire: CurveWire) -> Result<Self, WireError> {
+        Ok(match wire {
+            CurveWire::Line { origin, direction } => {
+                EdgeCurve::Line(Line::new(v3(origin), v3(direction)).map_err(curve_invalid)?)
+            }
+            CurveWire::LineSegment { start, end } => {
+                EdgeCurve::LineSegment(LineSegment::new(v3(start), v3(end)).map_err(curve_invalid)?)
+            }
+            CurveWire::Circle {
+                center,
+                normal,
+                x_axis,
+                radius,
+            } => EdgeCurve::Circle(
+                Circle::with_axis(v3(center), v3(normal), v3(x_axis), radius)
+                    .map_err(curve_invalid)?,
+            ),
+            CurveWire::Arc {
+                center,
+                normal,
+                x_axis,
+                radius,
+                first,
+                last,
+            } => {
+                let circle = Circle::with_axis(v3(center), v3(normal), v3(x_axis), radius)
+                    .map_err(curve_invalid)?;
+                EdgeCurve::Arc(Arc::new(circle, first, last).map_err(curve_invalid)?)
+            }
+            CurveWire::Ellipse {
+                center,
+                normal,
+                x_axis,
+                major_radius,
+                minor_radius,
+            } => EdgeCurve::Ellipse(
+                Ellipse::with_axis(
+                    v3(center),
+                    v3(normal),
+                    v3(x_axis),
+                    major_radius,
+                    minor_radius,
+                )
+                .map_err(curve_invalid)?,
+            ),
+            CurveWire::EllipticalArc {
+                center,
+                normal,
+                x_axis,
+                major_radius,
+                minor_radius,
+                first,
+                last,
+            } => {
+                let ellipse = Ellipse::with_axis(
+                    v3(center),
+                    v3(normal),
+                    v3(x_axis),
+                    major_radius,
+                    minor_radius,
+                )
+                .map_err(curve_invalid)?;
+                EdgeCurve::EllipticalArc(
+                    EllipticalArc::new(ellipse, first, last).map_err(curve_invalid)?,
+                )
+            }
+            CurveWire::Hyperbola {
+                center,
+                normal,
+                x_axis,
+                major_radius,
+                minor_radius,
+            } => EdgeCurve::Hyperbola(
+                Hyperbola::with_axis(
+                    v3(center),
+                    v3(normal),
+                    v3(x_axis),
+                    major_radius,
+                    minor_radius,
+                )
+                .map_err(curve_invalid)?,
+            ),
+            CurveWire::ArcOfHyperbola {
+                center,
+                normal,
+                x_axis,
+                major_radius,
+                minor_radius,
+                first,
+                last,
+            } => {
+                let hyperbola = Hyperbola::with_axis(
+                    v3(center),
+                    v3(normal),
+                    v3(x_axis),
+                    major_radius,
+                    minor_radius,
+                )
+                .map_err(curve_invalid)?;
+                EdgeCurve::ArcOfHyperbola(
+                    ArcOfHyperbola::new(hyperbola, first, last).map_err(curve_invalid)?,
+                )
+            }
+            CurveWire::Parabola {
+                vertex,
+                normal,
+                x_axis,
+                focal,
+            } => EdgeCurve::Parabola(
+                Parabola::with_axis(v3(vertex), v3(normal), v3(x_axis), focal)
+                    .map_err(curve_invalid)?,
+            ),
+            CurveWire::ArcOfParabola {
+                vertex,
+                normal,
+                x_axis,
+                focal,
+                first,
+                last,
+            } => {
+                let parabola = Parabola::with_axis(v3(vertex), v3(normal), v3(x_axis), focal)
+                    .map_err(curve_invalid)?;
+                EdgeCurve::ArcOfParabola(
+                    ArcOfParabola::new(parabola, first, last).map_err(curve_invalid)?,
+                )
+            }
+            CurveWire::Bezier {
+                poles,
+                weights,
+                first,
+                last,
+            } => EdgeCurve::BezierCurve(
+                BezierCurve::with_range(poles.into_iter().map(v3).collect(), weights, first, last)
+                    .map_err(curve_invalid)?,
+            ),
+            CurveWire::BSpline {
+                degree,
+                knots,
+                mults,
+                poles,
+                weights,
+                periodic,
+            } => {
+                let poles: Vec<Vector3> = poles.into_iter().map(v3).collect();
+                let nurbs = if periodic {
+                    NurbsCurve::new_periodic(degree, knots, mults, poles, weights)
+                } else {
+                    NurbsCurve::new(degree, knots, mults, poles, weights)
+                }
+                .map_err(curve_invalid)?;
+                EdgeCurve::BSplineCurve(nurbs)
+            }
+            CurveWire::Offset {
+                basis,
+                offset,
+                direction,
+                first,
+                last,
+            } => {
+                let basis = EdgeCurve::try_from(*basis)?;
+                EdgeCurve::OffsetCurve(
+                    OffsetCurve::new(basis, offset, v3(direction), first, last)
+                        .map_err(curve_invalid)?,
+                )
+            }
+        })
+    }
+}
+
 /// Implement [`WireCodec`] for a `serde` DTO via `postcard`.
 ///
 /// `postcard` frames the whole body, so there is no nested length prefix; a
@@ -533,6 +1172,11 @@ postcard_codec!(
     Option<PointWire>,
     String,
     Option<String>,
+    PrincipalPropertiesWire,
+    SurfaceDataWire,
+    CurveWire,
+    Option<PrincipalPropertiesWire>,
+    Option<SurfaceDataWire>,
 );
 
 // Wire → neutral conversions, so hosts need no bespoke decoders.

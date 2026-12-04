@@ -470,6 +470,28 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let text = backend.brep_string(&shape).map_err(geom)?;
             Ok(text.encode())
         }),
+        abi::Op::PrincipalProperties => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let props = backend
+                .principal_properties(&shape)
+                .map(|props| abi::PrincipalPropertiesWire::from(&props));
+            Ok(props.encode())
+        }),
+        abi::Op::SurfaceData => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let data = backend
+                .surface_data(&shape)
+                .map(|data| abi::SurfaceDataWire::from(&data));
+            Ok(data.encode())
+        }),
+        abi::Op::CurveOf => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let curve = backend.curve_of(&shape).map_err(geom)?;
+            Ok(abi::CurveWire::from(&curve).encode())
+        }),
     }
 }
 

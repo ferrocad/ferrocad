@@ -345,6 +345,22 @@ op_registry! {
     MakeFilledFace => "make_filled_face", Trait, ShapeListRequest => ShapeId;
     /// An evolved (draft-angle) sweep.
     MakeEvolved => "make_evolved", Trait, EvolvedRequest => ShapeId;
+    /// Read a shape from the kernel's ASCII BRep text.
+    FromBrepString => "from_brep_string", Trait, String => ShapeId;
+    /// The kernel's diagnostic dump of a shape.
+    DumpString => "dump_string", Trait, ShapeId => String;
+    /// Write the kernel's binary BRep format (raw passthrough).
+    BrepBinary => "brep_binary", Trait, ShapeId => RawBytes;
+    /// Read the kernel's binary BRep format (raw passthrough).
+    FromBrepBinary => "from_brep_binary", Trait, RawBytes => ShapeId;
+    /// Write IGES bytes (raw passthrough).
+    IgesBytes => "iges_bytes", Trait, ShapeId => RawBytes;
+    /// Read IGES bytes (raw passthrough).
+    FromIgesBytes => "from_iges_bytes", Trait, RawBytes => ShapeId;
+    /// Write binary STL bytes at a deflection (raw passthrough).
+    StlBytes => "stl_bytes", Trait, ShapeDeflectionRequest => RawBytes;
+    /// The minimum distance between two shapes and the two closest points.
+    DistToShape => "dist_to_shape", Trait, EqualRequest => ShapeDistanceWire;
     /// Boolean intersection.
     Common => "common", Trait, BinaryRequest => ShapeId;
     /// Whether two shapes are geometrically equal.
@@ -725,6 +741,21 @@ pub struct PipeRequest {
     pub spine: u32,
     pub profile: u32,
     pub tolerance: f64,
+}
+
+/// A shape and a tessellation deflection.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ShapeDeflectionRequest {
+    pub shape: u32,
+    pub deflection: f64,
+}
+
+/// `ShapeDistance`: the gap and the closest point on each shape.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ShapeDistanceWire {
+    pub distance: f64,
+    pub first: [f64; 3],
+    pub second: [f64; 3],
 }
 
 /// `Shape.makeEvolved`.
@@ -1577,6 +1608,8 @@ postcard_codec!(
     LoftRequest,
     PipeRequest,
     EvolvedRequest,
+    ShapeDeflectionRequest,
+    ShapeDistanceWire,
     EqualRequest,
     RangeWire,
     UvBoundsWire,

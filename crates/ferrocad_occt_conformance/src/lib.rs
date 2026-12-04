@@ -313,6 +313,13 @@ const CHECKS: &[(&str, Check)] = &[
     ("make_ruled_surface", make_ruled_surface),
     ("make_pipe", make_pipe),
     ("make_filled_face", make_filled_face),
+    ("dump_string", dump_string),
+    ("from_brep_string", from_brep_string),
+    ("brep_binary", brep_binary),
+    ("from_brep_binary", from_brep_binary),
+    ("iges_bytes", iges_bytes),
+    ("stl_bytes", stl_bytes),
+    ("dist_to_shape", dist_to_shape),
     ("make_sphere", make_sphere),
     ("make_cylinder", make_cylinder),
     ("make_cone", make_cone),
@@ -1128,6 +1135,93 @@ fn make_filled_face(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome
     match backend.element_kind(&filled) {
         Some(ElementKind::Face) => Outcome::Pass,
         other => Outcome::Fail(format!("make_filled_face produced {other:?}")),
+    }
+}
+
+fn volume_of(backend: &dyn GeometryBackend, shape: &Shape) -> f64 {
+    backend
+        .mass_properties(shape)
+        .map(|mass| mass.volume)
+        .unwrap_or(f64::NAN)
+}
+
+fn dump_string(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    match backend.dump_string(&fixture.a) {
+        Ok(text) if !text.is_empty() => Outcome::Pass,
+        Ok(_) => Outcome::Fail("the dump is empty".to_string()),
+        Err(error) if error.downcast_ref::<UnsupportedOperation>().is_some() => {
+            Outcome::Unsupported
+        }
+        Err(error) => Outcome::Fail(error.to_string()),
+    }
+}
+
+fn from_brep_string(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let text = attempt!(backend.brep_string(&fixture.a));
+    let shape = attempt!(backend.from_brep_string(&text));
+    let volume = volume_of(backend, &shape);
+    if (volume - 1000.0).abs() <= 1.0 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("the BRep text rebuilt a volume of {volume}"))
+    }
+}
+
+fn brep_binary(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    match backend.brep_binary(&fixture.a) {
+        Ok(bytes) if !bytes.is_empty() => Outcome::Pass,
+        Ok(_) => Outcome::Fail("the binary BRep is empty".to_string()),
+        Err(error) if error.downcast_ref::<UnsupportedOperation>().is_some() => {
+            Outcome::Unsupported
+        }
+        Err(error) => Outcome::Fail(error.to_string()),
+    }
+}
+
+fn from_brep_binary(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let bytes = attempt!(backend.brep_binary(&fixture.a));
+    let shape = attempt!(backend.from_brep_binary(&bytes));
+    let volume = volume_of(backend, &shape);
+    if (volume - 1000.0).abs() <= 1.0 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("the binary BRep rebuilt a volume of {volume}"))
+    }
+}
+
+fn iges_bytes(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    match backend.iges_bytes(&fixture.a) {
+        Ok(bytes) if !bytes.is_empty() => Outcome::Pass,
+        Ok(_) => Outcome::Fail("the IGES bytes are empty".to_string()),
+        Err(error) if error.downcast_ref::<UnsupportedOperation>().is_some() => {
+            Outcome::Unsupported
+        }
+        Err(error) => Outcome::Fail(error.to_string()),
+    }
+}
+
+fn stl_bytes(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    match backend.stl_bytes(&fixture.a, DEFLECTION) {
+        Ok(bytes) if bytes.len() > 84 => Outcome::Pass,
+        Ok(bytes) => Outcome::Fail(format!("the STL is {} byte(s)", bytes.len())),
+        Err(error) if error.downcast_ref::<UnsupportedOperation>().is_some() => {
+            Outcome::Unsupported
+        }
+        Err(error) => Outcome::Fail(error.to_string()),
+    }
+}
+
+fn dist_to_shape(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let matrix = Matrix4::translation(100.0, 0.0, 0.0);
+    let other = attempt!(backend.transform(&fixture.a, &matrix));
+    let distance = attempt!(backend.dist_to_shape(&fixture.a, &other));
+    if close(distance.distance, 90.0) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!(
+            "boxes 90 mm apart report distance {}",
+            distance.distance
+        ))
     }
 }
 

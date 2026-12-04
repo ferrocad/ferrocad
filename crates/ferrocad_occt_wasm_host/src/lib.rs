@@ -36,7 +36,8 @@ use std::thread::JoinHandle;
 use ferrocad_curves::EdgeCurve;
 use ferrocad_geom::{
     Capabilities, ElementKind, ElementRef, GeomError, GeometryBackend, History, MassProperties,
-    OpResult, PrincipalProperties, Shape, SurfaceData, Tessellation, TessellationOptions,
+    OpResult, PrincipalProperties, Shape, ShapeDistance, SurfaceData, Tessellation,
+    TessellationOptions,
 };
 use ferrocad_occt_artifacts::KernelManifest;
 use ferrocad_occt_wasm_abi::{self as abi, WireDecode, WireEncode};
@@ -1580,6 +1581,75 @@ impl GeometryBackend for OcctWasmBackend {
             Ok(bytes) => bytes.0,
             Err(_) => Vec::new(),
         }
+    }
+
+    fn from_brep_string(&self, brep: &str) -> Result<Shape, GeomError> {
+        let id = self
+            .exchange::<abi::FromBrepString>(&brep.to_string())
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn dump_string(&self, shape: &Shape) -> Result<String, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        self.exchange::<abi::DumpString>(&abi::ShapeId { id })
+            .map_err(to_geom)
+    }
+
+    fn brep_binary(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        let bytes = self
+            .exchange::<abi::BrepBinary>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(bytes.0)
+    }
+
+    fn from_brep_binary(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
+        let request = abi::RawBytes(bytes.to_vec());
+        let id = self
+            .exchange::<abi::FromBrepBinary>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn iges_bytes(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        let bytes = self
+            .exchange::<abi::IgesBytes>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(bytes.0)
+    }
+
+    fn from_iges_bytes(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
+        let request = abi::RawBytes(bytes.to_vec());
+        let id = self
+            .exchange::<abi::FromIgesBytes>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn stl_bytes(&self, shape: &Shape, deflection: f64) -> Result<Vec<u8>, GeomError> {
+        let request = abi::ShapeDeflectionRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            deflection,
+        };
+        let bytes = self.exchange::<abi::StlBytes>(&request).map_err(to_geom)?;
+        Ok(bytes.0)
+    }
+
+    fn dist_to_shape(&self, first: &Shape, second: &Shape) -> Result<ShapeDistance, GeomError> {
+        let request = abi::EqualRequest {
+            a: self.shape_id(first).map_err(to_geom)?,
+            b: self.shape_id(second).map_err(to_geom)?,
+        };
+        let distance = self
+            .exchange::<abi::DistToShape>(&request)
+            .map_err(to_geom)?;
+        Ok(ShapeDistance {
+            distance: distance.distance,
+            first: Vector3::new(distance.first[0], distance.first[1], distance.first[2]),
+            second: Vector3::new(distance.second[0], distance.second[1], distance.second[2]),
+        })
     }
 
     fn load_shape(&self, bytes: &[u8]) -> Option<Shape> {

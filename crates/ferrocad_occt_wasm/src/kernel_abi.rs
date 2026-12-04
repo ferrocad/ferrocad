@@ -685,6 +685,50 @@ pub(crate) fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                     .map_err(geom)?,
             ))
         }),
+        abi::Op::FromBrepString => run(|| {
+            let brep = String::decode(request).map_err(wire)?;
+            Ok(shape_id(backend.from_brep_string(&brep).map_err(geom)?))
+        }),
+        abi::Op::DumpString => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            Ok(backend.dump_string(&shape).map_err(geom)?.encode())
+        }),
+        abi::Op::BrepBinary => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            Ok(abi::RawBytes(backend.brep_binary(&shape).map_err(geom)?).encode())
+        }),
+        abi::Op::FromBrepBinary => run(|| {
+            let req = abi::RawBytes::decode(request).map_err(wire)?;
+            Ok(shape_id(backend.from_brep_binary(&req.0).map_err(geom)?))
+        }),
+        abi::Op::IgesBytes => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            Ok(abi::RawBytes(backend.iges_bytes(&shape).map_err(geom)?).encode())
+        }),
+        abi::Op::FromIgesBytes => run(|| {
+            let req = abi::RawBytes::decode(request).map_err(wire)?;
+            Ok(shape_id(backend.from_iges_bytes(&req.0).map_err(geom)?))
+        }),
+        abi::Op::StlBytes => run(|| {
+            let req = abi::ShapeDeflectionRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            Ok(abi::RawBytes(backend.stl_bytes(&shape, req.deflection).map_err(geom)?).encode())
+        }),
+        abi::Op::DistToShape => run(|| {
+            let req = abi::EqualRequest::decode(request).map_err(wire)?;
+            let first = get(req.a).map_err(wire)?;
+            let second = get(req.b).map_err(wire)?;
+            let distance = backend.dist_to_shape(&first, &second).map_err(geom)?;
+            Ok(abi::ShapeDistanceWire {
+                distance: distance.distance,
+                first: [distance.first.x, distance.first.y, distance.first.z],
+                second: [distance.second.x, distance.second.y, distance.second.z],
+            }
+            .encode())
+        }),
         abi::Op::Common => run(|| {
             let req = abi::BinaryRequest::decode(request).map_err(wire)?;
             let a = get(req.a).map_err(wire)?;

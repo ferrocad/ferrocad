@@ -101,6 +101,10 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
     let Some(op) = abi::Op::from_u32(op_id) else {
         return abi::error("unknown op");
     };
+    // `OcctBackend` is a `Copy` zero-sized type (`pub struct OcctBackend;`), so
+    // this is free and carries no per-instance state. Phases that need state
+    // (tolerances, caches) must move it into this guest module, not onto the
+    // backend value.
     let backend = OcctBackend::new();
     match op {
         abi::Op::Ping => abi::ok(&[abi::ABI_VERSION]),

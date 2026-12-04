@@ -1,0 +1,171 @@
+# Backend parity status: the OCCT kernel doorways
+
+Status: reference (measured 2026-12-04). Companion to
+[`backend-parity-status.md`](backend-parity-status.md) (the scripting runtimes) and
+[`occt-roadmap.md`](https://github.com/ferrocad/ferrocad_occt_cxx/blob/main/docs/occt-roadmap.md).
+
+FerroCAD has **one** geometry implementation:
+`ferrocad_occt::OcctBackend` is linked both into the native binary and into the
+wasm guest. Native and wasm therefore differ only in the **doorway** — direct
+trait calls versus the `alloc`/`invoke` transport. Geometry logic cannot drift.
+What *can* drift is doorway coverage, and that is what this page measures.
+
+The shared suite `ferrocad_occt_conformance` runs the same checks against both
+doorways. The `geometry` CI job requires **all** of them on native; the `wasm`
+job requires the checked-in baseline and fails on any wrong answer, while
+reporting the remaining checks as the demand backlog.
+
+## 1. The doorways at a glance
+
+| Doorway | Host | Kernel | Transport |
+| --- | --- | --- | --- |
+| **Native** | desktop, in process | `OcctBackend` | direct `GeometryBackend` calls |
+| **Wasm host** | desktop | the same `OcctBackend`, inside the guest | `alloc`/`dealloc`/`invoke` (§3) |
+| **Wasm web** | browser worker | the same `OcctBackend`, inside the guest | the same ABI over `postMessage` |
+
+`OcctBackend` is a `Copy` zero-sized type (`pub struct OcctBackend;`), so the
+guest constructing it per `invoke` is free and carries no instance state. A
+future phase that needs state (tolerances, caches) must put it in the guest
+module, not on the backend value.
+
+## 2. The measurement (2026-12-04)
+
+| Measure | Value |
+| --- | --- |
+| `GeometryBackend` trait methods | **155** |
+| ABI `Op` variants | **15** |
+| guest `dispatch` arms | **13** (15 ops; `Fuse`/`Cut` and `Place`/`Relocate` share an arm) |
+| host proxy methods | **14** (the 13 wire ops plus `capabilities`) |
+| app demand (distinct methods called via `backend()`) | **~45** |
+| shared conformance checks | **46** |
+| native doorway | **46 / 46 supported**, 0 failed |
+| wasm doorway | **13 supported, 33 unsupported, 0 failed** |
+
+The wasm "13 supported" is the 12 baseline checks plus `copy_shape`, whose
+trait default (clone the handle) is the blessed behaviour for an
+immutable-handle backend. The 33 unsupported checks are the demand backlog in §5.
+`same_shape` is deliberately **not** in the suite: its trait default compares
+`Shape` handle identity (`Arc::ptr_eq`), not OCCT `TShape + location`, so across
+the wasm arena it would pass only by accident. It is a wire-backlog op (§5).
+
+Steady-state cost of the doorway (release, measured on one machine; a 10 mm box):
+
+| Operation | Native | Wasm | Wasm / native |
+| --- | ---: | ---: | ---: |
+| `make_box` | ~55 µs | ~71–83 µs | 1.3–1.5× |
+| `tessellate` (12 tri) | ~703 µs | ~980–1129 µs | 1.4–1.6× |
+| `fillet` (1 edge) | ~1720 µs | ~2264–2405 µs | 1.3–1.4× |
+| `fuse` | ~4452 µs | ~4809–5212 µs | 1.1–1.2× |
+| `save_shape` (BRep) | ~315 µs | ~654–725 µs | 2.1–2.3× |
+
+Kernel start is ~0.40 s warm (AOT cache) and tens of seconds cold. The per-op
+tax is fixed marshal/copy overhead, largest on small ops and byte round-trips;
+compute-heavy booleans are close to native.
+
+## 3. Capability matrix
+
+| Capability | Native | Wasm host | Notes |
+| --- | --- | --- | --- |
+| Box primitive | ✅ | ✅ | `make_box` |
+| Sphere / cylinder / cone | ✅ | — | backlog |
+| Fuse / cut | ✅ | ✅ | |
+| Common / general fuse | ✅ | — | backlog |
+| Fillet | ✅ | ✅ | edge list by name |
+| Chamfer / variable fillet | ✅ | — | backlog |
+| Tessellation | ✅ | ✅ | |
+| Element enumeration (`elements`) | ✅ | ✅ | |
+| Element resolution (`resolve`) | ✅ | ✅ | |
+| Placement / relocation | ✅ | ✅ | |
+| BRep save / load | ✅ | ✅ | bytes round-trip |
+| STEP read / write | ✅ | ✅ | in-memory |
+| BRep text (`brep_string`) | ✅ | — | backlog |
+| Bounds / optimal bounds | ✅ | — | backlog |
+| Mass properties / moments / inertia / principal | ✅ | — | backlog |
+| Topology reads (`children`, `count_sub_shapes`, `outer_wire`, …) | ✅ | — | backlog |
+| Surface reads (`surface_type`, `surface_data`, `curve_of`) | ✅ | — | backlog |
+| Shape queries (`shape_type`, `element_kind`, `is_valid`, `is_equal`, `orientation`) | ✅ | — | backlog |
+| Shape identity (`same_shape`) | ✅ | — | backlog: needs arena-id semantics, not handle `Arc` |
+| Clean / refine / reversed | ✅ | — | backlog |
+| Compound / vertex construction | ✅ | — | backlog |
+| Extrude | ✅ | — | backlog |
+| IGES read / write | ✅ | ❌ | **non-goal** (kernel carries no `TKDEIGES`) |
+| HLR / reflect lines | ✅ | ❌ | **non-goal** (kernel carries no `TKHLR`) |
+| Filesystem I/O | ✅ | ❌ | **non-goal** (byte verbs instead) |
+
+## 4. What is one implementation (guaranteed parity)
+
+- **The geometry backend**: `ferrocad_occt::OcctBackend` is the single
+  implementation of `GeometryBackend`. Native calls it directly; the wasm guest
+  calls the same type. There is no second geometry code path to keep in step.
+- **The conformance contract**: `ferrocad_occt_conformance::run(&dyn
+  GeometryBackend)` is the one suite. `ferrocad_occt_conformance/tests/native.rs`
+  asserts it fully; `ferrocad_occt_wasm_host/tests/kernel.rs` asserts the
+  baseline through the artifact.
+- **The trap contract**: a guest trap is a `HostError::Trap`, never a process
+  abort, and the host respawns on the next call (`HostError::StaleShape`
+  invalidates the old arena). See the host crate docs.
+
+## 5. Demand-driven backlog (Strangler Fig)
+
+The 33 checks the wasm doorway leaves on the default implementation, plus
+`sub_shapes_of_type` (whose OCCT implementation accepts only `"Compound"` /
+`"CompSolid"`, so the box fixture cannot assert it):
+
+- **Measurement**: `mass_properties`, `center_of_mass`, `static_moments`,
+  `inertia_matrix`, `principal_properties`, `bounds`, `optimal_bounds`.
+- **Topology**: `children`, `count_sub_shapes`, `outer_wire`, `vertex_point`.
+- **Surface / curve reads**: `surface_type`, `surface_data`, `curve_of`.
+- **Shape queries**: `shape_type`, `element_kind`, `is_equal`, `is_degenerate`,
+  `is_closed`, `shape_tolerance`, `shape_hash`, `orientation`.
+- **Edits / builders**: `clean`, `refine`, `reversed`, `common`,
+  `make_compound`, `make_sphere`, `make_cylinder`, `make_cone`, `make_vertex`,
+  `extrude`.
+- **Persistence**: `brep_string` (the ASCII form; the binary/STEP forms are
+  already on the wire).
+- **Not yet asserted** (needs a richer fixture or correct semantics):
+  `make_edge`, `make_wire`, `make_face`, `make_faces`, `transform`, `moved`,
+  `face_value_at`, `face_uv_nodes`, `is_infinite`, `is_valid`.
+- **Shape identity**: `same_shape`. The trait default is `Shape::is_same`
+  (`Arc::ptr_eq` on the handle), which is **not** OCCT `TShape + location`:
+  two host handles for the same arena id carry different `Arc`s, so the default
+  would answer `false` where OCCT answers `true`, and `true` for a cloned copy
+  where OCCT answers `false`. Implement it over the guest arena id (and
+  generation) before claiming it.
+
+Wiring any of these is the same four steps (§6); no geometry is reimplemented.
+
+## 6. How parity grows (the Strangler Fig rule for kernel ops)
+
+When a workbench needs an operation on the wasm host:
+
+1. Implement it on `OcctBackend` (usually already there — the single
+   implementation).
+2. Add it to the op registry and give it a request/response codec.
+3. Add the guest `dispatch` arm and the host proxy method (Step 3's registry
+   drives these).
+4. Pin it in `ferrocad_occt_conformance`; CI runs the suite in both the
+   `geometry` and `wasm` jobs. Raise the wasm baseline name in
+   `tests/kernel.rs` at the same time.
+
+## 7. Known kernel hazards (not parity gaps)
+
+- **Degenerate revolve** (`BRepPrimAPI_MakeRevol` on a profile lying on its own
+  axis) `SIGSEGV`s in OCCT. Native refuses it before the call
+  (`InvalidReason::DegenerateProfile`). Under wasm the fault is a trap, so the
+  process survives and the host respawns; the pre-check is still worth keeping
+  for a clear error.
+- **`BRepOffsetAPI_MakeEvolved` on a single straight edge** `SIGSEGV`s. The
+  method is on both doorways; guard the spine before calling it when a workbench
+  needs the sweep. Under wasm the fault is recoverable.
+
+These are the reason the wasm doorway is the shipping default, not a parity
+defect to chase.
+
+## 8. Doorway bypass still to close
+
+`ferrocad_part_py` calls `ferrocad_occt::{part_ops, surface_ops, shapefix,
+chfi}` directly (≈48 call sites) instead of going through the trait. Those are
+B-spline surface/curve editing, shape fixing and 2-D chamfer. They are native
+today and must either move onto the trait (and then the wire) or be declared a
+native-only Python surface. This is the largest hidden dependency on the native
+kernel.

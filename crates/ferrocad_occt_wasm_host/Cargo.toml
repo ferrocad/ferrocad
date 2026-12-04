@@ -31,3 +31,5 @@ wasmtime = { version = "51", default-features = false, features = [
 
 [dev-dependencies]
 wat = "1"
+# The same suite the native backend runs in the `geometry` job.
+ferrocad_occt_conformance.workspace = true

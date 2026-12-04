@@ -203,6 +203,7 @@ than deleted.
 - [project/TODO-15-11-2026.md](project/TODO-15-11-2026.md) — the active backlog: the rotate/elongate cluster, solids/booleans and Draft, surface/subdivision, constraints with a bound solver, the manipulator tail and the platform remainder.
 - [project/labels.md](project/labels.md) — what every `S1`, `P4`, `D0`, `T4` and `G1` means, and which program owns it.
 - [project/backend-parity-status.md](project/backend-parity-status.md) — the measured current status of the four scripting runtimes: the capability matrix, what one implementation guarantees, the remaining surface gaps and the intentional non-goals.
+- [project/occt-backend-parity-status.md](project/occt-backend-parity-status.md) — the same for the OCCT kernel doorways (native, wasm host, wasm web): one `OcctBackend`, the shared conformance suite, the ~45-op demand backlog and the intentional non-goals.
 
 ### Documentation system
 

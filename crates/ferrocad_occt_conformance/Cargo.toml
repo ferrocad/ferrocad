@@ -1,0 +1,28 @@
+# Shared `GeometryBackend` conformance suite.
+#
+# One suite, run against every kernel doorway: the native `OcctBackend` (in the
+# `geometry` job) and the *same* backend behind the wasm transport (in the
+# `wasm` job). Geometry logic is shared, so a disagreement can only be a
+# transport gap; this suite makes that gap explicit instead of letting the
+# four hand-maintained surfaces drift.
+#
+# Test support only -- not published.
+[package]
+name = "ferrocad_occt_conformance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Shared GeometryBackend conformance suite for every OCCT kernel doorway"
+
+[lib]
+name = "ferrocad_occt_conformance"
+
+[dependencies]
+ferrocad_geom.workspace = true
+ferrocad_types.workspace = true
+
+[dev-dependencies]
+# The native reference. Only the conformance crate's own test builds this, so
+# the wasm host's test (which depends on the suite) does not pull native OCCT.
+ferrocad_occt.workspace = true

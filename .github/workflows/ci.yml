@@ -235,11 +235,14 @@ jobs:
       - name: Put the OCCT libraries on the loader path
         run: echo "LD_LIBRARY_PATH=$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
       - name: Build and test the OCCT-backed crates
+        # Includes the shared `ferrocad_occt_conformance` suite against the
+        # native reference (`tests/native.rs`). The `wasm` job runs the same
+        # suite through the Wasmtime doorway.
         run: |
           export OpenCASCADE_DIR="$PWD/.occt/prefix/lib/cmake/opencascade"
           export OCCT_INCLUDE_DIR="$PWD/.occt/prefix/include/opencascade"
           export LD_LIBRARY_PATH="$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH"
-          cargo test -p ferrocad_occt -p ferrocad_part -p ferrocad_part_py -p ferrocad_parametric -p ferrocad_sculpt
+          cargo test -p ferrocad_occt -p ferrocad_occt_conformance -p ferrocad_part -p ferrocad_part_py -p ferrocad_parametric -p ferrocad_sculpt
 
       - name: The Rust document backend builds and boots without a host (S5)
         # `ferrocad_shell_rust` is the one backend both hosts install, so it must be
@@ -508,9 +511,9 @@ jobs:
             --require-export step_roundtrip_triangles \
             --require-export spike_run \
             target/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm
-      # The host transport against the real kernel: box, fillet, boolean,
-      # tessellation, BRep and STEP round-trips. Release, because a debug
-      # Cranelift compile of the 15 MB module takes minutes.
+      # The host transport against the real kernel: the shared conformance suite
+      # (the same one the `geometry` job runs natively), through `alloc`/`invoke`.
+      # Release, because a debug Cranelift compile of the 15 MB module takes minutes.
       - name: Run the Wasmtime host against the kernel
         run: |
           OCCT_WASM_MODULE="$PWD/target/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm" \

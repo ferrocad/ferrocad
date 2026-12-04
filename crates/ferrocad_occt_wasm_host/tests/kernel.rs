@@ -44,6 +44,9 @@ const BASELINE: &[&str] = &[
     "from_step_bytes",
     "mass_properties",
     "bounds",
+    "static_moments",
+    "inertia_matrix",
+    "optimal_bounds",
 ];
 
 #[test]

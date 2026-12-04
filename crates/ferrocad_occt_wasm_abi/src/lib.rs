@@ -175,6 +175,16 @@ op_registry! {
     /// Axis-aligned bounds `(min, max)` of a shape.
     Bounds = 16, "bounds", Trait, req = "u32 shape_id",
         resp = "u8 present, when present: 6 × f64 min.xyz, max.xyz";
+    /// First moments of volume `(lx, ly, lz)`.
+    StaticMoments = 17, "static_moments", Trait, req = "u32 shape_id",
+        resp = "u8 present, when present: 3 × f64";
+    /// The 4×4 inertia matrix.
+    InertiaMatrix = 18, "inertia_matrix", Trait, req = "u32 shape_id",
+        resp = "u8 present, when present: 16 × f64";
+    /// Bounds refined with the triangulation and tolerance flags.
+    OptimalBounds = 19, "optimal_bounds", Trait,
+        req = "u32 shape_id, u8 use_triangulation, u8 use_tolerance",
+        resp = "u8 present, when present: 6 × f64 min.xyz, max.xyz";
 }
 
 /// Pack a guest buffer as `(ptr << 32) | len`.
@@ -484,7 +494,7 @@ mod tests {
                 OpKind::Internal => assert_eq!(op.method(), None),
             }
         }
-        assert_eq!(Op::ALL.len(), 17);
+        assert_eq!(Op::ALL.len(), 20);
 
         // Wire stability: an existing op is never renumbered.
         let pinned = [
@@ -505,6 +515,9 @@ mod tests {
             (Op::Relocate, 14),
             (Op::MassProperties, 15),
             (Op::Bounds, 16),
+            (Op::StaticMoments, 17),
+            (Op::InertiaMatrix, 18),
+            (Op::OptimalBounds, 19),
         ];
         for (op, code) in pinned {
             assert_eq!(op.code(), code);

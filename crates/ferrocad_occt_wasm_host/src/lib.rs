@@ -24,8 +24,9 @@
 //! `wasmtime` trap, which is a recoverable error here, not a process abort.
 //!
 //! Current coverage: box, fuse/cut, fillet, tessellation, element enumeration
-//! and resolution, BRep and STEP round-trips, placement/relocation, and
-//! bounds/mass properties.
+//! and resolution, BRep and STEP round-trips, placement/relocation, and the
+//! measurement reads (bounds, optimal bounds, mass properties, static moments,
+//! inertia).
 
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -38,7 +39,7 @@ use ferrocad_geom::{
 };
 use ferrocad_occt_artifacts::KernelManifest;
 use ferrocad_occt_wasm_abi as abi;
-use ferrocad_types::Vector3;
+use ferrocad_types::{Matrix4, Vector3};
 
 mod wasmtime_host;
 
@@ -525,21 +526,54 @@ impl GeometryBackend for OcctWasmBackend {
         }
     );
 
+    proxy_shape_option!(bounds, abi::Op::Bounds, (Vector3, Vector3), decode_bounds);
+
     proxy_shape_option!(
-        bounds,
-        abi::Op::Bounds,
-        (Vector3, Vector3),
-        |response: &[u8]| -> Option<(Vector3, Vector3)> {
+        static_moments,
+        abi::Op::StaticMoments,
+        [f64; 3],
+        |response: &[u8]| -> Option<[f64; 3]> {
             let mut reader = abi::Reader::new(response);
             if reader.u8().ok()? != 1 {
                 return None;
             }
-            Some((
-                Vector3::new(reader.f64().ok()?, reader.f64().ok()?, reader.f64().ok()?),
-                Vector3::new(reader.f64().ok()?, reader.f64().ok()?, reader.f64().ok()?),
-            ))
+            Some([reader.f64().ok()?, reader.f64().ok()?, reader.f64().ok()?])
         }
     );
+
+    proxy_shape_option!(
+        inertia_matrix,
+        abi::Op::InertiaMatrix,
+        Matrix4,
+        |response: &[u8]| -> Option<Matrix4> {
+            let mut reader = abi::Reader::new(response);
+            if reader.u8().ok()? != 1 {
+                return None;
+            }
+            let mut m = [0.0; 16];
+            for component in &mut m {
+                *component = reader.f64().ok()?;
+            }
+            Some(Matrix4 { m })
+        }
+    );
+
+    // `optimal_bounds` carries two flags in front of the same bounds codec, so
+    // it cannot use the id-only proxy macro.
+    fn optimal_bounds(
+        &self,
+        shape: &Shape,
+        use_triangulation: bool,
+        use_tolerance: bool,
+    ) -> Option<(Vector3, Vector3)> {
+        let mut request = abi::Writer::new();
+        request
+            .u32(self.shape_id(shape).ok()?)
+            .u8(use_triangulation as u8)
+            .u8(use_tolerance as u8);
+        let response = self.call(abi::Op::OptimalBounds, &request.finish()).ok()?;
+        decode_bounds(&response)
+    }
 
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {
         let Ok(id) = self.shape_id(shape) else {
@@ -686,6 +720,19 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 fn read_u32(response: &[u8]) -> HostResult<u32> {
     let mut reader = abi::Reader::new(response);
     reader.u32().map_err(protocol)
+}
+
+/// Decode a `bounds` / `optimal_bounds` reply: a presence byte, then the two
+/// corners as six `f64`s.
+fn decode_bounds(response: &[u8]) -> Option<(Vector3, Vector3)> {
+    let mut reader = abi::Reader::new(response);
+    if reader.u8().ok()? != 1 {
+        return None;
+    }
+    Some((
+        Vector3::new(reader.f64().ok()?, reader.f64().ok()?, reader.f64().ok()?),
+        Vector3::new(reader.f64().ok()?, reader.f64().ok()?, reader.f64().ok()?),
+    ))
 }
 
 fn protocol(error: abi::WireError) -> HostError {

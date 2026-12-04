@@ -286,6 +286,60 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             }
             Ok(writer.finish())
         }),
+        abi::Op::StaticMoments => run(|| {
+            let mut reader = abi::Reader::new(request);
+            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
+            let mut writer = abi::Writer::new();
+            match backend.static_moments(&shape) {
+                Some([x, y, z]) => {
+                    writer.u8(1).f64(x).f64(y).f64(z);
+                }
+                None => {
+                    writer.u8(0);
+                }
+            }
+            Ok(writer.finish())
+        }),
+        abi::Op::InertiaMatrix => run(|| {
+            let mut reader = abi::Reader::new(request);
+            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
+            let mut writer = abi::Writer::new();
+            match backend.inertia_matrix(&shape) {
+                Some(matrix) => {
+                    writer.u8(1);
+                    for component in matrix.m {
+                        writer.f64(component);
+                    }
+                }
+                None => {
+                    writer.u8(0);
+                }
+            }
+            Ok(writer.finish())
+        }),
+        abi::Op::OptimalBounds => run(|| {
+            let mut reader = abi::Reader::new(request);
+            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
+            let use_triangulation = reader.u8().map_err(wire)? != 0;
+            let use_tolerance = reader.u8().map_err(wire)? != 0;
+            let mut writer = abi::Writer::new();
+            match backend.optimal_bounds(&shape, use_triangulation, use_tolerance) {
+                Some((min, max)) => {
+                    writer
+                        .u8(1)
+                        .f64(min.x)
+                        .f64(min.y)
+                        .f64(min.z)
+                        .f64(max.x)
+                        .f64(max.y)
+                        .f64(max.z);
+                }
+                None => {
+                    writer.u8(0);
+                }
+            }
+            Ok(writer.finish())
+        }),
     }
 }
 

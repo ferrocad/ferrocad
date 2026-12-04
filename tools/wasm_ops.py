@@ -2,18 +2,17 @@
 """Assert the OCCT kernel op registry is in lockstep across its code surfaces.
 
 The registry in ``ferrocad_occt_wasm_abi`` is the single source of truth for the
-``Op`` enum, its opcode map and its request/response layout. Three surfaces
-consume it, each still hand-written per op:
+``Op`` enum, its (hashed) opcode map, its kind, and its typed request/response.
+Three surfaces consume it, each still hand-written per op:
 
 * the ABI registry (``crates/ferrocad_occt_wasm_abi/src/lib.rs``);
 * the guest dispatch (``crates/ferrocad_occt_wasm/src/kernel_abi.rs``);
 * the host proxy (``impl GeometryBackend for OcctWasmBackend`` in
   ``crates/ferrocad_occt_wasm_host/src/lib.rs``).
 
-They skew easily. The counts at the time of writing were 15 / 13 / 14, which is
-correct once the two ``Internal`` ops (``ping``, ``drop_shape``) and the non-op
-``capabilities`` method are accounted for. This gate makes that accounting
-explicit and fails on any real skew:
+They skew easily. This gate makes the accounting explicit and fails on any real
+skew, scoped to parity and coverage (the wire layout itself is the ABI crate's
+job, not this script's):
 
 * every registry op has exactly one guest dispatch arm;
 * every ``Trait`` op has exactly one host proxy method, and every host method
@@ -51,9 +50,10 @@ HOST_MARKER = "impl GeometryBackend for OcctWasmBackend"
 #: A trait method the host implements locally; it is not a wire op.
 CAPABILITIES = "capabilities"
 
+# ``Variant => "wire", Kind, Request => Response``. The request/response types
+# are displayed but not validated here; the ABI crate owns the wire layout.
 ENTRY = re.compile(
-    r"^([A-Z][A-Za-z0-9_]*) = (\d+), \"([^\"]*)\", (Trait|Internal), "
-    r"req = \"([^\"]*)\", resp = \"([^\"]*)\"$"
+    r'^([A-Z][A-Za-z0-9_]*)\s*=>\s*"([^"]*)"\s*,\s*(Trait|Internal)\s*,\s*(.+?)\s*=>\s*(.+)$'
 )
 OP_REF = re.compile(r"abi::Op::([A-Z][A-Za-z0-9_]*)")
 METHOD = re.compile(r"(?m)^    fn ([a-z_][a-z0-9_]*)\(")
@@ -69,7 +69,6 @@ BASELINE_DECL = re.compile(r"const BASELINE:\s*&\[&str\]\s*=\s*&\[(.*?)\];", re.
 @dataclass(frozen=True)
 class Entry:
     variant: str
-    code: int
     name: str
     kind: str
     request: str
@@ -99,8 +98,8 @@ def parse_registry(text: str) -> list[Entry]:
         match = ENTRY.match(raw)
         if not match:
             raise ValueError(f"unparseable registry entry: {raw!r}")
-        variant, code, name, kind, request, response = match.groups()
-        entries.append(Entry(variant, int(code), name, kind, request, response))
+        variant, name, kind, request, response = match.groups()
+        entries.append(Entry(variant, name, kind, request.strip(), response.strip()))
     if not entries:
         raise ValueError("the op registry is empty")
     return entries
@@ -157,20 +156,14 @@ def check(
     problems: list[str] = []
 
     by_variant: dict[str, Entry] = {}
-    codes: dict[int, str] = {}
-    names: dict[str, str] = {}
+    by_name: dict[str, Entry] = {}
     for entry in registry:
         if entry.variant in by_variant:
             problems.append(f"duplicate variant {entry.variant}")
         by_variant[entry.variant] = entry
-        if entry.code in codes:
-            problems.append(
-                f"duplicate opcode {entry.code}: {codes[entry.code]} and {entry.variant}"
-            )
-        codes[entry.code] = entry.variant
-        if entry.name in names:
+        if entry.name in by_name:
             problems.append(f"duplicate wire name {entry.name!r}")
-        names[entry.name] = entry.variant
+        by_name[entry.name] = entry
 
     trait = {entry.variant for entry in registry if entry.kind == "Trait"}
     internal = {entry.variant for entry in registry if entry.kind == "Internal"}
@@ -203,9 +196,7 @@ def check(
             wired = sorted(refs) if refs else "no op"
             problems.append(f"host method {name!r} wires {wired}, expected {expected}")
 
-    # The wasm kernel test must not pin a name that is not a real wire op: a
-    # baseline on the trait default would silently rely on broken parity.
-    by_name = {entry.name: entry for entry in registry}
+    # The wasm kernel test must not pin a name that is not a real wire op.
     for name in sorted(baseline):
         entry = by_name.get(name)
         if entry is None:
@@ -241,10 +232,10 @@ def main(argv: list[str]) -> int:
     methods = len([name for name in chunks if name != CAPABILITIES])
 
     if not args.check:
-        print("op  kind      wire name            request -> response")
+        print("variant           kind      wire name            request -> response")
         for entry in registry:
             print(
-                f"{entry.code:>2}  {entry.kind:<8}  {entry.name:<18}  "
+                f"{entry.variant:<17} {entry.kind:<8}  {entry.name:<18}  "
                 f"{entry.request} -> {entry.response}"
             )
         print(

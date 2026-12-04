@@ -8,22 +8,51 @@
 //! invoke(op_id: u32, req_ptr: u32, req_len: u32) -> u64   // (ptr << 32) | len
 //! ```
 //!
-//! A host allocates a request buffer in guest memory with [`Op`]-specific bytes,
-//! calls `invoke`, and reads back a response that starts with [`STATUS_OK`] or
-//! [`STATUS_ERROR`]. Every value is little-endian. The packed return value is
-//! `(ptr << 32) | len`, the kernel's own convention (not `ferrocad_addon`'s
-//! `(len << 32) | ptr`); [`pack`] and [`unpack`] are the only places that know.
+//! A host allocates a request buffer in guest memory, calls `invoke`, and reads
+//! back a response whose first byte is [`STATUS_OK`], [`STATUS_ERROR`] or
+//! [`STATUS_UNSUPPORTED`]. The packed return value is `(ptr << 32) | len`, the
+//! kernel's own convention (not `ferrocad_addon`'s `(len << 32) | ptr`).
+//!
+//! ## Opcodes
+//!
+//! Opcodes are **not** hand-numbered. Each op's wire id is the FNV-1a hash of its
+//! stable wire name ([`op_id`]), computed at compile time by the [`op_registry!`]
+//! macro. Two consequences:
+//!
+//! * adding an op never races another branch for "the next number", and deleting
+//!   one never renumbers its neighbours;
+//! * two wire names that hash to the same `u32` are a hard compile error
+//!   (`E0081`, duplicate discriminant), so the id space stays collision-free.
+//!
+//! ## Typed ops
+//!
+//! Every op is a [`KernelOp`]: a `const ID` and typed [`Request`](KernelOp::Request)
+//! / [`Response`](KernelOp::Response) that implement [`WireCodec`]. Standard ops
+//! use `serde` + `postcard` over the DTOs below, which keeps the codec free of
+//! positional field order. Two exceptions keep the fast paths cheap:
+//!
+//! * [`Tessellation`] uses the hand-written, length-prefixed raw codec
+//!   ([`encode_tessellation`] / [`decode_tessellation`]) so large
+//!   `Vec<u32>` / `Vec<[f32; 3]>` buffers do not pay varint overhead;
+//! * `save_shape` / `load_shape` / `step_bytes` / `from_step_bytes` pass raw
+//!   bytes through untouched ([`RawBytes`]).
+//!
+//! The [`Reader`] is hardened for a corrupt or hostile peer: list lengths are
+//! checked against the remaining buffer before any allocation, and decoders
+//! reject trailing bytes.
 //!
 //! The crate is deliberately kernel-free: it depends on `ferrocad_geom` for the
-//! neutral [`Tessellation`] type, not on OCCT or Wasmtime.
+//! neutral [`Tessellation`] type and on `ferrocad_types` for geometry, not on
+//! OCCT or Wasmtime.
 
 use std::fmt;
 
 use ferrocad_geom::Tessellation;
 use ferrocad_types::{Placement, Rotation, Vector3};
+use serde::{Deserialize, Serialize};
 
 /// Bumped whenever the request/response layout changes incompatibly.
-pub const ABI_VERSION: u8 = 1;
+pub const ABI_VERSION: u8 = 2;
 
 /// The response body follows successfully.
 pub const STATUS_OK: u8 = 0;
@@ -34,7 +63,24 @@ pub const STATUS_ERROR: u8 = 1;
 /// [`ferrocad_geom::UnsupportedOperation`].
 pub const STATUS_UNSUPPORTED: u8 = 2;
 
-/// Whether an [`Op`] backs a `GeometryBackend` method or is transport-only.
+/// The wire opcode for a stable op name: FNV-1a, 32-bit.
+///
+/// `const`, so it can seed an enum discriminant and be checked for collisions at
+/// compile time. Do not change the algorithm or an existing op's name without
+/// treating it as a wire break.
+pub const fn op_id(name: &str) -> u32 {
+    let bytes = name.as_bytes();
+    let mut hash: u32 = 0x811c_9dc5;
+    let mut i = 0;
+    while i < bytes.len() {
+        hash ^= bytes[i] as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
+        i += 1;
+    }
+    hash
+}
+
+/// Whether an op backs a `GeometryBackend` method or is transport-only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpKind {
     /// A `GeometryBackend` method: the host proxy must implement it.
@@ -44,31 +90,50 @@ pub enum OpKind {
     Internal,
 }
 
+/// A value that can be serialised to an op request or response body.
+pub trait WireEncode {
+    fn encode(&self) -> Vec<u8>;
+}
+
+/// A value that can be deserialised from an op request or response body.
+pub trait WireDecode: Sized {
+    fn decode(bytes: &[u8]) -> Result<Self, WireError>;
+}
+
+/// Both directions of an op body codec.
+pub trait WireCodec: WireEncode + WireDecode {}
+impl<T: WireEncode + WireDecode> WireCodec for T {}
+
+/// One kernel entry point: a stable id and typed request/response bodies.
+pub trait KernelOp {
+    /// The wire opcode ([`op_id`] of the op name).
+    const ID: u32;
+    type Request: WireCodec;
+    type Response: WireCodec;
+}
+
 /// Declare the op registry: the single source of truth for the [`Op`] enum, the
-/// opcode map, the wire name, the kind, and the request/response layout.
+/// opcode map, the kind, the wire name, and the typed request/response.
 ///
-/// Adding an op is **one entry here**. The macro derives the enum, [`Op::ALL`],
-/// [`Op::from_u32`], [`Op::name`], [`Op::kind`], [`Op::method`] and the layout
-/// descriptors; the guest `dispatch` match is exhaustive, so it fails to
-/// compile until the arm is added, and `tools/wasm_ops.py --check` fails until
-/// the host proxy method exists too.
-///
-/// The request/response descriptors are the declared wire layout (and feed docs
-/// and the op gate); the typed encode/decode bodies stay explicit Rust for now.
+/// Adding an op is **one entry here**. The macro derives the enum (with hashed
+/// discriminants), [`Op::ALL`], [`Op::from_u32`], [`Op::name`], [`Op::kind`],
+/// [`Op::method`], the per-op marker type and its [`KernelOp`] impl. The guest
+/// `dispatch` match is exhaustive, so it fails to compile until the arm is
+/// added, and `tools/wasm_ops.py --check` fails until the host proxy method
+/// exists too.
 #[macro_export]
 macro_rules! op_registry {
     ($(
         $(#[$meta:meta])*
-        $variant:ident = $code:literal, $wire:literal, $kind:ident,
-        req = $request:literal, resp = $response:literal;
+        $variant:ident => $wire:literal, $kind:ident, $req:ty => $resp:ty;
     )*) => {
-        /// One kernel entry point. The numeric values are the wire format.
+        /// One kernel entry point. The numeric value is `op_id($wire)`.
         #[repr(u32)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Op {
             $(
                 $(#[$meta])*
-                $variant = $code,
+                $variant = $crate::op_id($wire),
             )*
         }
 
@@ -77,14 +142,11 @@ macro_rules! op_registry {
             pub const ALL: &'static [Op] = &[$(Op::$variant),*];
 
             /// Decode a wire value, or `None` when it is not a known op.
-            pub const fn from_u32(value: u32) -> Option<Self> {
-                match value {
-                    $($code => Some(Self::$variant),)*
-                    _ => None,
-                }
+            pub fn from_u32(value: u32) -> Option<Self> {
+                Self::ALL.iter().copied().find(|op| op.code() == value)
             }
 
-            /// The opcode on the wire. Never renumber an existing op.
+            /// The opcode on the wire (the hash of [`Op::name`]).
             pub const fn code(self) -> u32 {
                 self as u32
             }
@@ -110,81 +172,313 @@ macro_rules! op_registry {
                     OpKind::Internal => None,
                 }
             }
-
-            /// The declared request layout.
-            pub const fn request(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $request,)*
-                }
-            }
-
-            /// The declared response layout.
-            pub const fn response(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $response,)*
-                }
-            }
         }
+
+        $(
+            $(#[$meta])*
+            #[derive(Clone, Copy, Debug)]
+            pub struct $variant;
+
+            impl KernelOp for $variant {
+                const ID: u32 = $crate::op_id($wire);
+                type Request = $req;
+                type Response = $resp;
+            }
+        )*
     };
 }
 
 op_registry! {
     /// Empty request; the response is one byte, [`ABI_VERSION`].
-    Ping = 0, "ping", Internal, req = "none", resp = "u8 abi_version";
+    Ping => "ping", Internal, Empty => Version;
     /// A box with its corner at the origin.
-    MakeBox = 1, "make_box", Trait,
-        req = "f64 length, f64 width, f64 height", resp = "u32 shape_id";
-    /// Display tessellation of a shape.
-    Tessellate = 2, "tessellate", Trait,
-        req = "u32 shape_id, opt_f64 linear, f64 angular, u8 relative",
-        resp = "encoded Tessellation";
+    MakeBox => "make_box", Trait, MakeBoxRequest => ShapeId;
+    /// Display tessellation of a shape (raw codec, not postcard).
+    Tessellate => "tessellate", Trait, TessellateRequest => Mesh;
     /// Drop an arena entry (the host's last handle was released).
-    DropShape = 3, "drop_shape", Internal, req = "u32 shape_id", resp = "none";
+    DropShape => "drop_shape", Internal, ShapeId => Empty;
     /// Boolean union.
-    Fuse = 4, "fuse", Trait,
-        req = "u32 a, u32 b, f64 tolerance", resp = "u32 shape_id";
+    Fuse => "fuse", Trait, BinaryRequest => ShapeId;
     /// Boolean difference.
-    Cut = 5, "cut", Trait,
-        req = "u32 a, u32 b, f64 tolerance", resp = "u32 shape_id";
-    /// Serialise a shape to BRep bytes.
-    SaveShape = 6, "save_shape", Trait, req = "u32 shape_id", resp = "raw BRep bytes";
-    /// Reconstruct a shape from BRep bytes.
-    LoadShape = 7, "load_shape", Trait, req = "raw BRep bytes", resp = "u32 shape_id";
+    Cut => "cut", Trait, BinaryRequest => ShapeId;
+    /// Serialise a shape to BRep bytes (raw passthrough).
+    SaveShape => "save_shape", Trait, ShapeId => RawBytes;
+    /// Reconstruct a shape from BRep bytes (raw passthrough).
+    LoadShape => "load_shape", Trait, RawBytes => ShapeId;
     /// Fillet named edges.
-    Fillet = 8, "fillet", Trait,
-        req = "u32 shape_id, u32 count, count × string, f64 radius",
-        resp = "u32 shape_id";
+    Fillet => "fillet", Trait, FilletRequest => ShapeId;
     /// Resolve a positional element name.
-    Resolve = 9, "resolve", Trait,
-        req = "u32 shape_id, string name", resp = "u8 present, u32 shape_id when present";
+    Resolve => "resolve", Trait, ResolveRequest => Option<ShapeId>;
     /// Enumerate the sub-elements of one kind.
-    Elements = 10, "elements", Trait,
-        req = "u32 shape_id, u8 kind",
-        resp = "u32 count, count × (string name, u32 shape_id)";
-    /// Write STEP bytes.
-    StepBytes = 11, "step_bytes", Trait, req = "u32 shape_id", resp = "raw STEP bytes";
-    /// Read STEP bytes.
-    FromStepBytes = 12, "from_step_bytes", Trait, req = "raw STEP bytes", resp = "u32 shape_id";
+    Elements => "elements", Trait, ElementsRequest => Vec<ElementWire>;
+    /// Write STEP bytes (raw passthrough).
+    StepBytes => "step_bytes", Trait, ShapeId => RawBytes;
+    /// Read STEP bytes (raw passthrough).
+    FromStepBytes => "from_step_bytes", Trait, RawBytes => ShapeId;
     /// Apply a placement, returning a new shape.
-    Place = 13, "place", Trait, req = "u32 shape_id, placement", resp = "u32 shape_id";
+    Place => "place", Trait, PlaceRequest => ShapeId;
     /// Re-bake a shape's placement in place.
-    Relocate = 14, "relocate", Trait, req = "u32 shape_id, placement", resp = "u32 shape_id";
-    /// Length, area, volume and centre of mass of a shape.
-    MassProperties = 15, "mass_properties", Trait, req = "u32 shape_id",
-        resp = "u8 present, when present: 6 × f64 length, area, volume, centre";
-    /// Axis-aligned bounds `(min, max)` of a shape.
-    Bounds = 16, "bounds", Trait, req = "u32 shape_id",
-        resp = "u8 present, when present: 6 × f64 min.xyz, max.xyz";
+    Relocate => "relocate", Trait, PlaceRequest => ShapeId;
+    /// Length, area, volume and centre of mass.
+    MassProperties => "mass_properties", Trait, ShapeId => Option<MassPropertiesWire>;
+    /// Axis-aligned bounds `(min, max)`.
+    Bounds => "bounds", Trait, ShapeId => Option<BoundsWire>;
     /// First moments of volume `(lx, ly, lz)`.
-    StaticMoments = 17, "static_moments", Trait, req = "u32 shape_id",
-        resp = "u8 present, when present: 3 × f64";
+    StaticMoments => "static_moments", Trait, ShapeId => Option<MomentsWire>;
     /// The 4×4 inertia matrix.
-    InertiaMatrix = 18, "inertia_matrix", Trait, req = "u32 shape_id",
-        resp = "u8 present, when present: 16 × f64";
+    InertiaMatrix => "inertia_matrix", Trait, ShapeId => Option<InertiaWire>;
     /// Bounds refined with the triangulation and tolerance flags.
-    OptimalBounds = 19, "optimal_bounds", Trait,
-        req = "u32 shape_id, u8 use_triangulation, u8 use_tolerance",
-        resp = "u8 present, when present: 6 × f64 min.xyz, max.xyz";
+    OptimalBounds => "optimal_bounds", Trait, OptimalBoundsRequest => Option<BoundsWire>;
+}
+
+// ---------------------------------------------------------------------------
+// Typed request/response DTOs. `ferrocad_geom` stays dependency-free; these
+// mirror the neutral geometry types only at the wire boundary.
+// ---------------------------------------------------------------------------
+
+/// A shape id in the guest arena.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ShapeId {
+    pub id: u32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct MakeBoxRequest {
+    pub length: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct BinaryRequest {
+    pub a: u32,
+    pub b: u32,
+    pub tolerance: f64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct PlaceRequest {
+    pub shape: u32,
+    pub placement: PlacementWire,
+}
+
+/// `ferrocad_types::Placement` in wire form.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct PlacementWire {
+    pub base: [f64; 3],
+    pub q: [f64; 4],
+    pub raw_axis: Option<[f64; 3]>,
+}
+
+impl PlacementWire {
+    pub fn from_placement(placement: &Placement) -> Self {
+        Self {
+            base: [placement.base.x, placement.base.y, placement.base.z],
+            q: placement.rotation.q,
+            raw_axis: placement
+                .rotation
+                .raw_axis
+                .map(|axis| [axis.x, axis.y, axis.z]),
+        }
+    }
+
+    pub fn to_placement(&self) -> Placement {
+        Placement {
+            base: Vector3::new(self.base[0], self.base[1], self.base[2]),
+            rotation: Rotation {
+                q: self.q,
+                raw_axis: self
+                    .raw_axis
+                    .map(|axis| Vector3::new(axis[0], axis[1], axis[2])),
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FilletRequest {
+    pub shape: u32,
+    pub edges: Vec<String>,
+    pub radius: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResolveRequest {
+    pub shape: u32,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ElementsRequest {
+    pub shape: u32,
+    pub kind: u8,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ElementWire {
+    pub name: String,
+    pub shape: u32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct TessellateRequest {
+    pub shape: u32,
+    pub linear: Option<f64>,
+    pub angular: f64,
+    pub relative: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct MassPropertiesWire {
+    pub length: f64,
+    pub area: f64,
+    pub volume: f64,
+    pub center: [f64; 3],
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct BoundsWire {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct InertiaWire {
+    pub m: [f64; 16],
+}
+
+/// The first moments of volume `(lx, ly, lz)`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct MomentsWire(pub [f64; 3]);
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct OptimalBoundsRequest {
+    pub shape: u32,
+    pub use_triangulation: bool,
+    pub use_tolerance: bool,
+}
+
+/// Implement [`WireCodec`] for a `serde` DTO via `postcard`.
+///
+/// `postcard` frames the whole body, so there is no nested length prefix; a
+/// decoder rejects trailing bytes explicitly.
+macro_rules! postcard_codec {
+    ($($ty:ty),* $(,)?) => {
+        $(
+            impl WireEncode for $ty {
+                fn encode(&self) -> Vec<u8> {
+                    postcard::to_allocvec(self)
+                        .expect("postcard encoding of a fixed DTO cannot fail")
+                }
+            }
+
+            impl WireDecode for $ty {
+                fn decode(bytes: &[u8]) -> Result<Self, WireError> {
+                    let (value, rest) = postcard::take_from_bytes(bytes)
+                        .map_err(|_| WireError("malformed postcard payload"))?;
+                    if !rest.is_empty() {
+                        return Err(WireError("trailing bytes"));
+                    }
+                    Ok(value)
+                }
+            }
+        )*
+    };
+}
+
+postcard_codec!(
+    ShapeId,
+    MakeBoxRequest,
+    BinaryRequest,
+    PlaceRequest,
+    PlacementWire,
+    FilletRequest,
+    ResolveRequest,
+    ElementsRequest,
+    ElementWire,
+    Vec<ElementWire>,
+    TessellateRequest,
+    MassPropertiesWire,
+    BoundsWire,
+    InertiaWire,
+    MomentsWire,
+    OptimalBoundsRequest,
+    Option<ShapeId>,
+    Option<MassPropertiesWire>,
+    Option<BoundsWire>,
+    Option<MomentsWire>,
+    Option<InertiaWire>,
+);
+
+/// An empty body (internal ops that carry no request or response).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Empty;
+
+impl WireEncode for Empty {
+    fn encode(&self) -> Vec<u8> {
+        Vec::new()
+    }
+}
+
+impl WireDecode for Empty {
+    fn decode(bytes: &[u8]) -> Result<Self, WireError> {
+        if bytes.is_empty() {
+            Ok(Empty)
+        } else {
+            Err(WireError("unexpected trailing bytes"))
+        }
+    }
+}
+
+/// A raw byte body, passed through untouched (BRep / STEP).
+#[derive(Clone, Debug)]
+pub struct RawBytes(pub Vec<u8>);
+
+impl WireEncode for RawBytes {
+    fn encode(&self) -> Vec<u8> {
+        self.0.clone()
+    }
+}
+
+impl WireDecode for RawBytes {
+    fn decode(bytes: &[u8]) -> Result<Self, WireError> {
+        Ok(RawBytes(bytes.to_vec()))
+    }
+}
+
+/// The ping response: the guest's [`ABI_VERSION`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Version(pub u8);
+
+impl WireEncode for Version {
+    fn encode(&self) -> Vec<u8> {
+        vec![self.0]
+    }
+}
+
+impl WireDecode for Version {
+    fn decode(bytes: &[u8]) -> Result<Self, WireError> {
+        let mut reader = Reader::new(bytes);
+        let version = reader.u8()?;
+        reader.finish()?;
+        Ok(Version(version))
+    }
+}
+
+/// A tessellation wrapped so it uses the hardened raw codec, not `postcard`.
+#[derive(Clone, Debug)]
+pub struct Mesh(pub Tessellation);
+
+impl WireEncode for Mesh {
+    fn encode(&self) -> Vec<u8> {
+        encode_tessellation(&self.0)
+    }
+}
+
+impl WireDecode for Mesh {
+    fn decode(bytes: &[u8]) -> Result<Self, WireError> {
+        decode_tessellation(bytes).map(Mesh)
+    }
 }
 
 /// Pack a guest buffer as `(ptr << 32) | len`.
@@ -235,6 +529,9 @@ impl fmt::Display for WireError {
 impl std::error::Error for WireError {}
 
 /// Builds an op request or an op response body.
+///
+/// Only the tessellation raw codec still uses this; standard ops go through
+/// `postcard` via [`WireCodec`].
 #[derive(Default)]
 pub struct Writer {
     bytes: Vec<u8>,
@@ -260,30 +557,9 @@ impl Writer {
         self
     }
 
-    pub fn f64(&mut self, value: f64) -> &mut Self {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
-        self
-    }
-
-    pub fn opt_f64(&mut self, value: Option<f64>) -> &mut Self {
-        match value {
-            Some(value) => {
-                self.u8(1);
-                self.f64(value)
-            }
-            None => self.u8(0),
-        }
-    }
-
     pub fn string(&mut self, value: &str) -> &mut Self {
         self.u32(value.len() as u32);
         self.bytes.extend_from_slice(value.as_bytes());
-        self
-    }
-
-    pub fn raw_bytes(&mut self, value: &[u8]) -> &mut Self {
-        self.u32(value.len() as u32);
-        self.bytes.extend_from_slice(value);
         self
     }
 
@@ -309,6 +585,10 @@ impl Writer {
 }
 
 /// Reads an op request or an op response body.
+///
+/// Hardened against a corrupt or hostile guest: every length prefix is checked
+/// against the remaining bytes before any allocation, and [`Reader::finish`]
+/// rejects trailing bytes.
 pub struct Reader<'a> {
     bytes: &'a [u8],
     pos: usize,
@@ -317,6 +597,20 @@ pub struct Reader<'a> {
 impl<'a> Reader<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, pos: 0 }
+    }
+
+    /// Bytes not yet consumed.
+    pub fn remaining(&self) -> usize {
+        self.bytes.len() - self.pos
+    }
+
+    /// Reject trailing bytes: the body must have been consumed exactly.
+    pub fn finish(self) -> Result<(), WireError> {
+        if self.pos == self.bytes.len() {
+            Ok(())
+        } else {
+            Err(WireError("trailing bytes"))
+        }
     }
 
     fn take(&mut self, len: usize) -> Result<&'a [u8], WireError> {
@@ -328,6 +622,14 @@ impl<'a> Reader<'a> {
         let slice = &self.bytes[self.pos..end];
         self.pos = end;
         Ok(slice)
+    }
+
+    /// Reject a claimed element count that cannot fit in the remaining bytes.
+    fn check_len(&self, len: usize, element_size: usize) -> Result<(), WireError> {
+        if len > self.remaining() / element_size {
+            return Err(WireError("length exceeds buffer"));
+        }
+        Ok(())
     }
 
     pub fn u8(&mut self) -> Result<u8, WireError> {
@@ -372,6 +674,7 @@ impl<'a> Reader<'a> {
 
     pub fn u32_list(&mut self) -> Result<Vec<u32>, WireError> {
         let len = self.u32()? as usize;
+        self.check_len(len, 4)?;
         let mut values = Vec::with_capacity(len);
         for _ in 0..len {
             values.push(self.u32()?);
@@ -381,6 +684,7 @@ impl<'a> Reader<'a> {
 
     pub fn f32x3_list(&mut self) -> Result<Vec<[f32; 3]>, WireError> {
         let len = self.u32()? as usize;
+        self.check_len(len, 12)?;
         let mut values = Vec::with_capacity(len);
         for _ in 0..len {
             values.push([self.f32()?, self.f32()?, self.f32()?]);
@@ -389,26 +693,43 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Encode a tessellation as [`Op::Tessellate`]'s response body.
+/// Encode a tessellation for [`Mesh`] using the raw, length-prefixed codec.
+///
+/// The body is destructured so adding a field to [`Tessellation`] is a compile
+/// error here rather than a silently dropped value on the wire.
 pub fn encode_tessellation(tessellation: &Tessellation) -> Vec<u8> {
+    let Tessellation {
+        positions,
+        normals,
+        triangles,
+        triangle_parts,
+        edges,
+        segment_parts,
+        vertices,
+        vertex_parts,
+        parts,
+    } = tessellation;
     let mut writer = Writer::new();
     writer
-        .f32x3_list(&tessellation.positions)
-        .f32x3_list(&tessellation.normals)
-        .u32_list(&tessellation.triangles)
-        .u32_list(&tessellation.triangle_parts)
-        .u32_list(&tessellation.edges)
-        .u32_list(&tessellation.segment_parts)
-        .u32_list(&tessellation.vertices)
-        .u32_list(&tessellation.vertex_parts);
-    writer.u32(tessellation.parts.len() as u32);
-    for part in &tessellation.parts {
+        .f32x3_list(positions)
+        .f32x3_list(normals)
+        .u32_list(triangles)
+        .u32_list(triangle_parts)
+        .u32_list(edges)
+        .u32_list(segment_parts)
+        .u32_list(vertices)
+        .u32_list(vertex_parts);
+    writer.u32(parts.len() as u32);
+    for part in parts {
         writer.string(part);
     }
     writer.finish()
 }
 
 /// Decode the body [`encode_tessellation`] produced.
+///
+/// Every list length is validated against the remaining buffer, and trailing
+/// bytes are rejected.
 pub fn decode_tessellation(bytes: &[u8]) -> Result<Tessellation, WireError> {
     let mut reader = Reader::new(bytes);
     let positions = reader.f32x3_list()?;
@@ -420,10 +741,12 @@ pub fn decode_tessellation(bytes: &[u8]) -> Result<Tessellation, WireError> {
     let vertices = reader.u32_list()?;
     let vertex_parts = reader.u32_list()?;
     let part_count = reader.u32()? as usize;
+    reader.check_len(part_count, 4)?;
     let mut parts = Vec::with_capacity(part_count);
     for _ in 0..part_count {
         parts.push(reader.string()?);
     }
+    reader.finish()?;
     Ok(Tessellation {
         positions,
         normals,
@@ -434,42 +757,6 @@ pub fn decode_tessellation(bytes: &[u8]) -> Result<Tessellation, WireError> {
         vertices,
         vertex_parts,
         parts,
-    })
-}
-
-/// Encode a placement: base, quaternion, and the optional explicit axis.
-pub fn write_placement<'a>(writer: &'a mut Writer, placement: &Placement) -> &'a mut Writer {
-    writer
-        .f64(placement.base.x)
-        .f64(placement.base.y)
-        .f64(placement.base.z)
-        .f64(placement.rotation.q[0])
-        .f64(placement.rotation.q[1])
-        .f64(placement.rotation.q[2])
-        .f64(placement.rotation.q[3]);
-    match placement.rotation.raw_axis {
-        Some(axis) => {
-            writer.u8(1).f64(axis.x).f64(axis.y).f64(axis.z);
-        }
-        None => {
-            writer.u8(0);
-        }
-    }
-    writer
-}
-
-/// Decode a placement written by [`write_placement`].
-pub fn read_placement(reader: &mut Reader<'_>) -> Result<Placement, WireError> {
-    let base = Vector3::new(reader.f64()?, reader.f64()?, reader.f64()?);
-    let q = [reader.f64()?, reader.f64()?, reader.f64()?, reader.f64()?];
-    let raw_axis = match reader.u8()? {
-        0 => None,
-        1 => Some(Vector3::new(reader.f64()?, reader.f64()?, reader.f64()?)),
-        _ => return Err(WireError("invalid placement axis flag")),
-    };
-    Ok(Placement {
-        base,
-        rotation: Rotation { q, raw_axis },
     })
 }
 
@@ -487,44 +774,21 @@ mod tests {
             assert!(codes.insert(op.code()), "duplicate opcode {}", op.code());
             assert_eq!(Op::from_u32(op.code()), Some(*op));
             assert!(names.insert(op.name()), "duplicate name {}", op.name());
-            assert!(!op.request().is_empty());
-            assert!(!op.response().is_empty());
             match op.kind() {
                 OpKind::Trait => assert_eq!(op.method(), Some(op.name())),
                 OpKind::Internal => assert_eq!(op.method(), None),
             }
         }
-        assert_eq!(Op::ALL.len(), 20);
 
-        // Wire stability: an existing op is never renumbered.
-        let pinned = [
-            (Op::Ping, 0),
-            (Op::MakeBox, 1),
-            (Op::Tessellate, 2),
-            (Op::DropShape, 3),
-            (Op::Fuse, 4),
-            (Op::Cut, 5),
-            (Op::SaveShape, 6),
-            (Op::LoadShape, 7),
-            (Op::Fillet, 8),
-            (Op::Resolve, 9),
-            (Op::Elements, 10),
-            (Op::StepBytes, 11),
-            (Op::FromStepBytes, 12),
-            (Op::Place, 13),
-            (Op::Relocate, 14),
-            (Op::MassProperties, 15),
-            (Op::Bounds, 16),
-            (Op::StaticMoments, 17),
-            (Op::InertiaMatrix, 18),
-            (Op::OptimalBounds, 19),
-        ];
-        for (op, code) in pinned {
-            assert_eq!(op.code(), code);
-        }
+        // The opcode is a compile-time hash of the wire name, not a hand number.
+        assert_eq!(Op::MakeBox.code(), op_id("make_box"));
+        assert_eq!(Op::MakeBox.method(), Some("make_box"));
         assert_eq!(Op::Ping.kind(), OpKind::Internal);
         assert_eq!(Op::DropShape.kind(), OpKind::Internal);
-        assert_eq!(Op::MakeBox.method(), Some("make_box"));
+
+        // KernelOp ids agree with the enum discriminants.
+        assert_eq!(<MakeBox as KernelOp>::ID, Op::MakeBox.code());
+        assert_eq!(<MassProperties as KernelOp>::ID, Op::MassProperties.code());
     }
 
     #[test]
@@ -540,8 +804,22 @@ mod tests {
             vertex_parts: vec![1, 2],
             parts: vec!["Face1".to_string(), "Edge3".to_string()],
         };
-        let bytes = encode_tessellation(&tessellation);
-        assert_eq!(decode_tessellation(&bytes).unwrap(), tessellation);
+        let bytes = Mesh(tessellation.clone()).encode();
+        assert_eq!(Mesh::decode(&bytes).unwrap().0, tessellation);
+    }
+
+    #[test]
+    fn round_trips_a_fillet_request() {
+        let request = FilletRequest {
+            shape: 7,
+            edges: vec!["Edge1".to_string(), "Edge2".to_string()],
+            radius: 2.5,
+        };
+        let bytes = request.encode();
+        let decoded = FilletRequest::decode(&bytes).unwrap();
+        assert_eq!(decoded.shape, 7);
+        assert_eq!(decoded.edges, request.edges);
+        assert_eq!(decoded.radius, 2.5);
     }
 
     #[test]
@@ -558,11 +836,8 @@ mod tests {
                 raw_axis: Some(Vector3::new(0.0, 0.0, 1.0)),
             },
         };
-        let mut writer = Writer::new();
-        write_placement(&mut writer, &placement);
-        let bytes = writer.finish();
-        let mut reader = Reader::new(&bytes);
-        let decoded = read_placement(&mut reader).unwrap();
+        let bytes = PlacementWire::from_placement(&placement).encode();
+        let decoded = PlacementWire::decode(&bytes).unwrap().to_placement();
         assert_eq!(decoded.base, placement.base);
         assert_eq!(decoded.rotation.q, placement.rotation.q);
         assert_eq!(decoded.rotation.raw_axis, placement.rotation.raw_axis);
@@ -572,5 +847,22 @@ mod tests {
     fn rejects_a_truncated_request() {
         let mut reader = Reader::new(&[1, 2]);
         assert_eq!(reader.u32(), Err(WireError("truncated request")));
+    }
+
+    #[test]
+    fn rejects_a_list_length_that_exceeds_the_buffer() {
+        // A fabricated element count must not drive an allocation.
+        let bytes = u32::MAX.to_le_bytes();
+        let mut reader = Reader::new(&bytes);
+        assert_eq!(reader.u32_list(), Err(WireError("length exceeds buffer")));
+    }
+
+    #[test]
+    fn rejects_trailing_bytes() {
+        assert_eq!(Version::decode(&[1, 2]), Err(WireError("trailing bytes")));
+        assert_eq!(
+            Empty::decode(&[0]),
+            Err(WireError("unexpected trailing bytes"))
+        );
     }
 }

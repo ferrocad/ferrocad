@@ -6,6 +6,10 @@
 //! Shapes never leave linear memory. `invoke` returns a `ShapeId` into
 //! [`SHAPES`]; the host's `Shape` handle sends `Op::DropShape` when its last
 //! clone is dropped.
+//!
+//! Each dispatch arm decodes a typed request and encodes a typed response
+//! through [`abi::WireCodec`]; the wire layout lives in `ferrocad_occt_wasm_abi`,
+//! never here.
 
 use std::sync::Mutex;
 
@@ -14,6 +18,8 @@ use ferrocad_geom::{
 };
 use ferrocad_occt::OcctBackend;
 use ferrocad_occt_wasm_abi as abi;
+
+use abi::{WireDecode, WireEncode};
 
 /// The opaque shape arena. `None` marks a dropped id; ids are never reused so a
 /// stale host handle cannot observe an unrelated shape.
@@ -120,68 +126,63 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
     // backend value.
     let backend = OcctBackend::new();
     match op {
-        abi::Op::Ping => abi::ok(&[abi::ABI_VERSION]),
+        abi::Op::Ping => run(|| Ok(abi::Version(abi::ABI_VERSION).encode())),
         abi::Op::MakeBox => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let length = reader.f64().map_err(wire)?;
-            let width = reader.f64().map_err(wire)?;
-            let height = reader.f64().map_err(wire)?;
-            let shape = backend.make_box(length, width, height).map_err(geom)?;
+            let req = abi::MakeBoxRequest::decode(request).map_err(wire)?;
+            let shape = backend
+                .make_box(req.length, req.width, req.height)
+                .map_err(geom)?;
             Ok(shape_id(shape))
         }),
         abi::Op::Tessellate => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
+            let req = abi::TessellateRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
             let options = TessellationOptions {
-                linear_deflection: reader.opt_f64().map_err(wire)?,
-                angular_deflection: reader.f64().map_err(wire)?,
-                relative: reader.u8().map_err(wire)? != 0,
+                linear_deflection: req.linear,
+                angular_deflection: req.angular,
+                relative: req.relative,
             };
             let mesh = backend.tessellate(&shape, &options).map_err(geom)?;
-            Ok(abi::encode_tessellation(&mesh))
+            Ok(abi::Mesh(mesh).encode())
         }),
         abi::Op::DropShape => run(|| {
-            let mut reader = abi::Reader::new(request);
-            drop_shape(reader.u32().map_err(wire)?);
-            Ok(Vec::new())
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            drop_shape(req.id);
+            Ok(abi::Empty.encode())
         }),
         abi::Op::Fuse | abi::Op::Cut => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let a = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let b = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let tolerance = reader.f64().map_err(wire)?;
+            let req = abi::BinaryRequest::decode(request).map_err(wire)?;
+            let a = get(req.a).map_err(wire)?;
+            let b = get(req.b).map_err(wire)?;
             let result = if op == abi::Op::Fuse {
-                backend.fuse(&a, &b, tolerance)
+                backend.fuse(&a, &b, req.tolerance)
             } else {
-                backend.cut(&a, &b, tolerance)
+                backend.cut(&a, &b, req.tolerance)
             }
             .map_err(geom)?;
             Ok(shape_id(result.shape))
         }),
         abi::Op::SaveShape => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            Ok(backend.save_shape(&shape))
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            Ok(abi::RawBytes(backend.save_shape(&shape)).encode())
         }),
         abi::Op::LoadShape => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let bytes = reader.raw_bytes().map_err(wire)?;
+            let req = abi::RawBytes::decode(request).map_err(wire)?;
             let shape = backend
-                .load_shape(&bytes)
+                .load_shape(&req.0)
                 .ok_or_else(|| "invalid BRep bytes".to_string())?;
             Ok(shape_id(shape))
         }),
         abi::Op::Fillet => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let count = reader.u32().map_err(wire)?;
+            let req = abi::FilletRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
             let available = backend.elements(&shape, ElementKind::Edge);
-            let mut edges = Vec::with_capacity(count as usize);
-            for _ in 0..count {
-                let name = reader.string().map_err(wire)?;
+            let mut edges = Vec::with_capacity(req.edges.len());
+            for name in &req.edges {
                 let edge = available
                     .iter()
-                    .find(|element| element.name == name)
+                    .find(|element| &element.name == name)
                     .map(|element| ElementRef {
                         shape: element.shape.clone(),
                         name: element.name.clone(),
@@ -189,53 +190,48 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                     .ok_or_else(|| format!("unknown edge {name}"))?;
                 edges.push(edge);
             }
-            let radius = reader.f64().map_err(wire)?;
-            let result = backend.fillet(&shape, &edges, radius).map_err(geom)?;
+            let result = backend.fillet(&shape, &edges, req.radius).map_err(geom)?;
             Ok(shape_id(result.shape))
         }),
         abi::Op::Resolve => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let name = reader.string().map_err(wire)?;
-            let mut writer = abi::Writer::new();
-            match backend.resolve(&shape, &name) {
-                Some(resolved) => {
-                    writer.u8(1).u32(insert(resolved));
-                }
-                None => {
-                    writer.u8(0);
-                }
-            }
-            Ok(writer.finish())
+            let req = abi::ResolveRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let resolved = backend
+                .resolve(&shape, &req.name)
+                .map(|resolved| abi::ShapeId {
+                    id: insert(resolved),
+                });
+            Ok(resolved.encode())
         }),
         abi::Op::Elements => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let kind = kind_from_code(reader.u8().map_err(wire)?)
-                .ok_or_else(|| "unknown element kind".to_string())?;
-            let elements = backend.elements(&shape, kind);
-            let mut writer = abi::Writer::new();
-            writer.u32(elements.len() as u32);
-            for element in elements {
-                writer.string(&element.name).u32(insert(element.shape));
-            }
-            Ok(writer.finish())
+            let req = abi::ElementsRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let kind =
+                kind_from_code(req.kind).ok_or_else(|| "unknown element kind".to_string())?;
+            let elements: Vec<abi::ElementWire> = backend
+                .elements(&shape, kind)
+                .into_iter()
+                .map(|element| abi::ElementWire {
+                    name: element.name,
+                    shape: insert(element.shape),
+                })
+                .collect();
+            Ok(elements.encode())
         }),
         abi::Op::StepBytes => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            backend.step_bytes(&shape).map_err(geom)
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            Ok(abi::RawBytes(backend.step_bytes(&shape).map_err(geom)?).encode())
         }),
         abi::Op::FromStepBytes => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let bytes = reader.raw_bytes().map_err(wire)?;
-            let shape = backend.from_step_bytes(&bytes).map_err(geom)?;
+            let req = abi::RawBytes::decode(request).map_err(wire)?;
+            let shape = backend.from_step_bytes(&req.0).map_err(geom)?;
             Ok(shape_id(shape))
         }),
         abi::Op::Place | abi::Op::Relocate => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let placement = abi::read_placement(&mut reader).map_err(wire)?;
+            let req = abi::PlaceRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let placement = req.placement.to_placement();
             let moved = if op == abi::Op::Place {
                 backend.place(&shape, &placement)
             } else {
@@ -245,100 +241,55 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             Ok(shape_id(moved))
         }),
         abi::Op::MassProperties => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let mut writer = abi::Writer::new();
-            match backend.mass_properties(&shape) {
-                Some(mass) => {
-                    writer
-                        .u8(1)
-                        .f64(mass.length)
-                        .f64(mass.area)
-                        .f64(mass.volume)
-                        .f64(mass.center_of_mass.x)
-                        .f64(mass.center_of_mass.y)
-                        .f64(mass.center_of_mass.z);
-                }
-                None => {
-                    writer.u8(0);
-                }
-            }
-            Ok(writer.finish())
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let masses = backend
+                .mass_properties(&shape)
+                .map(|mass| abi::MassPropertiesWire {
+                    length: mass.length,
+                    area: mass.area,
+                    volume: mass.volume,
+                    center: [
+                        mass.center_of_mass.x,
+                        mass.center_of_mass.y,
+                        mass.center_of_mass.z,
+                    ],
+                });
+            Ok(masses.encode())
         }),
         abi::Op::Bounds => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let mut writer = abi::Writer::new();
-            match backend.bounds(&shape) {
-                Some((min, max)) => {
-                    writer
-                        .u8(1)
-                        .f64(min.x)
-                        .f64(min.y)
-                        .f64(min.z)
-                        .f64(max.x)
-                        .f64(max.y)
-                        .f64(max.z);
-                }
-                None => {
-                    writer.u8(0);
-                }
-            }
-            Ok(writer.finish())
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let bounds = backend.bounds(&shape).map(|(min, max)| abi::BoundsWire {
+                min: [min.x, min.y, min.z],
+                max: [max.x, max.y, max.z],
+            });
+            Ok(bounds.encode())
         }),
         abi::Op::StaticMoments => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let mut writer = abi::Writer::new();
-            match backend.static_moments(&shape) {
-                Some([x, y, z]) => {
-                    writer.u8(1).f64(x).f64(y).f64(z);
-                }
-                None => {
-                    writer.u8(0);
-                }
-            }
-            Ok(writer.finish())
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let moments = backend.static_moments(&shape).map(abi::MomentsWire);
+            Ok(moments.encode())
         }),
         abi::Op::InertiaMatrix => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let mut writer = abi::Writer::new();
-            match backend.inertia_matrix(&shape) {
-                Some(matrix) => {
-                    writer.u8(1);
-                    for component in matrix.m {
-                        writer.f64(component);
-                    }
-                }
-                None => {
-                    writer.u8(0);
-                }
-            }
-            Ok(writer.finish())
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let inertia = backend
+                .inertia_matrix(&shape)
+                .map(|matrix| abi::InertiaWire { m: matrix.m });
+            Ok(inertia.encode())
         }),
         abi::Op::OptimalBounds => run(|| {
-            let mut reader = abi::Reader::new(request);
-            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
-            let use_triangulation = reader.u8().map_err(wire)? != 0;
-            let use_tolerance = reader.u8().map_err(wire)? != 0;
-            let mut writer = abi::Writer::new();
-            match backend.optimal_bounds(&shape, use_triangulation, use_tolerance) {
-                Some((min, max)) => {
-                    writer
-                        .u8(1)
-                        .f64(min.x)
-                        .f64(min.y)
-                        .f64(min.z)
-                        .f64(max.x)
-                        .f64(max.y)
-                        .f64(max.z);
-                }
-                None => {
-                    writer.u8(0);
-                }
-            }
-            Ok(writer.finish())
+            let req = abi::OptimalBoundsRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let bounds = backend
+                .optimal_bounds(&shape, req.use_triangulation, req.use_tolerance)
+                .map(|(min, max)| abi::BoundsWire {
+                    min: [min.x, min.y, min.z],
+                    max: [max.x, max.y, max.z],
+                });
+            Ok(bounds.encode())
         }),
     }
 }
@@ -356,9 +307,7 @@ fn kind_from_code(code: u8) -> Option<ElementKind> {
 }
 
 fn shape_id(shape: Shape) -> Vec<u8> {
-    let mut writer = abi::Writer::new();
-    writer.u32(insert(shape));
-    writer.finish()
+    abi::ShapeId { id: insert(shape) }.encode()
 }
 
 fn run(body: impl FnOnce() -> Result<Vec<u8>, String>) -> Vec<u8> {

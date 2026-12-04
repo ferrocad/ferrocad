@@ -58,12 +58,15 @@ WASM_SIZE=$(size_of "$OUT/ferrocad_occt_wasm.wasm")
 BR_SIZE=$(size_of "$OUT/ferrocad_occt_wasm.wasm.br")
 PREFIX_SHA=$(sha256_of "$PREFIX_MANIFEST")
 OCCT_VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["occt_version"])' "$PREFIX_MANIFEST")
+# Keep the manifest's ABI version in lockstep with the crate that defines it,
+# rather than a hand-maintained literal that drifts on the next bump.
+ABI_VERSION=$(python3 -c 'import re,sys; print(re.search(r"ABI_VERSION:\s*u8\s*=\s*(\d+)", open(sys.argv[1]).read()).group(1))' crates/ferrocad_occt_wasm_abi/src/lib.rs)
 
 cat > "$OUT/manifest-kernel-wasm32-unknown-unknown.json" <<JSON
 {
   "schema": 1,
   "kind": "wasm-kernel",
-  "abi_version": 1,
+  "abi_version": $ABI_VERSION,
   "occt_version": "$OCCT_VERSION",
   "target": "wasm32-unknown-unknown",
   "wasm_eh": "exnref",

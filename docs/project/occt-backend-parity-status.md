@@ -40,6 +40,7 @@ The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 | guest `dispatch` arms | **18** (20 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
 | host proxy methods | **19** (the 18 trait ops plus `capabilities`, which is not an op) |
 | op registry | one `op_registry!` macro in `ferrocad_occt_wasm_abi` |
+| wire ABI version | **2** (typed `postcard` bodies; opcodes are name hashes, not hand numbers) |
 | op gate | `tools/wasm_ops.py --check` (ABI ↔ guest ↔ host ↔ baseline) |
 | kernel version | guest exports `abi_version()`; host fails closed on mismatch |
 | unknown opcode | `STATUS_UNSUPPORTED` → `GeomError::UnsupportedOperation` |
@@ -109,25 +110,38 @@ compute-heavy booleans are close to native.
   implementation of `GeometryBackend`. Native calls it directly; the wasm guest
   calls the same type. There is no second geometry code path to keep in step.
 - **The op registry**: `ferrocad_occt_wasm_abi::op_registry!` is the single
-  source of truth for the `Op` enum, the opcode map, the wire name, the kind and
-  the request/response layout. `tools/wasm_ops.py --check` (preflight CI)
-  enforces lockstep: every op has a guest dispatch arm, every `Trait` op has one
-  host method wiring the matching op, no surface names an op outside the
-  registry, and every `tests/kernel.rs::BASELINE` entry is a registered `Trait`
-  op. The guest `match` is exhaustive, so a new registry op fails to compile
-  until its arm exists.
+  source of truth for the `Op` enum, the wire name, the kind and the typed
+  request/response. Each entry declares `Variant => "wire", Kind, Request =>
+  Response`; the macro derives the enum, the marker type and its `KernelOp`
+  impl. Opcodes are **not** hand-numbered: each is the FNV-1a hash of the wire
+  name ([`op_id`]), computed at compile time as the enum discriminant, so adding
+  or deleting an op never renumbers another, and two names that collide fail to
+  compile (`E0081`). `tools/wasm_ops.py --check` (preflight CI) enforces
+  lockstep: every op has a guest dispatch arm, every `Trait` op has one host
+  method wiring the matching op, no surface names an op outside the registry,
+  and every `tests/kernel.rs::BASELINE` entry is a registered `Trait` op. The
+  guest `match` is exhaustive, so a new registry op fails to compile until its
+  arm exists.
+- **Typed bodies**: standard ops are `serde` + `postcard` over DTOs in
+  `ferrocad_occt_wasm_abi` (so `ferrocad_geom` stays dependency-free). Two fast
+  paths bypass `postcard`: `Tessellation` uses the hardened length-prefixed raw
+  codec, and `save_shape` / `load_shape` / `step_bytes` / `from_step_bytes` pass
+  raw bytes through. The `Reader` validates every list length against the
+  remaining buffer before allocating and rejects trailing bytes, so a corrupt
+  peer cannot OOM or over-read the host.
 - **Host proxy macros**: `proxy_shape_result!` / `proxy_shape_option!` /
   `proxy_shape_vec!` generate the dominant `shape_id → value` forwarding for the
-  backlog. They write the id and forward the op exactly like a hand-written
-  method and do not change the wire format; `step_bytes`, `mass_properties`,
+  backlog, encoding a typed `ShapeId` request. `step_bytes`, `mass_properties`,
   `bounds`, `static_moments` and `inertia_matrix` are generated this way today.
   `optimal_bounds` is hand-written only because its request carries two flags
   ahead of the shared bounds reply codec.
 - **Versioning and unknown ops**: the guest exports `abi_version()`, and the
-  host refuses a module whose version differs from `ABI_VERSION`. An opcode the
-  guest does not know returns `STATUS_UNSUPPORTED`, which the host maps to
-  `GeomError::UnsupportedOperation` (not a kernel failure), so a newer host
-  calling an older `.wasm` degrades cleanly and the worker survives.
+  host refuses a module whose version differs from `ABI_VERSION` (currently
+  **2**); `tools/package-kernel.sh` derives the manifest's `abi_version` from
+  the crate so the two cannot drift. An opcode the guest does not know returns
+  `STATUS_UNSUPPORTED`, which the host maps to `GeomError::UnsupportedOperation`
+  (not a kernel failure), so a newer host calling an older `.wasm` degrades
+  cleanly and the worker survives.
 - **The conformance contract**: `ferrocad_occt_conformance::run(&dyn
   GeometryBackend)` is the one suite. `ferrocad_occt_conformance/tests/native.rs`
   asserts it fully; `ferrocad_occt_wasm_host/tests/kernel.rs` asserts the

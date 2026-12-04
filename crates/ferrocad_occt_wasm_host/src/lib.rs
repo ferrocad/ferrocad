@@ -415,6 +415,18 @@ impl OcctWasmBackend {
         Ok(shape.id())
     }
 
+    /// The wire code for an element kind (`ElementKindWire`).
+    fn kind_code(kind: ElementKind) -> u8 {
+        match kind {
+            ElementKind::Solid => 0,
+            ElementKind::Shell => 1,
+            ElementKind::Face => 2,
+            ElementKind::Wire => 3,
+            ElementKind::Edge => 4,
+            ElementKind::Vertex => 5,
+        }
+    }
+
     /// The wire form of a grid of points (surface poles or samples).
     fn grid(rows: &[Vec<Vector3>]) -> Vec<Vec<[f64; 3]>> {
         rows.iter()
@@ -1971,6 +1983,99 @@ impl GeometryBackend for OcctWasmBackend {
             .exchange::<abi::ChildShapesOfType>(&request)
             .map_err(to_geom)?;
         Ok(ids.into_iter().map(|id| self.shape(id.id)).collect())
+    }
+
+    fn general_fuse(
+        &self,
+        shapes: &[Shape],
+        tolerance: f64,
+    ) -> Result<(Shape, Vec<Vec<Shape>>), GeomError> {
+        let request = abi::GeneralFuseRequest {
+            shapes: self.shape_ids(shapes)?,
+            tolerance,
+        };
+        let result = self
+            .exchange::<abi::GeneralFuse>(&request)
+            .map_err(to_geom)?;
+        let pieces = result
+            .pieces
+            .into_iter()
+            .map(|group| group.into_iter().map(|id| self.shape(id)).collect())
+            .collect();
+        Ok((self.shape(result.shape), pieces))
+    }
+
+    fn split_shape(
+        &self,
+        shape: &Shape,
+        tools: &[(Shape, Shape)],
+        check_interior: bool,
+    ) -> Result<(Vec<Shape>, Vec<Shape>), GeomError> {
+        let mut pairs = Vec::with_capacity(tools.len());
+        for (tool, face) in tools {
+            pairs.push([
+                self.shape_id(tool).map_err(to_geom)?,
+                self.shape_id(face).map_err(to_geom)?,
+            ]);
+        }
+        let request = abi::SplitShapeRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            tools: pairs,
+            check_interior,
+        };
+        let result = self
+            .exchange::<abi::SplitShape>(&request)
+            .map_err(to_geom)?;
+        Ok((
+            result.direct.into_iter().map(|id| self.shape(id)).collect(),
+            result.left.into_iter().map(|id| self.shape(id)).collect(),
+        ))
+    }
+
+    fn make_shape_from_mesh(
+        &self,
+        points: &[Vector3],
+        facets: &[[usize; 3]],
+        tolerance: f64,
+        sew: bool,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::MeshRequest {
+            points: points
+                .iter()
+                .map(|point| [point.x, point.y, point.z])
+                .collect(),
+            facets: facets
+                .iter()
+                .map(|facet| [facet[0] as u32, facet[1] as u32, facet[2] as u32])
+                .collect(),
+            tolerance,
+            sew,
+        };
+        let id = self
+            .exchange::<abi::MakeShapeFromMesh>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn ancestors(&self, shape: &Shape, element: &ElementRef, kind: ElementKind) -> Vec<ElementRef> {
+        let Ok(id) = self.shape_id(shape) else {
+            return Vec::new();
+        };
+        let request = abi::AncestorsRequest {
+            shape: id,
+            element: element.name.clone(),
+            kind: abi::ElementKindWire(Self::kind_code(kind)),
+        };
+        let Ok(wires) = self.exchange::<abi::Ancestors>(&request) else {
+            return Vec::new();
+        };
+        wires
+            .into_iter()
+            .map(|wire| ElementRef {
+                shape: self.shape(wire.shape),
+                name: wire.name,
+            })
+            .collect()
     }
 
     /// Classify a failed call for the UI.

@@ -957,6 +957,74 @@ pub(crate) fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                 .collect();
             Ok(ids.encode())
         }),
+        abi::Op::GeneralFuse => run(|| {
+            let req = abi::GeneralFuseRequest::decode(request).map_err(wire)?;
+            let shapes = shapes(&req.shapes).map_err(wire)?;
+            let (shape, pieces) = backend.general_fuse(&shapes, req.tolerance).map_err(geom)?;
+            let pieces: Vec<Vec<u32>> = pieces
+                .into_iter()
+                .map(|group| group.into_iter().map(insert).collect())
+                .collect();
+            Ok(abi::GeneralFuseWire {
+                shape: insert(shape),
+                pieces,
+            }
+            .encode())
+        }),
+        abi::Op::SplitShape => run(|| {
+            let req = abi::SplitShapeRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let mut tools = Vec::with_capacity(req.tools.len());
+            for pair in &req.tools {
+                tools.push((get(pair[0]).map_err(wire)?, get(pair[1]).map_err(wire)?));
+            }
+            let (direct, left) = backend
+                .split_shape(&shape, &tools, req.check_interior)
+                .map_err(geom)?;
+            let direct: Vec<u32> = direct.into_iter().map(insert).collect();
+            let left: Vec<u32> = left.into_iter().map(insert).collect();
+            Ok(abi::SplitShapeWire { direct, left }.encode())
+        }),
+        abi::Op::MakeShapeFromMesh => run(|| {
+            let req = abi::MeshRequest::decode(request).map_err(wire)?;
+            let points: Vec<Vector3> = req
+                .points
+                .iter()
+                .map(|point| Vector3::new(point[0], point[1], point[2]))
+                .collect();
+            let facets: Vec<[usize; 3]> = req
+                .facets
+                .iter()
+                .map(|facet| [facet[0] as usize, facet[1] as usize, facet[2] as usize])
+                .collect();
+            Ok(shape_id(
+                backend
+                    .make_shape_from_mesh(&points, &facets, req.tolerance, req.sew)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::Ancestors => run(|| {
+            let req = abi::AncestorsRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let kind =
+                kind_from_code(req.kind.0).ok_or_else(|| "unknown element kind".to_string())?;
+            let Some(element_shape) = backend.resolve(&shape, &req.element) else {
+                return Ok(Vec::<abi::ElementWire>::new().encode());
+            };
+            let element = ElementRef {
+                shape: element_shape,
+                name: req.element.clone(),
+            };
+            let ancestors = backend.ancestors(&shape, &element, kind);
+            let wires: Vec<abi::ElementWire> = ancestors
+                .into_iter()
+                .map(|ancestor| abi::ElementWire {
+                    name: ancestor.name,
+                    shape: insert(ancestor.shape),
+                })
+                .collect();
+            Ok(wires.encode())
+        }),
         abi::Op::Common => run(|| {
             let req = abi::BinaryRequest::decode(request).map_err(wire)?;
             let a = get(req.a).map_err(wire)?;

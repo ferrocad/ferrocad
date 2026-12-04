@@ -407,6 +407,14 @@ op_registry! {
     SubShapesOfType => "sub_shapes_of_type", Trait, KindRequest => Vec<ShapeId>;
     /// The immediate children of a kind, excluding `avoid`.
     ChildShapesOfType => "child_shapes_of_type", Trait, ChildKindRequest => Vec<ShapeId>;
+    /// The general fuse of a set of shapes, with the per-operand pieces.
+    GeneralFuse => "general_fuse", Trait, GeneralFuseRequest => GeneralFuseWire;
+    /// Split a shape by `(tool, face)` pairs.
+    SplitShape => "split_shape", Trait, SplitShapeRequest => SplitShapeWire;
+    /// Build a shape from a triangle mesh.
+    MakeShapeFromMesh => "make_shape_from_mesh", Trait, MeshRequest => ShapeId;
+    /// The higher-level elements an element belongs to.
+    Ancestors => "ancestors", Trait, AncestorsRequest => Vec<ElementWire>;
     /// Boolean intersection.
     Common => "common", Trait, BinaryRequest => ShapeId;
     /// Whether two shapes are geometrically equal.
@@ -1217,6 +1225,52 @@ pub struct ReplaceManyRequest {
 pub struct KindRequest {
     pub shape: u32,
     pub kind: String,
+}
+
+/// `general_fuse` (a set of shapes and the fuse tolerance).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GeneralFuseRequest {
+    pub shapes: Vec<u32>,
+    pub tolerance: f64,
+}
+
+/// The general-fuse result: one shape and the pieces each operand became.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GeneralFuseWire {
+    pub shape: u32,
+    pub pieces: Vec<Vec<u32>>,
+}
+
+/// `Shape.split` (the shape, `(tool, face)` pairs and the interior check).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SplitShapeRequest {
+    pub shape: u32,
+    pub tools: Vec<[u32; 2]>,
+    pub check_interior: bool,
+}
+
+/// The two groups `split_shape` reports.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SplitShapeWire {
+    pub direct: Vec<u32>,
+    pub left: Vec<u32>,
+}
+
+/// `Shape.makeShapeFromMesh` (points, triangle facets and the sewing options).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MeshRequest {
+    pub points: Vec<[f64; 3]>,
+    pub facets: Vec<[u32; 3]>,
+    pub tolerance: f64,
+    pub sew: bool,
+}
+
+/// `Shape.ancestors` (a named element and the kind to look for).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AncestorsRequest {
+    pub shape: u32,
+    pub element: String,
+    pub kind: ElementKindWire,
 }
 
 /// A shape, the sub-shape kind name and an optional name to skip.
@@ -2113,6 +2167,12 @@ postcard_codec!(
     ReplaceManyRequest,
     KindRequest,
     ChildKindRequest,
+    GeneralFuseRequest,
+    GeneralFuseWire,
+    SplitShapeRequest,
+    SplitShapeWire,
+    MeshRequest,
+    AncestorsRequest,
     Option<Bspline2dWire>,
     EqualRequest,
     RangeWire,

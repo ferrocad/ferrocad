@@ -336,6 +336,9 @@ const CHECKS: &[(&str, Check)] = &[
     ("revolve", revolve),
     ("chamfer", chamfer),
     ("child_shapes_of_type", child_shapes_of_type),
+    ("general_fuse", general_fuse),
+    ("make_shape_from_mesh", make_shape_from_mesh),
+    ("ancestors", ancestors),
     ("make_sphere", make_sphere),
     ("make_cylinder", make_cylinder),
     ("make_cone", make_cone),
@@ -1454,6 +1457,86 @@ fn child_shapes_of_type(backend: &dyn GeometryBackend, fixture: &Fixture) -> Out
     } else {
         Outcome::Fail(format!("the box reports {} face children", faces.len()))
     }
+}
+
+fn general_fuse(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let (fused, pieces) =
+        attempt!(backend.general_fuse(&[fixture.a.clone(), fixture.c.clone()], 0.0));
+    if pieces.len() != 2 {
+        return Outcome::Fail(format!(
+            "expected one piece group per input, got {}",
+            pieces.len()
+        ));
+    }
+    match triangles(backend, &fused) {
+        Ok(0) | Err(Outcome::Unsupported) => {
+            Outcome::Fail("the general fuse produced no mesh".to_string())
+        }
+        Ok(_) => Outcome::Pass,
+        Err(outcome) => outcome,
+    }
+}
+
+fn make_shape_from_mesh(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    // A 10 mm cube as eight shared points and twelve triangles.
+    let points = [
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(10.0, 0.0, 0.0),
+        Vector3::new(10.0, 10.0, 0.0),
+        Vector3::new(0.0, 10.0, 0.0),
+        Vector3::new(0.0, 0.0, 10.0),
+        Vector3::new(10.0, 0.0, 10.0),
+        Vector3::new(10.0, 10.0, 10.0),
+        Vector3::new(0.0, 10.0, 10.0),
+    ];
+    let facets: [[usize; 3]; 12] = [
+        [0, 1, 2],
+        [0, 2, 3],
+        [4, 5, 6],
+        [4, 6, 7],
+        [0, 1, 5],
+        [0, 5, 4],
+        [1, 2, 6],
+        [1, 6, 5],
+        [2, 3, 7],
+        [2, 7, 6],
+        [3, 0, 4],
+        [3, 4, 7],
+    ];
+    let shape = attempt!(backend.make_shape_from_mesh(&points, &facets, 1e-6, false));
+    match triangles(backend, &shape) {
+        Ok(12) => {}
+        Ok(count) => return Outcome::Fail(format!("expected 12 triangles, got {count}")),
+        Err(outcome) => return outcome,
+    }
+    match backend.bounds(&shape) {
+        None => Outcome::Unsupported,
+        Some((min, max)) if close3(min, 0.0, 0.0, 0.0) && close3(max, 10.0, 10.0, 10.0) => {
+            Outcome::Pass
+        }
+        Some((min, max)) => Outcome::Fail(format!(
+            "mesh bounds ({}, {}, {})..({}, {}, {})",
+            min.x, min.y, min.z, max.x, max.y, max.z
+        )),
+    }
+}
+
+fn ancestors(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let faces = backend.elements(&fixture.a, ElementKind::Face);
+    let Some(face) = faces.first() else {
+        return Outcome::Unsupported;
+    };
+    let edges = backend.ancestors(&fixture.a, face, ElementKind::Edge);
+    if edges.is_empty() {
+        return Outcome::Unsupported;
+    }
+    if edges.len() != 4 {
+        return Outcome::Fail(format!(
+            "a box face should have four boundary edges, got {}",
+            edges.len()
+        ));
+    }
+    Outcome::Pass
 }
 
 fn is_valid(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {

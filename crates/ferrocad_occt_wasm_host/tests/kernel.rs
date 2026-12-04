@@ -48,6 +48,11 @@ const BASELINE: &[&str] = &[
     "static_moments",
     "inertia_matrix",
     "optimal_bounds",
+    "element_kind",
+    "is_degenerate",
+    "is_closed",
+    "shape_tolerance",
+    "shape_hash",
 ];
 
 #[test]

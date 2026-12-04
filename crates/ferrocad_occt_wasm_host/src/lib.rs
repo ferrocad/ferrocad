@@ -480,6 +480,38 @@ impl GeometryBackend for OcctWasmBackend {
         bounds.map(Into::into)
     }
 
+    fn element_kind(&self, shape: &Shape) -> Option<ElementKind> {
+        let id = self.shape_id(shape).ok()?;
+        let kind = self
+            .exchange::<abi::ElementKind>(&abi::ShapeId { id })
+            .ok()?;
+        kind.and_then(|kind| kind_from_code(kind.0))
+    }
+
+    fn is_degenerate(&self, shape: &Shape) -> Result<bool, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        self.exchange::<abi::IsDegenerate>(&abi::ShapeId { id })
+            .map_err(to_geom)
+    }
+
+    fn is_closed(&self, shape: &Shape) -> Result<bool, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        self.exchange::<abi::IsClosed>(&abi::ShapeId { id })
+            .map_err(to_geom)
+    }
+
+    fn shape_tolerance(&self, shape: &Shape) -> Result<f64, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        self.exchange::<abi::ShapeTolerance>(&abi::ShapeId { id })
+            .map_err(to_geom)
+    }
+
+    fn shape_hash(&self, shape: &Shape) -> Result<u64, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        self.exchange::<abi::ShapeHash>(&abi::ShapeId { id })
+            .map_err(to_geom)
+    }
+
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {
         let Ok(id) = self.shape_id(shape) else {
             return Vec::new();
@@ -665,6 +697,18 @@ fn kind_code(kind: ElementKind) -> u8 {
         ElementKind::Wire => 3,
         ElementKind::Edge => 4,
         ElementKind::Vertex => 5,
+    }
+}
+
+fn kind_from_code(code: u8) -> Option<ElementKind> {
+    match code {
+        0 => Some(ElementKind::Solid),
+        1 => Some(ElementKind::Shell),
+        2 => Some(ElementKind::Face),
+        3 => Some(ElementKind::Wire),
+        4 => Some(ElementKind::Edge),
+        5 => Some(ElementKind::Vertex),
+        _ => None,
     }
 }
 

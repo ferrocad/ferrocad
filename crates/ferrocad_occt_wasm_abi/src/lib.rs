@@ -229,6 +229,16 @@ op_registry! {
     InertiaMatrix => "inertia_matrix", Trait, ShapeId => Option<InertiaWire>;
     /// Bounds refined with the triangulation and tolerance flags.
     OptimalBounds => "optimal_bounds", Trait, OptimalBoundsRequest => Option<BoundsWire>;
+    /// The kind of sub-shape a shape is (`Solid`, `Face`, …).
+    ElementKind => "element_kind", Trait, ShapeId => Option<ElementKindWire>;
+    /// Whether an edge is degenerate.
+    IsDegenerate => "is_degenerate", Trait, ShapeId => bool;
+    /// Whether an edge or shape is closed.
+    IsClosed => "is_closed", Trait, ShapeId => bool;
+    /// The shape's geometric tolerance.
+    ShapeTolerance => "shape_tolerance", Trait, ShapeId => f64;
+    /// A stable hash of the shape.
+    ShapeHash => "shape_hash", Trait, ShapeId => u64;
 }
 
 // ---------------------------------------------------------------------------
@@ -351,6 +361,10 @@ pub struct InertiaWire {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct MomentsWire(pub [f64; 3]);
 
+/// A sub-shape kind as a wire byte (0 = solid … 5 = vertex).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ElementKindWire(pub u8);
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct OptimalBoundsRequest {
     pub shape: u32,
@@ -402,12 +416,17 @@ postcard_codec!(
     BoundsWire,
     InertiaWire,
     MomentsWire,
+    ElementKindWire,
+    bool,
+    f64,
+    u64,
     OptimalBoundsRequest,
     Option<ShapeId>,
     Option<MassPropertiesWire>,
     Option<BoundsWire>,
     Option<MomentsWire>,
     Option<InertiaWire>,
+    Option<ElementKindWire>,
 );
 
 // Wire → neutral conversions, so hosts need no bespoke decoders.

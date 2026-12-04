@@ -291,6 +291,38 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                 });
             Ok(bounds.encode())
         }),
+        abi::Op::ElementKind => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let kind = backend
+                .element_kind(&shape)
+                .map(|kind| abi::ElementKindWire(kind_code(kind)));
+            Ok(kind.encode())
+        }),
+        abi::Op::IsDegenerate => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let value = backend.is_degenerate(&shape).map_err(geom)?;
+            Ok(value.encode())
+        }),
+        abi::Op::IsClosed => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let value = backend.is_closed(&shape).map_err(geom)?;
+            Ok(value.encode())
+        }),
+        abi::Op::ShapeTolerance => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let value = backend.shape_tolerance(&shape).map_err(geom)?;
+            Ok(value.encode())
+        }),
+        abi::Op::ShapeHash => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let value = backend.shape_hash(&shape).map_err(geom)?;
+            Ok(value.encode())
+        }),
     }
 }
 
@@ -303,6 +335,17 @@ fn kind_from_code(code: u8) -> Option<ElementKind> {
         4 => Some(ElementKind::Edge),
         5 => Some(ElementKind::Vertex),
         _ => None,
+    }
+}
+
+fn kind_code(kind: ElementKind) -> u8 {
+    match kind {
+        ElementKind::Solid => 0,
+        ElementKind::Shell => 1,
+        ElementKind::Face => 2,
+        ElementKind::Wire => 3,
+        ElementKind::Edge => 4,
+        ElementKind::Vertex => 5,
     }
 }
 

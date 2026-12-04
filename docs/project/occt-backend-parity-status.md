@@ -33,9 +33,11 @@ module, not on the backend value.
 | Measure | Value |
 | --- | --- |
 | `GeometryBackend` trait methods | **155** |
-| ABI `Op` variants | **15** |
-| guest `dispatch` arms | **13** (15 ops; `Fuse`/`Cut` and `Place`/`Relocate` share an arm) |
-| host proxy methods | **14** (the 13 wire ops plus `capabilities`) |
+| ABI `Op` variants | **15** (13 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
+| guest `dispatch` arms | **13** (15 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
+| host proxy methods | **14** (the 13 trait ops plus `capabilities`, which is not an op) |
+| op registry | one `op_registry!` macro in `ferrocad_occt_wasm_abi` |
+| op gate | `tools/wasm_ops.py --check` (ABI ↔ guest ↔ host) |
 | app demand (distinct methods called via `backend()`) | **~45** |
 | shared conformance checks | **46** |
 | native doorway | **46 / 46 supported**, 0 failed |
@@ -97,6 +99,13 @@ compute-heavy booleans are close to native.
 - **The geometry backend**: `ferrocad_occt::OcctBackend` is the single
   implementation of `GeometryBackend`. Native calls it directly; the wasm guest
   calls the same type. There is no second geometry code path to keep in step.
+- **The op registry**: `ferrocad_occt_wasm_abi::op_registry!` is the single
+  source of truth for the `Op` enum, the opcode map, the wire name, the kind and
+  the request/response layout. `tools/wasm_ops.py --check` (preflight CI)
+  enforces lockstep: every op has a guest dispatch arm, every `Trait` op has one
+  host method wiring the matching op, and no surface names an op outside the
+  registry. The guest `match` is exhaustive, so a new registry op fails to
+  compile until its arm exists.
 - **The conformance contract**: `ferrocad_occt_conformance::run(&dyn
   GeometryBackend)` is the one suite. `ferrocad_occt_conformance/tests/native.rs`
   asserts it fully; `ferrocad_occt_wasm_host/tests/kernel.rs` asserts the
@@ -140,9 +149,11 @@ When a workbench needs an operation on the wasm host:
 
 1. Implement it on `OcctBackend` (usually already there — the single
    implementation).
-2. Add it to the op registry and give it a request/response codec.
-3. Add the guest `dispatch` arm and the host proxy method (Step 3's registry
-   drives these).
+2. Add one `op_registry!` entry (opcode, wire name, kind, layout). The macro
+   derives the enum and maps; the guest `match` then fails to compile until the
+   dispatch arm is added.
+3. Add the host proxy method; `tools/wasm_ops.py --check` fails until it wires
+   the matching op.
 4. Pin it in `ferrocad_occt_conformance`; CI runs the suite in both the
    `geometry` and `wasm` jobs. Raise the wasm baseline name in
    `tests/kernel.rs` at the same time.

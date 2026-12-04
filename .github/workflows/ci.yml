@@ -109,6 +109,16 @@ jobs:
           python3 tools/wasm_audit.py --check
           python3 tools/test_wasm_audit.py
 
+      - name: Kernel op registry lockstep (ABI, guest, host)
+        # The registry in `ferrocad_occt_wasm_abi` is the single source of truth for
+        # the `Op` enum, the opcode map and the request/response layout. This fails
+        # if the guest dispatch or the host proxy drifts from it (the three counts
+        # are 15 ops / 13 trait proxies / 2 internal ops, not a skew). Source-only,
+        # so it needs no kernel and runs here for a fast PR signal.
+        run: |
+          python3 tools/wasm_ops.py --check
+          python3 tools/test_wasm_ops.py
+
       - name: Shell headless tests (bite-gpui + embedded CPython)
         # The M0 split moved the UI to `ferrocad_shell_core` and the CPython half to
         # `ferrocad_shell_python`; the API crate is pure Rust and fast to test.

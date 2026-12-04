@@ -30,64 +30,141 @@ pub const STATUS_OK: u8 = 0;
 /// The response body is a UTF-8 kernel error message.
 pub const STATUS_ERROR: u8 = 1;
 
-/// One kernel entry point. The numeric values are the wire format.
-#[repr(u32)]
+/// Whether an [`Op`] backs a `GeometryBackend` method or is transport-only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Op {
-    /// Empty request; the response is one byte, [`ABI_VERSION`].
-    Ping = 0,
-    /// `f64 length, f64 width, f64 height` → `u32 shape_id`.
-    MakeBox = 1,
-    /// `u32 shape_id, opt_f64 linear, f64 angular, u8 relative` → encoded [`Tessellation`].
-    Tessellate = 2,
-    /// `u32 shape_id` → empty.
-    DropShape = 3,
-    /// `u32 a, u32 b, f64 tolerance` → `u32 shape_id`.
-    Fuse = 4,
-    /// `u32 a, u32 b, f64 tolerance` → `u32 shape_id`.
-    Cut = 5,
-    /// `u32 shape_id` → raw BRep bytes.
-    SaveShape = 6,
-    /// raw BRep bytes → `u32 shape_id`.
-    LoadShape = 7,
-    /// `u32 shape_id, u32 count, count × string, f64 radius` → `u32 shape_id`.
-    Fillet = 8,
-    /// `u32 shape_id, string name` → `u8 present, u32 shape_id when present`.
-    Resolve = 9,
-    /// `u32 shape_id, u8 kind` → `u32 count, count × (string name, u32 shape_id)`.
-    Elements = 10,
-    /// `u32 shape_id` → raw STEP bytes.
-    StepBytes = 11,
-    /// raw STEP bytes → `u32 shape_id`.
-    FromStepBytes = 12,
-    /// `u32 shape_id, placement` → `u32 shape_id`.
-    Place = 13,
-    /// `u32 shape_id, placement` → `u32 shape_id`.
-    Relocate = 14,
+pub enum OpKind {
+    /// A `GeometryBackend` method: the host proxy must implement it.
+    Trait,
+    /// Transport housekeeping (`ping`, `drop_shape`): the host may send it
+    /// without a matching trait method.
+    Internal,
 }
 
-impl Op {
-    /// Decode a wire value, or `None` when it is not a known op.
-    pub const fn from_u32(value: u32) -> Option<Self> {
-        match value {
-            0 => Some(Self::Ping),
-            1 => Some(Self::MakeBox),
-            2 => Some(Self::Tessellate),
-            3 => Some(Self::DropShape),
-            4 => Some(Self::Fuse),
-            5 => Some(Self::Cut),
-            6 => Some(Self::SaveShape),
-            7 => Some(Self::LoadShape),
-            8 => Some(Self::Fillet),
-            9 => Some(Self::Resolve),
-            10 => Some(Self::Elements),
-            11 => Some(Self::StepBytes),
-            12 => Some(Self::FromStepBytes),
-            13 => Some(Self::Place),
-            14 => Some(Self::Relocate),
-            _ => None,
+/// Declare the op registry: the single source of truth for the [`Op`] enum, the
+/// opcode map, the wire name, the kind, and the request/response layout.
+///
+/// Adding an op is **one entry here**. The macro derives the enum, [`Op::ALL`],
+/// [`Op::from_u32`], [`Op::name`], [`Op::kind`], [`Op::method`] and the layout
+/// descriptors; the guest `dispatch` match is exhaustive, so it fails to
+/// compile until the arm is added, and `tools/wasm_ops.py --check` fails until
+/// the host proxy method exists too.
+///
+/// The request/response descriptors are the declared wire layout (and feed docs
+/// and the op gate); the typed encode/decode bodies stay explicit Rust for now.
+#[macro_export]
+macro_rules! op_registry {
+    ($(
+        $(#[$meta:meta])*
+        $variant:ident = $code:literal, $wire:literal, $kind:ident,
+        req = $request:literal, resp = $response:literal;
+    )*) => {
+        /// One kernel entry point. The numeric values are the wire format.
+        #[repr(u32)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Op {
+            $(
+                $(#[$meta])*
+                $variant = $code,
+            )*
         }
-    }
+
+        impl Op {
+            /// Every op, in registry order.
+            pub const ALL: &'static [Op] = &[$(Op::$variant),*];
+
+            /// Decode a wire value, or `None` when it is not a known op.
+            pub const fn from_u32(value: u32) -> Option<Self> {
+                match value {
+                    $($code => Some(Self::$variant),)*
+                    _ => None,
+                }
+            }
+
+            /// The opcode on the wire. Never renumber an existing op.
+            pub const fn code(self) -> u32 {
+                self as u32
+            }
+
+            /// The stable wire name (the `GeometryBackend` method for a trait op).
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $wire,)*
+                }
+            }
+
+            /// Whether the op backs a trait method or is transport-only.
+            pub const fn kind(self) -> OpKind {
+                match self {
+                    $(Self::$variant => OpKind::$kind,)*
+                }
+            }
+
+            /// The trait method this op backs, or `None` for an internal op.
+            pub const fn method(self) -> Option<&'static str> {
+                match self.kind() {
+                    OpKind::Trait => Some(self.name()),
+                    OpKind::Internal => None,
+                }
+            }
+
+            /// The declared request layout.
+            pub const fn request(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $request,)*
+                }
+            }
+
+            /// The declared response layout.
+            pub const fn response(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $response,)*
+                }
+            }
+        }
+    };
+}
+
+op_registry! {
+    /// Empty request; the response is one byte, [`ABI_VERSION`].
+    Ping = 0, "ping", Internal, req = "none", resp = "u8 abi_version";
+    /// A box with its corner at the origin.
+    MakeBox = 1, "make_box", Trait,
+        req = "f64 length, f64 width, f64 height", resp = "u32 shape_id";
+    /// Display tessellation of a shape.
+    Tessellate = 2, "tessellate", Trait,
+        req = "u32 shape_id, opt_f64 linear, f64 angular, u8 relative",
+        resp = "encoded Tessellation";
+    /// Drop an arena entry (the host's last handle was released).
+    DropShape = 3, "drop_shape", Internal, req = "u32 shape_id", resp = "none";
+    /// Boolean union.
+    Fuse = 4, "fuse", Trait,
+        req = "u32 a, u32 b, f64 tolerance", resp = "u32 shape_id";
+    /// Boolean difference.
+    Cut = 5, "cut", Trait,
+        req = "u32 a, u32 b, f64 tolerance", resp = "u32 shape_id";
+    /// Serialise a shape to BRep bytes.
+    SaveShape = 6, "save_shape", Trait, req = "u32 shape_id", resp = "raw BRep bytes";
+    /// Reconstruct a shape from BRep bytes.
+    LoadShape = 7, "load_shape", Trait, req = "raw BRep bytes", resp = "u32 shape_id";
+    /// Fillet named edges.
+    Fillet = 8, "fillet", Trait,
+        req = "u32 shape_id, u32 count, count × string, f64 radius",
+        resp = "u32 shape_id";
+    /// Resolve a positional element name.
+    Resolve = 9, "resolve", Trait,
+        req = "u32 shape_id, string name", resp = "u8 present, u32 shape_id when present";
+    /// Enumerate the sub-elements of one kind.
+    Elements = 10, "elements", Trait,
+        req = "u32 shape_id, u8 kind",
+        resp = "u32 count, count × (string name, u32 shape_id)";
+    /// Write STEP bytes.
+    StepBytes = 11, "step_bytes", Trait, req = "u32 shape_id", resp = "raw STEP bytes";
+    /// Read STEP bytes.
+    FromStepBytes = 12, "from_step_bytes", Trait, req = "raw STEP bytes", resp = "u32 shape_id";
+    /// Apply a placement, returning a new shape.
+    Place = 13, "place", Trait, req = "u32 shape_id, placement", resp = "u32 shape_id";
+    /// Re-bake a shape's placement in place.
+    Relocate = 14, "relocate", Trait, req = "u32 shape_id, placement", resp = "u32 shape_id";
 }
 
 /// Pack a guest buffer as `(ptr << 32) | len`.
@@ -370,6 +447,51 @@ pub fn read_placement(reader: &mut Reader<'_>) -> Result<Placement, WireError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_registry_is_well_formed() {
+        use std::collections::BTreeSet;
+
+        let mut codes = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        for op in Op::ALL {
+            assert!(codes.insert(op.code()), "duplicate opcode {}", op.code());
+            assert_eq!(Op::from_u32(op.code()), Some(*op));
+            assert!(names.insert(op.name()), "duplicate name {}", op.name());
+            assert!(!op.request().is_empty());
+            assert!(!op.response().is_empty());
+            match op.kind() {
+                OpKind::Trait => assert_eq!(op.method(), Some(op.name())),
+                OpKind::Internal => assert_eq!(op.method(), None),
+            }
+        }
+        assert_eq!(Op::ALL.len(), 15);
+
+        // Wire stability: an existing op is never renumbered.
+        let pinned = [
+            (Op::Ping, 0),
+            (Op::MakeBox, 1),
+            (Op::Tessellate, 2),
+            (Op::DropShape, 3),
+            (Op::Fuse, 4),
+            (Op::Cut, 5),
+            (Op::SaveShape, 6),
+            (Op::LoadShape, 7),
+            (Op::Fillet, 8),
+            (Op::Resolve, 9),
+            (Op::Elements, 10),
+            (Op::StepBytes, 11),
+            (Op::FromStepBytes, 12),
+            (Op::Place, 13),
+            (Op::Relocate, 14),
+        ];
+        for (op, code) in pinned {
+            assert_eq!(op.code(), code);
+        }
+        assert_eq!(Op::Ping.kind(), OpKind::Internal);
+        assert_eq!(Op::DropShape.kind(), OpKind::Internal);
+        assert_eq!(Op::MakeBox.method(), Some("make_box"));
+    }
 
     #[test]
     fn round_trips_a_tessellation() {

@@ -51,7 +51,7 @@ fn shapes(ids: &[u32]) -> Result<Vec<Shape>, abi::WireError> {
     ids.iter().map(|id| get(*id)).collect()
 }
 
-fn drop_shape(id: u32) {
+pub(crate) fn drop_shape(id: u32) {
     if let Some(slot) = arena().get_mut(id as usize) {
         *slot = None;
     }
@@ -119,7 +119,7 @@ pub extern "C" fn invoke(op_id: u32, req_ptr: u32, req_len: u32) -> u64 {
     abi::pack(ptr, len)
 }
 
-fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
+pub(crate) fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
     let Some(op) = abi::Op::from_u32(op_id) else {
         // A newer host calling an older module: report it as unsupported so the
         // host can degrade to `GeomError::UnsupportedOperation` instead of a
@@ -485,6 +485,157 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                     .make_wires(&shape, &req.op, req.tolerance)
                     .map_err(geom)?,
             ))
+        }),
+        abi::Op::TransformGeometry => run(|| {
+            let req = abi::TransformGeometryRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let matrix = Matrix4::from_values(req.matrix);
+            Ok(shape_id(
+                backend
+                    .transform_geometry(&shape, &matrix, req.copy)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::GeneralTransform => run(|| {
+            let req = abi::TransformRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let matrix = Matrix4::from_values(req.matrix);
+            Ok(shape_id(
+                backend.general_transform(&shape, &matrix).map_err(geom)?,
+            ))
+        }),
+        abi::Op::FixShape => run(|| {
+            let req = abi::FixShapeRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .fix_shape(&shape, req.precision, req.min_tolerance, req.max_tolerance)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::Defeature => run(|| {
+            let req = abi::ShapeAndListRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let faces = shapes(&req.others).map_err(wire)?;
+            Ok(shape_id(backend.defeature(&shape, &faces).map_err(geom)?))
+        }),
+        abi::Op::MakeOffset => run(|| {
+            let req = abi::OffsetRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .make_offset(&shape, req.distance, req.join)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::Offset2d => run(|| {
+            let req = abi::Offset2dRequest::decode(request).map_err(wire)?;
+            let face = get(req.shape).map_err(wire)?;
+            let result = backend
+                .offset_2d(
+                    &face,
+                    req.offset,
+                    req.join,
+                    req.fill,
+                    req.open_result,
+                    req.intersection,
+                )
+                .map_err(geom)?;
+            Ok(shape_id(result))
+        }),
+        abi::Op::MakeThickness => run(|| {
+            let req = abi::ThicknessRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let faces = shapes(&req.closing_faces).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .make_thickness(&shape, &faces, req.thickness, req.tolerance)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::Section => run(|| {
+            let req = abi::EqualRequest::decode(request).map_err(wire)?;
+            let a = get(req.a).map_err(wire)?;
+            let b = get(req.b).map_err(wire)?;
+            Ok(shape_id(backend.section(&a, &b).map_err(geom)?))
+        }),
+        abi::Op::Project => run(|| {
+            let req = abi::ShapeAndListRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let tools = shapes(&req.others).map_err(wire)?;
+            Ok(shape_id(backend.project(&shape, &tools).map_err(geom)?))
+        }),
+        abi::Op::ProjectShape => run(|| {
+            let req = abi::ProjectShapeRequest::decode(request).map_err(wire)?;
+            let target = get(req.target).map_err(wire)?;
+            let tool = get(req.tool).map_err(wire)?;
+            let direction = Vector3::new(req.direction[0], req.direction[1], req.direction[2]);
+            Ok(shape_id(
+                backend
+                    .project_shape(&target, &tool, direction, req.parallel)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::Complement => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            Ok(shape_id(backend.complement(&shape).map_err(geom)?))
+        }),
+        abi::Op::RemoveInternalWires => run(|| {
+            let req = abi::RemoveInternalRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let (shape, performed) = backend
+                .remove_internal_wires(&shape, req.minimum_area)
+                .map_err(geom)?;
+            Ok(abi::ShapeBoolWire {
+                shape: insert(shape),
+                performed,
+            }
+            .encode())
+        }),
+        abi::Op::SplitEdge => run(|| {
+            let req = abi::SplitEdgeRequest::decode(request).map_err(wire)?;
+            let edge = get(req.edge).map_err(wire)?;
+            Ok(shape_id(
+                backend.split_edge(&edge, &req.parameters).map_err(geom)?,
+            ))
+        }),
+        abi::Op::RemoveShape => run(|| {
+            let req = abi::EqualRequest::decode(request).map_err(wire)?;
+            let shape = get(req.a).map_err(wire)?;
+            let sub = get(req.b).map_err(wire)?;
+            Ok(shape_id(backend.remove_shape(&shape, &sub).map_err(geom)?))
+        }),
+        abi::Op::ReplaceShape => run(|| {
+            let req = abi::ReplaceRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let from = get(req.from).map_err(wire)?;
+            let to = get(req.to).map_err(wire)?;
+            Ok(shape_id(
+                backend.replace_shape(&shape, &from, &to).map_err(geom)?,
+            ))
+        }),
+        abi::Op::WithOrientation => run(|| {
+            let req = abi::OrientationRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .with_orientation(&shape, &req.orientation)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::Slice => run(|| {
+            let req = abi::SliceRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let direction = Vector3::new(req.direction[0], req.direction[1], req.direction[2]);
+            let pieces = backend
+                .slice(&shape, direction, req.distance)
+                .map_err(geom)?;
+            let ids: Vec<abi::ShapeId> = pieces
+                .into_iter()
+                .map(|piece| abi::ShapeId { id: insert(piece) })
+                .collect();
+            Ok(ids.encode())
         }),
         abi::Op::Common => run(|| {
             let req = abi::BinaryRequest::decode(request).map_err(wire)?;

@@ -300,6 +300,15 @@ const CHECKS: &[(&str, Check)] = &[
     ("sew", sew),
     ("connect_edges_to_wires", connect_edges_to_wires),
     ("make_wires", make_wires),
+    ("transform_geometry", transform_geometry),
+    ("general_transform", general_transform),
+    ("fix_shape", fix_shape),
+    ("section", section),
+    ("complement", complement),
+    ("remove_internal_wires", remove_internal_wires),
+    ("split_edge", split_edge),
+    ("with_orientation", with_orientation),
+    ("slice", slice),
     ("make_sphere", make_sphere),
     ("make_cylinder", make_cylinder),
     ("make_cone", make_cone),
@@ -881,6 +890,117 @@ fn make_wires(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
         Outcome::Pass
     } else {
         Outcome::Fail("the made wires are invalid".to_string())
+    }
+}
+
+/// The bounds a 100 mm +X translation of the fixture box must report.
+fn translated_bounds(backend: &dyn GeometryBackend, moved: &Shape) -> Outcome {
+    match backend.bounds(moved) {
+        Some((min, max)) if close3(min, 100.0, 0.0, 0.0) && close3(max, 110.0, 10.0, 10.0) => {
+            Outcome::Pass
+        }
+        Some((min, max)) => Outcome::Fail(format!(
+            "translated bounds ({}, {}, {})..({}, {}, {})",
+            min.x, min.y, min.z, max.x, max.y, max.z
+        )),
+        None => Outcome::Fail("the transformed shape has no bounds".to_string()),
+    }
+}
+
+fn transform_geometry(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let matrix = Matrix4::translation(100.0, 0.0, 0.0);
+    let moved = attempt!(backend.transform_geometry(&fixture.a, &matrix, true));
+    translated_bounds(backend, &moved)
+}
+
+fn general_transform(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let matrix = Matrix4::translation(100.0, 0.0, 0.0);
+    let moved = attempt!(backend.general_transform(&fixture.a, &matrix));
+    translated_bounds(backend, &moved)
+}
+
+fn fix_shape(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let fixed = attempt!(backend.fix_shape(&fixture.a, 1e-7, 1e-7, 1e-3));
+    if backend.is_valid(&fixed) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the fixed box is invalid".to_string())
+    }
+}
+
+fn section(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let matrix = Matrix4::translation(5.0, 0.0, 0.0);
+    let other = attempt!(backend.transform(&fixture.a, &matrix));
+    let cut = attempt!(backend.section(&fixture.a, &other));
+    // `BRepAlgoAPI_Section` reports where the two *boundaries* meet: the
+    // rectangle at x = 5 (the first box's +X face) and the one at x = 10 (the
+    // translated box's -X face), so the compound spans 5..10 in X.
+    match backend.bounds(&cut) {
+        Some((min, max)) if close3(min, 5.0, 0.0, 0.0) && close3(max, 10.0, 10.0, 10.0) => {
+            Outcome::Pass
+        }
+        Some((min, max)) => Outcome::Fail(format!(
+            "section bounds ({}, {}, {})..({}, {}, {})",
+            min.x, min.y, min.z, max.x, max.y, max.z
+        )),
+        None => Outcome::Fail("the section has no bounds".to_string()),
+    }
+}
+
+fn complement(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let flipped = attempt!(backend.complement(face));
+    let before = backend.orientation(face);
+    let after = backend.orientation(&flipped);
+    if before.is_some() && after.is_some() && before != after {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("complement kept the orientation {after:?}"))
+    }
+}
+
+fn remove_internal_wires(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let (cleaned, _performed) = attempt!(backend.remove_internal_wires(&fixture.a, 0.0));
+    if backend.is_valid(&cleaned) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("removing internal wires produced an invalid shape".to_string())
+    }
+}
+
+fn split_edge(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(edge) = &fixture.edge else {
+        return Outcome::Fail("the fixture has no edge".to_string());
+    };
+    let (first, last) = attempt!(backend.edge_parameter_range(edge));
+    let pieces = attempt!(backend.split_edge(edge, &[(first + last) / 2.0]));
+    let count = attempt!(backend.count_sub_shapes(&pieces, "Edge"));
+    if count >= 2 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("split into {count} edge(s)"))
+    }
+}
+
+fn with_orientation(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let flipped = attempt!(backend.with_orientation(face, "Reversed"));
+    match backend.orientation(&flipped) {
+        Some("Reversed") => Outcome::Pass,
+        other => Outcome::Fail(format!("with_orientation produced {other:?}")),
+    }
+}
+
+fn slice(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let pieces = attempt!(backend.slice(&fixture.a, Vector3::new(1.0, 0.0, 0.0), 5.0));
+    if pieces.is_empty() {
+        Outcome::Fail("the slice produced no pieces".to_string())
+    } else {
+        Outcome::Pass
     }
 }
 

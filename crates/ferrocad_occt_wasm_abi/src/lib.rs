@@ -301,6 +301,40 @@ op_registry! {
     ConnectEdgesToWires => "connect_edges_to_wires", Trait, ConnectEdgesRequest => ShapeId;
     /// Build a wire set from a shape (`Shape.makeWires`).
     MakeWires => "make_wires", Trait, MakeWiresRequest => ShapeId;
+    /// Apply a matrix, optionally copying the shape.
+    TransformGeometry => "transform_geometry", Trait, TransformGeometryRequest => ShapeId;
+    /// Apply a general (possibly scaling) matrix.
+    GeneralTransform => "general_transform", Trait, TransformRequest => ShapeId;
+    /// Repair a shape with the kernel fixer.
+    FixShape => "fix_shape", Trait, FixShapeRequest => ShapeId;
+    /// Remove the named faces.
+    Defeature => "defeature", Trait, ShapeAndListRequest => ShapeId;
+    /// Offset a solid's faces.
+    MakeOffset => "make_offset", Trait, OffsetRequest => ShapeId;
+    /// Offset a planar shape in 2D.
+    Offset2d => "offset_2d", Trait, Offset2dRequest => ShapeId;
+    /// Hollow a solid into a shell of `thickness`.
+    MakeThickness => "make_thickness", Trait, ThicknessRequest => ShapeId;
+    /// The section curve of two shapes.
+    Section => "section", Trait, EqualRequest => ShapeId;
+    /// Project a shape onto its tools.
+    Project => "project", Trait, ShapeAndListRequest => ShapeId;
+    /// Project a tool onto a target along a direction.
+    ProjectShape => "project_shape", Trait, ProjectShapeRequest => ShapeId;
+    /// The complement (opposite orientation) of a shape.
+    Complement => "complement", Trait, ShapeId => ShapeId;
+    /// Remove the internal wires smaller than `minimum_area`.
+    RemoveInternalWires => "remove_internal_wires", Trait, RemoveInternalRequest => ShapeBoolWire;
+    /// Split an edge at parameters.
+    SplitEdge => "split_edge", Trait, SplitEdgeRequest => ShapeId;
+    /// Remove a sub-shape, reporting the boolean history's replacement.
+    RemoveShape => "remove_shape", Trait, EqualRequest => ShapeId;
+    /// Replace a sub-shape with another, reporting the boolean history.
+    ReplaceShape => "replace_shape", Trait, ReplaceRequest => ShapeId;
+    /// Copy a shape with a different orientation name.
+    WithOrientation => "with_orientation", Trait, OrientationRequest => ShapeId;
+    /// Slice a shape with a plane normal to `direction`.
+    Slice => "slice", Trait, SliceRequest => Vec<ShapeId>;
     /// Boolean intersection.
     Common => "common", Trait, BinaryRequest => ShapeId;
     /// Whether two shapes are geometrically equal.
@@ -561,6 +595,111 @@ pub struct MakeWiresRequest {
     pub shape: u32,
     pub op: String,
     pub tolerance: f64,
+}
+
+/// `Shape.transformGeometry`: a matrix and whether the source is copied.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct TransformGeometryRequest {
+    pub shape: u32,
+    pub matrix: [f64; 16],
+    pub copy: bool,
+}
+
+/// `Shape.fix`: the precision and tolerance window.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct FixShapeRequest {
+    pub shape: u32,
+    pub precision: f64,
+    pub min_tolerance: f64,
+    pub max_tolerance: f64,
+}
+
+/// A shape plus a list of sub-shapes (faces to remove, tools to project).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ShapeAndListRequest {
+    pub shape: u32,
+    pub others: Vec<u32>,
+}
+
+/// `Shape.makeOffsetShape`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct OffsetRequest {
+    pub shape: u32,
+    pub distance: f64,
+    pub join: i32,
+}
+
+/// `Shape.makeOffset2DShape`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Offset2dRequest {
+    pub shape: u32,
+    pub offset: f64,
+    pub join: i32,
+    pub fill: bool,
+    pub open_result: bool,
+    pub intersection: bool,
+}
+
+/// `Shape.makeThickness`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ThicknessRequest {
+    pub shape: u32,
+    pub closing_faces: Vec<u32>,
+    pub thickness: f64,
+    pub tolerance: f64,
+}
+
+/// `Shape.project` (a tool onto a target along a direction).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ProjectShapeRequest {
+    pub target: u32,
+    pub tool: u32,
+    pub direction: [f64; 3],
+    pub parallel: bool,
+}
+
+/// `Shape.removeInternalWires`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct RemoveInternalRequest {
+    pub shape: u32,
+    pub minimum_area: f64,
+}
+
+/// A shape plus the boolean's `performed` flag.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ShapeBoolWire {
+    pub shape: u32,
+    pub performed: bool,
+}
+
+/// `Shape.split` (an edge and the parameters to split at).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SplitEdgeRequest {
+    pub edge: u32,
+    pub parameters: Vec<f64>,
+}
+
+/// `Shape.replaceShape`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ReplaceRequest {
+    pub shape: u32,
+    pub from: u32,
+    pub to: u32,
+}
+
+/// `Shape.Orientation` as a copy.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OrientationRequest {
+    pub shape: u32,
+    pub orientation: String,
+}
+
+/// `Shape.slice` (a plane normal to `direction`, offset along it).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct SliceRequest {
+    pub shape: u32,
+    pub direction: [f64; 3],
+    pub distance: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1385,6 +1524,19 @@ postcard_codec!(
     SewRequest,
     ConnectEdgesRequest,
     MakeWiresRequest,
+    TransformGeometryRequest,
+    FixShapeRequest,
+    ShapeAndListRequest,
+    OffsetRequest,
+    Offset2dRequest,
+    ThicknessRequest,
+    ProjectShapeRequest,
+    RemoveInternalRequest,
+    ShapeBoolWire,
+    SplitEdgeRequest,
+    ReplaceRequest,
+    OrientationRequest,
+    SliceRequest,
     EqualRequest,
     RangeWire,
     UvBoundsWire,

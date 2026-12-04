@@ -911,6 +911,230 @@ impl GeometryBackend for OcctWasmBackend {
         Ok(self.shape(id.id))
     }
 
+    fn transform_geometry(
+        &self,
+        shape: &Shape,
+        matrix: &Matrix4,
+        copy: bool,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::TransformGeometryRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            matrix: matrix.m,
+            copy,
+        };
+        let id = self
+            .exchange::<abi::TransformGeometry>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn general_transform(&self, shape: &Shape, matrix: &Matrix4) -> Result<Shape, GeomError> {
+        let request = abi::TransformRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            matrix: matrix.m,
+        };
+        let id = self
+            .exchange::<abi::GeneralTransform>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn fix_shape(
+        &self,
+        shape: &Shape,
+        precision: f64,
+        min_tolerance: f64,
+        max_tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::FixShapeRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            precision,
+            min_tolerance,
+            max_tolerance,
+        };
+        let id = self.exchange::<abi::FixShape>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn defeature(&self, shape: &Shape, faces: &[Shape]) -> Result<Shape, GeomError> {
+        let request = abi::ShapeAndListRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            others: self.shape_ids(faces)?,
+        };
+        let id = self.exchange::<abi::Defeature>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_offset(&self, shape: &Shape, distance: f64, join: i32) -> Result<Shape, GeomError> {
+        let request = abi::OffsetRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            distance,
+            join,
+        };
+        let id = self
+            .exchange::<abi::MakeOffset>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn offset_2d(
+        &self,
+        shape: &Shape,
+        offset: f64,
+        join: i32,
+        fill: bool,
+        open_result: bool,
+        intersection: bool,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::Offset2dRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            offset,
+            join,
+            fill,
+            open_result,
+            intersection,
+        };
+        let id = self.exchange::<abi::Offset2d>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_thickness(
+        &self,
+        shape: &Shape,
+        closing_faces: &[Shape],
+        thickness: f64,
+        tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::ThicknessRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            closing_faces: self.shape_ids(closing_faces)?,
+            thickness,
+            tolerance,
+        };
+        let id = self
+            .exchange::<abi::MakeThickness>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn section(&self, a: &Shape, b: &Shape) -> Result<Shape, GeomError> {
+        let request = abi::EqualRequest {
+            a: self.shape_id(a).map_err(to_geom)?,
+            b: self.shape_id(b).map_err(to_geom)?,
+        };
+        let id = self.exchange::<abi::Section>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn project(&self, shape: &Shape, tools: &[Shape]) -> Result<Shape, GeomError> {
+        let request = abi::ShapeAndListRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            others: self.shape_ids(tools)?,
+        };
+        let id = self.exchange::<abi::Project>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn project_shape(
+        &self,
+        target: &Shape,
+        tool: &Shape,
+        direction: Vector3,
+        parallel: bool,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::ProjectShapeRequest {
+            target: self.shape_id(target).map_err(to_geom)?,
+            tool: self.shape_id(tool).map_err(to_geom)?,
+            direction: [direction.x, direction.y, direction.z],
+            parallel,
+        };
+        let id = self
+            .exchange::<abi::ProjectShape>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn complement(&self, shape: &Shape) -> Result<Shape, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        let result = self
+            .exchange::<abi::Complement>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(self.shape(result.id))
+    }
+
+    fn remove_internal_wires(
+        &self,
+        shape: &Shape,
+        minimum_area: f64,
+    ) -> Result<(Shape, bool), GeomError> {
+        let request = abi::RemoveInternalRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            minimum_area,
+        };
+        let result = self
+            .exchange::<abi::RemoveInternalWires>(&request)
+            .map_err(to_geom)?;
+        Ok((self.shape(result.shape), result.performed))
+    }
+
+    fn split_edge(&self, edge: &Shape, parameters: &[f64]) -> Result<Shape, GeomError> {
+        let request = abi::SplitEdgeRequest {
+            edge: self.shape_id(edge).map_err(to_geom)?,
+            parameters: parameters.to_vec(),
+        };
+        let id = self.exchange::<abi::SplitEdge>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn remove_shape(&self, shape: &Shape, sub: &Shape) -> Result<Shape, GeomError> {
+        let request = abi::EqualRequest {
+            a: self.shape_id(shape).map_err(to_geom)?,
+            b: self.shape_id(sub).map_err(to_geom)?,
+        };
+        let id = self
+            .exchange::<abi::RemoveShape>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn replace_shape(&self, shape: &Shape, from: &Shape, to: &Shape) -> Result<Shape, GeomError> {
+        let request = abi::ReplaceRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            from: self.shape_id(from).map_err(to_geom)?,
+            to: self.shape_id(to).map_err(to_geom)?,
+        };
+        let id = self
+            .exchange::<abi::ReplaceShape>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn with_orientation(&self, shape: &Shape, orientation: &str) -> Result<Shape, GeomError> {
+        let request = abi::OrientationRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            orientation: orientation.to_string(),
+        };
+        let id = self
+            .exchange::<abi::WithOrientation>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn slice(
+        &self,
+        shape: &Shape,
+        direction: Vector3,
+        distance: f64,
+    ) -> Result<Vec<Shape>, GeomError> {
+        let request = abi::SliceRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            direction: [direction.x, direction.y, direction.z],
+            distance,
+        };
+        let ids = self.exchange::<abi::Slice>(&request).map_err(to_geom)?;
+        Ok(ids.into_iter().map(|id| self.shape(id.id)).collect())
+    }
+
     fn common(&self, a: &Shape, b: &Shape, tolerance: f64) -> Result<OpResult, GeomError> {
         let request = abi::BinaryRequest {
             a: self.shape_id(a).map_err(to_geom)?,

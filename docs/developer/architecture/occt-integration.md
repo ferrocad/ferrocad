@@ -60,11 +60,16 @@ with no `Mutex`; exclusivity comes from the document's own lock. The reason the 
 matters: `#[pyclass]` types must be `Send + Sync`, so a bare extension value must never be
 a field of one.
 
-Two implementations are in scope, exactly as §6 proposed:
+Three implementations are in scope, exactly as §6 proposed:
 
 - a **`NullBackend`** in `ferrocad_geom` (placeholder shapes, empty maps) so documents,
-  persistence and their tests need no OCCT; and
-- **`ferrocad_occt`**, the real one.
+  persistence and their tests need no OCCT;
+- **`ferrocad_occt`**, the native doorway (Layer 3A); and
+- **`ferrocad_occt_wasm_host`** (Layer 3B), a pure-Rust Wasmtime proxy over the
+  *same* backend compiled into the guest `.wasm` (Layers 3A+2+1). See
+  [`../architecture.md`](../architecture.md) §0 for the system map and
+  [`../../project/occt-backend-parity-status.md`](../../project/occt-backend-parity-status.md)
+  for the measured op coverage and backlog.
 
 ## 3. `ferrocad_occt`: the backend crate
 

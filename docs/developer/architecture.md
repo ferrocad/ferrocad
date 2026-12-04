@@ -42,6 +42,28 @@ engine through its own native module; the layer that is shared is the
 `python/ferrocad_shell` script and `ferrocad_core` (see
 [`architecture/host-backends.md`](architecture/host-backends.md)).
 
+### The kernel seam: one trait, two doorways
+
+The picture above is the **host** axis. The geometry axis is separate: Layer 4
+(`ferrocad_part`, `ferrocad_mesh`) names only `dyn GeometryBackend`, and that one
+trait has two peers.
+
+- **Layer 3A, native** (`ferrocad_occt`) runs `ferrocad_occt_cxx` and OCCT
+  in-process, at full OS speed.
+- **Layer 3B, wasm** (`ferrocad_occt_wasm_host`) is a pure-Rust Wasmtime proxy
+  over the `alloc`/`dealloc`/`invoke` ABI. The guest `.wasm` is the *same*
+  `ferrocad_occt` (3A) + `ferrocad_occt_cxx` (Layer 2) + OCCT (Layer 1) compiled
+  for wasm32 and sandboxed.
+
+One safe API, one backend implementation, two transports. A guest trap is a
+recoverable error and the host respawns; on the wasm path an OCCT `SIGSEGV` is
+impossible. See [`architecture/occt-integration.md`](architecture/occt-integration.md)
+for the crate layout and
+[`project/occt-backend-parity-status.md`](project/occt-backend-parity-status.md)
+for the measured op coverage.
+
+![The kernel seam: the GPU shell and four scripting runtimes over `ferrocad_doc_api`, `ferrocad_part` and `ferrocad_mesh`, then one `dyn GeometryBackend` branching to the native 3A -> 2 -> 1 stack and to the 3B Wasmtime proxy over a sandboxed guest carrying the same 3A + 2 + 1](images/occt-backend-seam.svg)
+
 ## 1. The components
 
 | Component | Kind | Role |
@@ -52,7 +74,12 @@ engine through its own native module; the layer that is shared is the
 | `ferrocad_geom` | `rlib` | The geometry seam: opaque `Shape`, `History`/`ElementRef`/`ElementMap` (re-exported from `ferrocad_lineage`), and the `GeometryBackend` trait (+ `NullBackend`). No kernel. A **leaf** above `ferrocad_types`/`ferrocad_curves`/`ferrocad_lineage`. |
 | `ferrocad_sketch_solver` | `rlib` | The 2-D sketch constraint solver: Levenberg-Marquardt over analytic residuals, solved per connected island, plus a rank-revealing analysis reporting degrees of freedom, redundant constraints and conflicting ones; `SoftPrior` is the drag seam. Depends only on `ferrocad_curves`; no kernel, no C++, no Python. |
 | `ferrocad_lineage` | `rlib` | The kernel-independent lineage vocabulary: `ElementRef`/`History`/`ElementMap`, `Lineage`/`ReverseMap`/`MapVersion`/`NamePolicy`, generic over the payload. No geometry, no document, no OCCT. |
-| `ferrocad_occt` | `rlib` | The OCCT implementation of `GeometryBackend` (box/fuse/cut/fillet/place), via `ferrocad_occt_cxx` + the sibling history bridge. Needs OCCT to build; **not** a default member. |
+| `ferrocad_occt` | `rlib` | Layer 3A, the native doorway: the full `GeometryBackend` over `ferrocad_occt_cxx` + OCCT, in-process. Needs OCCT to build; **not** a default member. |
+| `ferrocad_occt_wasm_host` | `rlib` | Layer 3B, the wasm doorway: a pure-Rust Wasmtime proxy implementing `GeometryBackend` over the `alloc`/`dealloc`/`invoke` ABI. Links no C++ and no OCCT; respawns after a trap and rejects stale shapes. |
+| `ferrocad_occt_wasm_abi` | `rlib` | The wire protocol shared by the guest and the host: the `op_registry!` source of truth, opcodes, request/response layout and status bytes. Kernel-free and Wasmtime-free. |
+| `ferrocad_occt_wasm` | `cdylib` (wasm32) | The sandboxed guest: `ferrocad_occt` (3A) + `ferrocad_occt_cxx` (Layer 2) + OCCT (Layer 1) compiled for wasm32, exporting `alloc`/`dealloc`/`invoke`/`abi_version`. |
+| `ferrocad_occt_artifacts` | `rlib` | Manifest parsing and fail-closed verification of the packaged kernel artifact (hash, size, ABI and OCCT pin). |
+| `ferrocad_occt_conformance` | `rlib` | The shared `GeometryBackend` conformance suite, run by the native and wasm CI jobs. Test support only. |
 | `ferrocad_core` | `rlib` | The pure-Rust engine: documents, properties, DAG, transactions, observers, expressions. No Python, no UI, no OCCT. Depends on `ferrocad_types` (and re-exports it). A **leaf** wrt the kernel. |
 | `ferrocad_mesh` | `rlib` | The Mesh workbench core: the `Mesh` payload (points, facets, placement), STL, area/volume/component/planar/intersection/boundary operations, `Mesh::PropertyMeshKernel`, `Mesh::Feature` and `Mesh::FeaturePython`. No OCCT, no Python. |
 | `ferrocad_py` | `cdylib` | The PyO3 extension, importable as the module `ferrocad`. The only bridge into `ferrocad_core`. |

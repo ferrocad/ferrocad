@@ -20,10 +20,10 @@
 //! [`UnsupportedOperation`], `None` or an empty collection). Any other failure
 //! is a real conformance failure.
 
-use ferrocad_curves::{EdgeCurve, LineSegment};
+use ferrocad_curves::{EdgeCurve, LineSegment, NurbsCurve};
 use ferrocad_geom::{
-    ElementKind, ElementRef, GeomError, GeometryBackend, Shape, TessellationOptions,
-    UnsupportedOperation,
+    BsplineEdit, ElementKind, ElementRef, GeomError, GeometryBackend, Shape, TessellationOptions,
+    ToleranceKind, UnsupportedOperation,
 };
 use ferrocad_types::{Matrix4, Placement, Rotation, Vector3};
 
@@ -317,9 +317,22 @@ const CHECKS: &[(&str, Check)] = &[
     ("from_brep_string", from_brep_string),
     ("brep_binary", brep_binary),
     ("from_brep_binary", from_brep_binary),
-    ("iges_bytes", iges_bytes),
     ("stl_bytes", stl_bytes),
     ("dist_to_shape", dist_to_shape),
+    ("global_tolerance", global_tolerance),
+    ("tolerance_in", tolerance_in),
+    ("tolerance_over", tolerance_over),
+    ("shell_free_edges", shell_free_edges),
+    ("is_inside", is_inside),
+    ("is_partner", is_partner),
+    ("make_bspline_edge", make_bspline_edge),
+    ("make_bspline_poles", make_bspline_poles),
+    ("to_nurbs", to_nurbs),
+    ("bspline_surface_interpolate", bspline_surface_interpolate),
+    ("bspline_surface_face", bspline_surface_face),
+    ("face_curve_on_surface", face_curve_on_surface),
+    ("face_validate", face_validate),
+    ("bspline_edit", bspline_edit),
     ("make_sphere", make_sphere),
     ("make_cylinder", make_cylinder),
     ("make_cone", make_cone),
@@ -1189,17 +1202,6 @@ fn from_brep_binary(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome
     }
 }
 
-fn iges_bytes(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
-    match backend.iges_bytes(&fixture.a) {
-        Ok(bytes) if !bytes.is_empty() => Outcome::Pass,
-        Ok(_) => Outcome::Fail("the IGES bytes are empty".to_string()),
-        Err(error) if error.downcast_ref::<UnsupportedOperation>().is_some() => {
-            Outcome::Unsupported
-        }
-        Err(error) => Outcome::Fail(error.to_string()),
-    }
-}
-
 fn stl_bytes(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
     match backend.stl_bytes(&fixture.a, DEFLECTION) {
         Ok(bytes) if bytes.len() > 84 => Outcome::Pass,
@@ -1222,6 +1224,188 @@ fn dist_to_shape(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
             "boxes 90 mm apart report distance {}",
             distance.distance
         ))
+    }
+}
+
+fn global_tolerance(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let value = attempt!(backend.global_tolerance(&fixture.a, 1));
+    if value.is_finite() && value > 0.0 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("the box's global tolerance is {value}"))
+    }
+}
+
+fn tolerance_in(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let pieces = attempt!(backend.tolerance_in(&fixture.a, 0.0, 1.0, ToleranceKind::All));
+    if pieces.is_empty() {
+        Outcome::Fail("no sub-shape has a tolerance in 0..1".to_string())
+    } else {
+        Outcome::Pass
+    }
+}
+
+fn tolerance_over(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let pieces = attempt!(backend.tolerance_over(&fixture.a, 0.0, ToleranceKind::All));
+    if pieces.is_empty() {
+        Outcome::Fail("no sub-shape has a tolerance above zero".to_string())
+    } else {
+        Outcome::Pass
+    }
+}
+
+fn shell_free_edges(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let mut faces = match box_faces(backend, fixture) {
+        Ok(faces) => faces,
+        Err(outcome) => return outcome,
+    };
+    // Drop one face so the shell is open: its boundary has four free edges.
+    faces.pop();
+    let shell = attempt!(backend.make_shell(&faces));
+    let free = attempt!(backend.shell_free_edges(&shell));
+    let count = attempt!(backend.count_sub_shapes(&free, "Edge"));
+    if count >= 4 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("the open shell has {count} free edge(s)"))
+    }
+}
+
+fn is_inside(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let inside = attempt!(backend.is_inside(&fixture.a, Vector3::new(5.0, 5.0, 5.0), 1e-6, true));
+    let outside =
+        attempt!(backend.is_inside(&fixture.a, Vector3::new(50.0, 50.0, 50.0), 1e-6, true));
+    if inside && !outside {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("is_inside centre={inside}, far point={outside}"))
+    }
+}
+
+fn is_partner(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let same = attempt!(backend.is_partner(&fixture.a, &fixture.a));
+    let different = attempt!(backend.is_partner(&fixture.a, &fixture.b));
+    if same && !different {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("is_partner self={same}, two boxes={different}"))
+    }
+}
+
+/// A 3×3 grid of points, planar in Z.
+fn point_grid() -> Vec<Vec<Vector3>> {
+    [0.0, 5.0, 10.0]
+        .iter()
+        .map(|y| {
+            [0.0, 5.0, 10.0]
+                .iter()
+                .map(|x| Vector3::new(*x, *y, 0.0))
+                .collect()
+        })
+        .collect()
+}
+
+fn make_bspline_edge(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let points = [
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(5.0, 0.0, 5.0),
+        Vector3::new(10.0, 0.0, 0.0),
+    ];
+    let edge = attempt!(backend.make_bspline_edge(&points, false));
+    match backend.element_kind(&edge) {
+        Some(ElementKind::Edge) => Outcome::Pass,
+        other => Outcome::Fail(format!("make_bspline_edge produced {other:?}")),
+    }
+}
+
+fn make_bspline_poles(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let poles = [
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(3.0, 0.0, 5.0),
+        Vector3::new(7.0, 0.0, -5.0),
+        Vector3::new(10.0, 0.0, 0.0),
+    ];
+    let edge = attempt!(backend.make_bspline_poles(&poles, 3, false));
+    match backend.element_kind(&edge) {
+        Some(ElementKind::Edge) => Outcome::Pass,
+        other => Outcome::Fail(format!("make_bspline_poles produced {other:?}")),
+    }
+}
+
+fn to_nurbs(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let nurbs = attempt!(backend.to_nurbs(&fixture.a));
+    if backend.is_valid(&nurbs) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the NURBS conversion is invalid".to_string())
+    }
+}
+
+fn bspline_surface_interpolate(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let data = attempt!(backend.bspline_surface_interpolate(&point_grid()));
+    if data.u_knots.is_empty() || data.v_knots.is_empty() {
+        Outcome::Fail("the interpolated surface has no knots".to_string())
+    } else {
+        Outcome::Pass
+    }
+}
+
+fn bspline_surface_face(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let face = attempt!(backend.bspline_surface_face(&point_grid()));
+    match backend.element_kind(&face) {
+        Some(ElementKind::Face) => Outcome::Pass,
+        other => Outcome::Fail(format!("bspline_surface_face produced {other:?}")),
+    }
+}
+
+fn face_curve_on_surface(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let Some(wire) = backend.outer_wire(face) else {
+        return Outcome::Unsupported;
+    };
+    let Some(edge) = backend
+        .elements(&wire, ElementKind::Edge)
+        .into_iter()
+        .next()
+    else {
+        return Outcome::Fail("the outer wire has no edges".to_string());
+    };
+    match attempt!(backend.face_curve_on_surface(face, &edge.shape)) {
+        Some(data) if !data.knots.is_empty() => Outcome::Pass,
+        Some(_) => Outcome::Fail("the 2D curve has no knots".to_string()),
+        None => Outcome::Fail("the edge has no curve on the face".to_string()),
+    }
+}
+
+fn face_validate(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let validated = attempt!(backend.face_validate(face));
+    match backend.element_kind(&validated) {
+        Some(ElementKind::Face) => Outcome::Pass,
+        other => Outcome::Fail(format!("face_validate produced {other:?}")),
+    }
+}
+
+fn bspline_edit(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let poles = vec![
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(3.0, 0.0, 5.0),
+        Vector3::new(7.0, 0.0, -5.0),
+        Vector3::new(10.0, 0.0, 0.0),
+    ];
+    let curve = match NurbsCurve::new(3, vec![0.0, 1.0], vec![4, 4], poles, vec![1.0; 4]) {
+        Ok(curve) => curve,
+        Err(_) => return Outcome::Fail("could not build the test curve".to_string()),
+    };
+    let edited = attempt!(backend.bspline_edit(&curve, &BsplineEdit::IncreaseDegree { degree: 4 }));
+    if edited.degree() == 4 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("IncreaseDegree gave degree {}", edited.degree()))
     }
 }
 

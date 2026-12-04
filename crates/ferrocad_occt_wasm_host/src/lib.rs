@@ -33,11 +33,11 @@
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
-use ferrocad_curves::EdgeCurve;
+use ferrocad_curves::{EdgeCurve, NurbsCurve};
 use ferrocad_geom::{
-    Capabilities, ElementKind, ElementRef, GeomError, GeometryBackend, History, MassProperties,
-    OpResult, PrincipalProperties, Shape, ShapeDistance, SurfaceData, Tessellation,
-    TessellationOptions,
+    Bspline2dData, BsplineEdit, BsplineSurfaceData, Capabilities, ElementKind, ElementRef,
+    GeomError, GeometryBackend, History, MassProperties, OpResult, PrincipalProperties, Shape,
+    ShapeDistance, SurfaceData, Tessellation, TessellationOptions, ToleranceKind,
 };
 use ferrocad_occt_artifacts::KernelManifest;
 use ferrocad_occt_wasm_abi::{self as abi, WireDecode, WireEncode};
@@ -412,6 +412,17 @@ impl OcctWasmBackend {
             return Err(HostError::StaleShape);
         }
         Ok(shape.id())
+    }
+
+    /// The wire form of a grid of points (surface poles or samples).
+    fn grid(rows: &[Vec<Vector3>]) -> Vec<Vec<[f64; 3]>> {
+        rows.iter()
+            .map(|row| {
+                row.iter()
+                    .map(|point| [point.x, point.y, point.z])
+                    .collect()
+            })
+            .collect()
     }
 
     /// The arena ids of `shapes`, in call order (the list-request form).
@@ -1650,6 +1661,217 @@ impl GeometryBackend for OcctWasmBackend {
             first: Vector3::new(distance.first[0], distance.first[1], distance.first[2]),
             second: Vector3::new(distance.second[0], distance.second[1], distance.second[2]),
         })
+    }
+
+    fn global_tolerance(&self, shape: &Shape, mode: i32) -> Result<f64, GeomError> {
+        let request = abi::GlobalToleranceRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            mode,
+        };
+        self.exchange::<abi::GlobalTolerance>(&request)
+            .map_err(to_geom)
+    }
+
+    fn limit_tolerance(
+        &self,
+        shape: &Shape,
+        minimum: f64,
+        maximum: f64,
+        kind: ToleranceKind,
+    ) -> Result<bool, GeomError> {
+        let request = abi::ToleranceWindowRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            minimum,
+            maximum,
+            kind: kind.into(),
+        };
+        self.exchange::<abi::LimitTolerance>(&request)
+            .map_err(to_geom)
+    }
+
+    fn tolerance_in(
+        &self,
+        shape: &Shape,
+        minimum: f64,
+        maximum: f64,
+        kind: ToleranceKind,
+    ) -> Result<Vec<Shape>, GeomError> {
+        let request = abi::ToleranceWindowRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            minimum,
+            maximum,
+            kind: kind.into(),
+        };
+        let ids = self
+            .exchange::<abi::ToleranceIn>(&request)
+            .map_err(to_geom)?;
+        Ok(ids.into_iter().map(|id| self.shape(id.id)).collect())
+    }
+
+    fn tolerance_over(
+        &self,
+        shape: &Shape,
+        value: f64,
+        kind: ToleranceKind,
+    ) -> Result<Vec<Shape>, GeomError> {
+        let request = abi::ToleranceOverRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            value,
+            kind: kind.into(),
+        };
+        let ids = self
+            .exchange::<abi::ToleranceOver>(&request)
+            .map_err(to_geom)?;
+        Ok(ids.into_iter().map(|id| self.shape(id.id)).collect())
+    }
+
+    fn fix_tolerance(
+        &self,
+        shape: &Shape,
+        value: f64,
+        kind: ToleranceKind,
+    ) -> Result<(), GeomError> {
+        let request = abi::FixToleranceRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            value,
+            kind: kind.into(),
+        };
+        let _: abi::Empty = self
+            .exchange::<abi::FixTolerance>(&request)
+            .map_err(to_geom)?;
+        Ok(())
+    }
+
+    fn shell_free_edges(&self, shell: &Shape) -> Result<Shape, GeomError> {
+        let id = self.shape_id(shell).map_err(to_geom)?;
+        let free = self
+            .exchange::<abi::ShellFreeEdges>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(self.shape(free.id))
+    }
+
+    fn is_inside(
+        &self,
+        shape: &Shape,
+        point: Vector3,
+        tolerance: f64,
+        check_face: bool,
+    ) -> Result<bool, GeomError> {
+        let request = abi::IsInsideRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            point: [point.x, point.y, point.z],
+            tolerance,
+            check_face,
+        };
+        self.exchange::<abi::IsInside>(&request).map_err(to_geom)
+    }
+
+    fn is_partner(&self, a: &Shape, b: &Shape) -> Result<bool, GeomError> {
+        let request = abi::EqualRequest {
+            a: self.shape_id(a).map_err(to_geom)?,
+            b: self.shape_id(b).map_err(to_geom)?,
+        };
+        self.exchange::<abi::IsPartner>(&request).map_err(to_geom)
+    }
+
+    fn make_bspline_edge(&self, points: &[Vector3], periodic: bool) -> Result<Shape, GeomError> {
+        let request = abi::PointsRequest {
+            points: points
+                .iter()
+                .map(|point| [point.x, point.y, point.z])
+                .collect(),
+            periodic,
+        };
+        let id = self
+            .exchange::<abi::MakeBsplineEdge>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_bspline_poles(
+        &self,
+        poles: &[Vector3],
+        degree: i32,
+        periodic: bool,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::PolesRequest {
+            poles: poles.iter().map(|pole| [pole.x, pole.y, pole.z]).collect(),
+            degree,
+            periodic,
+        };
+        let id = self
+            .exchange::<abi::MakeBsplinePoles>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn to_nurbs(&self, shape: &Shape) -> Result<Shape, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        let converted = self
+            .exchange::<abi::ToNurbs>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(self.shape(converted.id))
+    }
+
+    fn bspline_surface_interpolate(
+        &self,
+        rows: &[Vec<Vector3>],
+    ) -> Result<BsplineSurfaceData, GeomError> {
+        let request = abi::GridRequest {
+            rows: Self::grid(rows),
+        };
+        let data = self
+            .exchange::<abi::BsplineSurfaceInterpolate>(&request)
+            .map_err(to_geom)?;
+        Ok(data.into())
+    }
+
+    fn bspline_surface_face(&self, rows: &[Vec<Vector3>]) -> Result<Shape, GeomError> {
+        let request = abi::GridRequest {
+            rows: Self::grid(rows),
+        };
+        let id = self
+            .exchange::<abi::BsplineSurfaceFace>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn face_curve_on_surface(
+        &self,
+        face: &Shape,
+        edge: &Shape,
+    ) -> Result<Option<Bspline2dData>, GeomError> {
+        let request = abi::EqualRequest {
+            a: self.shape_id(face).map_err(to_geom)?,
+            b: self.shape_id(edge).map_err(to_geom)?,
+        };
+        let data = self
+            .exchange::<abi::FaceCurveOnSurface>(&request)
+            .map_err(to_geom)?;
+        Ok(data.map(Into::into))
+    }
+
+    fn face_validate(&self, face: &Shape) -> Result<Shape, GeomError> {
+        let id = self.shape_id(face).map_err(to_geom)?;
+        let validated = self
+            .exchange::<abi::FaceValidate>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(self.shape(validated.id))
+    }
+
+    fn bspline_edit(
+        &self,
+        curve: &NurbsCurve,
+        edit: &BsplineEdit,
+    ) -> Result<NurbsCurve, GeomError> {
+        let request = abi::BsplineEditRequest {
+            curve: abi::NurbsCurveWire::from(curve),
+            edit: abi::BsplineEditWire::from(edit),
+        };
+        let edited = self
+            .exchange::<abi::BsplineEdit>(&request)
+            .map_err(to_geom)?;
+        NurbsCurve::try_from(edited).map_err(|error| -> GeomError { Box::new(error) })
     }
 
     fn load_shape(&self, bytes: &[u8]) -> Option<Shape> {

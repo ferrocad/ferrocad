@@ -51,7 +51,9 @@ use ferrocad_curves::{
     Arc, ArcOfHyperbola, ArcOfParabola, BezierCurve, Circle, CurveError, EdgeCurve, Ellipse,
     EllipticalArc, Hyperbola, Line, LineSegment, NurbsCurve, OffsetCurve, Parabola,
 };
-use ferrocad_geom::Tessellation;
+use ferrocad_geom::{
+    Bspline2dData, BsplineEdit as GeomBsplineEdit, BsplineSurfaceData, Tessellation,
+};
 use ferrocad_types::{Matrix4, Placement, Rotation, Vector3};
 use serde::{Deserialize, Serialize};
 
@@ -361,6 +363,38 @@ op_registry! {
     StlBytes => "stl_bytes", Trait, ShapeDeflectionRequest => RawBytes;
     /// The minimum distance between two shapes and the two closest points.
     DistToShape => "dist_to_shape", Trait, EqualRequest => ShapeDistanceWire;
+    /// The global tolerance of a shape (`Shape.globalTolerance`).
+    GlobalTolerance => "global_tolerance", Trait, GlobalToleranceRequest => f64;
+    /// Clamp sub-shape tolerances into a window.
+    LimitTolerance => "limit_tolerance", Trait, ToleranceWindowRequest => bool;
+    /// The sub-shapes whose tolerance is in a window.
+    ToleranceIn => "tolerance_in", Trait, ToleranceWindowRequest => Vec<ShapeId>;
+    /// The sub-shapes whose tolerance exceeds a value.
+    ToleranceOver => "tolerance_over", Trait, ToleranceOverRequest => Vec<ShapeId>;
+    /// Force the selected sub-shape tolerances (in place).
+    FixTolerance => "fix_tolerance", Trait, FixToleranceRequest => Empty;
+    /// The free edges of a shell.
+    ShellFreeEdges => "shell_free_edges", Trait, ShapeId => ShapeId;
+    /// Whether a point lies inside a solid.
+    IsInside => "is_inside", Trait, IsInsideRequest => bool;
+    /// Whether two shapes share one `TShape`/location.
+    IsPartner => "is_partner", Trait, EqualRequest => bool;
+    /// An interpolating B-spline edge through points.
+    MakeBsplineEdge => "make_bspline_edge", Trait, PointsRequest => ShapeId;
+    /// A B-spline edge from its poles and degree.
+    MakeBsplinePoles => "make_bspline_poles", Trait, PolesRequest => ShapeId;
+    /// Convert a shape's geometry to NURBS.
+    ToNurbs => "to_nurbs", Trait, ShapeId => ShapeId;
+    /// The knot/bounds description of a B-spline surface through a point grid.
+    BsplineSurfaceInterpolate => "bspline_surface_interpolate", Trait, GridRequest => BsplineSurfaceWire;
+    /// A B-spline face through a point grid.
+    BsplineSurfaceFace => "bspline_surface_face", Trait, GridRequest => ShapeId;
+    /// The 2D B-spline representation of an edge on a face's surface.
+    FaceCurveOnSurface => "face_curve_on_surface", Trait, EqualRequest => Option<Bspline2dWire>;
+    /// Repair a face with the kernel validator.
+    FaceValidate => "face_validate", Trait, ShapeId => ShapeId;
+    /// Apply one edit to a NURBS curve.
+    BsplineEdit => "bspline_edit", Trait, BsplineEditRequest => NurbsCurveWire;
     /// Boolean intersection.
     Common => "common", Trait, BinaryRequest => ShapeId;
     /// Whether two shapes are geometrically equal.
@@ -748,6 +782,403 @@ pub struct PipeRequest {
 pub struct ShapeDeflectionRequest {
     pub shape: u32,
     pub deflection: f64,
+}
+
+/// The sub-shapes a tolerance query selects (`ferrocad_geom::ToleranceKind`).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum ToleranceKindWire {
+    All,
+    Vertex,
+    Edge,
+    Face,
+    Wire,
+    Shell,
+    Solid,
+}
+
+impl From<ferrocad_geom::ToleranceKind> for ToleranceKindWire {
+    fn from(kind: ferrocad_geom::ToleranceKind) -> Self {
+        match kind {
+            ferrocad_geom::ToleranceKind::All => Self::All,
+            ferrocad_geom::ToleranceKind::Vertex => Self::Vertex,
+            ferrocad_geom::ToleranceKind::Edge => Self::Edge,
+            ferrocad_geom::ToleranceKind::Face => Self::Face,
+            ferrocad_geom::ToleranceKind::Wire => Self::Wire,
+            ferrocad_geom::ToleranceKind::Shell => Self::Shell,
+            ferrocad_geom::ToleranceKind::Solid => Self::Solid,
+        }
+    }
+}
+
+impl From<ToleranceKindWire> for ferrocad_geom::ToleranceKind {
+    fn from(kind: ToleranceKindWire) -> Self {
+        match kind {
+            ToleranceKindWire::All => Self::All,
+            ToleranceKindWire::Vertex => Self::Vertex,
+            ToleranceKindWire::Edge => Self::Edge,
+            ToleranceKindWire::Face => Self::Face,
+            ToleranceKindWire::Wire => Self::Wire,
+            ToleranceKindWire::Shell => Self::Shell,
+            ToleranceKindWire::Solid => Self::Solid,
+        }
+    }
+}
+
+/// `Shape.globalTolerance` (the `ShapeAnalysis` tolerance mode).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct GlobalToleranceRequest {
+    pub shape: u32,
+    pub mode: i32,
+}
+
+/// A tolerance window and the sub-shape kind it applies to.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ToleranceWindowRequest {
+    pub shape: u32,
+    pub minimum: f64,
+    pub maximum: f64,
+    pub kind: ToleranceKindWire,
+}
+
+/// A tolerance floor and the sub-shape kind it applies to.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ToleranceOverRequest {
+    pub shape: u32,
+    pub value: f64,
+    pub kind: ToleranceKindWire,
+}
+
+/// `Shape.fixTolerance`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct FixToleranceRequest {
+    pub shape: u32,
+    pub value: f64,
+    pub kind: ToleranceKindWire,
+}
+
+/// `Solid.isInside`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct IsInsideRequest {
+    pub shape: u32,
+    pub point: [f64; 3],
+    pub tolerance: f64,
+    pub check_face: bool,
+}
+
+/// A list of 3D points and a periodicity flag.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PointsRequest {
+    pub points: Vec<[f64; 3]>,
+    pub periodic: bool,
+}
+
+/// Poles, degree and periodicity.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PolesRequest {
+    pub poles: Vec<[f64; 3]>,
+    pub degree: i32,
+    pub periodic: bool,
+}
+
+/// A grid of 3D points (rows of surface poles or samples).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GridRequest {
+    pub rows: Vec<Vec<[f64; 3]>>,
+}
+
+/// `BsplineSurfaceData`: expanded knots and parameter bounds.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BsplineSurfaceWire {
+    pub u_knots: Vec<f64>,
+    pub v_knots: Vec<f64>,
+    pub u_bounds: [f64; 2],
+    pub v_bounds: [f64; 2],
+}
+
+impl From<&BsplineSurfaceData> for BsplineSurfaceWire {
+    fn from(data: &BsplineSurfaceData) -> Self {
+        Self {
+            u_knots: data.u_knots.clone(),
+            v_knots: data.v_knots.clone(),
+            u_bounds: [data.u_bounds.0, data.u_bounds.1],
+            v_bounds: [data.v_bounds.0, data.v_bounds.1],
+        }
+    }
+}
+
+impl From<BsplineSurfaceWire> for BsplineSurfaceData {
+    fn from(wire: BsplineSurfaceWire) -> Self {
+        Self {
+            u_knots: wire.u_knots,
+            v_knots: wire.v_knots,
+            u_bounds: (wire.u_bounds[0], wire.u_bounds[1]),
+            v_bounds: (wire.v_bounds[0], wire.v_bounds[1]),
+        }
+    }
+}
+
+/// `Bspline2dData` in wire form.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Bspline2dWire {
+    pub degree: i32,
+    pub periodic: bool,
+    pub rational: bool,
+    pub poles: Vec<[f64; 2]>,
+    pub weights: Vec<f64>,
+    pub knots: Vec<f64>,
+    pub multiplicities: Vec<i32>,
+    pub first_parameter: f64,
+    pub last_parameter: f64,
+}
+
+impl From<&Bspline2dData> for Bspline2dWire {
+    fn from(data: &Bspline2dData) -> Self {
+        Self {
+            degree: data.degree,
+            periodic: data.periodic,
+            rational: data.rational,
+            poles: data.poles.iter().map(|(u, v)| [*u, *v]).collect(),
+            weights: data.weights.clone(),
+            knots: data.knots.clone(),
+            multiplicities: data.multiplicities.clone(),
+            first_parameter: data.first_parameter,
+            last_parameter: data.last_parameter,
+        }
+    }
+}
+
+impl From<Bspline2dWire> for Bspline2dData {
+    fn from(wire: Bspline2dWire) -> Self {
+        Self {
+            degree: wire.degree,
+            periodic: wire.periodic,
+            rational: wire.rational,
+            poles: wire.poles.iter().map(|p| (p[0], p[1])).collect(),
+            weights: wire.weights,
+            knots: wire.knots,
+            multiplicities: wire.multiplicities,
+            first_parameter: wire.first_parameter,
+            last_parameter: wire.last_parameter,
+        }
+    }
+}
+
+/// `ferrocad_curves::NurbsCurve` in wire form.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NurbsCurveWire {
+    pub degree: i32,
+    pub knots: Vec<f64>,
+    pub mults: Vec<i32>,
+    pub poles: Vec<[f64; 3]>,
+    pub weights: Vec<f64>,
+    pub periodic: bool,
+}
+
+impl From<&NurbsCurve> for NurbsCurveWire {
+    fn from(curve: &NurbsCurve) -> Self {
+        Self {
+            degree: curve.degree(),
+            knots: curve.knots().to_vec(),
+            mults: curve.mults().to_vec(),
+            poles: curve.poles().iter().map(|pole| arr(*pole)).collect(),
+            weights: curve.weights().to_vec(),
+            periodic: curve.is_periodic(),
+        }
+    }
+}
+
+impl TryFrom<NurbsCurveWire> for NurbsCurve {
+    type Error = WireError;
+
+    fn try_from(wire: NurbsCurveWire) -> Result<Self, WireError> {
+        let poles: Vec<Vector3> = wire.poles.iter().map(|pole| v3(*pole)).collect();
+        let curve = if wire.periodic {
+            NurbsCurve::new_periodic(wire.degree, wire.knots, wire.mults, poles, wire.weights)
+        } else {
+            NurbsCurve::new(wire.degree, wire.knots, wire.mults, poles, wire.weights)
+        };
+        curve.map_err(|_| WireError("invalid NURBS curve"))
+    }
+}
+
+/// `BsplineEdit` in wire form.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum BsplineEditWire {
+    IncreaseDegree {
+        degree: i32,
+    },
+    IncreaseMultiplicity {
+        index: i32,
+        multiplicity: i32,
+    },
+    IncreaseMultiplicityRange {
+        from_index: i32,
+        to_index: i32,
+        multiplicity: i32,
+    },
+    IncrementMultiplicity {
+        from_index: i32,
+        to_index: i32,
+        increment: i32,
+    },
+    InsertKnots {
+        knots: Vec<f64>,
+        multiplicities: Vec<i32>,
+        tolerance: f64,
+        add: bool,
+    },
+    SetKnot {
+        index: i32,
+        value: f64,
+        multiplicity: Option<i32>,
+    },
+    Segment {
+        u1: f64,
+        u2: f64,
+    },
+    RemoveKnot {
+        index: i32,
+        multiplicity: i32,
+        tolerance: f64,
+    },
+    SetPeriodicity {
+        periodic: bool,
+    },
+}
+
+impl From<&GeomBsplineEdit> for BsplineEditWire {
+    fn from(edit: &GeomBsplineEdit) -> Self {
+        match edit.clone() {
+            GeomBsplineEdit::IncreaseDegree { degree } => Self::IncreaseDegree { degree },
+            GeomBsplineEdit::IncreaseMultiplicity {
+                index,
+                multiplicity,
+            } => Self::IncreaseMultiplicity {
+                index,
+                multiplicity,
+            },
+            GeomBsplineEdit::IncreaseMultiplicityRange {
+                from_index,
+                to_index,
+                multiplicity,
+            } => Self::IncreaseMultiplicityRange {
+                from_index,
+                to_index,
+                multiplicity,
+            },
+            GeomBsplineEdit::IncrementMultiplicity {
+                from_index,
+                to_index,
+                increment,
+            } => Self::IncrementMultiplicity {
+                from_index,
+                to_index,
+                increment,
+            },
+            GeomBsplineEdit::InsertKnots {
+                knots,
+                multiplicities,
+                tolerance,
+                add,
+            } => Self::InsertKnots {
+                knots,
+                multiplicities,
+                tolerance,
+                add,
+            },
+            GeomBsplineEdit::SetKnot {
+                index,
+                value,
+                multiplicity,
+            } => Self::SetKnot {
+                index,
+                value,
+                multiplicity,
+            },
+            GeomBsplineEdit::Segment { u1, u2 } => Self::Segment { u1, u2 },
+            GeomBsplineEdit::RemoveKnot {
+                index,
+                multiplicity,
+                tolerance,
+            } => Self::RemoveKnot {
+                index,
+                multiplicity,
+                tolerance,
+            },
+            GeomBsplineEdit::SetPeriodicity { periodic } => Self::SetPeriodicity { periodic },
+        }
+    }
+}
+
+impl From<BsplineEditWire> for GeomBsplineEdit {
+    fn from(edit: BsplineEditWire) -> Self {
+        match edit {
+            BsplineEditWire::IncreaseDegree { degree } => Self::IncreaseDegree { degree },
+            BsplineEditWire::IncreaseMultiplicity {
+                index,
+                multiplicity,
+            } => Self::IncreaseMultiplicity {
+                index,
+                multiplicity,
+            },
+            BsplineEditWire::IncreaseMultiplicityRange {
+                from_index,
+                to_index,
+                multiplicity,
+            } => Self::IncreaseMultiplicityRange {
+                from_index,
+                to_index,
+                multiplicity,
+            },
+            BsplineEditWire::IncrementMultiplicity {
+                from_index,
+                to_index,
+                increment,
+            } => Self::IncrementMultiplicity {
+                from_index,
+                to_index,
+                increment,
+            },
+            BsplineEditWire::InsertKnots {
+                knots,
+                multiplicities,
+                tolerance,
+                add,
+            } => Self::InsertKnots {
+                knots,
+                multiplicities,
+                tolerance,
+                add,
+            },
+            BsplineEditWire::SetKnot {
+                index,
+                value,
+                multiplicity,
+            } => Self::SetKnot {
+                index,
+                value,
+                multiplicity,
+            },
+            BsplineEditWire::Segment { u1, u2 } => Self::Segment { u1, u2 },
+            BsplineEditWire::RemoveKnot {
+                index,
+                multiplicity,
+                tolerance,
+            } => Self::RemoveKnot {
+                index,
+                multiplicity,
+                tolerance,
+            },
+            BsplineEditWire::SetPeriodicity { periodic } => Self::SetPeriodicity { periodic },
+        }
+    }
+}
+
+/// A NURBS curve and the edit to apply to it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BsplineEditRequest {
+    pub curve: NurbsCurveWire,
+    pub edit: BsplineEditWire,
 }
 
 /// `ShapeDistance`: the gap and the closest point on each shape.
@@ -1610,6 +2041,21 @@ postcard_codec!(
     EvolvedRequest,
     ShapeDeflectionRequest,
     ShapeDistanceWire,
+    ToleranceKindWire,
+    GlobalToleranceRequest,
+    ToleranceWindowRequest,
+    ToleranceOverRequest,
+    FixToleranceRequest,
+    IsInsideRequest,
+    PointsRequest,
+    PolesRequest,
+    GridRequest,
+    BsplineSurfaceWire,
+    Bspline2dWire,
+    NurbsCurveWire,
+    BsplineEditWire,
+    BsplineEditRequest,
+    Option<Bspline2dWire>,
     EqualRequest,
     RangeWire,
     UvBoundsWire,

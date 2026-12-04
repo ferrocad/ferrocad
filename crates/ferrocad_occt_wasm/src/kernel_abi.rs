@@ -13,9 +13,9 @@
 
 use std::sync::Mutex;
 
-use ferrocad_curves::EdgeCurve;
+use ferrocad_curves::{EdgeCurve, NurbsCurve};
 use ferrocad_geom::{
-    ElementKind, ElementRef, GeomError, GeometryBackend, Shape, TessellationOptions,
+    BsplineEdit, ElementKind, ElementRef, GeomError, GeometryBackend, Shape, TessellationOptions,
 };
 use ferrocad_occt::OcctBackend;
 use ferrocad_occt_wasm_abi as abi;
@@ -728,6 +728,156 @@ pub(crate) fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                 second: [distance.second.x, distance.second.y, distance.second.z],
             }
             .encode())
+        }),
+        abi::Op::GlobalTolerance => run(|| {
+            let req = abi::GlobalToleranceRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            Ok(backend
+                .global_tolerance(&shape, req.mode)
+                .map_err(geom)?
+                .encode())
+        }),
+        abi::Op::LimitTolerance => run(|| {
+            let req = abi::ToleranceWindowRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let kind = req.kind.into();
+            Ok(backend
+                .limit_tolerance(&shape, req.minimum, req.maximum, kind)
+                .map_err(geom)?
+                .encode())
+        }),
+        abi::Op::ToleranceIn => run(|| {
+            let req = abi::ToleranceWindowRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let kind = req.kind.into();
+            let pieces = backend
+                .tolerance_in(&shape, req.minimum, req.maximum, kind)
+                .map_err(geom)?;
+            let ids: Vec<abi::ShapeId> = pieces
+                .into_iter()
+                .map(|piece| abi::ShapeId { id: insert(piece) })
+                .collect();
+            Ok(ids.encode())
+        }),
+        abi::Op::ToleranceOver => run(|| {
+            let req = abi::ToleranceOverRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let kind = req.kind.into();
+            let pieces = backend
+                .tolerance_over(&shape, req.value, kind)
+                .map_err(geom)?;
+            let ids: Vec<abi::ShapeId> = pieces
+                .into_iter()
+                .map(|piece| abi::ShapeId { id: insert(piece) })
+                .collect();
+            Ok(ids.encode())
+        }),
+        abi::Op::FixTolerance => run(|| {
+            let req = abi::FixToleranceRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let kind = req.kind.into();
+            backend
+                .fix_tolerance(&shape, req.value, kind)
+                .map_err(geom)?;
+            Ok(abi::Empty.encode())
+        }),
+        abi::Op::ShellFreeEdges => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shell = get(req.id).map_err(wire)?;
+            Ok(shape_id(backend.shell_free_edges(&shell).map_err(geom)?))
+        }),
+        abi::Op::IsInside => run(|| {
+            let req = abi::IsInsideRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let point = Vector3::new(req.point[0], req.point[1], req.point[2]);
+            Ok(backend
+                .is_inside(&shape, point, req.tolerance, req.check_face)
+                .map_err(geom)?
+                .encode())
+        }),
+        abi::Op::IsPartner => run(|| {
+            let req = abi::EqualRequest::decode(request).map_err(wire)?;
+            let a = get(req.a).map_err(wire)?;
+            let b = get(req.b).map_err(wire)?;
+            Ok(backend.is_partner(&a, &b).map_err(geom)?.encode())
+        }),
+        abi::Op::MakeBsplineEdge => run(|| {
+            let req = abi::PointsRequest::decode(request).map_err(wire)?;
+            let points: Vec<Vector3> = req
+                .points
+                .iter()
+                .map(|point| Vector3::new(point[0], point[1], point[2]))
+                .collect();
+            Ok(shape_id(
+                backend
+                    .make_bspline_edge(&points, req.periodic)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::MakeBsplinePoles => run(|| {
+            let req = abi::PolesRequest::decode(request).map_err(wire)?;
+            let poles: Vec<Vector3> = req
+                .poles
+                .iter()
+                .map(|pole| Vector3::new(pole[0], pole[1], pole[2]))
+                .collect();
+            Ok(shape_id(
+                backend
+                    .make_bspline_poles(&poles, req.degree, req.periodic)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::ToNurbs => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            Ok(shape_id(backend.to_nurbs(&shape).map_err(geom)?))
+        }),
+        abi::Op::BsplineSurfaceInterpolate => run(|| {
+            let req = abi::GridRequest::decode(request).map_err(wire)?;
+            let rows: Vec<Vec<Vector3>> = req
+                .rows
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|point| Vector3::new(point[0], point[1], point[2]))
+                        .collect()
+                })
+                .collect();
+            let data = backend.bspline_surface_interpolate(&rows).map_err(geom)?;
+            Ok(abi::BsplineSurfaceWire::from(&data).encode())
+        }),
+        abi::Op::BsplineSurfaceFace => run(|| {
+            let req = abi::GridRequest::decode(request).map_err(wire)?;
+            let rows: Vec<Vec<Vector3>> = req
+                .rows
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|point| Vector3::new(point[0], point[1], point[2]))
+                        .collect()
+                })
+                .collect();
+            Ok(shape_id(backend.bspline_surface_face(&rows).map_err(geom)?))
+        }),
+        abi::Op::FaceCurveOnSurface => run(|| {
+            let req = abi::EqualRequest::decode(request).map_err(wire)?;
+            let face = get(req.a).map_err(wire)?;
+            let edge = get(req.b).map_err(wire)?;
+            let data = backend.face_curve_on_surface(&face, &edge).map_err(geom)?;
+            let wire = data.map(|data| abi::Bspline2dWire::from(&data));
+            Ok(wire.encode())
+        }),
+        abi::Op::FaceValidate => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let face = get(req.id).map_err(wire)?;
+            Ok(shape_id(backend.face_validate(&face).map_err(geom)?))
+        }),
+        abi::Op::BsplineEdit => run(|| {
+            let req = abi::BsplineEditRequest::decode(request).map_err(wire)?;
+            let curve = NurbsCurve::try_from(req.curve).map_err(wire)?;
+            let edit: BsplineEdit = req.edit.into();
+            let edited = backend.bspline_edit(&curve, &edit).map_err(geom)?;
+            Ok(abi::NurbsCurveWire::from(&edited).encode())
         }),
         abi::Op::Common => run(|| {
             let req = abi::BinaryRequest::decode(request).map_err(wire)?;

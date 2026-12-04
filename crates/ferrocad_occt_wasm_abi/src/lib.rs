@@ -245,8 +245,16 @@ op_registry! {
     IsDegenerate => "is_degenerate", Trait, ShapeId => bool;
     /// Whether an edge or shape is closed.
     IsClosed => "is_closed", Trait, ShapeId => bool;
+    /// Whether `a` is a seam edge of face `b`.
+    IsSeam => "is_seam", Trait, EqualRequest => bool;
+    /// Whether the shape is unbounded in any direction.
+    IsInfinite => "is_infinite", Trait, ShapeId => bool;
     /// The shape's geometric tolerance.
     ShapeTolerance => "shape_tolerance", Trait, ShapeId => f64;
+    /// The parameter range `(first, last)` of an edge.
+    EdgeParameterRange => "edge_parameter_range", Trait, ShapeId => RangeWire;
+    /// A face's boundary bounds in its surface's UV space.
+    FaceParameterRange => "face_parameter_range", Trait, ShapeId => UvBoundsWire;
     /// A stable hash of the shape.
     ShapeHash => "shape_hash", Trait, ShapeId => u64;
     /// The outer wire of a face.
@@ -295,6 +303,46 @@ op_registry! {
     PlanarNormal => "planar_normal", Trait, ShapeId => Option<PointWire>;
     /// The analytic curve behind an edge.
     CurveOf => "curve_of", Trait, ShapeId => CurveWire;
+    /// The direction of a straight edge.
+    LineDirection => "line_direction", Trait, ShapeId => Option<PointWire>;
+    /// Evaluate an edge's curve at a parameter.
+    EdgeValueAt => "edge_value_at", Trait, EdgeParameterRequest => PointWire;
+    /// A derivative of an edge's curve at a parameter.
+    EdgeDerivativeAt => "edge_derivative_at", Trait, EdgeDerivativeRequest => PointWire;
+    /// The curvature of an edge's curve at a parameter.
+    EdgeCurvatureAt => "edge_curvature_at", Trait, EdgeParameterRequest => f64;
+    /// The centre of curvature of an edge's curve at a parameter.
+    EdgeCenterOfCurvatureAt => "edge_center_of_curvature_at", Trait, EdgeParameterRequest => PointWire;
+    /// The parameter at an arc length along an edge.
+    EdgeParameterByLength => "edge_parameter_by_length", Trait, EdgeByLengthRequest => f64;
+    /// Discretize an edge into points.
+    EdgeDiscretize => "edge_discretize", Trait, EdgeDiscretizeRequest => Vec<PointWire>;
+    /// The vertex at the start of an edge.
+    EdgeFirstVertex => "edge_first_vertex", Trait, ShapeId => ShapeId;
+    /// The vertex at the end of an edge.
+    EdgeLastVertex => "edge_last_vertex", Trait, ShapeId => ShapeId;
+    /// Evaluate a face's surface at a UV parameter.
+    FaceValueAt => "face_value_at", Trait, SurfaceParameterRequest => PointWire;
+    /// The surface normal of a face at a UV parameter.
+    FaceNormalAt => "face_normal_at", Trait, SurfaceParameterRequest => PointWire;
+    /// The principal curvatures of a face at a UV parameter.
+    FaceCurvatureAt => "face_curvature_at", Trait, SurfaceParameterRequest => CurvatureWire;
+    /// The first derivatives of a face's surface at a UV parameter.
+    FaceDerivativeAt => "face_derivative_at", Trait, FaceDerivativeRequest => DerivativesWire;
+    /// The UV nodes of a face's triangulation.
+    FaceUvNodes => "face_uv_nodes", Trait, ShapeId => Vec<UvWire>;
+    /// The normal of a face's surface at a UV parameter.
+    SurfaceNormal => "surface_normal", Trait, SurfaceParameterRequest => PointWire;
+    /// The UV parameter of a point on a face's surface.
+    SurfaceParameter => "surface_parameter", Trait, SurfacePointRequest => UvWire;
+    /// The parameter bounds of a face's surface.
+    SurfaceBounds => "surface_bounds", Trait, ShapeId => UvBoundsWire;
+    /// The principal curvatures of a face's surface at a UV parameter.
+    SurfaceCurvature => "surface_curvature", Trait, SurfaceParameterRequest => CurvatureWire;
+    /// Whether each surface direction is periodic, and its period.
+    SurfacePeriodicity => "surface_periodicity", Trait, ShapeId => PeriodicityWire;
+    /// Whether a UV parameter lies inside a face's trimmed domain.
+    FaceIsPartOfDomain => "face_is_part_of_domain", Trait, SurfaceParameterRequest => bool;
 }
 
 // ---------------------------------------------------------------------------
@@ -471,6 +519,111 @@ pub struct CompoundRequest {
 pub struct EqualRequest {
     pub a: u32,
     pub b: u32,
+}
+
+/// A curve parameter interval `(first, last)`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct RangeWire {
+    pub first: f64,
+    pub last: f64,
+}
+
+/// A face's boundary in its surface's UV space.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct UvBoundsWire {
+    pub u0: f64,
+    pub u1: f64,
+    pub v0: f64,
+    pub v1: f64,
+}
+
+/// A shape plus one curve parameter.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct EdgeParameterRequest {
+    pub edge: u32,
+    pub t: f64,
+}
+
+/// A shape plus one curve parameter and a derivative order.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct EdgeDerivativeRequest {
+    pub edge: u32,
+    pub t: f64,
+    pub order: i32,
+}
+
+/// An edge and the arc length/tolerance to invert.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct EdgeByLengthRequest {
+    pub edge: u32,
+    pub length: f64,
+    pub tolerance: f64,
+}
+
+/// The full `GCPnts`-style edge discretization request.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct EdgeDiscretizeRequest {
+    pub edge: u32,
+    pub mode: i32,
+    pub value: f64,
+    pub curvature: f64,
+    pub minimum: i32,
+    pub first: f64,
+    pub last: f64,
+}
+
+/// A face plus one surface parameter pair.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct SurfaceParameterRequest {
+    pub face: u32,
+    pub u: f64,
+    pub v: f64,
+}
+
+/// A face, a UV parameter and a derivative order.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct FaceDerivativeRequest {
+    pub face: u32,
+    pub u: f64,
+    pub v: f64,
+    pub order: i32,
+}
+
+/// A face and a 3D point on its surface.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct SurfacePointRequest {
+    pub face: u32,
+    pub point: [f64; 3],
+}
+
+/// A pair of principal values (curvatures) or directions.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct CurvatureWire {
+    pub first: f64,
+    pub second: f64,
+}
+
+/// The two first derivatives of a surface at a UV parameter.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct DerivativesWire {
+    pub du: [f64; 3],
+    pub dv: [f64; 3],
+}
+
+/// A UV parameter pair.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct UvWire {
+    pub u: f64,
+    pub v: f64,
+}
+
+/// Surface periodicity flags and their periods.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct PeriodicityWire {
+    pub u_periodic: bool,
+    pub v_periodic: bool,
+    pub u_period: f64,
+    pub v_period: f64,
 }
 
 /// A 3D point.
@@ -1176,6 +1329,21 @@ postcard_codec!(
     VertexRequest,
     CompoundRequest,
     EqualRequest,
+    RangeWire,
+    UvBoundsWire,
+    EdgeParameterRequest,
+    EdgeDerivativeRequest,
+    EdgeByLengthRequest,
+    EdgeDiscretizeRequest,
+    SurfaceParameterRequest,
+    FaceDerivativeRequest,
+    SurfacePointRequest,
+    CurvatureWire,
+    DerivativesWire,
+    UvWire,
+    PeriodicityWire,
+    Vec<PointWire>,
+    Vec<UvWire>,
     PointWire,
     ExtrudeRequest,
     OptimalBoundsRequest,

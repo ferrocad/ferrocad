@@ -427,6 +427,37 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let shape = get(req.id).map_err(wire)?;
             Ok(backend.is_valid(&shape).encode())
         }),
+        abi::Op::IsSeam => run(|| {
+            let req = abi::EqualRequest::decode(request).map_err(wire)?;
+            let edge = get(req.a).map_err(wire)?;
+            let face = get(req.b).map_err(wire)?;
+            Ok(backend.is_seam(&edge, &face).map_err(geom)?.encode())
+        }),
+        abi::Op::IsInfinite => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            Ok(backend.is_infinite(&shape).encode())
+        }),
+        abi::Op::EdgeParameterRange => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let edge = get(req.id).map_err(wire)?;
+            let (first, last) = backend.edge_parameter_range(&edge).map_err(geom)?;
+            Ok(abi::RangeWire { first, last }.encode())
+        }),
+        abi::Op::FaceParameterRange => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let face = get(req.id).map_err(wire)?;
+            let (u0, u1, v0, v1) = backend.face_parameter_range(&face).map_err(geom)?;
+            Ok(abi::UvBoundsWire { u0, u1, v0, v1 }.encode())
+        }),
+        abi::Op::LineDirection => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let edge = get(req.id).map_err(wire)?;
+            let direction = backend
+                .line_direction(&edge)
+                .map(|direction| abi::PointWire([direction.x, direction.y, direction.z]));
+            Ok(direction.encode())
+        }),
         abi::Op::SameShape => run(|| {
             let req = abi::EqualRequest::decode(request).map_err(wire)?;
             let a = get(req.a).map_err(wire)?;
@@ -517,6 +548,166 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let shape = get(req.id).map_err(wire)?;
             let curve = backend.curve_of(&shape).map_err(geom)?;
             Ok(abi::CurveWire::from(&curve).encode())
+        }),
+        abi::Op::EdgeValueAt => run(|| {
+            let req = abi::EdgeParameterRequest::decode(request).map_err(wire)?;
+            let edge = get(req.edge).map_err(wire)?;
+            let point = backend.edge_value_at(&edge, req.t).map_err(geom)?;
+            Ok(abi::PointWire([point.x, point.y, point.z]).encode())
+        }),
+        abi::Op::EdgeDerivativeAt => run(|| {
+            let req = abi::EdgeDerivativeRequest::decode(request).map_err(wire)?;
+            let edge = get(req.edge).map_err(wire)?;
+            let value = backend
+                .edge_derivative_at(&edge, req.t, req.order)
+                .map_err(geom)?;
+            Ok(abi::PointWire([value.x, value.y, value.z]).encode())
+        }),
+        abi::Op::EdgeCurvatureAt => run(|| {
+            let req = abi::EdgeParameterRequest::decode(request).map_err(wire)?;
+            let edge = get(req.edge).map_err(wire)?;
+            // Fully qualified: `OcctBackend` has an inherent `Option`-returning
+            // helper of the same name that would shadow the trait method.
+            let curvature = GeometryBackend::edge_curvature_at(&backend, &edge, req.t)
+                .map_err(geom)?;
+            Ok(curvature.encode())
+        }),
+        abi::Op::EdgeCenterOfCurvatureAt => run(|| {
+            let req = abi::EdgeParameterRequest::decode(request).map_err(wire)?;
+            let edge = get(req.edge).map_err(wire)?;
+            let point = backend
+                .edge_center_of_curvature_at(&edge, req.t)
+                .map_err(geom)?;
+            Ok(abi::PointWire([point.x, point.y, point.z]).encode())
+        }),
+        abi::Op::EdgeParameterByLength => run(|| {
+            let req = abi::EdgeByLengthRequest::decode(request).map_err(wire)?;
+            let edge = get(req.edge).map_err(wire)?;
+            let t = backend
+                .edge_parameter_by_length(&edge, req.length, req.tolerance)
+                .map_err(geom)?;
+            Ok(t.encode())
+        }),
+        abi::Op::EdgeDiscretize => run(|| {
+            let req = abi::EdgeDiscretizeRequest::decode(request).map_err(wire)?;
+            let edge = get(req.edge).map_err(wire)?;
+            let points = backend
+                .edge_discretize(
+                    &edge,
+                    req.mode,
+                    req.value,
+                    req.curvature,
+                    req.minimum,
+                    req.first,
+                    req.last,
+                )
+                .map_err(geom)?;
+            let points: Vec<abi::PointWire> = points
+                .into_iter()
+                .map(|point| abi::PointWire([point.x, point.y, point.z]))
+                .collect();
+            Ok(points.encode())
+        }),
+        abi::Op::EdgeFirstVertex => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let edge = get(req.id).map_err(wire)?;
+            Ok(shape_id(backend.edge_first_vertex(&edge).map_err(geom)?))
+        }),
+        abi::Op::EdgeLastVertex => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let edge = get(req.id).map_err(wire)?;
+            Ok(shape_id(backend.edge_last_vertex(&edge).map_err(geom)?))
+        }),
+        abi::Op::FaceValueAt => run(|| {
+            let req = abi::SurfaceParameterRequest::decode(request).map_err(wire)?;
+            let face = get(req.face).map_err(wire)?;
+            let point = backend.face_value_at(&face, req.u, req.v).map_err(geom)?;
+            Ok(abi::PointWire([point.x, point.y, point.z]).encode())
+        }),
+        abi::Op::FaceNormalAt => run(|| {
+            let req = abi::SurfaceParameterRequest::decode(request).map_err(wire)?;
+            let face = get(req.face).map_err(wire)?;
+            let normal = GeometryBackend::face_normal_at(&backend, &face, req.u, req.v)
+                .map_err(geom)?;
+            Ok(abi::PointWire([normal.x, normal.y, normal.z]).encode())
+        }),
+        abi::Op::FaceCurvatureAt => run(|| {
+            let req = abi::SurfaceParameterRequest::decode(request).map_err(wire)?;
+            let face = get(req.face).map_err(wire)?;
+            let (first, second) =
+                GeometryBackend::face_curvature_at(&backend, &face, req.u, req.v)
+                    .map_err(geom)?;
+            Ok(abi::CurvatureWire { first, second }.encode())
+        }),
+        abi::Op::FaceDerivativeAt => run(|| {
+            let req = abi::FaceDerivativeRequest::decode(request).map_err(wire)?;
+            let face = get(req.face).map_err(wire)?;
+            let (du, dv) = backend
+                .face_derivative_at(&face, req.u, req.v, req.order)
+                .map_err(geom)?;
+            Ok(abi::DerivativesWire {
+                du: [du.x, du.y, du.z],
+                dv: [dv.x, dv.y, dv.z],
+            }
+            .encode())
+        }),
+        abi::Op::FaceUvNodes => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let face = get(req.id).map_err(wire)?;
+            let nodes = backend.face_uv_nodes(&face).map_err(geom)?;
+            let nodes: Vec<abi::UvWire> = nodes
+                .into_iter()
+                .map(|(u, v)| abi::UvWire { u, v })
+                .collect();
+            Ok(nodes.encode())
+        }),
+        abi::Op::SurfaceNormal => run(|| {
+            let req = abi::SurfaceParameterRequest::decode(request).map_err(wire)?;
+            let face = get(req.face).map_err(wire)?;
+            let normal = backend.surface_normal(&face, req.u, req.v).map_err(geom)?;
+            Ok(abi::PointWire([normal.x, normal.y, normal.z]).encode())
+        }),
+        abi::Op::SurfaceParameter => run(|| {
+            let req = abi::SurfacePointRequest::decode(request).map_err(wire)?;
+            let face = get(req.face).map_err(wire)?;
+            let point = Vector3::new(req.point[0], req.point[1], req.point[2]);
+            let (u, v) = backend.surface_parameter(&face, point).map_err(geom)?;
+            Ok(abi::UvWire { u, v }.encode())
+        }),
+        abi::Op::SurfaceBounds => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let face = get(req.id).map_err(wire)?;
+            let (u0, u1, v0, v1) = backend.surface_bounds(&face).map_err(geom)?;
+            Ok(abi::UvBoundsWire { u0, u1, v0, v1 }.encode())
+        }),
+        abi::Op::SurfaceCurvature => run(|| {
+            let req = abi::SurfaceParameterRequest::decode(request).map_err(wire)?;
+            let face = get(req.face).map_err(wire)?;
+            let (first, second) = backend
+                .surface_curvature(&face, req.u, req.v)
+                .map_err(geom)?;
+            Ok(abi::CurvatureWire { first, second }.encode())
+        }),
+        abi::Op::SurfacePeriodicity => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let face = get(req.id).map_err(wire)?;
+            let (u_periodic, v_periodic, u_period, v_period) =
+                backend.surface_periodicity(&face).map_err(geom)?;
+            Ok(abi::PeriodicityWire {
+                u_periodic,
+                v_periodic,
+                u_period,
+                v_period,
+            }
+            .encode())
+        }),
+        abi::Op::FaceIsPartOfDomain => run(|| {
+            let req = abi::SurfaceParameterRequest::decode(request).map_err(wire)?;
+            let face = get(req.face).map_err(wire)?;
+            Ok(backend
+                .face_is_part_of_domain(&face, req.u, req.v)
+                .map_err(geom)?
+                .encode())
         }),
     }
 }

@@ -226,6 +226,10 @@ pub struct OcctWasmBackend {
     engine: Arc<wasmtime::Engine>,
     module: Arc<wasmtime::Module>,
     state: Mutex<WorkerState>,
+    /// Per-backend identity. Every backend starts at generation 1, so the
+    /// generation alone cannot tell two backends apart; a shape carries this
+    /// token and `shape_id` compares it before the generation.
+    token: Arc<()>,
 }
 
 impl OcctWasmBackend {
@@ -245,6 +249,7 @@ impl OcctWasmBackend {
                 worker: Some(worker),
                 generation: 1,
             }),
+            token: Arc::new(()),
         })
     }
 
@@ -389,6 +394,7 @@ impl OcctWasmBackend {
             id,
             state.commands.as_ref(),
             state.generation,
+            Arc::clone(&self.token),
         ))
     }
 
@@ -396,6 +402,11 @@ impl OcctWasmBackend {
         let shape = shape
             .downcast_ref::<WasmShape>()
             .ok_or(HostError::WrongBackend)?;
+        // The token check comes first: two backends both start at generation 1,
+        // so a generation-only check would accept the other backend's shape.
+        if !Arc::ptr_eq(shape.token(), &self.token) {
+            return Err(HostError::WrongBackend);
+        }
         if shape.generation() != self.state().generation {
             return Err(HostError::StaleShape);
         }
@@ -617,10 +628,42 @@ impl GeometryBackend for OcctWasmBackend {
             .map_err(to_geom)
     }
 
+    fn is_seam(&self, edge: &Shape, face: &Shape) -> Result<bool, GeomError> {
+        let request = abi::EqualRequest {
+            a: self.shape_id(edge).map_err(to_geom)?,
+            b: self.shape_id(face).map_err(to_geom)?,
+        };
+        self.exchange::<abi::IsSeam>(&request).map_err(to_geom)
+    }
+
+    fn is_infinite(&self, shape: &Shape) -> bool {
+        let Ok(id) = self.shape_id(shape) else {
+            return false;
+        };
+        self.exchange::<abi::IsInfinite>(&abi::ShapeId { id })
+            .unwrap_or(false)
+    }
+
     fn shape_tolerance(&self, shape: &Shape) -> Result<f64, GeomError> {
         let id = self.shape_id(shape).map_err(to_geom)?;
         self.exchange::<abi::ShapeTolerance>(&abi::ShapeId { id })
             .map_err(to_geom)
+    }
+
+    fn edge_parameter_range(&self, edge: &Shape) -> Result<(f64, f64), GeomError> {
+        let id = self.shape_id(edge).map_err(to_geom)?;
+        let range = self
+            .exchange::<abi::EdgeParameterRange>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok((range.first, range.last))
+    }
+
+    fn face_parameter_range(&self, face: &Shape) -> Result<(f64, f64, f64, f64), GeomError> {
+        let id = self.shape_id(face).map_err(to_geom)?;
+        let bounds = self
+            .exchange::<abi::FaceParameterRange>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok((bounds.u0, bounds.u1, bounds.v0, bounds.v1))
     }
 
     fn shape_hash(&self, shape: &Shape) -> Result<u64, GeomError> {
@@ -862,6 +905,248 @@ impl GeometryBackend for OcctWasmBackend {
             .exchange::<abi::PlanarNormal>(&abi::ShapeId { id })
             .ok()?;
         normal.map(|normal| Vector3::new(normal.0[0], normal.0[1], normal.0[2]))
+    }
+
+    fn line_direction(&self, edge: &Shape) -> Option<Vector3> {
+        let id = self.shape_id(edge).ok()?;
+        let direction = self
+            .exchange::<abi::LineDirection>(&abi::ShapeId { id })
+            .ok()?;
+        direction.map(|direction| Vector3::new(direction.0[0], direction.0[1], direction.0[2]))
+    }
+
+    fn edge_value_at(&self, edge: &Shape, t: f64) -> Result<Vector3, GeomError> {
+        let request = abi::EdgeParameterRequest {
+            edge: self.shape_id(edge).map_err(to_geom)?,
+            t,
+        };
+        let point = self
+            .exchange::<abi::EdgeValueAt>(&request)
+            .map_err(to_geom)?;
+        Ok(Vector3::new(point.0[0], point.0[1], point.0[2]))
+    }
+
+    fn edge_derivative_at(&self, edge: &Shape, t: f64, order: i32) -> Result<Vector3, GeomError> {
+        let request = abi::EdgeDerivativeRequest {
+            edge: self.shape_id(edge).map_err(to_geom)?,
+            t,
+            order,
+        };
+        let value = self
+            .exchange::<abi::EdgeDerivativeAt>(&request)
+            .map_err(to_geom)?;
+        Ok(Vector3::new(value.0[0], value.0[1], value.0[2]))
+    }
+
+    fn edge_curvature_at(&self, edge: &Shape, t: f64) -> Result<f64, GeomError> {
+        let request = abi::EdgeParameterRequest {
+            edge: self.shape_id(edge).map_err(to_geom)?,
+            t,
+        };
+        self.exchange::<abi::EdgeCurvatureAt>(&request)
+            .map_err(to_geom)
+    }
+
+    fn edge_center_of_curvature_at(&self, edge: &Shape, t: f64) -> Result<Vector3, GeomError> {
+        let request = abi::EdgeParameterRequest {
+            edge: self.shape_id(edge).map_err(to_geom)?,
+            t,
+        };
+        let point = self
+            .exchange::<abi::EdgeCenterOfCurvatureAt>(&request)
+            .map_err(to_geom)?;
+        Ok(Vector3::new(point.0[0], point.0[1], point.0[2]))
+    }
+
+    fn edge_parameter_by_length(
+        &self,
+        edge: &Shape,
+        length: f64,
+        tolerance: f64,
+    ) -> Result<f64, GeomError> {
+        let request = abi::EdgeByLengthRequest {
+            edge: self.shape_id(edge).map_err(to_geom)?,
+            length,
+            tolerance,
+        };
+        self.exchange::<abi::EdgeParameterByLength>(&request)
+            .map_err(to_geom)
+    }
+
+    fn edge_discretize(
+        &self,
+        edge: &Shape,
+        mode: i32,
+        value: f64,
+        curvature: f64,
+        minimum: i32,
+        first: f64,
+        last: f64,
+    ) -> Result<Vec<Vector3>, GeomError> {
+        let request = abi::EdgeDiscretizeRequest {
+            edge: self.shape_id(edge).map_err(to_geom)?,
+            mode,
+            value,
+            curvature,
+            minimum,
+            first,
+            last,
+        };
+        let points = self
+            .exchange::<abi::EdgeDiscretize>(&request)
+            .map_err(to_geom)?;
+        Ok(points
+            .into_iter()
+            .map(|point| Vector3::new(point.0[0], point.0[1], point.0[2]))
+            .collect())
+    }
+
+    fn edge_first_vertex(&self, edge: &Shape) -> Result<Shape, GeomError> {
+        let id = self.shape_id(edge).map_err(to_geom)?;
+        let vertex = self
+            .exchange::<abi::EdgeFirstVertex>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(self.shape(vertex.id))
+    }
+
+    fn edge_last_vertex(&self, edge: &Shape) -> Result<Shape, GeomError> {
+        let id = self.shape_id(edge).map_err(to_geom)?;
+        let vertex = self
+            .exchange::<abi::EdgeLastVertex>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(self.shape(vertex.id))
+    }
+
+    fn face_value_at(&self, face: &Shape, u: f64, v: f64) -> Result<Vector3, GeomError> {
+        let request = abi::SurfaceParameterRequest {
+            face: self.shape_id(face).map_err(to_geom)?,
+            u,
+            v,
+        };
+        let point = self
+            .exchange::<abi::FaceValueAt>(&request)
+            .map_err(to_geom)?;
+        Ok(Vector3::new(point.0[0], point.0[1], point.0[2]))
+    }
+
+    fn face_normal_at(&self, face: &Shape, u: f64, v: f64) -> Result<Vector3, GeomError> {
+        let request = abi::SurfaceParameterRequest {
+            face: self.shape_id(face).map_err(to_geom)?,
+            u,
+            v,
+        };
+        let normal = self
+            .exchange::<abi::FaceNormalAt>(&request)
+            .map_err(to_geom)?;
+        Ok(Vector3::new(normal.0[0], normal.0[1], normal.0[2]))
+    }
+
+    fn face_curvature_at(&self, face: &Shape, u: f64, v: f64) -> Result<(f64, f64), GeomError> {
+        let request = abi::SurfaceParameterRequest {
+            face: self.shape_id(face).map_err(to_geom)?,
+            u,
+            v,
+        };
+        let curvature = self
+            .exchange::<abi::FaceCurvatureAt>(&request)
+            .map_err(to_geom)?;
+        Ok((curvature.first, curvature.second))
+    }
+
+    fn face_derivative_at(
+        &self,
+        face: &Shape,
+        u: f64,
+        v: f64,
+        order: i32,
+    ) -> Result<(Vector3, Vector3), GeomError> {
+        let request = abi::FaceDerivativeRequest {
+            face: self.shape_id(face).map_err(to_geom)?,
+            u,
+            v,
+            order,
+        };
+        let derivatives = self
+            .exchange::<abi::FaceDerivativeAt>(&request)
+            .map_err(to_geom)?;
+        Ok((
+            Vector3::new(derivatives.du[0], derivatives.du[1], derivatives.du[2]),
+            Vector3::new(derivatives.dv[0], derivatives.dv[1], derivatives.dv[2]),
+        ))
+    }
+
+    fn face_uv_nodes(&self, face: &Shape) -> Result<Vec<(f64, f64)>, GeomError> {
+        let id = self.shape_id(face).map_err(to_geom)?;
+        let nodes = self
+            .exchange::<abi::FaceUvNodes>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(nodes.into_iter().map(|node| (node.u, node.v)).collect())
+    }
+
+    fn surface_normal(&self, face: &Shape, u: f64, v: f64) -> Result<Vector3, GeomError> {
+        let request = abi::SurfaceParameterRequest {
+            face: self.shape_id(face).map_err(to_geom)?,
+            u,
+            v,
+        };
+        let normal = self
+            .exchange::<abi::SurfaceNormal>(&request)
+            .map_err(to_geom)?;
+        Ok(Vector3::new(normal.0[0], normal.0[1], normal.0[2]))
+    }
+
+    fn surface_parameter(&self, face: &Shape, point: Vector3) -> Result<(f64, f64), GeomError> {
+        let request = abi::SurfacePointRequest {
+            face: self.shape_id(face).map_err(to_geom)?,
+            point: [point.x, point.y, point.z],
+        };
+        let uv = self
+            .exchange::<abi::SurfaceParameter>(&request)
+            .map_err(to_geom)?;
+        Ok((uv.u, uv.v))
+    }
+
+    fn surface_bounds(&self, face: &Shape) -> Result<(f64, f64, f64, f64), GeomError> {
+        let id = self.shape_id(face).map_err(to_geom)?;
+        let bounds = self
+            .exchange::<abi::SurfaceBounds>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok((bounds.u0, bounds.u1, bounds.v0, bounds.v1))
+    }
+
+    fn surface_curvature(&self, face: &Shape, u: f64, v: f64) -> Result<(f64, f64), GeomError> {
+        let request = abi::SurfaceParameterRequest {
+            face: self.shape_id(face).map_err(to_geom)?,
+            u,
+            v,
+        };
+        let curvature = self
+            .exchange::<abi::SurfaceCurvature>(&request)
+            .map_err(to_geom)?;
+        Ok((curvature.first, curvature.second))
+    }
+
+    fn surface_periodicity(&self, face: &Shape) -> Result<(bool, bool, f64, f64), GeomError> {
+        let id = self.shape_id(face).map_err(to_geom)?;
+        let periodicity = self
+            .exchange::<abi::SurfacePeriodicity>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok((
+            periodicity.u_periodic,
+            periodicity.v_periodic,
+            periodicity.u_period,
+            periodicity.v_period,
+        ))
+    }
+
+    fn face_is_part_of_domain(&self, face: &Shape, u: f64, v: f64) -> Result<bool, GeomError> {
+        let request = abi::SurfaceParameterRequest {
+            face: self.shape_id(face).map_err(to_geom)?,
+            u,
+            v,
+        };
+        self.exchange::<abi::FaceIsPartOfDomain>(&request)
+            .map_err(to_geom)
     }
 
     fn curve_of(&self, shape: &Shape) -> Result<EdgeCurve, GeomError> {
@@ -1125,17 +1410,30 @@ impl Drop for ShapeLease {
 struct WasmShape {
     lease: Arc<ShapeLease>,
     generation: u64,
+    /// The backend instance this shape was leased from (see
+    /// [`OcctWasmBackend::token`]).
+    token: Arc<()>,
 }
 
 impl WasmShape {
-    fn new(id: u32, commands: Option<&mpsc::Sender<Command>>, generation: u64) -> Self {
+    fn new(
+        id: u32,
+        commands: Option<&mpsc::Sender<Command>>,
+        generation: u64,
+        token: Arc<()>,
+    ) -> Self {
         Self {
             lease: Arc::new(ShapeLease {
                 id,
                 commands: commands.cloned(),
             }),
             generation,
+            token,
         }
+    }
+
+    fn token(&self) -> &Arc<()> {
+        &self.token
     }
 
     fn id(&self) -> u32 {
@@ -1179,6 +1477,21 @@ mod tests {
         let backend = OcctWasmBackend::from_bytes(&echo()).unwrap();
         let response = backend.call_raw(abi::Op::Ping.code(), b"hello").unwrap();
         assert_eq!(response, b"hello");
+    }
+
+    /// Two backends both start at generation 1. The per-backend token is what
+    /// refuses a shape from the other one; the echo module keeps this fast (the
+    /// real kernel's Cranelift compile is minutes, not the point of the check).
+    #[test]
+    fn a_shape_from_another_backend_is_refused() {
+        let first = OcctWasmBackend::from_bytes(&echo()).expect("first backend");
+        let second = OcctWasmBackend::from_bytes(&echo()).expect("second backend");
+        let shape = first.shape(1);
+        assert_eq!(first.shape_id(&shape).expect("its own shape"), 1);
+        assert!(
+            matches!(second.shape_id(&shape), Err(HostError::WrongBackend)),
+            "a shape from another backend must not be accepted"
+        );
     }
 
     fn manifest_for(wasm: &[u8]) -> ferrocad_occt_artifacts::KernelManifest {

@@ -249,6 +249,24 @@ const CHECKS: &[(&str, Check)] = &[
     ("surface_type", surface_type),
     ("surface_data", surface_data),
     ("planar_normal", planar_normal),
+    ("edge_value_at", edge_value_at),
+    ("edge_derivative_at", edge_derivative_at),
+    ("edge_curvature_at", edge_curvature_at),
+    ("edge_parameter_by_length", edge_parameter_by_length),
+    ("edge_discretize", edge_discretize),
+    ("edge_first_vertex", edge_first_vertex),
+    ("edge_last_vertex", edge_last_vertex),
+    ("face_value_at", face_value_at),
+    ("face_normal_at", face_normal_at),
+    ("face_curvature_at", face_curvature_at),
+    ("face_derivative_at", face_derivative_at),
+    ("face_uv_nodes", face_uv_nodes),
+    ("surface_normal", surface_normal),
+    ("surface_parameter", surface_parameter),
+    ("surface_bounds", surface_bounds),
+    ("surface_curvature", surface_curvature),
+    ("surface_periodicity", surface_periodicity),
+    ("face_is_part_of_domain", face_is_part_of_domain),
     ("outer_wire", outer_wire),
     ("vertex_point", vertex_point),
     ("clean", clean),
@@ -256,12 +274,17 @@ const CHECKS: &[(&str, Check)] = &[
     ("children", children),
     ("count_sub_shapes", count_sub_shapes),
     ("curve_of", curve_of),
+    ("line_direction", line_direction),
     ("is_equal", is_equal),
     ("is_valid", is_valid),
     ("same_shape", same_shape),
     ("is_degenerate", is_degenerate),
     ("is_closed", is_closed),
+    ("is_seam", is_seam),
+    ("is_infinite", is_infinite),
     ("shape_tolerance", shape_tolerance),
+    ("edge_parameter_range", edge_parameter_range),
+    ("face_parameter_range", face_parameter_range),
     ("shape_hash", shape_hash),
     ("brep_string", brep_string),
     ("orientation", orientation),
@@ -397,6 +420,337 @@ fn planar_normal(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
             "the plane normal is not a unit vector: ({}, {}, {})",
             normal.x, normal.y, normal.z
         )),
+    }
+}
+
+fn line_direction(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(edge) = &fixture.edge else {
+        return Outcome::Fail("the fixture has no edge".to_string());
+    };
+    match backend.line_direction(edge) {
+        None => Outcome::Unsupported,
+        // OCCT reports the tangent with the parameter's magnitude (a 10 mm edge
+        // answers `(0, 0, 10)`), so the contract is "parallel to the edge", not
+        // "unit vector".
+        Some(direction) if direction.length() > 0.0 && direction.length().is_finite() => {
+            Outcome::Pass
+        }
+        Some(direction) => Outcome::Fail(format!(
+            "the line direction is degenerate: ({}, {}, {})",
+            direction.x, direction.y, direction.z
+        )),
+    }
+}
+
+fn edge_parameter_range(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(edge) = &fixture.edge else {
+        return Outcome::Fail("the fixture has no edge".to_string());
+    };
+    let (first, last) = attempt!(backend.edge_parameter_range(edge));
+    if first.is_finite() && last.is_finite() && last > first {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("edge parameter range {first}..{last}"))
+    }
+}
+
+fn face_parameter_range(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u0, u1, v0, v1) = attempt!(backend.face_parameter_range(face));
+    let finite = [u0, u1, v0, v1].iter().all(|value| value.is_finite());
+    if finite && u1 > u0 && v1 > v0 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("face parameter bounds u {u0}..{u1}, v {v0}..{v1}"))
+    }
+}
+
+fn is_seam(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let (Some(edge), Some(face)) = (&fixture.edge, &fixture.face) else {
+        return Outcome::Fail("the fixture has no edge/face".to_string());
+    };
+    match attempt!(backend.is_seam(edge, face)) {
+        false => Outcome::Pass,
+        true => Outcome::Fail("a box edge is reported as a seam of a box face".to_string()),
+    }
+}
+
+fn is_infinite(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    if backend.is_infinite(&fixture.a) {
+        Outcome::Fail("a 10 mm box is reported as infinite".to_string())
+    } else {
+        Outcome::Pass
+    }
+}
+
+fn mid_uv(backend: &dyn GeometryBackend, face: &Shape) -> Result<(f64, f64), Outcome> {
+    let (u0, u1, v0, v1) = classify(backend.surface_bounds(face))?;
+    Ok(((u0 + u1) / 2.0, (v0 + v1) / 2.0))
+}
+
+fn edge_value_at(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(edge) = &fixture.edge else {
+        return Outcome::Fail("the fixture has no edge".to_string());
+    };
+    let (first, last) = attempt!(backend.edge_parameter_range(edge));
+    let point = attempt!(backend.edge_value_at(edge, (first + last) / 2.0));
+    if point.x.is_finite() && point.y.is_finite() && point.z.is_finite() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("edge value at the midpoint: {point:?}"))
+    }
+}
+
+fn edge_derivative_at(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(edge) = &fixture.edge else {
+        return Outcome::Fail("the fixture has no edge".to_string());
+    };
+    let (first, last) = attempt!(backend.edge_parameter_range(edge));
+    let derivative = attempt!(backend.edge_derivative_at(edge, (first + last) / 2.0, 1));
+    if derivative.length() > 0.0 && derivative.length().is_finite() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("degenerate edge derivative {derivative:?}"))
+    }
+}
+
+fn edge_curvature_at(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(edge) = &fixture.edge else {
+        return Outcome::Fail("the fixture has no edge".to_string());
+    };
+    let (first, last) = attempt!(backend.edge_parameter_range(edge));
+    let curvature = attempt!(backend.edge_curvature_at(edge, (first + last) / 2.0));
+    // Every box edge is a straight line.
+    if curvature.abs() <= 1e-6 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("a straight edge reports curvature {curvature}"))
+    }
+}
+
+fn edge_parameter_by_length(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(edge) = &fixture.edge else {
+        return Outcome::Fail("the fixture has no edge".to_string());
+    };
+    let (first, last) = attempt!(backend.edge_parameter_range(edge));
+    let half = attempt!(backend.edge_parameter_by_length(edge, (last - first) / 2.0, 1e-7));
+    if half.is_finite() && half > first && half < last {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!(
+            "parameter at half length: {half} (range {first}..{last})"
+        ))
+    }
+}
+
+fn edge_discretize(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(edge) = &fixture.edge else {
+        return Outcome::Fail("the fixture has no edge".to_string());
+    };
+    // Mode 0 = a fixed number of points; `NaN` bounds mean the whole edge.
+    let points = attempt!(backend.edge_discretize(edge, 0, 5.0, 0.0, 2, f64::NAN, f64::NAN));
+    if points.len() >= 2 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("discretized into {} point(s)", points.len()))
+    }
+}
+
+fn edge_vertices(backend: &dyn GeometryBackend, fixture: &Fixture, first: bool) -> Outcome {
+    let Some(edge) = &fixture.edge else {
+        return Outcome::Fail("the fixture has no edge".to_string());
+    };
+    let vertex = if first {
+        attempt!(backend.edge_first_vertex(edge))
+    } else {
+        attempt!(backend.edge_last_vertex(edge))
+    };
+    match backend.vertex_point(&vertex) {
+        Some(_) => Outcome::Pass,
+        None => Outcome::Fail("the edge's vertex has no point".to_string()),
+    }
+}
+
+fn edge_first_vertex(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    edge_vertices(backend, fixture, true)
+}
+
+fn edge_last_vertex(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    edge_vertices(backend, fixture, false)
+}
+
+fn face_value_at(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u, v) = match mid_uv(backend, face) {
+        Ok(uv) => uv,
+        Err(outcome) => return outcome,
+    };
+    let point = attempt!(backend.face_value_at(face, u, v));
+    if point.x.is_finite() && point.y.is_finite() && point.z.is_finite() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("face value at mid-UV: {point:?}"))
+    }
+}
+
+fn face_normal_at(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u, v) = match mid_uv(backend, face) {
+        Ok(uv) => uv,
+        Err(outcome) => return outcome,
+    };
+    match backend.face_normal_at(face, u, v) {
+        Err(error) if error.downcast_ref::<UnsupportedOperation>().is_some() => {
+            Outcome::Unsupported
+        }
+        Err(error) => Outcome::Fail(error.to_string()),
+        Ok(normal) if normal.length() > 0.0 && normal.length().is_finite() => Outcome::Pass,
+        Ok(normal) => Outcome::Fail(format!("degenerate face normal {normal:?}")),
+    }
+}
+
+fn face_curvature_at(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u, v) = match mid_uv(backend, face) {
+        Ok(uv) => uv,
+        Err(outcome) => return outcome,
+    };
+    let (first, second) = attempt!(backend.face_curvature_at(face, u, v));
+    // A box face is planar.
+    if first.abs() <= 1e-6 && second.abs() <= 1e-6 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!(
+            "a planar face reports curvatures {first}, {second}"
+        ))
+    }
+}
+
+fn face_derivative_at(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u, v) = match mid_uv(backend, face) {
+        Ok(uv) => uv,
+        Err(outcome) => return outcome,
+    };
+    let (du, dv) = attempt!(backend.face_derivative_at(face, u, v, 1));
+    if du.length().is_finite() && dv.length().is_finite() && du.length() > 0.0 && dv.length() > 0.0
+    {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("face derivatives du {du:?}, dv {dv:?}"))
+    }
+}
+
+fn face_uv_nodes(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let nodes = attempt!(backend.face_uv_nodes(face));
+    if nodes.is_empty() {
+        Outcome::Fail("the face has no UV nodes (is it triangulated?)".to_string())
+    } else {
+        Outcome::Pass
+    }
+}
+
+fn surface_normal(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u, v) = match mid_uv(backend, face) {
+        Ok(uv) => uv,
+        Err(outcome) => return outcome,
+    };
+    let normal = attempt!(backend.surface_normal(face, u, v));
+    if normal.length() > 0.0 && normal.length().is_finite() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("degenerate surface normal {normal:?}"))
+    }
+}
+
+fn surface_parameter(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u, v) = match mid_uv(backend, face) {
+        Ok(uv) => uv,
+        Err(outcome) => return outcome,
+    };
+    let point = attempt!(backend.face_value_at(face, u, v));
+    let (found_u, found_v) = attempt!(backend.surface_parameter(face, point));
+    if close(found_u, u) && close(found_v, v) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!(
+            "surface parameter round-trip: ({u}, {v}) -> ({found_u}, {found_v})"
+        ))
+    }
+}
+
+fn surface_bounds(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u0, u1, v0, v1) = attempt!(backend.surface_bounds(face));
+    if [u0, u1, v0, v1].iter().all(|value| value.is_finite()) && u1 > u0 && v1 > v0 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("surface bounds u {u0}..{u1}, v {v0}..{v1}"))
+    }
+}
+
+fn surface_curvature(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u, v) = match mid_uv(backend, face) {
+        Ok(uv) => uv,
+        Err(outcome) => return outcome,
+    };
+    let (first, second) = attempt!(backend.surface_curvature(face, u, v));
+    if first.abs() <= 1e-6 && second.abs() <= 1e-6 {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!(
+            "a planar surface reports curvatures {first}, {second}"
+        ))
+    }
+}
+
+fn surface_periodicity(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u_periodic, v_periodic, _, _) = attempt!(backend.surface_periodicity(face));
+    if u_periodic || v_periodic {
+        Outcome::Fail("a plane is reported as periodic".to_string())
+    } else {
+        Outcome::Pass
+    }
+}
+
+fn face_is_part_of_domain(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let (u, v) = match mid_uv(backend, face) {
+        Ok(uv) => uv,
+        Err(outcome) => return outcome,
+    };
+    match attempt!(backend.face_is_part_of_domain(face, u, v)) {
+        true => Outcome::Pass,
+        false => Outcome::Fail("the mid-UV point is outside the face domain".to_string()),
     }
 }
 

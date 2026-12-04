@@ -43,7 +43,7 @@ pub use ferrocad_protocol::{DocumentApi, DocumentEvent, DocumentEventSink};
 #[cfg(not(target_family = "wasm"))]
 pub use prefs::FilePrefs;
 pub use prefs::{MemoryPrefs, Prefs, PrefsReport, PrefsStore};
-pub use runtime::{EntryKind, Language, Platform, Runtime};
+pub use runtime::{EntryKind, GeometryKernel, Language, Platform, Runtime};
 pub use selection::SelectionItem;
 pub use settings::{MemorySettings, SettingKind, SettingValue, SettingsBackend};
 pub use types::{

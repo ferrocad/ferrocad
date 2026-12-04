@@ -461,9 +461,11 @@ impl PartShape {
     /// `CompSolid`, `Solid`, `Shell`, `Face`, `Wire`, `Edge`, `Vertex`; a null
     /// shape reports `Compound`, like a default-constructed `TopoDS_Shape`.
     fn shape_type(&self) -> &'static str {
+        // Through the seam, not `ferrocad_occt`: the kernel may be the wasm guest,
+        // whose shapes are handles the native OCCT helpers cannot downcast.
         match self
             .shape()
-            .and_then(|shape| ferrocad_occt::part_ops::shape_kind(&shape))
+            .and_then(|shape| ferrocad_part::backend().shape_type(&shape))
         {
             Some("CompSolid") => "CompSolid",
             Some("Solid") => "Solid",
@@ -4589,7 +4591,9 @@ fn shape_to_py(py: Python<'_>, data: &dyn ExtensionData) -> Option<PyObject> {
 /// (`obj.Shape`, `Shape.copy()`), so a typed shape never degrades to the bare
 /// `Part.Shape` on the way out.
 pub(crate) fn wrap_shape(py: Python<'_>, shape: Shape) -> PyResult<PyObject> {
-    Ok(match ferrocad_occt::part_ops::shape_kind(&shape) {
+    // The seam answers for either kernel; a native-only helper would report every
+    // wasm-kernel shape as a bare `Compound`.
+    Ok(match ferrocad_part::backend().shape_type(&shape) {
         Some("Solid") => Py::new(py, solids::PySolid::from_shape(shape.clone()))?.into_any(),
         Some("Shell") => Py::new(py, solids::PyShell::from_shape(shape.clone()))?.into_any(),
         Some("Face") => Py::new(py, curves::PyFace::from_shape(shape.clone()))?.into_any(),

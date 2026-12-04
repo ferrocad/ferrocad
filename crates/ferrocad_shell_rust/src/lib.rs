@@ -18,6 +18,17 @@
 //! [`ferrocad_shell_doc::DocumentBackend`] directly and never depends on this crate;
 //! that is what keeps the base app and the toy edition kernel-free.
 //!
+//! # Which kernel
+//!
+//! [`resolve_kernel`] picks the OCCT the document half registers. The desktop
+//! default is the **sandboxed wasm kernel**: the same geometry, out of process, behind
+//! `ferrocad_occt_wasm_host`'s `alloc`/`invoke` doorway, so a kernel fault is a
+//! recoverable trap. It loads `ferrocad_occt_wasm.wasm` (with its manifest) from
+//! `FERROCAD_KERNEL_DIR`, `target/kernel`, or the directories beside the executable;
+//! when none is present — or the build turned the `wasm-kernel` feature off — the
+//! native OCCT backend answers instead. `--geometry-backend=native`
+//! (`FERROCAD_GEOMETRY_BACKEND`) forces the linked kernel.
+//!
 //! # What is real, and what is not
 //!
 //! Real: `Document::recompute`, the Part object types, the kernel, tessellation into
@@ -30,16 +41,98 @@
 //! file verbs are the **shell's**: a host installs a `FilePicker`, and the backend
 //! only moves bytes (`open_document`/`save_document`).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use ferrocad_core::{Document, DocumentObject, ObjectId, Placement, Property, Quantity, Unit};
-use ferrocad_geom::{Tessellation, TessellationOptions};
+use ferrocad_geom::{GeometryBackend, Tessellation, TessellationOptions};
 use ferrocad_occt::OcctBackend;
 use ferrocad_part::{
     CHAMFER_TYPE, CUT_TYPE, EXTRUSION_TYPE, FILLET_TYPE, FUSE_TYPE, backend, shape_of,
 };
+use ferrocad_shell_api::GeometryKernel;
 use ferrocad_shell_doc::{hide_object, DocumentEngine};
 pub use ferrocad_shell_doc::DocumentBackend;
+
+/// The process-wide kernel, built once from the selection [`resolve_kernel`] saw.
+static KERNEL: OnceLock<Arc<dyn GeometryBackend>> = OnceLock::new();
+
+/// Build (once) the geometry kernel this process registers.
+///
+/// [`GeometryKernel::Wasm`] — the default — loads the packaged guest
+/// (`ferrocad_occt_wasm.wasm` + its manifest, see [`search_dirs`]); native OCCT is
+/// the fallback when the build did not link the host, no artifact is present, or the
+/// artifact fails verification. A selection can therefore never leave the document
+/// half without a kernel, and the fallback is logged rather than silent.
+///
+/// `choice` is what `--geometry-backend=` asked for. `None` consults
+/// `FERROCAD_GEOMETRY_BACKEND`, then defaults to the sandbox.
+///
+/// Whether the wasm kernel can be found is a property of *this run*, not of the
+/// target: a wasm build has the kernel linked and always answers from it.
+pub fn resolve_kernel(choice: Option<GeometryKernel>) -> Arc<dyn GeometryBackend> {
+    Arc::clone(KERNEL.get_or_init(|| build_kernel(choice)))
+}
+
+/// Where the host looks for a packaged kernel, most specific first.
+///
+/// Set `FERROCAD_KERNEL_DIR` (a directory), `FERROCAD_KERNEL_WASM` (the module, with
+/// its manifest inferred beside it) or `FERROCAD_KERNEL_MANIFEST` to name the artifact;
+/// `--geometry-backend=native` opts out of the sandbox entirely.
+#[cfg(all(feature = "wasm-kernel", not(target_family = "wasm")))]
+pub use ferrocad_occt_wasm_host::{KERNEL_MANIFEST, KERNEL_WASM, search_dirs};
+
+fn build_kernel(choice: Option<GeometryKernel>) -> Arc<dyn GeometryBackend> {
+    let preference = choice
+        .or_else(|| GeometryKernel::from_env().unwrap_or(None))
+        .unwrap_or_default();
+    if preference == GeometryKernel::Wasm {
+        #[cfg(all(feature = "wasm-kernel", not(target_family = "wasm")))]
+        match wasm_kernel() {
+            Ok(Some(kernel)) => {
+                eprintln!("ferrocad: geometry kernel: OCCT in the wasm sandbox");
+                return kernel;
+            }
+            Ok(None) => eprintln!(
+                "ferrocad: geometry kernel: native OCCT (no packaged wasm kernel; set \
+                 FERROCAD_KERNEL_DIR or run tools/package-kernel.sh)"
+            ),
+            Err(error) => eprintln!(
+                "ferrocad: geometry kernel: native OCCT (the packaged wasm kernel did not \
+                 load: {error})"
+            ),
+        }
+        #[cfg(not(all(feature = "wasm-kernel", not(target_family = "wasm"))))]
+        eprintln!("ferrocad: geometry kernel: OCCT linked into the module");
+    } else {
+        eprintln!("ferrocad: geometry kernel: native OCCT (--geometry-backend=native)");
+    }
+    native_kernel()
+}
+
+/// The sandboxed kernel, when a packaged artifact was found and verified.
+///
+/// The caller reports which of the three answers it got, so the boot prints exactly
+/// one line about the kernel.
+#[cfg(all(feature = "wasm-kernel", not(target_family = "wasm")))]
+fn wasm_kernel() -> ferrocad_occt_wasm_host::HostResult<Option<Arc<dyn GeometryBackend>>> {
+    use ferrocad_occt_wasm_host::OcctWasmBackend;
+
+    OcctWasmBackend::from_located()
+        .map(|kernel| kernel.map(|backend| Arc::new(backend) as Arc<dyn GeometryBackend>))
+}
+
+fn native_kernel() -> Arc<dyn GeometryBackend> {
+    Arc::new(OcctBackend::new())
+}
+
+/// Register the selected kernel with `ferrocad_part` before anything else can.
+///
+/// Call this from the host's boot, ahead of the first script or document question:
+/// `ferrocad_part` keeps the first backend it is given, so a `Part.call` that ran
+/// first would pin linked OCCT and make the selection moot.
+pub fn install_kernel(choice: Option<GeometryKernel>) {
+    ferrocad_part::register(resolve_kernel(choice));
+}
 
 /// The one startup document both hosts boot.
 ///
@@ -84,8 +177,9 @@ impl DocumentEngine for PartEngine {
 
     fn register_types(&self) {
         // Registration is idempotent (`ferrocad_part` keeps the first backend), so an
-        // opened file and the embedded sample take the same path.
-        ferrocad_part::register(Arc::new(OcctBackend::new()));
+        // opened file and the embedded sample take the same path — and a host that
+        // installed the sandboxed kernel first keeps it.
+        ferrocad_part::register(resolve_kernel(None));
     }
 
     fn sample(&self) -> (Document, Option<String>) {

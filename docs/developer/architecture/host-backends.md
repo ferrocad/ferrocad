@@ -277,6 +277,58 @@ make a split visible; the composition tests run in
 `ferrocad_parametric/tests/composition.rs` and `composition_surface.rs` for exactly
 that reason.
 
+### The geometry kernel: sandboxed by default
+
+The **script** half is not the only half a host chooses. The OCCT kernel behind
+`ferrocad_part` is selected separately, and the desktop default is the sandboxed one:
+
+```text
+--geometry-backend=wasm    (default)  OCCT in the wasm guest
+--geometry-backend=native             OCCT linked into the process
+FERROCAD_GEOMETRY_BACKEND             the same choice without a flag
+```
+
+`ferrocad_shell_rust::resolve_kernel` builds the kernel once and registers it through
+`ferrocad_part::register` **before** the interpreter can (the Python `Part` binding
+registers a kernel lazily on first use; `ferrocad_shell_python::backend::install_kernel`
+wins that race at boot). One process, one kernel — the document tree and
+`Part.makeBox` can never disagree about which OCCT produced a shape.
+
+The wasm choice loads `ferrocad_occt_wasm.wasm` and its manifest through
+`ferrocad_occt_wasm_host` (Wasmtime, in-process but sandboxed: a kernel trap is a
+recoverable error, not a `SIGSEGV`). The pair is found, first match wins, in
+`FERROCAD_KERNEL_DIR`, `FERROCAD_KERNEL_WASM`/`FERROCAD_KERNEL_MANIFEST`,
+`target/kernel` (where `tools/package-kernel.sh` writes), and `kernel/` or
+`lib/ferrocad/kernel/` beside the executable — so a development rebuild takes effect
+without moving files, and an installer can ship the pair next to the binary.
+
+**Falling back is not failing.** A build with `--no-default-features`, a run with no
+artifact (a fresh checkout, a package that did not ship the kernel), or an artifact that
+fails its SHA-256/ABI check all log one line and install linked OCCT instead. The log
+line names which kernel answered, because that is the first question a geometry bug
+asks.
+
+**What this costs.** The wasm kernel is the same OCCT geometry — the shared conformance
+suite asserts it op by op, and the desktop compositions (`--check-init`, the box, dress-up
+and push/pull round trips, the two-script-half surface comparison) pass over it — but the
+wire does not yet cover the whole `GeometryBackend` trait:
+
+- **Operation history.** A boolean's `OpResult` carries an empty `History`, because
+  lineage is not replayed across the doorway. Element names fall back to their positional
+  self-names; a workflow that depends on lineage-tracked sub-element names should run
+  `--geometry-backend=native`.
+- **Unwired operations.** The methods with a default stub in the trait — `transform`,
+  `is_valid`, `same_shape` between distinct handles, `face`/`edge_parameter_range`, the
+  edge/face/surface query families, lofts, sections, projections — answer
+  `UnsupportedOperation`/`None`/`false` over the wasm kernel. They are the remaining wire
+  backlog (see `docs/project/tasks/backend-parity.md` and the op registry).
+- **Direct native helpers.** The `Part` bindings that call `ferrocad_occt::part_ops`
+  directly instead of the seam cannot downcast a wasm handle: the
+  `Part.BSplineSurface` classes, `Part.ChFi2d` and `Part.ShapeFix` need native OCCT until
+  their ops join the wire.
+
+`--geometry-backend=native` is the supported answer to all three today.
+
 ### JS modules (wasm)
 
 `ferrocad_shell_js::JsScriptHost` implements `ScriptHost` over a page — the browser's

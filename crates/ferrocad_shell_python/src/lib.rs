@@ -99,6 +99,13 @@ pub struct HostConfig {
     /// A bundle is sandboxed: its only capability is the document API. An addon that
     /// will not load is reported and skipped.
     pub addons: Vec<std::path::PathBuf>,
+    /// Which geometry kernel to install (`--geometry-backend=`, `FERROCAD_GEOMETRY_BACKEND`).
+    ///
+    /// `None` lets the host decide: the environment variable wins when set, then the
+    /// sandboxed wasm kernel ([`GeometryKernel::Wasm`]) when this build linked the host
+    /// and one was packaged, then linked OCCT. The choice only applies to a build with
+    /// the `part` feature; every other build has no kernel to place.
+    pub geometry: Option<ferrocad_shell_api::GeometryKernel>,
     /// Which script halves to install (`--script-host=`, `FERROCAD_SCRIPT_HOST`).
     ///
     /// Empty lets the boot decide: `FERROCAD_SCRIPT_HOST` wins when set; a `--addons`
@@ -120,6 +127,7 @@ impl Default for HostConfig {
             entry_module: "ferrocad_shell".to_string(),
             contributions: Contributions::default(),
             open_document: None,
+            geometry: None,
             addons: Vec::new(),
             script_hosts: Vec::new(),
         }
@@ -205,6 +213,9 @@ pub fn run_with(config: HostConfig) {
                 .join(", ")
         );
     }
+    // The kernel before the interpreter: `ferrocad_part` keeps the first backend it is
+    // given, and a `Part.call` from the bootstrap would otherwise pin linked OCCT.
+    backend::install_kernel(config.geometry);
     // Hand the app's scripts to the interpreter bridge before it boots. The
     // interpreter belongs to the shell; the scripts belong to the app — and the *set* is
     // the one resolved above, so the loader scans exactly the selected mods.
@@ -469,6 +480,8 @@ pub fn check_init(config: HostConfig) -> Result<(), String> {
     // unnoticed while it took the working interpreter down with it (fixed in `compose_all`).
     let runtimes = configured_runtimes(&config, &roots);
     let addons = mods::addon_packs(&roots);
+    // The same kernel selection the window installs, for the same reason.
+    backend::install_kernel(config.geometry);
     let mut backend = backend::compose_all(&runtimes, &addons)?;
     let model = Shell::boot_with(&mut *backend)?;
     // `--check-init` is the one boot a person can read from a terminal (the window's

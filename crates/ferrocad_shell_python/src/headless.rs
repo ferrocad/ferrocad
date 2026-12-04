@@ -73,6 +73,9 @@ pub fn run(
     let prefs = ferrocad_shell_api::prefs::FilePrefs::default().load();
     let all_roots = crate::mod_roots(config);
     let roots = crate::filter_roots(config, &all_roots, &prefs);
+    // The kernel before the interpreter, exactly as the windowed boot does it: a
+    // `--render` frame must show the kernel the window would.
+    crate::backend::install_kernel(config.geometry);
     python::configure(&config.entry_module, &config.python_paths, &roots, false);
     python::configure_startup_document(config.open_document.as_deref());
 

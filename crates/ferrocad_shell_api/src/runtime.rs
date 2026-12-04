@@ -138,6 +138,62 @@ impl Runtime {
     }
 }
 
+/// Which geometry kernel a native host installs (`--geometry-backend=`).
+///
+/// The browser has one kernel — OCCT compiled into its module — so this switch only
+/// names a desktop choice. It lives beside [`Runtime`] because both are *host*
+/// vocabulary: a name a command line (or a wrapper's environment) uses, parsed the same
+/// way everywhere, with the composition left to the host that knows what it linked.
+///
+/// [`GeometryKernel::Wasm`] is the default: the same OCCT, out of process, behind the
+/// `alloc`/`invoke` doorway, so a kernel fault is a recoverable trap instead of a
+/// process abort. A build that did not link the host, or a run with no packaged
+/// artifact, falls back to [`GeometryKernel::Native`] rather than booting without a
+/// kernel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum GeometryKernel {
+    /// OCCT in the sandboxed wasm guest (`ferrocad_occt_wasm_host`, Wasmtime).
+    #[default]
+    Wasm,
+    /// OCCT linked into this process (the pre-sandbox path).
+    Native,
+}
+
+impl GeometryKernel {
+    /// Every choice, in the order a help line should list them.
+    pub const ALL: [GeometryKernel; 2] = [GeometryKernel::Wasm, GeometryKernel::Native];
+
+    /// The name the switch uses and the host logs.
+    pub fn id(self) -> &'static str {
+        match self {
+            GeometryKernel::Wasm => "wasm",
+            GeometryKernel::Native => "native",
+        }
+    }
+
+    /// A name from a switch (`--geometry-backend=native`, `FERROCAD_GEOMETRY_BACKEND`).
+    pub fn from_name(name: &str) -> Result<Self, String> {
+        match name.trim() {
+            "wasm" | "sandbox" => Ok(GeometryKernel::Wasm),
+            "native" | "linked" => Ok(GeometryKernel::Native),
+            other => Err(format!(
+                "unknown geometry backend {other:?}; expected wasm or native"
+            )),
+        }
+    }
+
+    /// The choice named by `FERROCAD_GEOMETRY_BACKEND`, if it is set.
+    ///
+    /// The command line is the desktop's switch; the environment variable is what a
+    /// harness or a wrapper can set without rewriting one.
+    pub fn from_env() -> Result<Option<Self>, String> {
+        match std::env::var("FERROCAD_GEOMETRY_BACKEND") {
+            Ok(name) if !name.trim().is_empty() => Self::from_name(&name).map(Some),
+            _ => Ok(None),
+        }
+    }
+}
+
 /// What a mod package declares by its entry file.
 ///
 /// B9: a mod directory says what it needs — `InitGui.py`, `InitGui.js` or `addon.wasm` —
@@ -325,5 +381,26 @@ impl Platform {
         } else {
             Platform::Desktop
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GeometryKernel;
+
+    #[test]
+    fn the_geometry_backend_names_match_the_switch() {
+        assert_eq!(GeometryKernel::from_name("wasm"), Ok(GeometryKernel::Wasm));
+        assert_eq!(GeometryKernel::from_name(" native "), Ok(GeometryKernel::Native));
+        assert_eq!(GeometryKernel::Wasm.id(), "wasm");
+        assert_eq!(GeometryKernel::Native.id(), "native");
+        // The default is the sandbox: a flag that says nothing installs it.
+        assert_eq!(GeometryKernel::default(), GeometryKernel::Wasm);
+    }
+
+    #[test]
+    fn an_unknown_geometry_backend_is_refused() {
+        let error = GeometryKernel::from_name("occt").unwrap_err();
+        assert!(error.contains("wasm or native"), "{error}");
     }
 }

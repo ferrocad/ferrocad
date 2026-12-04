@@ -100,6 +100,94 @@ impl std::error::Error for HostError {}
 
 pub type HostResult<T> = Result<T, HostError>;
 
+// ---------------------------------------------------------------------------
+// Finding the packaged kernel
+// ---------------------------------------------------------------------------
+
+/// The module filename `tools/package-kernel.sh` writes.
+pub const KERNEL_WASM: &str = "ferrocad_occt_wasm.wasm";
+/// The manifest `tools/package-kernel.sh` writes beside the module.
+pub const KERNEL_MANIFEST: &str = "manifest-kernel-wasm32-unknown-unknown.json";
+/// A directory holding the pair (`target/kernel` in a checkout).
+pub const KERNEL_DIR_ENV: &str = "FERROCAD_KERNEL_DIR";
+/// The module itself, named explicitly (the manifest is inferred beside it unless
+/// [`KERNEL_MANIFEST_ENV`] says otherwise).
+pub const KERNEL_WASM_ENV: &str = "FERROCAD_KERNEL_WASM";
+/// The manifest named explicitly, beside [`KERNEL_WASM_ENV`].
+pub const KERNEL_MANIFEST_ENV: &str = "FERROCAD_KERNEL_MANIFEST";
+
+/// A verified manifest/artifact pair on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KernelFiles {
+    pub manifest: std::path::PathBuf,
+    pub wasm: std::path::PathBuf,
+}
+
+impl KernelFiles {
+    /// The pair in `dir`, when both files are there.
+    pub fn in_dir(dir: impl AsRef<std::path::Path>) -> Option<Self> {
+        let dir = dir.as_ref();
+        let wasm = dir.join(KERNEL_WASM);
+        let manifest = dir.join(KERNEL_MANIFEST);
+        (wasm.is_file() && manifest.is_file()).then_some(Self { manifest, wasm })
+    }
+
+    /// The pair `FERROCAD_KERNEL_WASM` names, if it does.
+    ///
+    /// The manifest defaults to [`KERNEL_MANIFEST`] in the module's directory. The
+    /// files are not checked here: an explicit selection that is wrong should say so
+    /// through [`OcctWasmBackend::from_verified_path`], not be silently ignored.
+    pub fn from_env() -> Option<Self> {
+        let wasm = std::path::PathBuf::from(std::env::var_os(KERNEL_WASM_ENV)?);
+        let manifest = match std::env::var_os(KERNEL_MANIFEST_ENV) {
+            Some(path) => std::path::PathBuf::from(path),
+            None => wasm.parent()?.join(KERNEL_MANIFEST),
+        };
+        Some(Self { manifest, wasm })
+    }
+}
+
+/// The directories searched for a packaged kernel, most specific first.
+///
+/// 1. `FERROCAD_KERNEL_DIR` — an explicit directory, for a harness or an installer.
+/// 2. `target/kernel` relative to the working directory — where
+///    `tools/package-kernel.sh` writes in a development checkout.
+/// 3. `kernel/`, `lib/ferrocad/kernel/` and the executable's own directory — where a
+///    package puts it.
+/// 4. `kernel/` one and two directories above the executable, so a test binary in
+///    `target/debug/deps/` finds the checkout's `target/kernel` too.
+///
+/// The order is deliberate: an explicit setting wins, then the working directory, then
+/// the installed layout. A rebuild in `target/kernel` therefore takes effect without
+/// moving files.
+pub fn search_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = std::env::var_os(KERNEL_DIR_ENV) {
+        dirs.push(std::path::PathBuf::from(dir));
+    }
+    dirs.push(std::path::PathBuf::from("target/kernel"));
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(bin) = exe.parent()
+    {
+        dirs.push(bin.join("kernel"));
+        dirs.push(bin.join("lib").join("ferrocad").join("kernel"));
+        dirs.push(bin.to_path_buf());
+        let mut up = bin.parent();
+        for _ in 0..2 {
+            let Some(dir) = up else { break };
+            dirs.push(dir.join("kernel"));
+            up = dir.parent();
+        }
+    }
+    dirs
+}
+
+/// The first kernel pair present: [`KernelFiles::from_env`] first, then
+/// [`search_dirs`].
+pub fn locate() -> Option<KernelFiles> {
+    KernelFiles::from_env().or_else(|| search_dirs().into_iter().find_map(KernelFiles::in_dir))
+}
+
 /// Worker-confined WASM module runner (intentionally `!Send`).
 ///
 /// Cross-thread communication happens above this trait via channels or
@@ -168,6 +256,20 @@ impl OcctWasmBackend {
             .verify_wasm(wasm)
             .map_err(|error| HostError::Instantiate(error.to_string()))?;
         Self::from_bytes(wasm)
+    }
+
+    /// Load the kernel packaged for this build, if one is present.
+    ///
+    /// `Ok(None)` means no artifact was found (a checkout without
+    /// `tools/package-kernel.sh`, a package built before the kernel shipped); the
+    /// caller decides the fallback. A pair that *is* present but fails verification
+    /// is an `Err` — a swapped or stale artifact should not be mistaken for a missing
+    /// one.
+    pub fn from_located() -> HostResult<Option<Self>> {
+        match locate() {
+            Some(files) => Self::from_verified_path(files.manifest, files.wasm).map(Some),
+            None => Ok(None),
+        }
     }
 
     /// Read and verify a manifest/artifact pair, then start the kernel.
@@ -714,6 +816,23 @@ impl GeometryBackend for OcctWasmBackend {
         data.map(Into::into)
     }
 
+    /// The face's plane normal, derived from the wired `surface_data`.
+    ///
+    /// The wire carries the underlying surface's normal; the native kernel flips it
+    /// for a face whose orientation is `Reversed`, so the wired `orientation` read is
+    /// applied here to keep the push/pull direction identical over either kernel.
+    fn planar_normal(&self, shape: &Shape) -> Option<Vector3> {
+        let normal = match self.surface_data(shape)? {
+            SurfaceData::Plane { normal, .. } => normal,
+            _ => return None,
+        };
+        if self.orientation(shape) == Some("Reversed") {
+            Some(normal.neg())
+        } else {
+            Some(normal)
+        }
+    }
+
     fn curve_of(&self, shape: &Shape) -> Result<EdgeCurve, GeomError> {
         let id = self.shape_id(shape).map_err(to_geom)?;
         let wire = self
@@ -1168,5 +1287,23 @@ mod tests {
             backend.call_raw(abi::Op::Ping.code(), b"ok").unwrap(),
             b"ok"
         );
+    }
+
+    #[test]
+    fn a_kernel_directory_needs_both_files() {
+        let dir = std::env::temp_dir().join(format!("ferrocad-kernel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        assert_eq!(KernelFiles::in_dir(&dir), None, "an empty directory");
+        std::fs::write(dir.join(KERNEL_WASM), b"wasm").unwrap();
+        assert_eq!(KernelFiles::in_dir(&dir), None, "no manifest");
+        std::fs::write(dir.join(KERNEL_MANIFEST), b"{}").unwrap();
+
+        let files = KernelFiles::in_dir(&dir).expect("both files present");
+        assert_eq!(files.wasm, dir.join(KERNEL_WASM));
+        assert_eq!(files.manifest, dir.join(KERNEL_MANIFEST));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

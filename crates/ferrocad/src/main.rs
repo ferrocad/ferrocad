@@ -10,7 +10,8 @@
 //!
 //! The flags are the shared edition ones (`ferrocad::edition_args`): `--open` to
 //! open a saved document, `--script-host=` to install another script half,
-//! `--addons` to select the mods (every mod loads when it is absent), and
+//! `--geometry-backend=wasm|native` to pick the OCCT kernel (the sandbox is the
+//! default), `--addons` to select the mods (every mod loads when it is absent), and
 //! `--render`/`--stl` to draw the sample headlessly instead of opening a window.
 
 fn main() {
@@ -81,5 +82,6 @@ fn main() {
         args.open,
         args.script_hosts,
         args.addons,
+        args.geometry,
     );
 }

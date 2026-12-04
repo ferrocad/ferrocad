@@ -4,6 +4,10 @@
 //! registry, with [`PythonScriptHost`] as its script half — so a document question is
 //! answered in Rust and a scripting question through [`crate::python`].
 //!
+//! [`install_kernel`] is the other half of the composition: it registers the geometry
+//! kernel *before* the interpreter can, so a `Part` call and the model tree share the
+//! one the host selected (`--geometry-backend=wasm|native`).
+//!
 //! This module used to hold `PythonAppBackend`, which answered *every* method through
 //! the interpreter. B5 of `docs/project/tasks/backend-parity.md` retired it: the
 //! composition answers the same surface, in one core, and the harnesses that relied on
@@ -18,6 +22,26 @@ use gpui::App;
 
 use crate::script_host::PythonScriptHost;
 use crate::settings::PythonSettings;
+
+/// Register the geometry kernel this boot selected, before anything can register
+/// another one.
+///
+/// `ferrocad_part::register` keeps the **first** backend, and the Python `Part`
+/// binding registers linked OCCT lazily on its first call. Running this before
+/// `python::configure` is what lets the sandboxed kernel win: otherwise the first
+/// script that calls `Part.makeBox` would pin the process to native OCCT.
+///
+/// A build without the `part` feature has no kernel to install, and a wasm build has
+/// the kernel linked into its own module, so both are no-ops.
+///
+/// `choice` is `--geometry-backend=`; `None` consults `FERROCAD_GEOMETRY_BACKEND`, then
+/// defaults to the sandbox.
+pub fn install_kernel(choice: Option<ferrocad_shell_api::GeometryKernel>) {
+    #[cfg(all(feature = "part", not(target_family = "wasm")))]
+    ferrocad_shell_rust::install_kernel(choice);
+    #[cfg(not(all(feature = "part", not(target_family = "wasm"))))]
+    let _ = choice;
+}
 
 /// The document half this build composes.
 ///
@@ -60,6 +84,7 @@ pub fn install_with(cx: &mut App, runtime: Runtime) {
 
 /// [`install_with`] plus the wasm bundles to load beside it.
 pub fn install_composed(cx: &mut App, runtimes: &[Runtime], addons: &[std::path::PathBuf]) {
+    install_kernel(None);
     match compose_all(runtimes, addons) {
         Ok(backend) => ferrocad_shell_core::app::install_backend(cx, backend),
         Err(error) => {

@@ -142,5 +142,6 @@ fn main() {
         args.open,
         args.script_hosts,
         args.addons,
+        args.geometry,
     );
 }

@@ -24,7 +24,22 @@ ferrocad_core.workspace = true
 ferrocad_part.workspace = true
 ferrocad_occt.workspace = true
 ferrocad_geom.workspace = true
+# The kernel switch (`--geometry-backend=`) names what a host installs; the vocabulary
+# lives with the script-runtime one so the two switches parse alike.
+ferrocad_shell_api.workspace = true
 log = "0.4"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+# The sandboxed kernel: a Wasmtime host for the packaged OCCT `.wasm`.
+ferrocad_occt_wasm_host = { workspace = true, optional = true }
+
+[features]
+# Load the sandboxed kernel when one is packaged beside the binary (or in
+# `target/kernel`); fall back to linked OCCT when it is absent. Default on, so a
+# desktop edition runs the kernel out of process unless `--geometry-backend=native`.
+# `--no-default-features` builds the pre-sandbox path with no Wasmtime dependency.
+default = ["wasm-kernel"]
+wasm-kernel = ["dep:ferrocad_occt_wasm_host"]
 
 [dev-dependencies]
 # The `ScriptHost` contract names a `Scene` and an `EventListener`; the tests write a

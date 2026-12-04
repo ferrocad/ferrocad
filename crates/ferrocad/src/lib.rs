@@ -18,7 +18,7 @@
 //! workbench modules and brands the window) calls. An edition registers its own
 //! built-in modules first, then delegates here; see `docs/developer/architecture/repackaging.md`.
 
-use ferrocad_shell_api::Runtime;
+use ferrocad_shell_api::{GeometryKernel, Runtime};
 use ferrocad_shell_python::HostConfig;
 
 pub mod payload;
@@ -111,7 +111,15 @@ pub fn run_edition_with_document(
     contributions: Contributions,
     open: Option<std::path::PathBuf>,
 ) {
-    run_edition_with_script(app_name, entry_module, contributions, open, Vec::new(), Vec::new());
+    run_edition_with_script(
+        app_name,
+        entry_module,
+        contributions,
+        open,
+        Vec::new(),
+        Vec::new(),
+        None,
+    );
 }
 
 /// [`run_edition_with_document`] with the scripting configuration `--script-host=` asked
@@ -129,6 +137,7 @@ pub fn run_edition_with_script(
     open: Option<std::path::PathBuf>,
     script_hosts: Vec<Runtime>,
     addons: Vec<std::path::PathBuf>,
+    geometry: Option<GeometryKernel>,
 ) {
     register_core_module();
     let mut config = app_config(app_name, entry_module);
@@ -136,6 +145,7 @@ pub fn run_edition_with_script(
     config.open_document = open;
     config.script_hosts = script_hosts;
     config.addons = addons;
+    config.geometry = geometry;
     ferrocad_shell_python::run_with(config);
 }
 
@@ -162,6 +172,7 @@ pub fn check_init_args(args: &EditionArgs) -> Result<(), String> {
     let mut config = base_config("FerroCAD");
     config.script_hosts = args.script_hosts.clone();
     config.addons = args.addons.clone();
+    config.geometry = args.geometry;
     ferrocad_shell_python::check_init(config)
 }
 
@@ -184,6 +195,7 @@ pub fn render_edition_headless(
     let mut config = app_config(app_name, entry_module);
     config.open_document = args.open.clone();
     config.addons = args.addons.clone();
+    config.geometry = args.geometry;
     ferrocad_shell_python::headless::run(
         &config,
         args.render.as_deref(),
@@ -206,6 +218,13 @@ pub struct EditionArgs {
     pub script: Option<std::path::PathBuf>,
     /// `--open <file>`: open a saved document at boot (windowed or headless).
     pub open: Option<std::path::PathBuf>,
+    /// `--geometry-backend <name>`: which kernel the Part composition installs.
+    ///
+    /// `wasm` (the default) runs OCCT in the sandboxed wasm guest, `native` links it into
+    /// the process. `None` leaves it to `FERROCAD_GEOMETRY_BACKEND`, then the sandbox. A
+    /// build that did not link the wasm host, or a run with no packaged artifact, falls
+    /// back to native OCCT with a log line rather than booting without a kernel.
+    pub geometry: Option<GeometryKernel>,
     /// `--script-host <names>`: which scripting halves the window installs (`plain`,
     /// `cpython`, `pywasm`, `js`), comma-separated for more than one. Empty leaves it to
     /// `FERROCAD_SCRIPT_HOST`, then to CPython. The first name is the primary.
@@ -230,6 +249,7 @@ impl Default for EditionArgs {
             size: [800, 600],
             script: None,
             open: None,
+            geometry: None,
             script_hosts: Vec::new(),
             addons: Vec::new(),
         }
@@ -268,6 +288,17 @@ pub fn edition_args() -> Result<EditionArgs, String> {
                     .next()
                     .ok_or_else(|| "--open wants a path".to_string())?;
                 parsed.open = Some(std::path::PathBuf::from(path));
+            }
+            "--geometry-backend" => {
+                let name = args
+                    .next()
+                    .ok_or_else(|| "--geometry-backend wants wasm or native".to_string())?;
+                parsed.geometry = Some(GeometryKernel::from_name(&name)?);
+            }
+            flag if flag.starts_with("--geometry-backend=") => {
+                parsed.geometry = Some(GeometryKernel::from_name(
+                    &flag["--geometry-backend=".len()..],
+                )?);
             }
             "--script-host" => {
                 let names = args.next().ok_or_else(|| {
@@ -334,6 +365,7 @@ fn app_config(app_name: &str, entry_module: &str) -> HostConfig {
         mods_paths: payload.mods_paths,
         contributions: Contributions::default(),
         open_document: None,
+        geometry: None,
         script_hosts: Vec::new(),
         addons: Vec::new(),
     }

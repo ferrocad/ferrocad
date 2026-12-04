@@ -630,6 +630,47 @@ impl GeometryBackend for OcctWasmBackend {
         Ok(self.shape(id.id))
     }
 
+    fn common(&self, a: &Shape, b: &Shape, tolerance: f64) -> Result<OpResult, GeomError> {
+        let request = abi::BinaryRequest {
+            a: self.shape_id(a).map_err(to_geom)?,
+            b: self.shape_id(b).map_err(to_geom)?,
+            tolerance,
+        };
+        let id = self.exchange::<abi::Common>(&request).map_err(to_geom)?;
+        Ok(OpResult::new(self.shape(id.id), History::default()))
+    }
+
+    fn is_equal(&self, a: &Shape, b: &Shape) -> Result<bool, GeomError> {
+        let request = abi::EqualRequest {
+            a: self.shape_id(a).map_err(to_geom)?,
+            b: self.shape_id(b).map_err(to_geom)?,
+        };
+        self.exchange::<abi::IsEqual>(&request).map_err(to_geom)
+    }
+
+    fn refine(&self, shape: &Shape) -> Option<OpResult> {
+        let id = self.shape_id(shape).ok()?;
+        let refined = self.exchange::<abi::Refine>(&abi::ShapeId { id }).ok()?;
+        refined.map(|refined| OpResult::new(self.shape(refined.id), History::default()))
+    }
+
+    fn vertex_point(&self, shape: &Shape) -> Option<Vector3> {
+        let id = self.shape_id(shape).ok()?;
+        let point = self
+            .exchange::<abi::VertexPoint>(&abi::ShapeId { id })
+            .ok()?;
+        point.map(|point| Vector3::new(point.0[0], point.0[1], point.0[2]))
+    }
+
+    fn extrude(&self, shape: &Shape, direction: Vector3) -> Result<Shape, GeomError> {
+        let request = abi::ExtrudeRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            direction: [direction.x, direction.y, direction.z],
+        };
+        let id = self.exchange::<abi::Extrude>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {
         let Ok(id) = self.shape_id(shape) else {
             return Vec::new();

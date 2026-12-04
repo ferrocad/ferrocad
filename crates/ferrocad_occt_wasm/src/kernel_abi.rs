@@ -408,6 +408,44 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let shape = backend.make_compound(&shapes).map_err(geom)?;
             Ok(shape_id(shape))
         }),
+        abi::Op::Common => run(|| {
+            let req = abi::BinaryRequest::decode(request).map_err(wire)?;
+            let a = get(req.a).map_err(wire)?;
+            let b = get(req.b).map_err(wire)?;
+            let result = backend.common(&a, &b, req.tolerance).map_err(geom)?;
+            Ok(shape_id(result.shape))
+        }),
+        abi::Op::IsEqual => run(|| {
+            let req = abi::EqualRequest::decode(request).map_err(wire)?;
+            let a = get(req.a).map_err(wire)?;
+            let b = get(req.b).map_err(wire)?;
+            let value = backend.is_equal(&a, &b).map_err(geom)?;
+            Ok(value.encode())
+        }),
+        abi::Op::Refine => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let refined = backend.refine(&shape).map(|result| abi::ShapeId {
+                id: insert(result.shape),
+            });
+            Ok(refined.encode())
+        }),
+        abi::Op::VertexPoint => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let point = backend
+                .vertex_point(&shape)
+                .map(|point| abi::PointWire([point.x, point.y, point.z]));
+            Ok(point.encode())
+        }),
+        abi::Op::Extrude => run(|| {
+            let req = abi::ExtrudeRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let extruded = backend
+                .extrude(&shape, vector3(req.direction))
+                .map_err(geom)?;
+            Ok(shape_id(extruded))
+        }),
     }
 }
 

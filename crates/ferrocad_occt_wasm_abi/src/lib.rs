@@ -259,6 +259,16 @@ op_registry! {
     MakeVertex => "make_vertex", Trait, VertexRequest => ShapeId;
     /// A compound of the given shapes.
     MakeCompound => "make_compound", Trait, CompoundRequest => ShapeId;
+    /// Boolean intersection.
+    Common => "common", Trait, BinaryRequest => ShapeId;
+    /// Whether two shapes are geometrically equal.
+    IsEqual => "is_equal", Trait, EqualRequest => bool;
+    /// A refined copy with its relations.
+    Refine => "refine", Trait, ShapeId => Option<ShapeId>;
+    /// The point of a vertex.
+    VertexPoint => "vertex_point", Trait, ShapeId => Option<PointWire>;
+    /// Extrude a shape along a vector.
+    Extrude => "extrude", Trait, ExtrudeRequest => ShapeId;
 }
 
 // ---------------------------------------------------------------------------
@@ -425,6 +435,22 @@ pub struct CompoundRequest {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct EqualRequest {
+    pub a: u32,
+    pub b: u32,
+}
+
+/// A 3D point.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct PointWire(pub [f64; 3]);
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ExtrudeRequest {
+    pub shape: u32,
+    pub direction: [f64; 3],
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct OptimalBoundsRequest {
     pub shape: u32,
     pub use_triangulation: bool,
@@ -486,6 +512,9 @@ postcard_codec!(
     ConeRequest,
     VertexRequest,
     CompoundRequest,
+    EqualRequest,
+    PointWire,
+    ExtrudeRequest,
     OptimalBoundsRequest,
     Option<ShapeId>,
     Option<MassPropertiesWire>,
@@ -493,6 +522,7 @@ postcard_codec!(
     Option<MomentsWire>,
     Option<InertiaWire>,
     Option<ElementKindWire>,
+    Option<PointWire>,
 );
 
 // Wire → neutral conversions, so hosts need no bespoke decoders.

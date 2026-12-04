@@ -63,6 +63,11 @@ const BASELINE: &[&str] = &[
     "make_cone",
     "make_vertex",
     "make_compound",
+    "common",
+    "is_equal",
+    "refine",
+    "vertex_point",
+    "extrude",
 ];
 
 #[test]

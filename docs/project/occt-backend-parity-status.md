@@ -36,9 +36,9 @@ The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 | Measure | Value |
 | --- | --- |
 | `GeometryBackend` trait methods | **155** |
-| ABI `Op` variants | **35** (33 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
-| guest `dispatch` arms | **33** (35 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
-| host proxy methods | **34** (the 33 trait ops plus `capabilities`, which is not an op) |
+| ABI `Op` variants | **40** (38 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
+| guest `dispatch` arms | **38** (40 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
+| host proxy methods | **39** (the 38 trait ops plus `capabilities`, which is not an op) |
 | op registry | one `op_registry!` macro in `ferrocad_occt_wasm_abi` |
 | wire ABI version | **2** (typed `postcard` bodies; opcodes are name hashes, not hand numbers) |
 | op gate | `tools/wasm_ops.py --check` (ABI ↔ guest ↔ host ↔ baseline) |
@@ -47,12 +47,12 @@ The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 | app demand (distinct methods called via `backend()`) | **~45** |
 | shared conformance checks | **47** |
 | native doorway | **47 / 47 supported**, 0 failed |
-| wasm doorway | **35 supported, 12 unsupported, 0 failed** |
+| wasm doorway | **40 supported, 7 unsupported, 0 failed** |
 
-The wasm "35 supported" is the 33 baseline checks plus `copy_shape` (whose
+The wasm "40 supported" is the 38 baseline checks plus `copy_shape` (whose
 trait default clones the handle, the blessed behaviour for an immutable-handle
 backend) and `center_of_mass` (whose trait default derives it from
-`mass_properties`). The 12 unsupported checks are the demand backlog in §5.
+`mass_properties`). The 7 unsupported checks are the demand backlog in §5.
 `same_shape` is deliberately **not** in the suite: its trait default compares
 `Shape` handle identity (`Arc::ptr_eq`), not OCCT `TShape + location`, so across
 the wasm arena it would pass only by accident. It is a wire-backlog op (§5).
@@ -78,7 +78,7 @@ compute-heavy booleans are close to native.
 | Box primitive | ✅ | ✅ | `make_box` |
 | Sphere / cylinder / cone | ✅ | ✅ | `make_sphere`, `make_cylinder`, `make_cone` |
 | Fuse / cut | ✅ | ✅ | |
-| Common / general fuse | ✅ | — | backlog |
+| Common / general fuse | ✅ | ✅ (common) | `common`; general fuse still backlog |
 | Fillet | ✅ | ✅ | edge list by name |
 | Chamfer / variable fillet | ✅ | — | backlog |
 | Tessellation | ✅ | ✅ | |
@@ -94,15 +94,16 @@ compute-heavy booleans are close to native.
 | Static moments / inertia matrix | ✅ | ✅ | `static_moments`, `inertia_matrix` |
 | Principal properties | ✅ | — | backlog |
 | Topology reads (`children`, `count_sub_shapes`, `outer_wire`) | ✅ | ✅ | |
-| Vertex point | ✅ | — | backlog |
+| Vertex point | ✅ | ✅ | `vertex_point` |
 | Surface reads (`surface_type`, `surface_data`, `curve_of`) | ✅ | — | backlog |
 | Shape kind / state (`element_kind`, `is_degenerate`, `is_closed`, `shape_tolerance`, `shape_hash`) | ✅ | ✅ | |
-| Shape queries (`shape_type`, `is_valid`, `is_equal`, `orientation`) | ✅ | — | backlog |
+| Shape queries (`shape_type`, `is_valid`, `orientation`) | ✅ | — | backlog |
+| Is equal (`is_equal`) | ✅ | ✅ | |
 | Shape identity (`same_shape`) | ✅ | — | backlog: needs arena-id semantics, not handle `Arc` |
 | Clean / reversed | ✅ | ✅ | |
-| Refine | ✅ | — | backlog |
+| Refine | ✅ | ✅ | `refine` |
 | Compound / vertex construction | ✅ | ✅ | `make_compound`, `make_vertex` |
-| Extrude | ✅ | — | backlog |
+| Extrude | ✅ | ✅ | `extrude` |
 | IGES read / write | ✅ | ❌ | **non-goal** (kernel carries no `TKDEIGES`) |
 | HLR / reflect lines | ✅ | ❌ | **non-goal** (kernel carries no `TKHLR`) |
 | Filesystem I/O | ✅ | ❌ | **non-goal** (byte verbs instead) |
@@ -157,15 +158,13 @@ compute-heavy booleans are close to native.
 
 ## 5. Demand-driven backlog (Strangler Fig)
 
-The 12 checks the wasm doorway leaves on the default implementation, plus
+The 7 checks the wasm doorway leaves on the default implementation, plus
 `sub_shapes_of_type` (whose OCCT implementation accepts only `"Compound"` /
 `"CompSolid"`, so the box fixture cannot assert it):
 
 - **Measurement**: `principal_properties`.
-- **Topology**: `vertex_point`.
 - **Surface / curve reads**: `surface_type`, `surface_data`, `curve_of`.
-- **Shape queries**: `shape_type`, `is_equal`, `orientation`.
-- **Edits / builders**: `refine`, `common`, `extrude`.
+- **Shape queries**: `shape_type`, `orientation`.
 - **Persistence**: `brep_string` (the ASCII form; the binary/STEP forms are
   already on the wire).
 - **Not yet asserted** (needs a richer fixture or correct semantics):

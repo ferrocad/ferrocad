@@ -11,7 +11,8 @@
 
 use ferrocad_geom::GeometryBackend;
 use ferrocad_occt_conformance::run;
-use ferrocad_occt_wasm_host::OcctWasmBackend;
+use ferrocad_occt_wasm_abi as abi;
+use ferrocad_occt_wasm_host::{HostError, OcctWasmBackend};
 
 fn backend() -> Option<OcctWasmBackend> {
     let wasm = std::env::var("OCCT_WASM_MODULE").ok()?;
@@ -77,4 +78,35 @@ fn an_unknown_opcode_is_unsupported_not_a_trap() {
     );
     // The worker survived: the next call still works (no trap, no poisoning).
     assert!(backend.make_box(1.0, 1.0, 1.0).is_ok());
+}
+
+/// `Drop` cannot report a failure, so a wire mismatch on `DropShape` would never
+/// fail a normal geometry test. This pins the round trip against the real guest.
+#[test]
+fn drop_shape_actually_frees_the_guest_entry() {
+    let Some(backend) = backend() else {
+        eprintln!("OCCT_WASM_MODULE is unset; skipping the DropShape test");
+        return;
+    };
+
+    // A shape id straight off the wire, with no leased handle to drop for us.
+    let id: abi::ShapeId = backend
+        .exchange::<abi::MakeBox>(&abi::MakeBoxRequest {
+            length: 10.0,
+            width: 10.0,
+            height: 10.0,
+        })
+        .expect("make_box");
+
+    // Must succeed with an empty body, not WireError("trailing bytes").
+    backend.exchange::<abi::DropShape>(&id).expect("drop_shape");
+
+    // The id is gone: the guest now reports an unknown shape.
+    let error = backend
+        .exchange::<abi::Bounds>(&id)
+        .expect_err("bounds on a dropped id must fail");
+    assert!(
+        matches!(error, HostError::Kernel(_)),
+        "expected a kernel error, got {error:?}"
+    );
 }

@@ -37,7 +37,7 @@
 //! * `save_shape` / `load_shape` / `step_bytes` / `from_step_bytes` pass raw
 //!   bytes through untouched ([`RawBytes`]).
 //!
-//! The [`Reader`] is hardened for a corrupt or hostile peer: list lengths are
+//! The `Reader` is hardened for a corrupt or hostile peer: list lengths are
 //! checked against the remaining buffer before any allocation, and decoders
 //! reject trailing bytes.
 //!
@@ -48,7 +48,7 @@
 use std::fmt;
 
 use ferrocad_geom::Tessellation;
-use ferrocad_types::{Placement, Rotation, Vector3};
+use ferrocad_types::{Matrix4, Placement, Rotation, Vector3};
 use serde::{Deserialize, Serialize};
 
 /// Bumped whenever the request/response layout changes incompatibly.
@@ -410,6 +410,39 @@ postcard_codec!(
     Option<InertiaWire>,
 );
 
+// Wire → neutral conversions, so hosts need no bespoke decoders.
+impl From<BoundsWire> for (Vector3, Vector3) {
+    fn from(bounds: BoundsWire) -> Self {
+        (
+            Vector3::new(bounds.min[0], bounds.min[1], bounds.min[2]),
+            Vector3::new(bounds.max[0], bounds.max[1], bounds.max[2]),
+        )
+    }
+}
+
+impl From<MassPropertiesWire> for ferrocad_geom::MassProperties {
+    fn from(mass: MassPropertiesWire) -> Self {
+        ferrocad_geom::MassProperties {
+            length: mass.length,
+            area: mass.area,
+            volume: mass.volume,
+            center_of_mass: Vector3::new(mass.center[0], mass.center[1], mass.center[2]),
+        }
+    }
+}
+
+impl From<InertiaWire> for Matrix4 {
+    fn from(inertia: InertiaWire) -> Self {
+        Matrix4 { m: inertia.m }
+    }
+}
+
+impl From<MomentsWire> for [f64; 3] {
+    fn from(moments: MomentsWire) -> Self {
+        moments.0
+    }
+}
+
 /// An empty body (internal ops that carry no request or response).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Empty;
@@ -533,18 +566,13 @@ impl std::error::Error for WireError {}
 /// Only the tessellation raw codec still uses this; standard ops go through
 /// `postcard` via [`WireCodec`].
 #[derive(Default)]
-pub struct Writer {
+pub(crate) struct Writer {
     bytes: Vec<u8>,
 }
 
 impl Writer {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn u8(&mut self, value: u8) -> &mut Self {
-        self.bytes.push(value);
-        self
     }
 
     pub fn u32(&mut self, value: u32) -> &mut Self {
@@ -589,7 +617,7 @@ impl Writer {
 /// Hardened against a corrupt or hostile guest: every length prefix is checked
 /// against the remaining bytes before any allocation, and [`Reader::finish`]
 /// rejects trailing bytes.
-pub struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     bytes: &'a [u8],
     pos: usize,
 }
@@ -646,30 +674,10 @@ impl<'a> Reader<'a> {
         Ok(f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     }
 
-    pub fn f64(&mut self) -> Result<f64, WireError> {
-        let bytes = self.take(8)?;
-        Ok(f64::from_le_bytes([
-            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-        ]))
-    }
-
-    pub fn opt_f64(&mut self) -> Result<Option<f64>, WireError> {
-        match self.u8()? {
-            0 => Ok(None),
-            1 => Ok(Some(self.f64()?)),
-            _ => Err(WireError("invalid optional flag")),
-        }
-    }
-
     pub fn string(&mut self) -> Result<String, WireError> {
         let len = self.u32()? as usize;
         let bytes = self.take(len)?;
         String::from_utf8(bytes.to_vec()).map_err(|_| WireError("invalid UTF-8 string"))
-    }
-
-    pub fn raw_bytes(&mut self) -> Result<Vec<u8>, WireError> {
-        let len = self.u32()? as usize;
-        Ok(self.take(len)?.to_vec())
     }
 
     pub fn u32_list(&mut self) -> Result<Vec<u32>, WireError> {

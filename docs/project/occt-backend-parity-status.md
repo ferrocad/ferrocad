@@ -129,12 +129,14 @@ compute-heavy booleans are close to native.
   raw bytes through. The `Reader` validates every list length against the
   remaining buffer before allocating and rejects trailing bytes, so a corrupt
   peer cannot OOM or over-read the host.
-- **Host proxy macros**: `proxy_shape_result!` / `proxy_shape_option!` /
-  `proxy_shape_vec!` generate the dominant `shape_id → value` forwarding for the
-  backlog, encoding a typed `ShapeId` request. `step_bytes`, `mass_properties`,
-  `bounds`, `static_moments` and `inertia_matrix` are generated this way today.
-  `optimal_bounds` is hand-written only because its request carries two flags
-  ahead of the shared bounds reply codec.
+- **The transport**: `OcctWasmBackend::exchange::<O: KernelOp>` is the only typed
+  call path: it encodes `O::Request`, sends `O::ID`, and decodes `O::Response`.
+  The raw byte method is private, so neither the `GeometryBackend` methods nor
+  the worker's `DropShape` teardown can hand-build bytes or parse a response by
+  hand; every trait method is a thin adapter over `exchange`. Wire → neutral
+  conversions (`BoundsWire` → `(Vector3, Vector3)`, `MassPropertiesWire` →
+  `MassProperties`, …) live in the ABI crate, so the host has no bespoke
+  decoders.
 - **Versioning and unknown ops**: the guest exports `abi_version()`, and the
   host refuses a module whose version differs from `ABI_VERSION` (currently
   **2**); `tools/package-kernel.sh` derives the manifest's `abi_version` from

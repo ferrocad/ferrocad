@@ -38,7 +38,7 @@ use ferrocad_geom::{
     OpResult, Shape, Tessellation, TessellationOptions,
 };
 use ferrocad_occt_artifacts::KernelManifest;
-use ferrocad_occt_wasm_abi::{self as abi, WireEncode};
+use ferrocad_occt_wasm_abi::{self as abi, WireDecode, WireEncode};
 use ferrocad_types::{Matrix4, Vector3};
 
 mod wasmtime_host;
@@ -222,12 +222,8 @@ impl OcctWasmBackend {
         Ok(commands)
     }
 
-    fn call(&self, op: abi::Op, request: &[u8]) -> HostResult<Vec<u8>> {
-        self.call_raw(op.code(), request)
-    }
-
-    /// Send a raw opcode. `call` is the typed form; this is the seam the
-    /// unknown-opcode test uses.
+    /// Send a raw opcode. Only the unknown-opcode conformance seam and the
+    /// crate's own worker path use this; typed callers go through [`Self::exchange`].
     fn call_raw(&self, op: u32, request: &[u8]) -> HostResult<Vec<u8>> {
         let (commands, generation) = {
             let mut state = self.state();
@@ -298,14 +294,14 @@ impl OcctWasmBackend {
         Ok(shape.id())
     }
 
-    /// Encode a typed request, send `op`, and decode the typed response.
-    fn exchange<Req, Resp>(&self, op: abi::Op, request: &Req) -> HostResult<Resp>
-    where
-        Req: abi::WireEncode,
-        Resp: abi::WireDecode,
-    {
-        let response = self.call(op, &request.encode())?;
-        Resp::decode(&response).map_err(protocol)
+    /// The only way to talk to the guest: encode a typed request, send
+    /// [`abi::KernelOp::ID`], and decode the typed response.
+    ///
+    /// `call_raw` stays private, so no caller can bypass [`abi::WireEncode`] /
+    /// [`abi::WireDecode`] with hand-built bytes or a raw [`abi::Reader`].
+    pub fn exchange<O: abi::KernelOp>(&self, request: &O::Request) -> HostResult<O::Response> {
+        let response = self.call_raw(O::ID, &request.encode())?;
+        O::Response::decode(&response).map_err(protocol)
     }
 }
 
@@ -341,58 +337,6 @@ impl Drop for OcctWasmBackend {
     }
 }
 
-/// Generate a `GeometryBackend` method whose request is one `u32 shape_id` and
-/// whose response body is decoded by `$decode`.
-///
-/// This is the dominant shape of the demand backlog (`bounds`,
-/// `mass_properties`, `shape_hash`, ...). It does not touch the wire format: it
-/// writes the id and forwards `$op` exactly like the hand-written methods.
-macro_rules! proxy_shape_result {
-    ($name:ident, $op:expr, $ret:ty, $decode:expr) => {
-        fn $name(&self, shape: &Shape) -> Result<$ret, GeomError> {
-            let id = self.shape_id(shape).map_err(to_geom)?;
-            let response = self
-                .call($op, &abi::ShapeId { id }.encode())
-                .map_err(to_geom)?;
-            ($decode)(&response)
-        }
-    };
-}
-
-/// Generate an `Option`-returning shape proxy.
-#[allow(unused_macros)]
-macro_rules! proxy_shape_option {
-    ($name:ident, $op:expr, $ret:ty, $decode:expr) => {
-        fn $name(&self, shape: &Shape) -> Option<$ret> {
-            let id = self.shape_id(shape).ok()?;
-            let response = self.call($op, &abi::ShapeId { id }.encode()).ok()?;
-            ($decode)(&response)
-        }
-    };
-}
-
-/// Generate a `Vec<Shape>` shape proxy: a postcard list of `ElementWire`.
-#[allow(unused_macros)]
-macro_rules! proxy_shape_vec {
-    ($name:ident, $op:expr) => {
-        fn $name(&self, shape: &Shape) -> Vec<Shape> {
-            let Ok(id) = self.shape_id(shape) else {
-                return Vec::new();
-            };
-            let Ok(response) = self.call($op, &abi::ShapeId { id }.encode()) else {
-                return Vec::new();
-            };
-            let Ok(elements) = Vec::<abi::ElementWire>::decode(&response) else {
-                return Vec::new();
-            };
-            elements
-                .into_iter()
-                .map(|element| self.shape(element.shape))
-                .collect()
-        }
-    };
-}
-
 impl GeometryBackend for OcctWasmBackend {
     fn make_box(&self, length: f64, width: f64, height: f64) -> Result<Shape, GeomError> {
         let request = abi::MakeBoxRequest {
@@ -400,7 +344,7 @@ impl GeometryBackend for OcctWasmBackend {
             width,
             height,
         };
-        let id: abi::ShapeId = self.exchange(abi::Op::MakeBox, &request).map_err(to_geom)?;
+        let id = self.exchange::<abi::MakeBox>(&request).map_err(to_geom)?;
         Ok(self.shape(id.id))
     }
 
@@ -415,8 +359,8 @@ impl GeometryBackend for OcctWasmBackend {
             angular: options.angular_deflection,
             relative: options.relative,
         };
-        let abi::Mesh(mesh): abi::Mesh = self
-            .exchange(abi::Op::Tessellate, &request)
+        let abi::Mesh(mesh) = self
+            .exchange::<abi::Tessellate>(&request)
             .map_err(to_geom)?;
         Ok(mesh)
     }
@@ -427,7 +371,7 @@ impl GeometryBackend for OcctWasmBackend {
             b: self.shape_id(b).map_err(to_geom)?,
             tolerance,
         };
-        let id: abi::ShapeId = self.exchange(abi::Op::Fuse, &request).map_err(to_geom)?;
+        let id = self.exchange::<abi::Fuse>(&request).map_err(to_geom)?;
         Ok(OpResult::new(self.shape(id.id), History::default()))
     }
 
@@ -437,7 +381,7 @@ impl GeometryBackend for OcctWasmBackend {
             b: self.shape_id(b).map_err(to_geom)?,
             tolerance,
         };
-        let id: abi::ShapeId = self.exchange(abi::Op::Cut, &request).map_err(to_geom)?;
+        let id = self.exchange::<abi::Cut>(&request).map_err(to_geom)?;
         Ok(OpResult::new(self.shape(id.id), History::default()))
     }
 
@@ -452,7 +396,7 @@ impl GeometryBackend for OcctWasmBackend {
             edges: edges.iter().map(|edge| edge.name.clone()).collect(),
             radius,
         };
-        let id: abi::ShapeId = self.exchange(abi::Op::Fillet, &request).map_err(to_geom)?;
+        let id = self.exchange::<abi::Fillet>(&request).map_err(to_geom)?;
         Ok(OpResult::new(self.shape(id.id), History::default()))
     }
 
@@ -461,7 +405,7 @@ impl GeometryBackend for OcctWasmBackend {
             shape: self.shape_id(shape).ok()?,
             name: name.to_string(),
         };
-        let resolved: Option<abi::ShapeId> = self.exchange(abi::Op::Resolve, &request).ok()?;
+        let resolved = self.exchange::<abi::Resolve>(&request).ok()?;
         resolved.map(|id| self.shape(id.id))
     }
 
@@ -474,7 +418,7 @@ impl GeometryBackend for OcctWasmBackend {
             shape: self.shape_id(shape).map_err(to_geom)?,
             placement: abi::PlacementWire::from_placement(placement),
         };
-        let id: abi::ShapeId = self.exchange(abi::Op::Place, &request).map_err(to_geom)?;
+        let id = self.exchange::<abi::Place>(&request).map_err(to_geom)?;
         Ok(self.shape(id.id))
     }
 
@@ -487,37 +431,40 @@ impl GeometryBackend for OcctWasmBackend {
             shape: self.shape_id(shape).map_err(to_geom)?,
             placement: abi::PlacementWire::from_placement(placement),
         };
-        let id: abi::ShapeId = self
-            .exchange(abi::Op::Relocate, &request)
-            .map_err(to_geom)?;
+        let id = self.exchange::<abi::Relocate>(&request).map_err(to_geom)?;
         Ok(self.shape(id.id))
     }
 
-    proxy_shape_option!(
-        mass_properties,
-        abi::Op::MassProperties,
-        MassProperties,
-        decode_mass
-    );
+    fn mass_properties(&self, shape: &Shape) -> Option<MassProperties> {
+        let id = self.shape_id(shape).ok()?;
+        let mass = self
+            .exchange::<abi::MassProperties>(&abi::ShapeId { id })
+            .ok()?;
+        mass.map(Into::into)
+    }
 
-    proxy_shape_option!(bounds, abi::Op::Bounds, (Vector3, Vector3), decode_bounds);
+    fn bounds(&self, shape: &Shape) -> Option<(Vector3, Vector3)> {
+        let id = self.shape_id(shape).ok()?;
+        let bounds = self.exchange::<abi::Bounds>(&abi::ShapeId { id }).ok()?;
+        bounds.map(Into::into)
+    }
 
-    proxy_shape_option!(
-        static_moments,
-        abi::Op::StaticMoments,
-        [f64; 3],
-        decode_static_moments
-    );
+    fn static_moments(&self, shape: &Shape) -> Option<[f64; 3]> {
+        let id = self.shape_id(shape).ok()?;
+        let moments = self
+            .exchange::<abi::StaticMoments>(&abi::ShapeId { id })
+            .ok()?;
+        moments.map(Into::into)
+    }
 
-    proxy_shape_option!(
-        inertia_matrix,
-        abi::Op::InertiaMatrix,
-        Matrix4,
-        decode_inertia
-    );
+    fn inertia_matrix(&self, shape: &Shape) -> Option<Matrix4> {
+        let id = self.shape_id(shape).ok()?;
+        let inertia = self
+            .exchange::<abi::InertiaMatrix>(&abi::ShapeId { id })
+            .ok()?;
+        inertia.map(Into::into)
+    }
 
-    // `optimal_bounds` carries two flags in front of the same bounds codec, so
-    // it cannot use the id-only proxy macro.
     fn optimal_bounds(
         &self,
         shape: &Shape,
@@ -529,16 +476,15 @@ impl GeometryBackend for OcctWasmBackend {
             use_triangulation,
             use_tolerance,
         };
-        let response = self.call(abi::Op::OptimalBounds, &request.encode()).ok()?;
-        decode_bounds(&response)
+        let bounds = self.exchange::<abi::OptimalBounds>(&request).ok()?;
+        bounds.map(Into::into)
     }
 
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {
         let Ok(id) = self.shape_id(shape) else {
             return Vec::new();
         };
-        let request = abi::ShapeId { id };
-        match self.exchange::<_, abi::RawBytes>(abi::Op::SaveShape, &request) {
+        match self.exchange::<abi::SaveShape>(&abi::ShapeId { id }) {
             Ok(bytes) => bytes.0,
             Err(_) => Vec::new(),
         }
@@ -546,21 +492,22 @@ impl GeometryBackend for OcctWasmBackend {
 
     fn load_shape(&self, bytes: &[u8]) -> Option<Shape> {
         let request = abi::RawBytes(bytes.to_vec());
-        let id: abi::ShapeId = self.exchange(abi::Op::LoadShape, &request).ok()?;
+        let id = self.exchange::<abi::LoadShape>(&request).ok()?;
         Some(self.shape(id.id))
     }
 
-    proxy_shape_result!(
-        step_bytes,
-        abi::Op::StepBytes,
-        Vec<u8>,
-        |response: &[u8]| -> Result<Vec<u8>, GeomError> { Ok(response.to_vec()) }
-    );
+    fn step_bytes(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        let bytes = self
+            .exchange::<abi::StepBytes>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(bytes.0)
+    }
 
     fn from_step_bytes(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
         let request = abi::RawBytes(bytes.to_vec());
-        let id: abi::ShapeId = self
-            .exchange(abi::Op::FromStepBytes, &request)
+        let id = self
+            .exchange::<abi::FromStepBytes>(&request)
             .map_err(to_geom)?;
         Ok(self.shape(id.id))
     }
@@ -573,8 +520,7 @@ impl GeometryBackend for OcctWasmBackend {
             shape: id,
             kind: kind_code(kind),
         };
-        let Ok(elements) = self.exchange::<_, Vec<abi::ElementWire>>(abi::Op::Elements, &request)
-        else {
+        let Ok(elements) = self.exchange::<abi::Elements>(&request) else {
             return Vec::new();
         };
         elements
@@ -641,10 +587,16 @@ fn worker_loop(
                 }
             }
             Command::DropShape(id) => {
-                let request = abi::ShapeId { id }.encode();
-                let result = call_host(&mut host, abi::Op::DropShape.code(), &request);
-                if matches!(&result, Err(error) if is_fatal(error)) {
-                    break;
+                match exchange_host::<abi::DropShape>(&mut host, &abi::ShapeId { id }) {
+                    Ok(_) => {}
+                    Err(error) => {
+                        // `Drop` cannot report failure; surface it so a wire
+                        // mismatch or arena leak is visible instead of silent.
+                        eprintln!("kernel DropShape({id}) failed: {error}");
+                        if is_fatal(&error) {
+                            break;
+                        }
+                    }
                 }
             }
             Command::Shutdown => break,
@@ -661,6 +613,18 @@ fn call_host(host: &mut WasmtimeHost, op: u32, request: &[u8]) -> HostResult<Vec
     }
 }
 
+/// Typed [`call_host`]: encode `O::Request`, send `O::ID`, decode `O::Response`.
+///
+/// The worker's internal `DropShape` path uses this so it can never send
+/// hand-built bytes.
+fn exchange_host<O: abi::KernelOp>(
+    host: &mut WasmtimeHost,
+    request: &O::Request,
+) -> HostResult<O::Response> {
+    let response = call_host(host, O::ID, &request.encode())?;
+    O::Response::decode(&response).map_err(protocol)
+}
+
 fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
     if let Some(message) = payload.downcast_ref::<&str>() {
         (*message).to_string()
@@ -669,40 +633,6 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
     } else {
         "unknown panic".to_string()
     }
-}
-
-/// Decode a `bounds` / `optimal_bounds` reply.
-fn decode_bounds(response: &[u8]) -> Option<(Vector3, Vector3)> {
-    let bounds: Option<abi::BoundsWire> = abi::WireDecode::decode(response).ok()?;
-    let bounds = bounds?;
-    Some((
-        Vector3::new(bounds.min[0], bounds.min[1], bounds.min[2]),
-        Vector3::new(bounds.max[0], bounds.max[1], bounds.max[2]),
-    ))
-}
-
-/// Decode a `mass_properties` reply.
-fn decode_mass(response: &[u8]) -> Option<MassProperties> {
-    let mass: Option<abi::MassPropertiesWire> = abi::WireDecode::decode(response).ok()?;
-    let mass = mass?;
-    Some(MassProperties {
-        length: mass.length,
-        area: mass.area,
-        volume: mass.volume,
-        center_of_mass: Vector3::new(mass.center[0], mass.center[1], mass.center[2]),
-    })
-}
-
-/// Decode a `static_moments` reply.
-fn decode_static_moments(response: &[u8]) -> Option<[f64; 3]> {
-    let moments: Option<abi::MomentsWire> = abi::WireDecode::decode(response).ok()?;
-    moments.map(|wire| wire.0)
-}
-
-/// Decode an `inertia_matrix` reply.
-fn decode_inertia(response: &[u8]) -> Option<Matrix4> {
-    let inertia: Option<abi::InertiaWire> = abi::WireDecode::decode(response).ok()?;
-    inertia.map(|wire| Matrix4 { m: wire.m })
 }
 
 fn protocol(error: abi::WireError) -> HostError {
@@ -812,7 +742,7 @@ mod tests {
     #[test]
     fn echoes_a_request_through_the_worker() {
         let backend = OcctWasmBackend::from_bytes(&echo()).unwrap();
-        let response = backend.call(abi::Op::Ping, b"hello").unwrap();
+        let response = backend.call_raw(abi::Op::Ping.code(), b"hello").unwrap();
         assert_eq!(response, b"hello");
     }
 
@@ -846,7 +776,10 @@ mod tests {
         let wasm = echo();
         let manifest = manifest_for(&wasm);
         let backend = OcctWasmBackend::from_verified(&manifest, &wasm).unwrap();
-        assert_eq!(backend.call(abi::Op::Ping, b"hi").unwrap(), b"hi");
+        assert_eq!(
+            backend.call_raw(abi::Op::Ping.code(), b"hi").unwrap(),
+            b"hi"
+        );
 
         let mut tampered = wasm.clone();
         tampered.push(0);
@@ -867,7 +800,7 @@ mod tests {
         let shape = backend.shape(7);
         drop(shape);
         // A later call still works, proving the drop enqueued rather than deadlocked.
-        assert_eq!(backend.call(abi::Op::Ping, b"x").unwrap(), b"x");
+        assert_eq!(backend.call_raw(abi::Op::Ping.code(), b"x").unwrap(), b"x");
     }
 
     /// `invoke` never returns, so only epoch interruption can stop it.
@@ -892,7 +825,7 @@ mod tests {
     fn cancel_interrupts_a_hung_call() {
         let backend = Arc::new(OcctWasmBackend::from_bytes(&spin()).unwrap());
         let worker = Arc::clone(&backend);
-        let handle = std::thread::spawn(move || worker.call(abi::Op::Ping, b""));
+        let handle = std::thread::spawn(move || worker.call_raw(abi::Op::Ping.code(), b""));
         std::thread::sleep(std::time::Duration::from_millis(50));
         backend.cancel();
         let result = handle.join().unwrap();
@@ -930,7 +863,7 @@ mod tests {
         let shape = backend.shape(7);
 
         let worker = Arc::clone(&backend);
-        let handle = std::thread::spawn(move || worker.call(abi::Op::Tessellate, b""));
+        let handle = std::thread::spawn(move || worker.call_raw(abi::Op::Tessellate.code(), b""));
         std::thread::sleep(std::time::Duration::from_millis(50));
         backend.cancel();
         assert!(
@@ -946,6 +879,9 @@ mod tests {
         ));
 
         // The next call transparently starts a new instance.
-        assert_eq!(backend.call(abi::Op::Ping, b"ok").unwrap(), b"ok");
+        assert_eq!(
+            backend.call_raw(abi::Op::Ping.code(), b"ok").unwrap(),
+            b"ok"
+        );
     }
 }

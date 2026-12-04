@@ -1,91 +1,313 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 620" width="1100" height="620" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 920" width="1280" height="920" role="img" aria-labelledby="title desc">
   <title id="title">FerroCAD runtime backends and core shell architecture</title>
   <desc id="desc">Native and wasm entry points feed ferrocad_shell_core, which branches through AppBackend and an optional ScriptHost into four runtime configurations, all of them the one DocumentBackend: alone (no runtime), with PythonScriptHost (embedded CPython, native), with JsScriptHost (wasm modules), and with PywasmScriptHost (wasm Python). The browser host composes its three through ferrocad_shell_web from the page's query string.</desc>
 
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#4a5568" />
+    
+    <linearGradient id="canvas-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#131824" />
+      <stop offset="100%" stop-color="#0b0e17" />
+    </linearGradient>
+
+    <radialGradient id="grid-fade" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="74%" stop-color="#ffffff" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.18" />
+    </radialGradient>
+
+    <mask id="grid-mask">
+      <rect width="1280" height="920" fill="url(#grid-fade)" />
+    </mask>
+
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94a3b8" stroke-opacity="0.08" stroke-width="1" />
+    </pattern>
+
+    
+    <linearGradient id="band-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#313a4a" stop-opacity="0.46" />
+      <stop offset="100%" stop-color="#141924" stop-opacity="0.32" />
+    </linearGradient>
+
+    <linearGradient id="pill-slate" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4c5669" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#1c222e" stop-opacity="0.40" />
+    </linearGradient>
+
+    <linearGradient id="shell-card" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5d94a8" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#14222e" stop-opacity="0.36" />
+    </linearGradient>
+
+    <linearGradient id="seam-hex" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#477485" stop-opacity="0.74" />
+      <stop offset="100%" stop-color="#172630" stop-opacity="0.56" />
+    </linearGradient>
+
+    <linearGradient id="card-purple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#564187" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#191829" stop-opacity="0.36" />
+    </linearGradient>
+
+    <linearGradient id="card-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#855222" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#211814" stop-opacity="0.36" />
+    </linearGradient>
+
+    <linearGradient id="card-sky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2c5885" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#131c2b" stop-opacity="0.36" />
+    </linearGradient>
+
+    <linearGradient id="card-green" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#21684a" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#121d20" stop-opacity="0.36" />
+    </linearGradient>
+
+    
+    <linearGradient id="stroke-slate" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a8b6c9" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#475569" stop-opacity="0.30" />
+    </linearGradient>
+
+    <linearGradient id="stroke-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.36" />
+    </linearGradient>
+
+    <linearGradient id="stroke-purple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="stroke-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fcd34d" stop-opacity="0.70" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.32" />
+    </linearGradient>
+
+    <linearGradient id="stroke-sky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.70" />
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.32" />
+    </linearGradient>
+
+    <linearGradient id="stroke-green" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7" stop-opacity="0.70" />
+      <stop offset="100%" stop-color="#22c55e" stop-opacity="0.32" />
+    </linearGradient>
+
+    
+    <linearGradient id="sheen-purple" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="sheen-amber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="sheen-sky" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#60a5fa" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="sheen-green" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4ade80" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#4ade80" stop-opacity="0" />
+    </linearGradient>
+
+    
+    <linearGradient id="seam-vertical-glow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0" />
+      <stop offset="38%" stop-color="#22d3ee" stop-opacity="0.22" />
+      <stop offset="47%" stop-color="#67e8f9" stop-opacity="0.88" />
+      <stop offset="50%" stop-color="#cffafe" stop-opacity="1" />
+      <stop offset="53%" stop-color="#67e8f9" stop-opacity="0.88" />
+      <stop offset="62%" stop-color="#22d3ee" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#22d3ee" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="seam-fade-h" gradientUnits="userSpaceOnUse" x1="64" y1="0" x2="1216" y2="0">
+      <stop offset="0%" stop-color="#000000" />
+      <stop offset="8%" stop-color="#ffffff" />
+      <stop offset="92%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#000000" />
+    </linearGradient>
+
+    <mask id="seam-beam-mask">
+      <rect x="64" y="276" width="1152" height="44" fill="url(#seam-fade-h)" />
+      
+      <path d="M 554 274 L 726 274 Q 731 274 733.5 278.5 L 743 294.5 Q 745 298 743 301.5 L 733.5 317.5 Q 731 322 726 322 L 554 322 Q 549 322 546.5 317.5 L 537 301.5 Q 535 298 537 294.5 L 546.5 278.5 Q 549 274 554 274 Z" fill="#000000" />
+    </mask>
+
+    
+    <clipPath id="clip-col-1"><rect x="64" y="358" width="270" height="216" rx="12" /></clipPath>
+    <clipPath id="clip-col-2"><rect x="358" y="358" width="270" height="216" rx="12" /></clipPath>
+    <clipPath id="clip-col-3"><rect x="652" y="358" width="270" height="216" rx="12" /></clipPath>
+    <clipPath id="clip-col-4"><rect x="946" y="358" width="270" height="216" rx="12" /></clipPath>
+
+    
+    <filter id="card-shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="6" result="blur" />
+      <feOffset in="blur" dx="0" dy="6" result="offset" />
+      <feFlood flood-color="#000000" flood-opacity="0.38" result="color" />
+      <feComposite in="color" in2="offset" operator="in" result="shadow" />
+      <feMerge>
+        <feMergeNode in="shadow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    
+    <marker id="chevron" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 3 1.5 L 9.5 6 L 3 10.5" fill="none" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
     </marker>
+
     <style>
-      .t { font-family: Inter, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
-      .title { font-size: 20px; font-weight: 700; fill: #1a202c; }
-      .subtitle { font-size: 13px; fill: #4a5568; }
-      .box-title { font-size: 13px; font-weight: 600; fill: #1a202c; }
-      .box-sub { font-size: 11px; fill: #4a5568; }
-      .label { font-size: 12px; font-weight: 600; fill: #2d3748; }
-      .note { font-size: 11px; fill: #4a5568; }
-      .note-lead { font-size: 11px; font-weight: 700; fill: #2d3748; }
-      .wire { stroke: #4a5568; stroke-width: 1.6; fill: none; }
-      .box { stroke-width: 1.5; }
+      .mono { font-family: "JetBrains Mono", "Fira Code", "SF Mono", "Cascadia Code", Consolas, ui-monospace, monospace; }
+      .title { font-size: 25px; font-weight: 600; letter-spacing: 1.3px; fill: #f1f5f9; }
+      .subtitle { font-size: 14.5px; fill: #94a3b8; }
+      .shell-title { font-size: 19px; font-weight: 600; fill: #f1f5f9; }
+      .shell-sub { font-size: 15px; fill: #cbd5e1; }
+      .shell-sub-dim { font-size: 14.5px; fill: #aeb8c7; }
+      .host-pill { font-size: 15px; font-weight: 500; fill: #e2e8f0; }
+      .seam-title { font-size: 17.5px; font-weight: 600; fill: #f8fafc; }
+      .card-title { font-size: 17.5px; font-weight: 600; fill: #f1f5f9; }
+      .card-title-2 { font-size: 16.5px; font-weight: 600; }
+      .card-sub { font-size: 14.5px; fill: #cbd5e1; }
+      .card-sub-dim { font-size: 14px; fill: #aeb8c7; }
+      .status-pill { font-size: 13.5px; font-weight: 600; }
+      .footer-title { font-size: 17.5px; font-weight: 600; fill: #f1f5f9; }
+      .note { font-size: 13.8px; fill: #aeb8c7; }
+      .note-lead { font-weight: 600; fill: #e2e8f0; }
+      .wire { fill: none; stroke: #cbd5e1; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
     </style>
   </defs>
 
-  <rect x="0" y="0" width="1100" height="620" fill="#f7f9fc" />
+  
+  <rect width="1280" height="920" fill="url(#canvas-bg)" />
+  <rect width="1280" height="920" fill="url(#grid)" mask="url(#grid-mask)" />
 
-  <text class="t title" x="550" y="32" text-anchor="middle">FERROCAD RUNTIME BACKENDS &amp; CORE SHELL ARCHITECTURE</text>
-  <text class="t subtitle" x="550" y="52" text-anchor="middle">One platform-neutral UI shell branching through AppBackend and optional ScriptHost into four runtime configurations</text>
+  
+  <text class="mono title" x="640" y="52" text-anchor="middle">FERROCAD RUNTIME BACKENDS &amp; CORE SHELL ARCHITECTURE</text>
+  <text class="mono subtitle" x="640" y="80" text-anchor="middle">One platform-neutral UI shell branching through AppBackend and optional ScriptHost into four runtime configurations</text>
 
-  <!-- Hosts input arrows on the left -->
-  <text class="t label" x="110" y="104" text-anchor="end">native</text>
-  <path class="wire" d="M 120 100 L 190 100" marker-end="url(#arrow)" />
+  
+  <g filter="url(#card-shadow)">
+    <rect x="64" y="132" width="118" height="34" rx="17" fill="url(#pill-slate)" stroke="url(#stroke-slate)" stroke-width="1.25" />
+  </g>
+  <text class="mono host-pill" x="123" y="154" text-anchor="middle">native</text>
+  <path class="wire" marker-end="url(#chevron)" d="M 182 149 L 258 149" />
 
-  <text class="t label" x="110" y="132" text-anchor="end">wasm</text>
-  <path class="wire" d="M 120 128 L 190 128" marker-end="url(#arrow)" />
+  <g filter="url(#card-shadow)">
+    <rect x="64" y="186" width="118" height="34" rx="17" fill="url(#pill-slate)" stroke="url(#stroke-slate)" stroke-width="1.25" />
+  </g>
+  <text class="mono host-pill" x="123" y="208" text-anchor="middle">wasm</text>
+  <path class="wire" marker-end="url(#chevron)" d="M 182 203 L 258 203" />
 
-  <!-- ferrocad_shell_core box -->
-  <rect class="box" x="190" y="74" width="720" height="88" rx="8" fill="#dbe9f6" stroke="#7d9ec4" />
-  <text class="t box-title" x="550" y="96" text-anchor="middle">ferrocad_shell_core (GPUI window, chrome)</text>
-  <text class="t box-sub" x="550" y="116" text-anchor="middle">Shell + Box&lt;dyn AppBackend&gt;</text>
-  <text class="t box-sub" x="550" y="136" text-anchor="middle">+ optional ScriptHost (script_host())</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="264" y="114" width="752" height="124" rx="12" fill="url(#shell-card)" stroke="url(#stroke-cyan)" stroke-width="1.5" />
+  </g>
+  <text class="mono shell-title" x="640" y="150" text-anchor="middle">ferrocad_shell_core (GPUI window, chrome)</text>
+  <text class="mono shell-sub" x="640" y="181" text-anchor="middle">
+    Shell + Box&lt;<tspan fill="#67e8f9">dyn</tspan> AppBackend&gt;
+  </text>
+  <text class="mono shell-sub-dim" x="640" y="209" text-anchor="middle">+ optional ScriptHost (script_host())</text>
 
-  <!-- Wire down to AppBackend split -->
-  <path class="wire" d="M 550 162 L 550 200" marker-end="url(#arrow)" />
-  <text class="t note" x="562" y="185" text-anchor="start">AppBackend</text>
+  
+  <path class="wire" marker-end="url(#chevron)" d="M 640 238 L 640 269" />
 
-  <!-- Horizontal distribution bus -->
-  <path class="wire" d="M 205 200 L 895 200" />
+  
+  <rect x="64" y="276" width="1152" height="44" fill="url(#seam-vertical-glow)" mask="url(#seam-beam-mask)" />
 
-  <!-- Vertical drops to the 4 backends -->
-  <path class="wire" d="M 205 200 L 205 232" marker-end="url(#arrow)" />
-  <path class="wire" d="M 435 200 L 435 232" marker-end="url(#arrow)" />
-  <path class="wire" d="M 665 200 L 665 232" marker-end="url(#arrow)" />
-  <path class="wire" d="M 895 200 L 895 232" marker-end="url(#arrow)" />
+  
+  <path class="wire" marker-end="url(#chevron)" d="M 211 298 Q 199 298 199 310 L 199 353" />
+  <path class="wire" marker-end="url(#chevron)" d="M 505 298 Q 493 298 493 310 L 493 353" />
+  <path class="wire" marker-end="url(#chevron)" d="M 775 298 Q 787 298 787 310 L 787 353" />
+  <path class="wire" marker-end="url(#chevron)" d="M 1069 298 Q 1081 298 1081 310 L 1081 353" />
 
-  <!-- Column 1: DocumentBackend (no runtime) -->
-  <rect class="box" x="110" y="232" width="190" height="150" rx="6" fill="#dcb8e2" stroke="#b184b9" />
-  <text class="t box-title" x="205" y="258" text-anchor="middle">DocumentBackend</text>
-  <text class="t box-sub" x="205" y="278" text-anchor="middle">(no runtime)</text>
-  <text class="t box-sub" x="205" y="306" text-anchor="middle">native + wasm</text>
-  <text class="t box-sub" x="205" y="344" text-anchor="middle">ScriptHost: none</text>
+  
+  <g filter="url(#card-shadow)">
+    <path d="M 554 274 L 726 274 Q 731 274 733.5 278.5 L 743 294.5 Q 745 298 743 301.5 L 733.5 317.5 Q 731 322 726 322 L 554 322 Q 549 322 546.5 317.5 L 537 301.5 Q 535 298 537 294.5 L 546.5 278.5 Q 549 274 554 274 Z" fill="url(#seam-hex)" stroke="url(#stroke-cyan)" stroke-width="1.5" />
+  </g>
+  <text class="mono seam-title" x="640" y="304" text-anchor="middle">AppBackend</text>
 
-  <!-- Column 2: DocumentBackend + PythonScriptHost (CPython) -->
-  <rect class="box" x="340" y="232" width="190" height="150" rx="6" fill="#f6cfa6" stroke="#cf9a55" />
-  <text class="t box-title" x="435" y="251" text-anchor="middle">DocumentBackend</text>
-  <text class="t box-title" x="435" y="269" text-anchor="middle">+ PythonScriptHost</text>
-  <text class="t box-sub" x="435" y="294" text-anchor="middle">native + CPython</text>
-  <text class="t box-sub" x="435" y="332" text-anchor="middle">ScriptHost: yes</text>
+  
+  
+  <g filter="url(#card-shadow)">
+    <rect x="64" y="358" width="270" height="216" rx="12" fill="url(#card-purple)" />
+  </g>
+  <g clip-path="url(#clip-col-1)">
+    <rect x="64" y="358" width="96" height="216" fill="url(#sheen-purple)" />
+    <rect x="64" y="358" width="5" height="216" fill="#a78bfa" />
+  </g>
+  <rect x="64" y="358" width="270" height="216" rx="12" fill="none" stroke="url(#stroke-purple)" stroke-width="1.35" />
+  <text class="mono card-title" x="199" y="400" text-anchor="middle">DocumentBackend</text>
+  <text class="mono card-sub-dim" x="199" y="425" text-anchor="middle">(no runtime)</text>
+  <text class="mono card-sub" x="199" y="467" text-anchor="middle">native + wasm</text>
+  <rect x="114" y="516" width="170" height="34" rx="17" fill="#0f1420" fill-opacity="0.55" stroke="#94a3b8" stroke-opacity="0.40" stroke-width="1.1" />
+  <text class="mono status-pill" x="199" y="538" text-anchor="middle" fill="#94a3b8">ScriptHost: none</text>
 
-  <!-- Column 3: DocumentBackend + JsScriptHost -->
-  <rect class="box" x="570" y="232" width="190" height="150" rx="6" fill="#c9d5e3" stroke="#94a9c2" />
-  <text class="t box-title" x="665" y="251" text-anchor="middle">DocumentBackend</text>
-  <text class="t box-title" x="665" y="269" text-anchor="middle">+ JsScriptHost</text>
-  <text class="t box-sub" x="665" y="294" text-anchor="middle">wasm + JS</text>
-  <text class="t box-sub" x="665" y="332" text-anchor="middle">ScriptHost: yes</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="358" y="358" width="270" height="216" rx="12" fill="url(#card-amber)" />
+  </g>
+  <g clip-path="url(#clip-col-2)">
+    <rect x="358" y="358" width="96" height="216" fill="url(#sheen-amber)" />
+    <rect x="358" y="358" width="5" height="216" fill="#f59e0b" />
+  </g>
+  <rect x="358" y="358" width="270" height="216" rx="12" fill="none" stroke="url(#stroke-amber)" stroke-width="1.35" />
+  <text class="mono card-title" x="493" y="396" text-anchor="middle">DocumentBackend</text>
+  <text class="mono card-title-2" x="493" y="422" text-anchor="middle" fill="#fcd34d">+ PythonScriptHost</text>
+  <text class="mono card-sub" x="493" y="467" text-anchor="middle">native + CPython</text>
+  <rect x="408" y="516" width="170" height="34" rx="17" fill="#f59e0b" fill-opacity="0.16" stroke="#fcd34d" stroke-opacity="0.50" stroke-width="1.1" />
+  <text class="mono status-pill" x="493" y="538" text-anchor="middle" fill="#fcd34d">ScriptHost: yes</text>
 
-  <!-- Column 4: DocumentBackend + PywasmScriptHost -->
-  <rect class="box" x="800" y="232" width="190" height="150" rx="6" fill="#b9dcc2" stroke="#7fb391" />
-  <text class="t box-title" x="895" y="251" text-anchor="middle">DocumentBackend</text>
-  <text class="t box-title" x="895" y="269" text-anchor="middle">+ PywasmScriptHost</text>
-  <text class="t box-sub" x="895" y="294" text-anchor="middle">wasm + RustPython</text>
-  <text class="t box-sub" x="895" y="316" text-anchor="middle">browser: ?pywasm=1</text>
-  <text class="t box-sub" x="895" y="344" text-anchor="middle">ScriptHost: yes</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="652" y="358" width="270" height="216" rx="12" fill="url(#card-sky)" />
+  </g>
+  <g clip-path="url(#clip-col-3)">
+    <rect x="652" y="358" width="96" height="216" fill="url(#sheen-sky)" />
+    <rect x="652" y="358" width="5" height="216" fill="#60a5fa" />
+  </g>
+  <rect x="652" y="358" width="270" height="216" rx="12" fill="none" stroke="url(#stroke-sky)" stroke-width="1.35" />
+  <text class="mono card-title" x="787" y="396" text-anchor="middle">DocumentBackend</text>
+  <text class="mono card-title-2" x="787" y="422" text-anchor="middle" fill="#93c5fd">+ JsScriptHost</text>
+  <text class="mono card-sub" x="787" y="467" text-anchor="middle">wasm + JS</text>
+  <rect x="702" y="516" width="170" height="34" rx="17" fill="#60a5fa" fill-opacity="0.16" stroke="#93c5fd" stroke-opacity="0.50" stroke-width="1.1" />
+  <text class="mono status-pill" x="787" y="538" text-anchor="middle" fill="#93c5fd">ScriptHost: yes</text>
 
-  <!-- Legend / Notes footer -->
-  <rect x="110" y="420" width="880" height="164" rx="8" fill="#eef2f8" stroke="#b6c2d2" />
-  <text class="t box-title" x="130" y="448">Architecture highlights</text>
-  <text class="t note" x="130" y="472"><tspan class="note-lead">Single UI shell (ferrocad_shell_core):</tspan> decoupled from script interpreters and platform windowing.</text>
-  <text class="t note" x="130" y="496"><tspan class="note-lead">Composition (columns 2, 3 and 4):</tspan> all three scripted runtimes are the same DocumentBackend and plug in a ScriptHost.</text>
-  <text class="t note" x="130" y="520"><tspan class="note-lead">Runtime flexibility:</tspan> a pure viewer (col 1), desktop workbenches (col 2), web-native mods (col 3), wasm Python (col 4).</text>
-  <text class="t note" x="130" y="544"><tspan class="note-lead">Installed by a host:</tspan> all four. The desktop installs column 2; the browser installs 1, 3 or 4 through ferrocad_shell_web (<tspan class="note-lead">?runtime=plain|pywasm|js</tspan>).</text>
-  <text class="t note" x="130" y="568"><tspan class="note-lead">One core:</tspan> both halves read the same ferrocad_core registry, so FreeCAD.ActiveDocument and the model tree are one document; a harness registers the bindings (never a second .so).</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="946" y="358" width="270" height="216" rx="12" fill="url(#card-green)" />
+  </g>
+  <g clip-path="url(#clip-col-4)">
+    <rect x="946" y="358" width="96" height="216" fill="url(#sheen-green)" />
+    <rect x="946" y="358" width="5" height="216" fill="#4ade80" />
+  </g>
+  <rect x="946" y="358" width="270" height="216" rx="12" fill="none" stroke="url(#stroke-green)" stroke-width="1.35" />
+  <text class="mono card-title" x="1081" y="396" text-anchor="middle">DocumentBackend</text>
+  <text class="mono card-title-2" x="1081" y="422" text-anchor="middle" fill="#6ee7b7">+ PywasmScriptHost</text>
+  <text class="mono card-sub" x="1081" y="458" text-anchor="middle">wasm + RustPython</text>
+  <text class="mono card-sub-dim" x="1081" y="482" text-anchor="middle">browser: ?pywasm=1</text>
+  <rect x="996" y="516" width="170" height="34" rx="17" fill="#4ade80" fill-opacity="0.16" stroke="#6ee7b7" stroke-opacity="0.50" stroke-width="1.1" />
+  <text class="mono status-pill" x="1081" y="538" text-anchor="middle" fill="#6ee7b7">ScriptHost: yes</text>
+
+  
+  <g filter="url(#card-shadow)">
+    <rect x="64" y="614" width="1152" height="262" rx="12" fill="url(#band-dark)" stroke="url(#stroke-slate)" stroke-width="1.25" />
+  </g>
+  <text class="mono footer-title" x="92" y="650">Architecture highlights</text>
+
+  <text class="mono note" x="92" y="684">• <tspan class="note-lead">Single UI shell (ferrocad_shell_core):</tspan> decoupled from script interpreters and platform windowing.</text>
+  <text class="mono note" x="92" y="714">• <tspan class="note-lead">Composition (columns 2, 3 and 4):</tspan> all three scripted runtimes are the same DocumentBackend and plug in a ScriptHost.</text>
+  <text class="mono note" x="92" y="744">• <tspan class="note-lead">Runtime flexibility:</tspan> a pure viewer (col 1), desktop workbenches (col 2), web-native mods (col 3), wasm Python (col 4).</text>
+
+  <text class="mono note" x="92" y="774">• <tspan class="note-lead">Installed by a host:</tspan> all four. The desktop installs column 2; the browser installs 1, 3 or 4</text>
+  <text class="mono note" x="108" y="796">through ferrocad_shell_web (<tspan class="note-lead">?runtime=plain|pywasm|js</tspan>).</text>
+
+  <text class="mono note" x="92" y="826">• <tspan class="note-lead">One core:</tspan> both halves read the same ferrocad_core registry, so FreeCAD.ActiveDocument and the model</text>
+  <text class="mono note" x="108" y="848">tree are one document; a harness registers the bindings (never a second .so).</text>
 </svg>

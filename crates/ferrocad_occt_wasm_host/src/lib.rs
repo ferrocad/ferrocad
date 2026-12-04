@@ -13,6 +13,16 @@
 //! worker-confined, and the same shape keeps both hosts honest. Cross-thread
 //! traffic happens above it, through the command channel.
 //!
+//! **Fault containment.** A guest trap, a host-call panic, or a closed channel is
+//! fatal to the instance but never to FerroCAD: `OcctWasmBackend::call` retires
+//! the worker and advances a generation counter, and the next call transparently
+//! spawns a fresh instance. Every shape remembers the generation it was leased
+//! under; after a respawn a stale handle is rejected with
+//! [`HostError::StaleShape`] rather than forwarded to the new arena (whose ids
+//! may collide). Rehydrating those shapes from the document is the caller's job.
+//! On desktop this also makes an OCCT `SIGSEGV` impossible: the fault becomes a
+//! `wasmtime` trap, which is a recoverable error here, not a process abort.
+//!
 //! Current coverage: box, fuse/cut, fillet, tessellation, element enumeration
 //! and resolution, BRep and STEP round-trips, and placement/relocation.
 
@@ -51,6 +61,8 @@ pub enum HostError {
     Kernel(String),
     /// The guest produced a malformed response.
     Protocol(&'static str),
+    /// A shape belongs to a previous kernel instance (after a respawn).
+    StaleShape,
     /// A shape came from another backend.
     WrongBackend,
 }
@@ -66,6 +78,9 @@ impl std::fmt::Display for HostError {
             Self::Memory(message) => write!(f, "kernel memory access failed: {message}"),
             Self::Kernel(message) => write!(f, "kernel error: {message}"),
             Self::Protocol(message) => write!(f, "kernel protocol error: {message}"),
+            Self::StaleShape => {
+                f.write_str("shape belongs to a previous kernel instance; rehydrate it")
+            }
             Self::WrongBackend => f.write_str("shape does not belong to the wasm kernel"),
         }
     }
@@ -97,33 +112,36 @@ enum Command {
     Shutdown,
 }
 
+struct WorkerState {
+    commands: Option<mpsc::Sender<Command>>,
+    worker: Option<JoinHandle<()>>,
+    generation: u64,
+}
+
 /// The application-facing backend. Cheap to share behind `Arc`.
 pub struct OcctWasmBackend {
     engine: Arc<wasmtime::Engine>,
-    commands: mpsc::Sender<Command>,
-    worker: Mutex<Option<JoinHandle<()>>>,
+    module: Arc<wasmtime::Module>,
+    state: Mutex<WorkerState>,
 }
 
 impl OcctWasmBackend {
     /// Compile `module` and start the kernel worker.
     pub fn from_bytes(module: &[u8]) -> HostResult<Self> {
         let engine = Arc::new(engine()?);
-        let module = wasmtime::Module::new(&engine, module)
-            .map_err(|error| HostError::Instantiate(error.to_string()))?;
-        let (commands, receiver) = mpsc::channel();
-        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
-        let worker_engine = Arc::clone(&engine);
-        let worker = std::thread::Builder::new()
-            .name("fc-occt-wasm".to_string())
-            .spawn(move || worker_loop(worker_engine, module, receiver, ready_tx))
-            .map_err(|error| HostError::Worker(error.to_string()))?;
-        ready_rx
-            .recv()
-            .map_err(|_| HostError::Worker("worker exited during initialization".to_string()))??;
+        let module = Arc::new(
+            wasmtime::Module::new(&engine, module)
+                .map_err(|error| HostError::Instantiate(error.to_string()))?,
+        );
+        let (commands, worker) = spawn_worker(&engine, &module)?;
         Ok(Self {
             engine,
-            commands,
-            worker: Mutex::new(Some(worker)),
+            module,
+            state: Mutex::new(WorkerState {
+                commands: Some(commands),
+                worker: Some(worker),
+                generation: 1,
+            }),
         })
     }
 
@@ -155,43 +173,112 @@ impl OcctWasmBackend {
     }
 
     /// Abort a hung operation. Epoch interruption is a wasm trap: the process
-    /// survives, but the guest instance may be left inconsistent.
-    ///
-    /// TODO: respawn the worker and invalidate the shape arena after a trap,
-    /// instead of reusing the store; callers must currently recreate the
-    /// backend if it becomes unusable.
+    /// survives, the worker retires, and the next call starts a fresh instance.
+    /// Shapes from the old instance become stale and must be rehydrated.
     pub fn cancel(&self) {
         self.engine.increment_epoch();
     }
 
+    fn state(&self) -> std::sync::MutexGuard<'_, WorkerState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Start a worker if the current one retired.
+    fn ensure_worker(
+        state: &mut WorkerState,
+        engine: &Arc<wasmtime::Engine>,
+        module: &Arc<wasmtime::Module>,
+    ) -> HostResult<mpsc::Sender<Command>> {
+        if let Some(commands) = &state.commands {
+            return Ok(commands.clone());
+        }
+        if let Some(worker) = state.worker.take() {
+            let _ = worker.join();
+        }
+        let (commands, worker) = spawn_worker(engine, module)?;
+        state.generation = state.generation.wrapping_add(1);
+        state.commands = Some(commands.clone());
+        state.worker = Some(worker);
+        Ok(commands)
+    }
+
     fn call(&self, op: abi::Op, request: &[u8]) -> HostResult<Vec<u8>> {
+        let (commands, generation) = {
+            let mut state = self.state();
+            let commands = Self::ensure_worker(&mut state, &self.engine, &self.module)?;
+            (commands, state.generation)
+        };
         let (reply, response) = mpsc::sync_channel(1);
-        self.commands
+        let result = if commands
             .send(Command::Invoke {
                 op: op as u32,
                 request: request.to_vec(),
                 reply,
             })
-            .map_err(|_| HostError::Closed)?;
-        response.recv().map_err(|_| HostError::Closed)?
+            .is_err()
+        {
+            Err(HostError::Closed)
+        } else {
+            response.recv().map_err(|_| HostError::Closed)?
+        };
+        match result {
+            Ok(response) => Ok(response),
+            Err(error) => {
+                if is_fatal(&error) {
+                    self.retire(generation);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// Retire a worker after a fatal error. Generation-guarded so a concurrent
+    /// caller cannot retire a replacement worker.
+    ///
+    /// The generation is advanced here, so every shape leased from the dead
+    /// instance immediately becomes [`HostError::StaleShape`]. The worker is
+    /// woken with `Shutdown` before the join: otherwise it would sit blocked on
+    /// `recv` and the join would hang until the channel closed.
+    fn retire(&self, generation: u64) {
+        let mut state = self.state();
+        if state.generation != generation {
+            return;
+        }
+        if let Some(commands) = state.commands.take() {
+            let _ = commands.send(Command::Shutdown);
+        }
+        if let Some(worker) = state.worker.take() {
+            let _ = worker.join();
+        }
+        state.generation = state.generation.wrapping_add(1);
     }
 
     fn shape(&self, id: u32) -> Shape {
-        Shape::new(WasmShape::new(id, &self.commands))
+        let state = self.state();
+        Shape::new(WasmShape::new(
+            id,
+            state.commands.as_ref(),
+            state.generation,
+        ))
     }
 
-    fn shape_id(shape: &Shape) -> HostResult<u32> {
-        shape
+    fn shape_id(&self, shape: &Shape) -> HostResult<u32> {
+        let shape = shape
             .downcast_ref::<WasmShape>()
-            .map(WasmShape::id)
-            .ok_or(HostError::WrongBackend)
+            .ok_or(HostError::WrongBackend)?;
+        if shape.generation() != self.state().generation {
+            return Err(HostError::StaleShape);
+        }
+        Ok(shape.id())
     }
 
     fn binary(&self, op: abi::Op, a: &Shape, b: &Shape, tolerance: f64) -> HostResult<u32> {
         let mut request = abi::Writer::new();
         request
-            .u32(Self::shape_id(a)?)
-            .u32(Self::shape_id(b)?)
+            .u32(self.shape_id(a)?)
+            .u32(self.shape_id(b)?)
             .f64(tolerance);
         let response = self.call(op, &request.finish())?;
         read_u32(&response)
@@ -204,22 +291,41 @@ impl OcctWasmBackend {
         placement: &ferrocad_types::Placement,
     ) -> HostResult<Shape> {
         let mut request = abi::Writer::new();
-        request.u32(Self::shape_id(shape)?);
+        request.u32(self.shape_id(shape)?);
         abi::write_placement(&mut request, placement);
         let response = self.call(op, &request.finish())?;
         Ok(self.shape(read_u32(&response)?))
     }
 }
 
+fn spawn_worker(
+    engine: &Arc<wasmtime::Engine>,
+    module: &Arc<wasmtime::Module>,
+) -> HostResult<(mpsc::Sender<Command>, JoinHandle<()>)> {
+    let (commands, receiver) = mpsc::channel();
+    let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+    let worker_engine = Arc::clone(engine);
+    let worker_module = Arc::clone(module);
+    let worker = std::thread::Builder::new()
+        .name("fc-occt-wasm".to_string())
+        .spawn(move || worker_loop(worker_engine, worker_module, receiver, ready_tx))
+        .map_err(|error| HostError::Worker(error.to_string()))?;
+    ready_rx
+        .recv()
+        .map_err(|_| HostError::Worker("worker exited during initialization".to_string()))??;
+    Ok((commands, worker))
+}
+
 impl Drop for OcctWasmBackend {
     fn drop(&mut self) {
         // A hung call must not make the backend un-droppable.
         self.engine.increment_epoch();
-        let _ = self.commands.send(Command::Shutdown);
-        if let Ok(mut worker) = self.worker.lock()
-            && let Some(handle) = worker.take()
-        {
-            let _ = handle.join();
+        let mut state = self.state();
+        if let Some(commands) = state.commands.take() {
+            let _ = commands.send(Command::Shutdown);
+        }
+        if let Some(worker) = state.worker.take() {
+            let _ = worker.join();
         }
     }
 }
@@ -239,7 +345,7 @@ impl GeometryBackend for OcctWasmBackend {
     ) -> Result<Tessellation, GeomError> {
         let mut request = abi::Writer::new();
         request
-            .u32(Self::shape_id(shape)?)
+            .u32(self.shape_id(shape)?)
             .opt_f64(options.linear_deflection)
             .f64(options.angular_deflection)
             .u8(options.relative as u8);
@@ -264,7 +370,7 @@ impl GeometryBackend for OcctWasmBackend {
         radius: f64,
     ) -> Result<OpResult, GeomError> {
         let mut request = abi::Writer::new();
-        request.u32(Self::shape_id(shape)?).u32(edges.len() as u32);
+        request.u32(self.shape_id(shape)?).u32(edges.len() as u32);
         for edge in edges {
             request.string(&edge.name);
         }
@@ -278,7 +384,7 @@ impl GeometryBackend for OcctWasmBackend {
 
     fn resolve(&self, shape: &Shape, name: &str) -> Option<Shape> {
         let mut request = abi::Writer::new();
-        request.u32(Self::shape_id(shape).ok()?).string(name);
+        request.u32(self.shape_id(shape).ok()?).string(name);
         let response = self.call(abi::Op::Resolve, &request.finish()).ok()?;
         let mut reader = abi::Reader::new(&response);
         match reader.u8().ok()? {
@@ -305,7 +411,7 @@ impl GeometryBackend for OcctWasmBackend {
     }
 
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {
-        let Ok(id) = Self::shape_id(shape) else {
+        let Ok(id) = self.shape_id(shape) else {
             return Vec::new();
         };
         let mut request = abi::Writer::new();
@@ -323,7 +429,7 @@ impl GeometryBackend for OcctWasmBackend {
 
     fn step_bytes(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
         let mut request = abi::Writer::new();
-        request.u32(Self::shape_id(shape)?);
+        request.u32(self.shape_id(shape)?);
         Ok(self.call(abi::Op::StepBytes, &request.finish())?)
     }
 
@@ -335,7 +441,7 @@ impl GeometryBackend for OcctWasmBackend {
     }
 
     fn elements(&self, shape: &Shape, kind: ElementKind) -> Vec<ElementRef> {
-        let Ok(id) = Self::shape_id(shape) else {
+        let Ok(id) = self.shape_id(shape) else {
             return Vec::new();
         };
         let mut request = abi::Writer::new();
@@ -386,7 +492,7 @@ fn engine() -> HostResult<wasmtime::Engine> {
 
 fn worker_loop(
     engine: Arc<wasmtime::Engine>,
-    module: wasmtime::Module,
+    module: Arc<wasmtime::Module>,
     receiver: mpsc::Receiver<Command>,
     ready: mpsc::SyncSender<HostResult<()>>,
 ) {
@@ -404,20 +510,18 @@ fn worker_loop(
         match command {
             Command::Invoke { op, request, reply } => {
                 let result = call_host(&mut host, op, &request);
-                let poisoned = matches!(result, Err(HostError::Panic(_)));
+                let dead = matches!(&result, Err(error) if is_fatal(error));
                 let _ = reply.send(result);
-                if poisoned {
-                    // TODO: respawn the worker and invalidate the shape arena.
-                    // Until then the worker is dead, so callers must recreate
-                    // the backend instead of reusing a possibly corrupt store.
+                if dead {
+                    // A trap, panic or closed store leaves the instance
+                    // unusable. Exit so `OcctWasmBackend::call` retires this
+                    // worker and the next call spawns a fresh instance.
                     break;
                 }
             }
             Command::DropShape(id) => {
-                if matches!(
-                    call_host(&mut host, abi::Op::DropShape as u32, &id.to_le_bytes()),
-                    Err(HostError::Panic(_))
-                ) {
+                let result = call_host(&mut host, abi::Op::DropShape as u32, &id.to_le_bytes());
+                if matches!(&result, Err(error) if is_fatal(error)) {
                     break;
                 }
             }
@@ -454,6 +558,15 @@ fn protocol(error: abi::WireError) -> HostError {
     HostError::Protocol(error.0)
 }
 
+/// Whether an error leaves the kernel instance unusable, so the worker must be
+/// retired and the next call must start a fresh instance.
+fn is_fatal(error: &HostError) -> bool {
+    matches!(
+        error,
+        HostError::Trap(_) | HostError::Panic(_) | HostError::Closed
+    )
+}
+
 fn kind_code(kind: ElementKind) -> u8 {
     match kind {
         ElementKind::Solid => 0,
@@ -468,33 +581,44 @@ fn kind_code(kind: ElementKind) -> u8 {
 /// One shape id in the guest arena, reference-counted by [`WasmShape`] clones.
 struct ShapeLease {
     id: u32,
-    commands: mpsc::Sender<Command>,
+    /// `None` once the lease is detached (the instance retired). A detached
+    /// lease never enqueues `DropShape`, because its id belongs to an arena that
+    /// no longer exists — and a fresh instance may reuse that id.
+    commands: Option<mpsc::Sender<Command>>,
 }
 
 impl Drop for ShapeLease {
     fn drop(&mut self) {
         // Fire-and-forget: the worker may already be gone at shutdown.
-        let _ = self.commands.send(Command::DropShape(self.id));
+        if let Some(commands) = &self.commands {
+            let _ = commands.send(Command::DropShape(self.id));
+        }
     }
 }
 
 #[derive(Clone)]
 struct WasmShape {
     lease: Arc<ShapeLease>,
+    generation: u64,
 }
 
 impl WasmShape {
-    fn new(id: u32, commands: &mpsc::Sender<Command>) -> Self {
+    fn new(id: u32, commands: Option<&mpsc::Sender<Command>>, generation: u64) -> Self {
         Self {
             lease: Arc::new(ShapeLease {
                 id,
-                commands: commands.clone(),
+                commands: commands.cloned(),
             }),
+            generation,
         }
     }
 
     fn id(&self) -> u32 {
         self.lease.id
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation
     }
 }
 
@@ -600,5 +724,48 @@ mod tests {
         backend.cancel();
         let result = handle.join().unwrap();
         assert!(matches!(result, Err(HostError::Trap(_))), "{result:?}");
+    }
+
+    /// Spins only for the `Tessellate` op, echoing every other request. Used to
+    /// prove the backend respawns after a trap and invalidates old handles.
+    const FLAKY: &str = r#"
+        (module
+          (memory (export "memory") 1)
+          (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+          (func (export "dealloc") (param i32 i32))
+          (func (export "invoke") (param $op i32) (param $ptr i32) (param $len i32) (result i64)
+            (if (i32.eq (local.get $op) (i32.const 2))
+              (then (loop $spin (br $spin))))
+            (i32.store8 (i32.const 2048) (i32.const 0))
+            (memory.copy (i32.const 2049) (local.get $ptr) (local.get $len))
+            (i64.or
+              (i64.shl (i64.const 2048) (i64.const 32))
+              (i64.extend_i32_u (i32.add (local.get $len) (i32.const 1))))))
+    "#;
+
+    #[test]
+    fn respawns_after_a_trap_and_invalidates_stale_shapes() {
+        let backend =
+            Arc::new(OcctWasmBackend::from_bytes(&wat::parse_str(FLAKY).unwrap()).unwrap());
+        let shape = backend.shape(7);
+
+        let worker = Arc::clone(&backend);
+        let handle = std::thread::spawn(move || worker.call(abi::Op::Tessellate, b""));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        backend.cancel();
+        assert!(
+            matches!(handle.join().unwrap(), Err(HostError::Trap(_))),
+            "the hung call must trap, not abort the process"
+        );
+
+        // The dead instance's handle must be rejected, never forwarded to a
+        // fresh arena that could reuse its id.
+        assert!(matches!(
+            backend.shape_id(&shape),
+            Err(HostError::StaleShape)
+        ));
+
+        // The next call transparently starts a new instance.
+        assert_eq!(backend.call(abi::Op::Ping, b"ok").unwrap(), b"ok");
     }
 }

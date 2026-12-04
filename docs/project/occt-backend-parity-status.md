@@ -36,9 +36,9 @@ The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 | Measure | Value |
 | --- | --- |
 | `GeometryBackend` trait methods | **155** |
-| ABI `Op` variants | **40** (38 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
-| guest `dispatch` arms | **38** (40 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
-| host proxy methods | **39** (the 38 trait ops plus `capabilities`, which is not an op) |
+| ABI `Op` variants | **44** (42 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
+| guest `dispatch` arms | **42** (44 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
+| host proxy methods | **43** (the 42 trait ops plus `capabilities`, which is not an op) |
 | op registry | one `op_registry!` macro in `ferrocad_occt_wasm_abi` |
 | wire ABI version | **2** (typed `postcard` bodies; opcodes are name hashes, not hand numbers) |
 | op gate | `tools/wasm_ops.py --check` (ABI ↔ guest ↔ host ↔ baseline) |
@@ -47,12 +47,12 @@ The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 | app demand (distinct methods called via `backend()`) | **~45** |
 | shared conformance checks | **47** |
 | native doorway | **47 / 47 supported**, 0 failed |
-| wasm doorway | **40 supported, 7 unsupported, 0 failed** |
+| wasm doorway | **44 supported, 3 unsupported, 0 failed** |
 
-The wasm "40 supported" is the 38 baseline checks plus `copy_shape` (whose
+The wasm "44 supported" is the 42 baseline checks plus `copy_shape` (whose
 trait default clones the handle, the blessed behaviour for an immutable-handle
 backend) and `center_of_mass` (whose trait default derives it from
-`mass_properties`). The 7 unsupported checks are the demand backlog in §5.
+`mass_properties`). The 3 unsupported checks are the demand backlog in §5.
 `same_shape` is deliberately **not** in the suite: its trait default compares
 `Shape` handle identity (`Arc::ptr_eq`), not OCCT `TShape + location`, so across
 the wasm arena it would pass only by accident. It is a wire-backlog op (§5).
@@ -87,7 +87,7 @@ compute-heavy booleans are close to native.
 | Placement / relocation | ✅ | ✅ | |
 | BRep save / load | ✅ | ✅ | bytes round-trip |
 | STEP read / write | ✅ | ✅ | in-memory |
-| BRep text (`brep_string`) | ✅ | — | backlog |
+| BRep text (`brep_string`) | ✅ | ✅ | |
 | Bounds | ✅ | ✅ | `bounds` |
 | Optimal bounds | ✅ | ✅ | `optimal_bounds` (same codec, two flags) |
 | Mass properties / centre of mass | ✅ | ✅ | `mass_properties`; `center_of_mass` derives from it |
@@ -95,9 +95,11 @@ compute-heavy booleans are close to native.
 | Principal properties | ✅ | — | backlog |
 | Topology reads (`children`, `count_sub_shapes`, `outer_wire`) | ✅ | ✅ | |
 | Vertex point | ✅ | ✅ | `vertex_point` |
-| Surface reads (`surface_type`, `surface_data`, `curve_of`) | ✅ | — | backlog |
+| Surface type (`surface_type`) | ✅ | ✅ | |
+| Surface data / curve (`surface_data`, `curve_of`) | ✅ | — | backlog |
 | Shape kind / state (`element_kind`, `is_degenerate`, `is_closed`, `shape_tolerance`, `shape_hash`) | ✅ | ✅ | |
-| Shape queries (`shape_type`, `is_valid`, `orientation`) | ✅ | — | backlog |
+| Shape type / orientation (`shape_type`, `orientation`) | ✅ | ✅ | |
+| Validity (`is_valid`) | ✅ | — | backlog |
 | Is equal (`is_equal`) | ✅ | ✅ | |
 | Shape identity (`same_shape`) | ✅ | — | backlog: needs arena-id semantics, not handle `Arc` |
 | Clean / reversed | ✅ | ✅ | |
@@ -158,15 +160,12 @@ compute-heavy booleans are close to native.
 
 ## 5. Demand-driven backlog (Strangler Fig)
 
-The 7 checks the wasm doorway leaves on the default implementation, plus
+The 3 checks the wasm doorway leaves on the default implementation, plus
 `sub_shapes_of_type` (whose OCCT implementation accepts only `"Compound"` /
 `"CompSolid"`, so the box fixture cannot assert it):
 
 - **Measurement**: `principal_properties`.
-- **Surface / curve reads**: `surface_type`, `surface_data`, `curve_of`.
-- **Shape queries**: `shape_type`, `orientation`.
-- **Persistence**: `brep_string` (the ASCII form; the binary/STEP forms are
-  already on the wire).
+- **Surface / curve reads**: `surface_data`, `curve_of`.
 - **Not yet asserted** (needs a richer fixture or correct semantics):
   `make_edge`, `make_wire`, `make_face`, `make_faces`, `transform`, `moved`,
   `face_value_at`, `face_uv_nodes`, `is_infinite`, `is_valid`.

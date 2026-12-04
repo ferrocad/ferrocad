@@ -269,6 +269,14 @@ op_registry! {
     VertexPoint => "vertex_point", Trait, ShapeId => Option<PointWire>;
     /// Extrude a shape along a vector.
     Extrude => "extrude", Trait, ExtrudeRequest => ShapeId;
+    /// The FreeCAD shape type name.
+    ShapeType => "shape_type", Trait, ShapeId => Option<String>;
+    /// The shape's orientation name.
+    Orientation => "orientation", Trait, ShapeId => Option<String>;
+    /// The analytic surface type name of a face.
+    SurfaceType => "surface_type", Trait, ShapeId => Option<String>;
+    /// The kernel's ASCII BRep text.
+    BrepString => "brep_string", Trait, ShapeId => String;
 }
 
 // ---------------------------------------------------------------------------
@@ -523,6 +531,8 @@ postcard_codec!(
     Option<InertiaWire>,
     Option<ElementKindWire>,
     Option<PointWire>,
+    String,
+    Option<String>,
 );
 
 // Wire → neutral conversions, so hosts need no bespoke decoders.

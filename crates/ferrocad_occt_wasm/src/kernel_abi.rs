@@ -446,6 +446,30 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                 .map_err(geom)?;
             Ok(shape_id(extruded))
         }),
+        abi::Op::ShapeType => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let name = backend.shape_type(&shape).map(str::to_string);
+            Ok(name.encode())
+        }),
+        abi::Op::Orientation => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let name = backend.orientation(&shape).map(str::to_string);
+            Ok(name.encode())
+        }),
+        abi::Op::SurfaceType => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let name = backend.surface_type(&shape);
+            Ok(name.encode())
+        }),
+        abi::Op::BrepString => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let text = backend.brep_string(&shape).map_err(geom)?;
+            Ok(text.encode())
+        }),
     }
 }
 

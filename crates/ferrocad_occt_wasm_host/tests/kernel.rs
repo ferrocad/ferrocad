@@ -68,6 +68,10 @@ const BASELINE: &[&str] = &[
     "refine",
     "vertex_point",
     "extrude",
+    "shape_type",
+    "orientation",
+    "surface_type",
+    "brep_string",
 ];
 
 #[test]

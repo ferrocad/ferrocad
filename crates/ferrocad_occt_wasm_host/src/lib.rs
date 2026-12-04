@@ -671,6 +671,32 @@ impl GeometryBackend for OcctWasmBackend {
         Ok(self.shape(id.id))
     }
 
+    fn shape_type(&self, shape: &Shape) -> Option<&'static str> {
+        let id = self.shape_id(shape).ok()?;
+        let name = self.exchange::<abi::ShapeType>(&abi::ShapeId { id }).ok()?;
+        name.and_then(|name| static_shape_kind(&name))
+    }
+
+    fn orientation(&self, shape: &Shape) -> Option<&'static str> {
+        let id = self.shape_id(shape).ok()?;
+        let name = self
+            .exchange::<abi::Orientation>(&abi::ShapeId { id })
+            .ok()?;
+        name.and_then(|name| static_orientation(&name))
+    }
+
+    fn surface_type(&self, shape: &Shape) -> Option<String> {
+        let id = self.shape_id(shape).ok()?;
+        self.exchange::<abi::SurfaceType>(&abi::ShapeId { id })
+            .ok()?
+    }
+
+    fn brep_string(&self, shape: &Shape) -> Result<String, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        self.exchange::<abi::BrepString>(&abi::ShapeId { id })
+            .map_err(to_geom)
+    }
+
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {
         let Ok(id) = self.shape_id(shape) else {
             return Vec::new();
@@ -867,6 +893,37 @@ fn kind_from_code(code: u8) -> Option<ElementKind> {
         3 => Some(ElementKind::Wire),
         4 => Some(ElementKind::Edge),
         5 => Some(ElementKind::Vertex),
+        _ => None,
+    }
+}
+
+/// Map a wire shape-kind name to a `'static` literal.
+///
+/// The kernel only ever emits these names (`shape_kind` in `ferrocad_occt`), so
+/// a bounded table keeps the `Option<&'static str>` signature without leaking
+/// or unbounded interning; anything unexpected degrades to `None`.
+fn static_shape_kind(name: &str) -> Option<&'static str> {
+    match name {
+        "Compound" => Some("Compound"),
+        "CompSolid" => Some("CompSolid"),
+        "Solid" => Some("Solid"),
+        "Shell" => Some("Shell"),
+        "Face" => Some("Face"),
+        "Wire" => Some("Wire"),
+        "Edge" => Some("Edge"),
+        "Vertex" => Some("Vertex"),
+        "Shape" => Some("Shape"),
+        _ => None,
+    }
+}
+
+/// Map a wire orientation name to a `'static` literal (same rationale).
+fn static_orientation(name: &str) -> Option<&'static str> {
+    match name {
+        "Forward" => Some("Forward"),
+        "Reversed" => Some("Reversed"),
+        "Internal" => Some("Internal"),
+        "External" => Some("External"),
         _ => None,
     }
 }

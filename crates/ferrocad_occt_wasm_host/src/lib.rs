@@ -61,6 +61,9 @@ pub enum HostError {
     Kernel(String),
     /// The guest produced a malformed response.
     Protocol(&'static str),
+    /// The guest does not implement the requested opcode (a newer host, older
+    /// `.wasm`). Mapped to [`ferrocad_geom::UnsupportedOperation`].
+    Unsupported(&'static str),
     /// A shape belongs to a previous kernel instance (after a respawn).
     StaleShape,
     /// A shape came from another backend.
@@ -78,6 +81,9 @@ impl std::fmt::Display for HostError {
             Self::Memory(message) => write!(f, "kernel memory access failed: {message}"),
             Self::Kernel(message) => write!(f, "kernel error: {message}"),
             Self::Protocol(message) => write!(f, "kernel protocol error: {message}"),
+            Self::Unsupported(name) => {
+                write!(f, "the kernel does not support the {name} operation")
+            }
             Self::StaleShape => {
                 f.write_str("shape belongs to a previous kernel instance; rehydrate it")
             }
@@ -172,6 +178,15 @@ impl OcctWasmBackend {
         Self::from_verified(&manifest, &wasm)
     }
 
+    /// Send a raw opcode and map a guest "unknown op" to
+    /// [`ferrocad_geom::UnsupportedOperation`].
+    ///
+    /// This is the unknown-opcode conformance seam; normal callers use the
+    /// `GeometryBackend` methods.
+    pub fn invoke_raw(&self, op: u32, request: &[u8]) -> Result<Vec<u8>, GeomError> {
+        self.call_raw(op, request).map_err(to_geom)
+    }
+
     /// Abort a hung operation. Epoch interruption is a wasm trap: the process
     /// survives, the worker retires, and the next call starts a fresh instance.
     /// Shapes from the old instance become stale and must be rehydrated.
@@ -205,6 +220,12 @@ impl OcctWasmBackend {
     }
 
     fn call(&self, op: abi::Op, request: &[u8]) -> HostResult<Vec<u8>> {
+        self.call_raw(op as u32, request)
+    }
+
+    /// Send a raw opcode. `call` is the typed form; this is the seam the
+    /// unknown-opcode test uses.
+    fn call_raw(&self, op: u32, request: &[u8]) -> HostResult<Vec<u8>> {
         let (commands, generation) = {
             let mut state = self.state();
             let commands = Self::ensure_worker(&mut state, &self.engine, &self.module)?;
@@ -213,7 +234,7 @@ impl OcctWasmBackend {
         let (reply, response) = mpsc::sync_channel(1);
         let result = if commands
             .send(Command::Invoke {
-                op: op as u32,
+                op,
                 request: request.to_vec(),
                 reply,
             })
@@ -330,11 +351,71 @@ impl Drop for OcctWasmBackend {
     }
 }
 
+/// Generate a `GeometryBackend` method whose request is one `u32 shape_id` and
+/// whose response body is decoded by `$decode`.
+///
+/// This is the dominant shape of the demand backlog (`bounds`,
+/// `mass_properties`, `shape_hash`, ...). It does not touch the wire format: it
+/// writes the id and forwards `$op` exactly like the hand-written methods.
+macro_rules! proxy_shape_result {
+    ($name:ident, $op:expr, $ret:ty, $decode:expr) => {
+        fn $name(&self, shape: &Shape) -> Result<$ret, GeomError> {
+            let mut request = abi::Writer::new();
+            request.u32(self.shape_id(shape).map_err(to_geom)?);
+            let response = self.call($op, &request.finish()).map_err(to_geom)?;
+            ($decode)(&response)
+        }
+    };
+}
+
+/// Generate an `Option`-returning shape proxy. The next backlog wave uses it.
+#[allow(unused_macros)]
+macro_rules! proxy_shape_option {
+    ($name:ident, $op:expr, $ret:ty, $decode:expr) => {
+        fn $name(&self, shape: &Shape) -> Option<$ret> {
+            let mut request = abi::Writer::new();
+            request.u32(self.shape_id(shape).ok()?);
+            let response = self.call($op, &request.finish()).ok()?;
+            ($decode)(&response)
+        }
+    };
+}
+
+/// Generate a `Vec<Shape>` shape proxy: a `u32` count then that many shape ids.
+/// The topology backlog (`children`, ...) uses it.
+#[allow(unused_macros)]
+macro_rules! proxy_shape_vec {
+    ($name:ident, $op:expr) => {
+        fn $name(&self, shape: &Shape) -> Vec<Shape> {
+            let Ok(id) = self.shape_id(shape) else {
+                return Vec::new();
+            };
+            let mut request = abi::Writer::new();
+            request.u32(id);
+            let Ok(response) = self.call($op, &request.finish()) else {
+                return Vec::new();
+            };
+            let mut reader = abi::Reader::new(&response);
+            let Ok(count) = reader.u32() else {
+                return Vec::new();
+            };
+            let mut shapes = Vec::with_capacity(count as usize);
+            for _ in 0..count {
+                let Ok(id) = reader.u32() else { break };
+                shapes.push(self.shape(id));
+            }
+            shapes
+        }
+    };
+}
+
 impl GeometryBackend for OcctWasmBackend {
     fn make_box(&self, length: f64, width: f64, height: f64) -> Result<Shape, GeomError> {
         let mut request = abi::Writer::new();
         request.f64(length).f64(width).f64(height);
-        let response = self.call(abi::Op::MakeBox, &request.finish())?;
+        let response = self
+            .call(abi::Op::MakeBox, &request.finish())
+            .map_err(to_geom)?;
         Ok(self.shape(read_u32(&response)?))
     }
 
@@ -349,17 +430,23 @@ impl GeometryBackend for OcctWasmBackend {
             .opt_f64(options.linear_deflection)
             .f64(options.angular_deflection)
             .u8(options.relative as u8);
-        let response = self.call(abi::Op::Tessellate, &request.finish())?;
+        let response = self
+            .call(abi::Op::Tessellate, &request.finish())
+            .map_err(to_geom)?;
         Ok(abi::decode_tessellation(&response).map_err(protocol)?)
     }
 
     fn fuse(&self, a: &Shape, b: &Shape, tolerance: f64) -> Result<OpResult, GeomError> {
-        let id = self.binary(abi::Op::Fuse, a, b, tolerance)?;
+        let id = self
+            .binary(abi::Op::Fuse, a, b, tolerance)
+            .map_err(to_geom)?;
         Ok(OpResult::new(self.shape(id), History::default()))
     }
 
     fn cut(&self, a: &Shape, b: &Shape, tolerance: f64) -> Result<OpResult, GeomError> {
-        let id = self.binary(abi::Op::Cut, a, b, tolerance)?;
+        let id = self
+            .binary(abi::Op::Cut, a, b, tolerance)
+            .map_err(to_geom)?;
         Ok(OpResult::new(self.shape(id), History::default()))
     }
 
@@ -375,7 +462,9 @@ impl GeometryBackend for OcctWasmBackend {
             request.string(&edge.name);
         }
         request.f64(radius);
-        let response = self.call(abi::Op::Fillet, &request.finish())?;
+        let response = self
+            .call(abi::Op::Fillet, &request.finish())
+            .map_err(to_geom)?;
         Ok(OpResult::new(
             self.shape(read_u32(&response)?),
             History::default(),
@@ -399,7 +488,8 @@ impl GeometryBackend for OcctWasmBackend {
         shape: &Shape,
         placement: &ferrocad_types::Placement,
     ) -> Result<Shape, GeomError> {
-        Ok(self.moved(abi::Op::Place, shape, placement)?)
+        self.moved(abi::Op::Place, shape, placement)
+            .map_err(to_geom)
     }
 
     fn relocate(
@@ -407,7 +497,8 @@ impl GeometryBackend for OcctWasmBackend {
         shape: &Shape,
         placement: &ferrocad_types::Placement,
     ) -> Result<Shape, GeomError> {
-        Ok(self.moved(abi::Op::Relocate, shape, placement)?)
+        self.moved(abi::Op::Relocate, shape, placement)
+            .map_err(to_geom)
     }
 
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {
@@ -427,16 +518,19 @@ impl GeometryBackend for OcctWasmBackend {
         Some(self.shape(read_u32(&response).ok()?))
     }
 
-    fn step_bytes(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
-        let mut request = abi::Writer::new();
-        request.u32(self.shape_id(shape)?);
-        Ok(self.call(abi::Op::StepBytes, &request.finish())?)
-    }
+    proxy_shape_result!(
+        step_bytes,
+        abi::Op::StepBytes,
+        Vec<u8>,
+        |response: &[u8]| -> Result<Vec<u8>, GeomError> { Ok(response.to_vec()) }
+    );
 
     fn from_step_bytes(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
         let mut request = abi::Writer::new();
         request.raw_bytes(bytes);
-        let response = self.call(abi::Op::FromStepBytes, &request.finish())?;
+        let response = self
+            .call(abi::Op::FromStepBytes, &request.finish())
+            .map_err(to_geom)?;
         Ok(self.shape(read_u32(&response)?))
     }
 
@@ -567,6 +661,15 @@ fn is_fatal(error: &HostError) -> bool {
     )
 }
 
+/// Map a host failure to a [`GeomError`], preserving the "unsupported" kind so a
+/// missing op reads like the trait's own `unsupported(..)`.
+fn to_geom(error: HostError) -> GeomError {
+    match error {
+        HostError::Unsupported(name) => ferrocad_geom::unsupported(name),
+        other => Box::new(other),
+    }
+}
+
 fn kind_code(kind: ElementKind) -> u8 {
     match kind {
         ElementKind::Solid => 0,
@@ -631,6 +734,7 @@ mod tests {
     const ECHO: &str = r#"
         (module
           (memory (export "memory") 1)
+          (func (export "abi_version") (result i32) (i32.const 1))
           (func (export "alloc") (param $len i32) (result i32)
             (i32.const 1024))
           (func (export "dealloc") (param i32 i32))
@@ -707,6 +811,7 @@ mod tests {
     const SPIN: &str = r#"
         (module
           (memory (export "memory") 1)
+          (func (export "abi_version") (result i32) (i32.const 1))
           (func (export "alloc") (param i32) (result i32) (i32.const 1024))
           (func (export "dealloc") (param i32 i32))
           (func (export "invoke") (param i32 i32 i32) (result i64)
@@ -731,6 +836,7 @@ mod tests {
     const FLAKY: &str = r#"
         (module
           (memory (export "memory") 1)
+          (func (export "abi_version") (result i32) (i32.const 1))
           (func (export "alloc") (param i32) (result i32) (i32.const 1024))
           (func (export "dealloc") (param i32 i32))
           (func (export "invoke") (param $op i32) (param $ptr i32) (param $len i32) (result i64)

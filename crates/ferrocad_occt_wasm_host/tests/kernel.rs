@@ -9,6 +9,7 @@
 //! `ferrocad_occt_conformance::run`, so the wasm doorway cannot quietly support
 //! less than it claims.
 
+use ferrocad_geom::GeometryBackend;
 use ferrocad_occt_conformance::run;
 use ferrocad_occt_wasm_host::OcctWasmBackend;
 
@@ -39,7 +40,8 @@ const BASELINE: &[&str] = &[
     "relocate",
     "save_shape",
     "load_shape",
-    "step_roundtrip",
+    "step_bytes",
+    "from_step_bytes",
 ];
 
 #[test]
@@ -51,4 +53,23 @@ fn conformance_slice() {
     let report = run(&backend);
     println!("{}", report.render());
     report.assert_baseline("wasm OCCT", BASELINE);
+}
+
+#[test]
+fn an_unknown_opcode_is_unsupported_not_a_trap() {
+    let Some(backend) = backend() else {
+        eprintln!("OCCT_WASM_MODULE is unset; skipping the unknown-opcode test");
+        return;
+    };
+    let error = backend
+        .invoke_raw(u32::MAX, b"")
+        .expect_err("an unregistered opcode must not succeed");
+    assert!(
+        error
+            .downcast_ref::<ferrocad_geom::UnsupportedOperation>()
+            .is_some(),
+        "expected UnsupportedOperation, got {error}"
+    );
+    // The worker survived: the next call still works (no trap, no poisoning).
+    assert!(backend.make_box(1.0, 1.0, 1.0).is_ok());
 }

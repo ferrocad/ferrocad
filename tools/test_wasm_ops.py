@@ -82,6 +82,42 @@ class TestCheck(unittest.TestCase):
         )
         self.assertTrue(any("wires" in problem for problem in problems), problems)
 
+    def test_baseline_entry_must_be_a_registry_op(self):
+        problems = wasm_ops.check(
+            self.registry(),
+            {"Ping", "MakeBox"},
+            {"MakeBox"},
+            self.chunks(),
+            frozenset({"not_an_op"}),
+        )
+        self.assertTrue(
+            any("BASELINE" in problem and "not a registry op" in problem for problem in problems),
+            problems,
+        )
+
+    def test_baseline_entry_must_be_trait(self):
+        problems = wasm_ops.check(
+            self.registry(),
+            {"Ping", "MakeBox"},
+            {"MakeBox"},
+            self.chunks(),
+            frozenset({"ping"}),
+        )
+        self.assertTrue(
+            any("BASELINE" in problem and "Internal" in problem for problem in problems),
+            problems,
+        )
+
+    def test_baseline_accepts_a_real_trait_op(self):
+        problems = wasm_ops.check(
+            self.registry(),
+            {"Ping", "MakeBox"},
+            {"MakeBox"},
+            self.chunks(),
+            frozenset({"make_box"}),
+        )
+        self.assertEqual(problems, [])
+
 
 class TestTheRealTree(unittest.TestCase):
     def test_the_surfaces_are_in_lockstep(self):
@@ -96,7 +132,10 @@ class TestTheRealTree(unittest.TestCase):
         )
         host_ops = set(wasm_ops.OP_REF.findall(host_block))
         chunks = wasm_ops.method_chunks(host_block)
-        self.assertEqual(wasm_ops.check(registry, guest_ops, host_ops, chunks), [])
+        baseline = wasm_ops.parse_baseline(wasm_ops.read(wasm_ops.KERNEL_TEST))
+        self.assertEqual(
+            wasm_ops.check(registry, guest_ops, host_ops, chunks, baseline), []
+        )
 
 
 if __name__ == "__main__":

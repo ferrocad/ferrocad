@@ -33,6 +33,21 @@ impl WasmtimeHost {
                 .map_err(|error| HostError::Trap(error.to_string()))?;
         }
 
+        // Coarse wire-framing check. A guest that does not match is refused, so a
+        // dynamic `.wasm` swap cannot silently misinterpret the framing.
+        let version = instance
+            .get_typed_func::<(), u32>(&mut store, "abi_version")
+            .map_err(|_| HostError::Instantiate("kernel has no `abi_version` export".into()))?;
+        let guest = version
+            .call(&mut store, ())
+            .map_err(|error| HostError::Trap(error.to_string()))?;
+        let host = u32::from(abi::ABI_VERSION);
+        if guest != host {
+            return Err(HostError::Instantiate(format!(
+                "kernel ABI version {guest} != host {host}"
+            )));
+        }
+
         let memory = instance
             .get_memory(&mut store, "memory")
             .ok_or(HostError::Protocol("kernel has no `memory` export"))?;
@@ -92,8 +107,13 @@ impl WasmtimeHost {
             let _ = self.dealloc.call(&mut self.store, (ptr, len));
         }
 
-        decode(&response)
+        decode(&response, op_name(op))
     }
+}
+
+/// The wire name for diagnostics, or a generic label for an unknown id.
+fn op_name(op: u32) -> &'static str {
+    abi::Op::from_u32(op).map_or("unknown op", |op| op.name())
 }
 
 impl WasmModuleHost for WasmtimeHost {
@@ -136,12 +156,13 @@ fn memory(error: impl std::fmt::Display) -> HostError {
     HostError::Memory(error.to_string())
 }
 
-fn decode(response: &[u8]) -> HostResult<Vec<u8>> {
+fn decode(response: &[u8], unsupported: &'static str) -> HostResult<Vec<u8>> {
     match response.split_first() {
         Some((&abi::STATUS_OK, body)) => Ok(body.to_vec()),
         Some((&abi::STATUS_ERROR, message)) => Err(HostError::Kernel(
             String::from_utf8_lossy(message).into_owned(),
         )),
+        Some((&abi::STATUS_UNSUPPORTED, _)) => Err(HostError::Unsupported(unsupported)),
         _ => Err(HostError::Protocol("empty kernel response")),
     }
 }

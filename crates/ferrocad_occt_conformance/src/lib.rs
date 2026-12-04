@@ -234,7 +234,8 @@ const CHECKS: &[(&str, Check)] = &[
     ("relocate", relocate),
     ("save_shape", save_shape),
     ("load_shape", load_shape),
-    ("step_roundtrip", step_roundtrip),
+    ("step_bytes", step_bytes),
+    ("from_step_bytes", from_step_bytes),
     ("bounds", bounds),
     ("optimal_bounds", optimal_bounds),
     ("mass_properties", mass_properties),
@@ -387,11 +388,17 @@ fn load_shape(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
     }
 }
 
-fn step_roundtrip(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+fn step_bytes(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
     let step = attempt!(backend.step_bytes(&fixture.a));
-    if !step.starts_with(b"ISO-10303-21") {
-        return Outcome::Fail("STEP output lacks the ISO-10303-21 header".to_string());
+    if step.starts_with(b"ISO-10303-21") {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("STEP output lacks the ISO-10303-21 header".to_string())
     }
+}
+
+fn from_step_bytes(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let step = attempt!(backend.step_bytes(&fixture.a));
     let shape = attempt!(backend.from_step_bytes(&step));
     match triangles(backend, &shape) {
         Ok(12) => Outcome::Pass,

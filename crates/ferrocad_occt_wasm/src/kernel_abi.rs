@@ -76,6 +76,16 @@ pub unsafe extern "C" fn dealloc(ptr: u32, len: u32) {
     }
 }
 
+/// The wire framing version this guest implements.
+///
+/// The host fails closed when it does not match its own
+/// [`abi::ABI_VERSION`], which lets it swap a different kernel `.wasm` at
+/// runtime without recompiling while refusing an incompatible framing.
+#[unsafe(no_mangle)]
+pub extern "C" fn abi_version() -> u32 {
+    u32::from(abi::ABI_VERSION)
+}
+
 /// Run one operation. Returns `(ptr << 32) | len` for a response buffer the host
 /// copies out and frees.
 #[unsafe(no_mangle)]
@@ -99,7 +109,10 @@ pub extern "C" fn invoke(op_id: u32, req_ptr: u32, req_len: u32) -> u64 {
 
 fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
     let Some(op) = abi::Op::from_u32(op_id) else {
-        return abi::error("unknown op");
+        // A newer host calling an older module: report it as unsupported so the
+        // host can degrade to `GeomError::UnsupportedOperation` instead of a
+        // kernel failure (or a trap).
+        return abi::unsupported();
     };
     // `OcctBackend` is a `Copy` zero-sized type (`pub struct OcctBackend;`), so
     // this is free and carries no per-instance state. Phases that need state

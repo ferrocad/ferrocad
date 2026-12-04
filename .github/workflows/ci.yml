@@ -514,6 +514,7 @@ jobs:
             --require-export alloc \
             --require-export dealloc \
             --require-export invoke \
+            --require-export abi_version \
             --require-export filleted_box_triangles \
             --require-export foreign_edge_error \
             --require-export safe_foreign_edge_error \

@@ -29,6 +29,10 @@ pub const ABI_VERSION: u8 = 1;
 pub const STATUS_OK: u8 = 0;
 /// The response body is a UTF-8 kernel error message.
 pub const STATUS_ERROR: u8 = 1;
+/// The guest does not know the requested opcode (a newer host, an older
+/// `.wasm`). The body is empty; the host maps this to
+/// [`ferrocad_geom::UnsupportedOperation`].
+pub const STATUS_UNSUPPORTED: u8 = 2;
 
 /// Whether an [`Op`] backs a `GeometryBackend` method or is transport-only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,6 +195,15 @@ pub fn error(message: &str) -> Vec<u8> {
     response.push(STATUS_ERROR);
     response.extend_from_slice(message.as_bytes());
     response
+}
+
+/// Wrap an unknown-opcode response.
+///
+/// Distinct from [`error`] so the host can report a missing op as
+/// [`ferrocad_geom::UnsupportedOperation`] rather than a kernel failure. This
+/// is what makes a newer host calling an older `.wasm` degrade cleanly.
+pub fn unsupported() -> Vec<u8> {
+    vec![STATUS_UNSUPPORTED]
 }
 
 /// A malformed request or response.

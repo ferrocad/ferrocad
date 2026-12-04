@@ -317,11 +317,13 @@ wire does not yet cover the whole `GeometryBackend` trait:
   lineage is not replayed across the doorway. Element names fall back to their positional
   self-names; a workflow that depends on lineage-tracked sub-element names should run
   `--geometry-backend=native`.
-- **Unwired operations.** The methods with a default stub in the trait — `transform`,
-  `is_valid`, `same_shape` between distinct handles, `face`/`edge_parameter_range`, the
-  edge/face/surface query families, lofts, sections, projections — answer
+- **Unwired operations.** The methods with a default stub in the trait —
+  `face`/`edge_parameter_range`, the edge/face/surface query families, lofts, sections,
+  projections, the construction verbs (`make_edge`, `make_wire`, `make_loft`, …) — answer
   `UnsupportedOperation`/`None`/`false` over the wasm kernel. They are the remaining wire
   backlog (see `docs/project/tasks/backend-parity.md` and the op registry).
+  `transform`, `is_valid`, `same_shape` and `planar_normal` are wired and asserted by the
+  shared conformance suite.
 - **Direct native helpers.** The `Part` bindings that call `ferrocad_occt::part_ops`
   directly instead of the seam cannot downcast a wasm handle: the
   `Part.BSplineSurface` classes, `Part.ChFi2d` and `Part.ShapeFix` need native OCCT until

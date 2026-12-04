@@ -39,6 +39,7 @@ const BASELINE: &[&str] = &[
     "resolve",
     "place",
     "relocate",
+    "transform",
     "save_shape",
     "load_shape",
     "step_bytes",
@@ -65,6 +66,8 @@ const BASELINE: &[&str] = &[
     "make_compound",
     "common",
     "is_equal",
+    "is_valid",
+    "same_shape",
     "refine",
     "vertex_point",
     "extrude",
@@ -74,6 +77,7 @@ const BASELINE: &[&str] = &[
     "brep_string",
     "principal_properties",
     "surface_data",
+    "planar_normal",
     "curve_of",
 ];
 

@@ -543,6 +543,15 @@ impl GeometryBackend for OcctWasmBackend {
         Ok(self.shape(id.id))
     }
 
+    fn transform(&self, shape: &Shape, matrix: &Matrix4) -> Result<Shape, GeomError> {
+        let request = abi::TransformRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            matrix: matrix.m,
+        };
+        let moved = self.exchange::<abi::Transform>(&request).map_err(to_geom)?;
+        Ok(self.shape(moved.id))
+    }
+
     fn mass_properties(&self, shape: &Shape) -> Option<MassProperties> {
         let id = self.shape_id(shape).ok()?;
         let mass = self
@@ -756,6 +765,32 @@ impl GeometryBackend for OcctWasmBackend {
         self.exchange::<abi::IsEqual>(&request).map_err(to_geom)
     }
 
+    fn is_valid(&self, shape: &Shape) -> bool {
+        let id = match self.shape_id(shape) {
+            Ok(id) => id,
+            Err(_) => return false,
+        };
+        self.exchange::<abi::IsValid>(&abi::ShapeId { id })
+            .unwrap_or(false)
+    }
+
+    /// Same topological entity — the same `TShape` at the same location.
+    ///
+    /// The arena id is the fast path (two handles leased for one shape id are the
+    /// same entity); distinct ids are asked in the guest, which still holds the
+    /// OCCT shapes and can run `TopoDS_Shape::IsSame` (`resolve`, `children` and
+    /// `elements` all hand back new handles to the same `TShape`).
+    fn same_shape(&self, a: &Shape, b: &Shape) -> bool {
+        let (a, b) = match (self.shape_id(a), self.shape_id(b)) {
+            (Ok(a), Ok(b)) => (a, b),
+            _ => return false,
+        };
+        a == b
+            || self
+                .exchange::<abi::SameShape>(&abi::EqualRequest { a, b })
+                .unwrap_or(false)
+    }
+
     fn refine(&self, shape: &Shape) -> Option<OpResult> {
         let id = self.shape_id(shape).ok()?;
         let refined = self.exchange::<abi::Refine>(&abi::ShapeId { id }).ok()?;
@@ -821,21 +856,12 @@ impl GeometryBackend for OcctWasmBackend {
         data.map(Into::into)
     }
 
-    /// The face's plane normal, derived from the wired `surface_data`.
-    ///
-    /// The wire carries the underlying surface's normal; the native kernel flips it
-    /// for a face whose orientation is `Reversed`, so the wired `orientation` read is
-    /// applied here to keep the push/pull direction identical over either kernel.
     fn planar_normal(&self, shape: &Shape) -> Option<Vector3> {
-        let normal = match self.surface_data(shape)? {
-            SurfaceData::Plane { normal, .. } => normal,
-            _ => return None,
-        };
-        if self.orientation(shape) == Some("Reversed") {
-            Some(normal.neg())
-        } else {
-            Some(normal)
-        }
+        let id = self.shape_id(shape).ok()?;
+        let normal = self
+            .exchange::<abi::PlanarNormal>(&abi::ShapeId { id })
+            .ok()?;
+        normal.map(|normal| Vector3::new(normal.0[0], normal.0[1], normal.0[2]))
     }
 
     fn curve_of(&self, shape: &Shape) -> Result<EdgeCurve, GeomError> {

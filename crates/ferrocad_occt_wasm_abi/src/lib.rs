@@ -223,6 +223,12 @@ op_registry! {
     Place => "place", Trait, PlaceRequest => ShapeId;
     /// Re-bake a shape's placement in place.
     Relocate => "relocate", Trait, PlaceRequest => ShapeId;
+    /// Apply a 4×4 affine transform, returning a new shape.
+    Transform => "transform", Trait, TransformRequest => ShapeId;
+    /// Whether the shape passes the kernel's validity analysis.
+    IsValid => "is_valid", Trait, ShapeId => bool;
+    /// Whether two shapes are the same topological entity.
+    SameShape => "same_shape", Trait, EqualRequest => bool;
     /// Length, area, volume and centre of mass.
     MassProperties => "mass_properties", Trait, ShapeId => Option<MassPropertiesWire>;
     /// Axis-aligned bounds `(min, max)`.
@@ -285,6 +291,8 @@ op_registry! {
     PrincipalProperties => "principal_properties", Trait, ShapeId => Option<PrincipalPropertiesWire>;
     /// The elementary description of a face's backing surface.
     SurfaceData => "surface_data", Trait, ShapeId => Option<SurfaceDataWire>;
+    /// The normal of the plane a face lies in.
+    PlanarNormal => "planar_normal", Trait, ShapeId => Option<PointWire>;
     /// The analytic curve behind an edge.
     CurveOf => "curve_of", Trait, ShapeId => CurveWire;
 }
@@ -318,6 +326,13 @@ pub struct BinaryRequest {
 pub struct PlaceRequest {
     pub shape: u32,
     pub placement: PlacementWire,
+}
+
+/// A 4×4 affine matrix in `ferrocad_types::Matrix4`'s row-major order.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct TransformRequest {
+    pub shape: u32,
+    pub matrix: [f64; 16],
 }
 
 /// `ferrocad_types::Placement` in wire form.
@@ -1137,6 +1152,7 @@ postcard_codec!(
     MakeBoxRequest,
     BinaryRequest,
     PlaceRequest,
+    TransformRequest,
     PlacementWire,
     FilletRequest,
     ResolveRequest,

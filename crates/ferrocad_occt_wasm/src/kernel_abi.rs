@@ -18,7 +18,7 @@ use ferrocad_geom::{
 };
 use ferrocad_occt::OcctBackend;
 use ferrocad_occt_wasm_abi as abi;
-use ferrocad_types::Vector3;
+use ferrocad_types::{Matrix4, Vector3};
 
 use abi::{WireDecode, WireEncode};
 
@@ -422,6 +422,24 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let value = backend.is_equal(&a, &b).map_err(geom)?;
             Ok(value.encode())
         }),
+        abi::Op::IsValid => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            Ok(backend.is_valid(&shape).encode())
+        }),
+        abi::Op::SameShape => run(|| {
+            let req = abi::EqualRequest::decode(request).map_err(wire)?;
+            let a = get(req.a).map_err(wire)?;
+            let b = get(req.b).map_err(wire)?;
+            Ok(backend.same_shape(&a, &b).encode())
+        }),
+        abi::Op::Transform => run(|| {
+            let req = abi::TransformRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let matrix = Matrix4::from_values(req.matrix);
+            let moved = backend.transform(&shape, &matrix).map_err(geom)?;
+            Ok(shape_id(moved))
+        }),
         abi::Op::Refine => run(|| {
             let req = abi::ShapeId::decode(request).map_err(wire)?;
             let shape = get(req.id).map_err(wire)?;
@@ -437,6 +455,14 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                 .vertex_point(&shape)
                 .map(|point| abi::PointWire([point.x, point.y, point.z]));
             Ok(point.encode())
+        }),
+        abi::Op::PlanarNormal => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let normal = backend
+                .planar_normal(&shape)
+                .map(|normal| abi::PointWire([normal.x, normal.y, normal.z]));
+            Ok(normal.encode())
         }),
         abi::Op::Extrude => run(|| {
             let req = abi::ExtrudeRequest::decode(request).map_err(wire)?;

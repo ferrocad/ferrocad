@@ -24,7 +24,7 @@ use ferrocad_geom::{
     ElementKind, ElementRef, GeomError, GeometryBackend, Shape, TessellationOptions,
     UnsupportedOperation,
 };
-use ferrocad_types::{Placement, Rotation, Vector3};
+use ferrocad_types::{Matrix4, Placement, Rotation, Vector3};
 
 /// The display deflection every check tessellates with.
 const DEFLECTION: f64 = 0.2;
@@ -232,6 +232,7 @@ const CHECKS: &[(&str, Check)] = &[
     ("resolve", resolve),
     ("place", place),
     ("relocate", relocate),
+    ("transform", transform),
     ("save_shape", save_shape),
     ("load_shape", load_shape),
     ("step_bytes", step_bytes),
@@ -247,6 +248,7 @@ const CHECKS: &[(&str, Check)] = &[
     ("element_kind", element_kind),
     ("surface_type", surface_type),
     ("surface_data", surface_data),
+    ("planar_normal", planar_normal),
     ("outer_wire", outer_wire),
     ("vertex_point", vertex_point),
     ("clean", clean),
@@ -255,6 +257,8 @@ const CHECKS: &[(&str, Check)] = &[
     ("count_sub_shapes", count_sub_shapes),
     ("curve_of", curve_of),
     ("is_equal", is_equal),
+    ("is_valid", is_valid),
+    ("same_shape", same_shape),
     ("is_degenerate", is_degenerate),
     ("is_closed", is_closed),
     ("shape_tolerance", shape_tolerance),
@@ -363,6 +367,55 @@ fn moved(backend: &dyn GeometryBackend, fixture: &Fixture, place: bool) -> Outco
         Ok(count) => Outcome::Fail(format!("expected 12 triangles, got {count}")),
         Err(outcome) => outcome,
     }
+}
+
+/// A 100 mm world-space translation, applied as a matrix rather than a
+/// [`Placement`] (the `Feature.transformGeometry` / `Shape.transformShape` path).
+fn transform(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let matrix = Matrix4::translation(100.0, 0.0, 0.0);
+    let shape = attempt!(backend.transform(&fixture.a, &matrix));
+    match backend.bounds(&shape) {
+        Some((min, max)) if close3(min, 100.0, 0.0, 0.0) && close3(max, 110.0, 10.0, 10.0) => {
+            Outcome::Pass
+        }
+        Some((min, max)) => Outcome::Fail(format!(
+            "transformed bounds ({}, {}, {})..({}, {}, {})",
+            min.x, min.y, min.z, max.x, max.y, max.z
+        )),
+        None => Outcome::Fail("the transformed shape has no bounds".to_string()),
+    }
+}
+
+fn planar_normal(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    match backend.planar_normal(face) {
+        None => Outcome::Unsupported,
+        Some(normal) if (normal.length() - 1.0).abs() <= 1e-6 => Outcome::Pass,
+        Some(normal) => Outcome::Fail(format!(
+            "the plane normal is not a unit vector: ({}, {}, {})",
+            normal.x, normal.y, normal.z
+        )),
+    }
+}
+
+fn is_valid(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    if backend.is_valid(&fixture.a) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the 10 mm box is not valid".to_string())
+    }
+}
+
+fn same_shape(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    if !backend.same_shape(&fixture.a, &fixture.a) {
+        return Outcome::Fail("a shape is not the same as itself".to_string());
+    }
+    if backend.same_shape(&fixture.a, &fixture.b) {
+        return Outcome::Fail("two independently built boxes are the same entity".to_string());
+    }
+    Outcome::Pass
 }
 
 fn save_shape(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {

@@ -169,6 +169,12 @@ op_registry! {
     Place = 13, "place", Trait, req = "u32 shape_id, placement", resp = "u32 shape_id";
     /// Re-bake a shape's placement in place.
     Relocate = 14, "relocate", Trait, req = "u32 shape_id, placement", resp = "u32 shape_id";
+    /// Length, area, volume and centre of mass of a shape.
+    MassProperties = 15, "mass_properties", Trait, req = "u32 shape_id",
+        resp = "u8 present, when present: 6 × f64 length, area, volume, centre";
+    /// Axis-aligned bounds `(min, max)` of a shape.
+    Bounds = 16, "bounds", Trait, req = "u32 shape_id",
+        resp = "u8 present, when present: 6 × f64 min.xyz, max.xyz";
 }
 
 /// Pack a guest buffer as `(ptr << 32) | len`.
@@ -478,7 +484,7 @@ mod tests {
                 OpKind::Internal => assert_eq!(op.method(), None),
             }
         }
-        assert_eq!(Op::ALL.len(), 15);
+        assert_eq!(Op::ALL.len(), 17);
 
         // Wire stability: an existing op is never renumbered.
         let pinned = [
@@ -497,6 +503,8 @@ mod tests {
             (Op::FromStepBytes, 12),
             (Op::Place, 13),
             (Op::Relocate, 14),
+            (Op::MassProperties, 15),
+            (Op::Bounds, 16),
         ];
         for (op, code) in pinned {
             assert_eq!(op.code(), code);

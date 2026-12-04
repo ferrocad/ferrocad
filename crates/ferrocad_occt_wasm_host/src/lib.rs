@@ -24,7 +24,8 @@
 //! `wasmtime` trap, which is a recoverable error here, not a process abort.
 //!
 //! Current coverage: box, fuse/cut, fillet, tessellation, element enumeration
-//! and resolution, BRep and STEP round-trips, and placement/relocation.
+//! and resolution, BRep and STEP round-trips, placement/relocation, and
+//! bounds/mass properties.
 
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -32,11 +33,12 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 use ferrocad_geom::{
-    Capabilities, ElementKind, ElementRef, GeomError, GeometryBackend, History, OpResult, Shape,
-    Tessellation, TessellationOptions,
+    Capabilities, ElementKind, ElementRef, GeomError, GeometryBackend, History, MassProperties,
+    OpResult, Shape, Tessellation, TessellationOptions,
 };
 use ferrocad_occt_artifacts::KernelManifest;
 use ferrocad_occt_wasm_abi as abi;
+use ferrocad_types::Vector3;
 
 mod wasmtime_host;
 
@@ -500,6 +502,44 @@ impl GeometryBackend for OcctWasmBackend {
         self.moved(abi::Op::Relocate, shape, placement)
             .map_err(to_geom)
     }
+
+    proxy_shape_option!(
+        mass_properties,
+        abi::Op::MassProperties,
+        MassProperties,
+        |response: &[u8]| -> Option<MassProperties> {
+            let mut reader = abi::Reader::new(response);
+            if reader.u8().ok()? != 1 {
+                return None;
+            }
+            Some(MassProperties {
+                length: reader.f64().ok()?,
+                area: reader.f64().ok()?,
+                volume: reader.f64().ok()?,
+                center_of_mass: Vector3::new(
+                    reader.f64().ok()?,
+                    reader.f64().ok()?,
+                    reader.f64().ok()?,
+                ),
+            })
+        }
+    );
+
+    proxy_shape_option!(
+        bounds,
+        abi::Op::Bounds,
+        (Vector3, Vector3),
+        |response: &[u8]| -> Option<(Vector3, Vector3)> {
+            let mut reader = abi::Reader::new(response);
+            if reader.u8().ok()? != 1 {
+                return None;
+            }
+            Some((
+                Vector3::new(reader.f64().ok()?, reader.f64().ok()?, reader.f64().ok()?),
+                Vector3::new(reader.f64().ok()?, reader.f64().ok()?, reader.f64().ok()?),
+            ))
+        }
+    );
 
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {
         let Ok(id) = self.shape_id(shape) else {

@@ -42,6 +42,8 @@ const BASELINE: &[&str] = &[
     "load_shape",
     "step_bytes",
     "from_step_bytes",
+    "mass_properties",
+    "bounds",
 ];
 
 #[test]

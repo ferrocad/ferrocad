@@ -244,6 +244,48 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             .map_err(geom)?;
             Ok(shape_id(moved))
         }),
+        abi::Op::MassProperties => run(|| {
+            let mut reader = abi::Reader::new(request);
+            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
+            let mut writer = abi::Writer::new();
+            match backend.mass_properties(&shape) {
+                Some(mass) => {
+                    writer
+                        .u8(1)
+                        .f64(mass.length)
+                        .f64(mass.area)
+                        .f64(mass.volume)
+                        .f64(mass.center_of_mass.x)
+                        .f64(mass.center_of_mass.y)
+                        .f64(mass.center_of_mass.z);
+                }
+                None => {
+                    writer.u8(0);
+                }
+            }
+            Ok(writer.finish())
+        }),
+        abi::Op::Bounds => run(|| {
+            let mut reader = abi::Reader::new(request);
+            let shape = get(reader.u32().map_err(wire)?).map_err(wire)?;
+            let mut writer = abi::Writer::new();
+            match backend.bounds(&shape) {
+                Some((min, max)) => {
+                    writer
+                        .u8(1)
+                        .f64(min.x)
+                        .f64(min.y)
+                        .f64(min.z)
+                        .f64(max.x)
+                        .f64(max.y)
+                        .f64(max.z);
+                }
+                None => {
+                    writer.u8(0);
+                }
+            }
+            Ok(writer.finish())
+        }),
     }
 }
 

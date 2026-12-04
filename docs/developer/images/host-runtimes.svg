@@ -1,152 +1,503 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 760" width="1100" height="760" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1420 1376" width="1420" height="1376" role="img" aria-labelledby="title desc">
   <title id="title">FerroCAD packaging: one document half, four script halves, two hosts, one addon format</title>
   <desc id="desc">Four bands. One document half: ferrocad_core and ferrocad_part over one registry, native OCCT or the wasm kernel. Four script halves against two hosts: plain, CPython (desktop only), RustPython and JS on both, with each host's switch and what a build must link. How each host is delivered: one native binary whose cargo features pick what is linked and whose flag picks what is installed, versus one wasm module that links everything and takes two query parameters. And the addon format: mods/&lt;Name&gt;/addon.wasm and www/addons/toy.wasm are the same artifact, one import, no JIT, a fuel budget, and read-only unless its manifest grants writes.</desc>
 
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#4a5568" />
+    
+    <linearGradient id="canvas-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#131824" />
+      <stop offset="100%" stop-color="#0b0e17" />
+    </linearGradient>
+
+    <radialGradient id="grid-fade" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="74%" stop-color="#ffffff" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.18" />
+    </radialGradient>
+
+    <mask id="grid-mask">
+      <rect width="1420" height="1376" fill="url(#grid-fade)" />
+    </mask>
+
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94a3b8" stroke-opacity="0.08" stroke-width="1" />
+    </pattern>
+
+    
+    <linearGradient id="band-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#313a4a" stop-opacity="0.44" />
+      <stop offset="100%" stop-color="#141924" stop-opacity="0.30" />
+    </linearGradient>
+
+    <linearGradient id="engine-band" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#356482" stop-opacity="0.46" />
+      <stop offset="100%" stop-color="#111d29" stop-opacity="0.30" />
+    </linearGradient>
+
+    <linearGradient id="engine-card" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3f7799" stop-opacity="0.62" />
+      <stop offset="100%" stop-color="#172838" stop-opacity="0.44" />
+    </linearGradient>
+
+    <linearGradient id="sandbox-band" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5c3c1e" stop-opacity="0.42" />
+      <stop offset="100%" stop-color="#1c1512" stop-opacity="0.28" />
+    </linearGradient>
+
+    <linearGradient id="card-slate" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4e5b70" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#181f2c" stop-opacity="0.36" />
+    </linearGradient>
+
+    <linearGradient id="card-slate-dim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3a4457" stop-opacity="0.44" />
+      <stop offset="100%" stop-color="#161c28" stop-opacity="0.28" />
+    </linearGradient>
+
+    <linearGradient id="card-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#855222" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#211814" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="card-green" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#21684a" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#121d20" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="card-sky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2c5885" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#131c2b" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="card-purple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#564187" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#191829" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="card-delivery" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4e8094" stop-opacity="0.50" />
+      <stop offset="100%" stop-color="#14212c" stop-opacity="0.32" />
+    </linearGradient>
+
+    
+    <linearGradient id="stroke-slate" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a8b6c9" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#475569" stop-opacity="0.30" />
+    </linearGradient>
+
+    <linearGradient id="stroke-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.80" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.34" />
+    </linearGradient>
+
+    <linearGradient id="stroke-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fcd34d" stop-opacity="0.70" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.32" />
+    </linearGradient>
+
+    <linearGradient id="stroke-green" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7" stop-opacity="0.70" />
+      <stop offset="100%" stop-color="#22c55e" stop-opacity="0.32" />
+    </linearGradient>
+
+    <linearGradient id="stroke-sky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.70" />
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.32" />
+    </linearGradient>
+
+    <linearGradient id="stroke-purple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.34" />
+    </linearGradient>
+
+    
+    <linearGradient id="sheen-cyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="sheen-amber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="sheen-green" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4ade80" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#4ade80" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="sheen-sky" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#60a5fa" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="sheen-purple" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0" />
+    </linearGradient>
+
+    
+    <clipPath id="clip-engine"><rect x="254" y="132" width="960" height="92" rx="12" /></clipPath>
+    <clipPath id="clip-py-0"><rect x="102" y="438" width="444" height="70" rx="10" /></clipPath>
+    <clipPath id="clip-py-1"><rect x="566" y="438" width="390" height="70" rx="10" /></clipPath>
+    <clipPath id="clip-rp-0"><rect x="102" y="522" width="444" height="70" rx="10" /></clipPath>
+    <clipPath id="clip-rp-1"><rect x="566" y="522" width="390" height="70" rx="10" /></clipPath>
+    <clipPath id="clip-rp-2"><rect x="976" y="522" width="390" height="70" rx="10" /></clipPath>
+    <clipPath id="clip-js-0"><rect x="102" y="606" width="444" height="70" rx="10" /></clipPath>
+    <clipPath id="clip-js-1"><rect x="566" y="606" width="390" height="70" rx="10" /></clipPath>
+    <clipPath id="clip-js-2"><rect x="976" y="606" width="390" height="70" rx="10" /></clipPath>
+    <clipPath id="clip-deliv-1"><rect x="102" y="726" width="620" height="122" rx="10" /></clipPath>
+    <clipPath id="clip-deliv-2"><rect x="746" y="726" width="620" height="122" rx="10" /></clipPath>
+    <clipPath id="clip-addon-1"><rect x="102" y="910" width="330" height="74" rx="10" /></clipPath>
+    <clipPath id="clip-addon-2"><rect x="482" y="910" width="504" height="74" rx="10" /></clipPath>
+    <clipPath id="clip-addon-3"><rect x="1036" y="910" width="330" height="74" rx="10" /></clipPath>
+    <clipPath id="clip-sb-1"><rect x="102" y="1174" width="296" height="92" rx="10" /></clipPath>
+    <clipPath id="clip-sb-2"><rect x="416" y="1174" width="296" height="92" rx="10" /></clipPath>
+    <clipPath id="clip-sb-3"><rect x="730" y="1174" width="296" height="92" rx="10" /></clipPath>
+    <clipPath id="clip-sb-4"><rect x="1044" y="1174" width="322" height="92" rx="10" /></clipPath>
+
+    
+    <filter id="card-shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="6" result="blur" />
+      <feOffset in="blur" dx="0" dy="6" result="offset" />
+      <feFlood flood-color="#000000" flood-opacity="0.38" result="color" />
+      <feComposite in="color" in2="offset" operator="in" result="shadow" />
+      <feMerge>
+        <feMergeNode in="shadow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    
+    <marker id="chevron" viewBox="0 0 12 12" refX="9.5" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 3 1.5 L 9.5 6 L 3 10.5" fill="none" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
     </marker>
+
     <style>
-      .t { font-family: Inter, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
-      .title { font-size: 24px; font-weight: 700; fill: #1a202c; }
-      .subtitle { font-size: 13px; fill: #4a5568; }
-      .band { stroke-width: 1.5; }
-      .band-label { font-size: 11px; font-weight: 700; letter-spacing: 0.4px; fill: #4a5568; }
-      .col-head { font-size: 12px; font-weight: 700; fill: #1a202c; }
-      .box-title { font-size: 12.5px; font-weight: 600; fill: #1a202c; }
-      .box-sub { font-size: 11px; fill: #4a5568; }
-      .cell { font-size: 11.5px; fill: #1a202c; }
-      .cell-ok { font-size: 11.5px; font-weight: 600; fill: #1a202c; }
-      .note { font-size: 11px; fill: #4a5568; }
-      .note-italic { font-size: 11px; font-style: italic; fill: #4a5568; }
-      .wire { stroke: #4a5568; stroke-width: 1.6; fill: none; }
-      .box { stroke-width: 1.5; }
-      .chip { stroke-width: 1.2; }
+      .mono { font-family: "JetBrains Mono", "Fira Code", "SF Mono", "Cascadia Code", Consolas, ui-monospace, monospace; }
+      .title { font-size: 27px; font-weight: 600; letter-spacing: 1.4px; fill: #f1f5f9; }
+      .subtitle { font-size: 15px; fill: #94a3b8; }
+      .band-label { font-size: 13px; font-weight: 700; letter-spacing: 1.2px; fill: #94a3b8; }
+      .band-label-cyan { font-size: 13px; font-weight: 700; letter-spacing: 1.2px; fill: #67e8f9; }
+      .band-label-amber { font-size: 13px; font-weight: 700; letter-spacing: 1.2px; fill: #fcd34d; }
+      .col-head { font-size: 13.5px; font-weight: 700; letter-spacing: 1px; fill: #67e8f9; }
+      .col-head-dim { font-size: 13.5px; font-style: italic; fill: #94a3b8; }
+      .box-title { font-size: 17.5px; font-weight: 600; fill: #f1f5f9; }
+      .box-title-md { font-size: 16.5px; font-weight: 600; fill: #f1f5f9; }
+      .box-title-sm { font-size: 15.8px; font-weight: 600; fill: #f1f5f9; }
+      .box-sub { font-size: 13.8px; fill: #b8c3d4; }
+      .box-sub-sm { font-size: 13.2px; fill: #b8c3d4; }
+      .cell { font-size: 14.5px; font-weight: 500; fill: #e2e8f0; }
+      .cell-ok { font-size: 15px; font-weight: 600; fill: #f8fafc; }
+      .cell-dim { font-size: 15px; font-weight: 600; fill: #94a3b8; }
+      .cell-sub { font-size: 12.6px; fill: #b8c3d4; }
+      .note { font-size: 13.5px; fill: #cbd5e1; }
+      .note-italic { font-size: 13.8px; font-style: italic; fill: #94a3b8; }
+      .hi { fill: #7dd3fc; font-style: italic; }
+      .code-hi { fill: #e2e8f0; font-weight: 600; }
+      .wire { fill: none; stroke: #cbd5e1; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+      .rule { stroke: #94a3b8; stroke-opacity: 0.22; stroke-width: 1.1; }
     </style>
   </defs>
 
-  <rect x="0" y="0" width="1100" height="760" fill="#f7f9fc" />
+  
+  <rect width="1420" height="1376" fill="url(#canvas-bg)" />
+  <rect width="1420" height="1376" fill="url(#grid)" mask="url(#grid-mask)" />
 
-  <text class="t title" x="550" y="32" text-anchor="middle">FERROCAD PACKAGING</text>
-  <text class="t subtitle" x="550" y="54" text-anchor="middle">One document half · four script halves · two hosts · one addon format</text>
+  
+  <text class="mono title" x="734" y="52" text-anchor="middle">FERROCAD PACKAGING</text>
+  <text class="mono subtitle" x="734" y="82" text-anchor="middle">One document half · four script halves · two hosts · one addon format</text>
 
-  <!-- ============ 1. the document half ============ -->
-  <rect class="band" x="76" y="72" width="1000" height="76" rx="10" fill="#cfdceb" stroke="#8fa9c6" />
-  <text class="t band-label" transform="translate(64,110) rotate(-90)" text-anchor="middle">1. ONE DOCUMENT</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="82" y="112" width="1304" height="132" rx="12" fill="url(#engine-band)" stroke="url(#stroke-cyan)" stroke-width="1.45" />
+  </g>
+  <text class="mono band-label-cyan" transform="translate(46, 178) rotate(-90)" text-anchor="middle">1. ONE DOCUMENT</text>
 
-  <rect class="box" x="300" y="82" width="500" height="56" rx="6" fill="#b9cde4" stroke="#7d9ec4" />
-  <text class="t box-title" x="550" y="103" text-anchor="middle">ferrocad_core · ferrocad_part</text>
-  <text class="t box-sub" x="550" y="120" text-anchor="middle">one document registry · OCCT natively, the prebuilt wasm kernel in the browser</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="254" y="132" width="960" height="92" rx="12" fill="url(#engine-card)" />
+  </g>
+  <g clip-path="url(#clip-engine)">
+    <rect x="254" y="132" width="140" height="92" fill="url(#sheen-cyan)" />
+    <rect x="254" y="132" width="5" height="92" fill="#38bdf8" />
+  </g>
+  <rect x="254" y="132" width="960" height="92" rx="12" fill="none" stroke="url(#stroke-cyan)" stroke-width="1.45" />
+  <text class="mono box-title" x="734" y="167" text-anchor="middle">ferrocad_core · ferrocad_part</text>
+  <text class="mono box-sub" x="734" y="198" text-anchor="middle">one document registry · OCCT natively, the prebuilt wasm kernel in the browser</text>
 
-  <line class="wire" x1="380" y1="148" x2="380" y2="176" marker-end="url(#arrow)" />
-  <line class="wire" x1="720" y1="148" x2="720" y2="176" marker-end="url(#arrow)" />
-  <text class="t note-italic" x="550" y="168" text-anchor="middle">through the doorway — never by linking a second core</text>
+  
+  <path class="wire" marker-end="url(#chevron)" d="M 440 244 L 440 293" />
+  <path class="wire" marker-end="url(#chevron)" d="M 1028 244 L 1028 293" />
+  <text class="mono note-italic" x="734" y="276" text-anchor="middle">through the doorway — never by linking a second core</text>
 
-  <!-- ============ 2. four halves, two hosts ============ -->
-  <rect class="band" x="76" y="178" width="1000" height="330" rx="10" fill="#eef2f8" stroke="#b6c2d2" />
-  <text class="t band-label" transform="translate(64,343) rotate(-90)" text-anchor="middle">2. FOUR HALVES, TWO HOSTS</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="82" y="298" width="1304" height="570" rx="12" fill="url(#band-dark)" stroke="url(#stroke-slate)" stroke-width="1.25" />
+  </g>
+  <text class="mono band-label" transform="translate(46, 583) rotate(-90)" text-anchor="middle">2. FOUR HALVES, TWO HOSTS</text>
 
-  <text class="t col-head" x="540" y="202" text-anchor="middle">NATIVE DESKTOP</text>
-  <text class="t col-head" x="860" y="202" text-anchor="middle">BROWSER WASM</text>
-  <text class="t note-italic" x="120" y="202" text-anchor="start">script half</text>
+  
+  <text class="mono col-head-dim" x="120" y="328" text-anchor="start">script half</text>
+  <text class="mono col-head" x="761" y="328" text-anchor="middle">NATIVE DESKTOP</text>
+  <text class="mono col-head" x="1171" y="328" text-anchor="middle">BROWSER WASM</text>
+  <line class="rule" x1="102" y1="340" x2="1366" y2="340" />
 
-  <!-- row 1: plain -->
-  <rect class="box" x="110" y="214" width="270" height="38" rx="5" fill="#f0f2f5" stroke="#94a3b8" />
-  <text class="t box-title" x="122" y="231" text-anchor="start">plain</text>
-  <text class="t box-sub" x="122" y="245" text-anchor="start">no interpreter, no page — the Rust arms answer</text>
-  <rect class="box" x="400" y="214" width="280" height="38" rx="5" fill="#e2e8f0" stroke="#94a3b8" />
-  <text class="t cell" x="540" y="238" text-anchor="middle">--script-host=plain</text>
-  <rect class="box" x="720" y="214" width="280" height="38" rx="5" fill="#e2e8f0" stroke="#94a3b8" />
-  <text class="t cell" x="860" y="238" text-anchor="middle">?runtime=plain · the default</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="102" y="354" width="444" height="70" rx="10" fill="url(#card-slate-dim)" stroke="url(#stroke-slate)" stroke-width="1.25" />
+  </g>
+  <text class="mono box-title-md" x="122" y="381" text-anchor="start">plain</text>
+  <text class="mono box-sub-sm" x="122" y="406" text-anchor="start">no interpreter, no page — the Rust arms answer</text>
 
-  <!-- row 2: cpython -->
-  <rect class="box" x="110" y="260" width="270" height="38" rx="5" fill="#f6cfa6" stroke="#cf9a55" />
-  <text class="t box-title" x="122" y="277" text-anchor="start">PythonScriptHost</text>
-  <text class="t box-sub" x="122" y="291" text-anchor="start">embedded CPython · the edition's engine</text>
-  <rect class="box" x="400" y="260" width="280" height="38" rx="5" fill="#f6cfa6" stroke="#cf9a55" />
-  <text class="t cell-ok" x="540" y="284" text-anchor="middle">default</text>
-  <rect class="box" x="720" y="260" width="280" height="38" rx="5" fill="#f0f2f5" stroke="#b6c2d2" stroke-dasharray="5 3" />
-  <text class="t cell" x="860" y="278" text-anchor="middle">impossible</text>
-  <text class="t note" x="860" y="291" text-anchor="middle">ferrocad_py is a native C-ABI extension</text>
+  <g filter="url(#card-shadow)">
+    <rect x="566" y="354" width="390" height="70" rx="10" fill="url(#card-slate)" stroke="url(#stroke-slate)" stroke-width="1.25" />
+  </g>
+  <text class="mono cell" x="761" y="394" text-anchor="middle">--script-host=plain</text>
 
-  <!-- row 3: rustpython -->
-  <rect class="box" x="110" y="306" width="270" height="38" rx="5" fill="#b9dcc2" stroke="#7fb391" />
-  <text class="t box-title" x="122" y="323" text-anchor="start">PywasmScriptHost</text>
-  <text class="t box-sub" x="122" y="337" text-anchor="start">RustPython · the only half both hosts can run</text>
-  <rect class="box" x="400" y="306" width="280" height="38" rx="5" fill="#b9dcc2" stroke="#7fb391" />
-  <text class="t cell-ok" x="540" y="323" text-anchor="middle">--script-host=pywasm</text>
-  <text class="t note" x="540" y="337" text-anchor="middle">build --features pywasm · 16 MiB worker</text>
-  <rect class="box" x="720" y="306" width="280" height="38" rx="5" fill="#b9dcc2" stroke="#7fb391" />
-  <text class="t cell-ok" x="860" y="330" text-anchor="middle">?runtime=pywasm</text>
+  <g filter="url(#card-shadow)">
+    <rect x="976" y="354" width="390" height="70" rx="10" fill="url(#card-slate)" stroke="url(#stroke-slate)" stroke-width="1.25" />
+  </g>
+  <text class="mono cell" x="1171" y="394" text-anchor="middle">?runtime=plain · the default</text>
 
-  <!-- row 4: js -->
-  <rect class="box" x="110" y="352" width="270" height="38" rx="5" fill="#c9d5e3" stroke="#94a9c2" />
-  <text class="t box-title" x="122" y="369" text-anchor="start">JsScriptHost</text>
-  <text class="t box-sub" x="122" y="383" text-anchor="start">over a Page: window.__ferrocadJs or QuickJS</text>
-  <rect class="box" x="400" y="352" width="280" height="38" rx="5" fill="#c9d5e3" stroke="#94a9c2" />
-  <text class="t cell-ok" x="540" y="369" text-anchor="middle">--script-host=js</text>
-  <text class="t note" x="540" y="383" text-anchor="middle">build --features js · QuickJS on its own thread</text>
-  <rect class="box" x="720" y="352" width="280" height="38" rx="5" fill="#c9d5e3" stroke="#94a9c2" />
-  <text class="t cell-ok" x="860" y="376" text-anchor="middle">?runtime=js</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="102" y="438" width="444" height="70" rx="10" fill="url(#card-amber)" />
+  </g>
+  <g clip-path="url(#clip-py-0)">
+    <rect x="102" y="438" width="110" height="70" fill="url(#sheen-amber)" />
+    <rect x="102" y="438" width="5" height="70" fill="#f59e0b" />
+  </g>
+  <rect x="102" y="438" width="444" height="70" rx="10" fill="none" stroke="url(#stroke-amber)" stroke-width="1.35" />
+  <text class="mono box-title-md" x="122" y="465" text-anchor="start">PythonScriptHost</text>
+  <text class="mono box-sub-sm" x="122" y="490" text-anchor="start">embedded CPython · the edition's engine</text>
 
-  <text class="t note-italic" x="110" y="410" text-anchor="start">A half a build did not link says so, and the host falls back to plain — the browser's rule, applied on both sides.</text>
+  <g filter="url(#card-shadow)">
+    <rect x="566" y="438" width="390" height="70" rx="10" fill="url(#card-amber)" />
+  </g>
+  <g clip-path="url(#clip-py-1)">
+    <rect x="566" y="438" width="100" height="70" fill="url(#sheen-amber)" />
+    <rect x="566" y="438" width="5" height="70" fill="#f59e0b" />
+  </g>
+  <rect x="566" y="438" width="390" height="70" rx="10" fill="none" stroke="url(#stroke-amber)" stroke-width="1.35" />
+  <text class="mono cell-ok" x="761" y="478" text-anchor="middle" fill="#fcd34d">default</text>
 
-  <!-- how each host is delivered -->
-  <rect class="box" x="110" y="424" width="425" height="70" rx="6" fill="#dbe9f6" stroke="#8fb8d8" />
-  <text class="t box-title" x="322" y="443" text-anchor="middle">one native binary</text>
-  <text class="t box-sub" x="322" y="459" text-anchor="middle">cargo features pick what is <tspan font-style="italic">linked</tspan></text>
-  <text class="t box-sub" x="322" y="474" text-anchor="middle">--script-host / FERROCAD_SCRIPT_HOST picks what is <tspan font-style="italic">installed</tspan></text>
-  <text class="t box-sub" x="322" y="489" text-anchor="middle">--addons selects the mod set (all when unnamed)</text>
+  <g filter="url(#card-shadow)">
+    <rect x="976" y="438" width="390" height="70" rx="10" fill="url(#card-slate-dim)" stroke="#94a3b8" stroke-opacity="0.48" stroke-width="1.25" stroke-dasharray="6 4" />
+  </g>
+  <text class="mono cell-dim" x="1171" y="466" text-anchor="middle">impossible</text>
+  <text class="mono cell-sub" x="1171" y="490" text-anchor="middle">ferrocad_py is a native C-ABI extension</text>
 
-  <rect class="box" x="565" y="424" width="435" height="70" rx="6" fill="#dbe9f6" stroke="#8fb8d8" />
-  <text class="t box-title" x="782" y="443" text-anchor="middle">one wasm module</text>
-  <text class="t box-sub" x="782" y="459" text-anchor="middle">everything is linked: RustPython, the JS page, the core</text>
-  <text class="t box-sub" x="782" y="474" text-anchor="middle">?runtime= picks the installed half</text>
-  <text class="t box-sub" x="782" y="489" text-anchor="middle">?addons= fetches a bundle beside it</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="102" y="522" width="444" height="70" rx="10" fill="url(#card-green)" />
+  </g>
+  <g clip-path="url(#clip-rp-0)">
+    <rect x="102" y="522" width="110" height="70" fill="url(#sheen-green)" />
+    <rect x="102" y="522" width="5" height="70" fill="#4ade80" />
+  </g>
+  <rect x="102" y="522" width="444" height="70" rx="10" fill="none" stroke="url(#stroke-green)" stroke-width="1.35" />
+  <text class="mono box-title-md" x="122" y="549" text-anchor="start">PywasmScriptHost</text>
+  <text class="mono box-sub-sm" x="122" y="574" text-anchor="start">RustPython · the only half both hosts can run</text>
 
-  <!-- ============ 3. the addon format ============ -->
-  <rect class="band" x="76" y="524" width="1000" height="128" rx="10" fill="#eef2f8" stroke="#b6c2d2" />
-  <text class="t band-label" transform="translate(64,594) rotate(-90)" text-anchor="middle">3. ONE ADDON FORMAT</text>
+  <g filter="url(#card-shadow)">
+    <rect x="566" y="522" width="390" height="70" rx="10" fill="url(#card-green)" />
+  </g>
+  <g clip-path="url(#clip-rp-1)">
+    <rect x="566" y="522" width="100" height="70" fill="url(#sheen-green)" />
+    <rect x="566" y="522" width="5" height="70" fill="#4ade80" />
+  </g>
+  <rect x="566" y="522" width="390" height="70" rx="10" fill="none" stroke="url(#stroke-green)" stroke-width="1.35" />
+  <text class="mono cell-ok" x="761" y="550" text-anchor="middle">--script-host=pywasm</text>
+  <text class="mono cell-sub" x="761" y="574" text-anchor="middle">build --features pywasm · 16 MiB worker</text>
 
-  <rect class="box" x="110" y="536" width="240" height="44" rx="5" fill="#e4c6e7" stroke="#b184b9" />
-  <text class="t box-title" x="230" y="554" text-anchor="middle">mods/Toy/addon.wasm</text>
-  <text class="t box-sub" x="230" y="569" text-anchor="middle">--addons mods</text>
+  <g filter="url(#card-shadow)">
+    <rect x="976" y="522" width="390" height="70" rx="10" fill="url(#card-green)" />
+  </g>
+  <g clip-path="url(#clip-rp-2)">
+    <rect x="976" y="522" width="100" height="70" fill="url(#sheen-green)" />
+    <rect x="976" y="522" width="5" height="70" fill="#4ade80" />
+  </g>
+  <rect x="976" y="522" width="390" height="70" rx="10" fill="none" stroke="url(#stroke-green)" stroke-width="1.35" />
+  <text class="mono cell-ok" x="1171" y="562" text-anchor="middle">?runtime=pywasm</text>
 
-  <line class="wire" x1="352" y1="558" x2="392" y2="558" />
+  
+  <g filter="url(#card-shadow)">
+    <rect x="102" y="606" width="444" height="70" rx="10" fill="url(#card-sky)" />
+  </g>
+  <g clip-path="url(#clip-js-0)">
+    <rect x="102" y="606" width="110" height="70" fill="url(#sheen-sky)" />
+    <rect x="102" y="606" width="5" height="70" fill="#60a5fa" />
+  </g>
+  <rect x="102" y="606" width="444" height="70" rx="10" fill="none" stroke="url(#stroke-sky)" stroke-width="1.35" />
+  <text class="mono box-title-md" x="122" y="633" text-anchor="start">JsScriptHost</text>
+  <text class="mono box-sub-sm" x="122" y="658" text-anchor="start">over a Page: window.__ferrocadJs or QuickJS</text>
 
-  <rect class="box" x="396" y="536" width="310" height="44" rx="5" fill="#e4c6e7" stroke="#b184b9" />
-  <text class="t box-title" x="551" y="554" text-anchor="middle">the bundle: one import, ferrocad.call</text>
-  <text class="t box-sub" x="551" y="569" text-anchor="middle">commands · run · stageMeshes over the doorway</text>
+  <g filter="url(#card-shadow)">
+    <rect x="566" y="606" width="390" height="70" rx="10" fill="url(#card-sky)" />
+  </g>
+  <g clip-path="url(#clip-js-1)">
+    <rect x="566" y="606" width="100" height="70" fill="url(#sheen-sky)" />
+    <rect x="566" y="606" width="5" height="70" fill="#60a5fa" />
+  </g>
+  <rect x="566" y="606" width="390" height="70" rx="10" fill="none" stroke="url(#stroke-sky)" stroke-width="1.35" />
+  <text class="mono cell-ok" x="761" y="634" text-anchor="middle">--script-host=js</text>
+  <text class="mono cell-sub" x="761" y="658" text-anchor="middle">build --features js · QuickJS on its own thread</text>
 
-  <line class="wire" x1="710" y1="558" x2="750" y2="558" />
+  <g filter="url(#card-shadow)">
+    <rect x="976" y="606" width="390" height="70" rx="10" fill="url(#card-sky)" />
+  </g>
+  <g clip-path="url(#clip-js-2)">
+    <rect x="976" y="606" width="100" height="70" fill="url(#sheen-sky)" />
+    <rect x="976" y="606" width="5" height="70" fill="#60a5fa" />
+  </g>
+  <rect x="976" y="606" width="390" height="70" rx="10" fill="none" stroke="url(#stroke-sky)" stroke-width="1.35" />
+  <text class="mono cell-ok" x="1171" y="646" text-anchor="middle">?runtime=js</text>
 
-  <rect class="box" x="754" y="536" width="240" height="44" rx="5" fill="#e4c6e7" stroke="#b184b9" />
-  <text class="t box-title" x="874" y="554" text-anchor="middle">www/addons/toy.wasm</text>
-  <text class="t box-sub" x="874" y="569" text-anchor="middle">?addons=wasm</text>
+  
+  <text class="mono note-italic" x="104" y="706" text-anchor="start">A half a build did not link says so, and the host falls back to plain — the browser's rule, applied on both sides.</text>
 
-  <text class="t note" x="110" y="600" text-anchor="start">An addon is orthogonal to the script half: it rides beside whatever <tspan font-style="italic">--script-host</tspan> / <tspan font-style="italic">?runtime=</tspan> selected, including <tspan font-style="italic">plain</tspan>.</text>
-  <text class="t note" x="110" y="616" text-anchor="start">The toy bundle is one source: <tspan font-family="monospace">ferrocad_addon_toy</tspan> builds for wasm32 with no OCCT and no wasm-bindgen, and both hosts run the bytes it produces.</text>
-  <text class="t note" x="110" y="634" text-anchor="start">Disk: <tspan font-family="monospace">mods/&lt;Name&gt;/addon.wasm</tspan> + <tspan font-family="monospace">addon.json</tspan> · page: <tspan font-family="monospace">www/addons/toy.wasm</tspan> + <tspan font-family="monospace">toy.json</tspan> — the manifest is <tspan font-family="monospace">&lt;stem&gt;.json</tspan> beside the bundle.</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="102" y="726" width="620" height="122" rx="10" fill="url(#card-delivery)" />
+  </g>
+  <g clip-path="url(#clip-deliv-1)">
+    <rect x="102" y="726" width="120" height="122" fill="url(#sheen-cyan)" />
+    <rect x="102" y="726" width="5" height="122" fill="#38bdf8" />
+  </g>
+  <rect x="102" y="726" width="620" height="122" rx="10" fill="none" stroke="url(#stroke-cyan)" stroke-width="1.35" />
+  <text class="mono box-title-md" x="412" y="756" text-anchor="middle">one native binary</text>
+  <text class="mono box-sub-sm" x="412" y="783" text-anchor="middle">cargo features pick what is <tspan class="hi">linked</tspan></text>
+  <text class="mono box-sub-sm" x="412" y="807" text-anchor="middle">--script-host / FERROCAD_SCRIPT_HOST picks what is <tspan class="hi">installed</tspan></text>
+  <text class="mono box-sub-sm" x="412" y="831" text-anchor="middle">--addons selects the mod set (all when unnamed)</text>
 
-  <!-- ============ 4. what a bundle may do ============ -->
-  <rect class="band" x="76" y="664" width="1000" height="62" rx="10" fill="#f3e8dd" stroke="#cf9a55" />
-  <text class="t band-label" transform="translate(64,695) rotate(-90)" text-anchor="middle">4. SANDBOX</text>
+  <g filter="url(#card-shadow)">
+    <rect x="746" y="726" width="620" height="122" rx="10" fill="url(#card-delivery)" />
+  </g>
+  <g clip-path="url(#clip-deliv-2)">
+    <rect x="746" y="726" width="120" height="122" fill="url(#sheen-cyan)" />
+    <rect x="746" y="726" width="5" height="122" fill="#38bdf8" />
+  </g>
+  <rect x="746" y="726" width="620" height="122" rx="10" fill="none" stroke="url(#stroke-cyan)" stroke-width="1.35" />
+  <text class="mono box-title-md" x="1056" y="756" text-anchor="middle">one wasm module</text>
+  <text class="mono box-sub-sm" x="1056" y="783" text-anchor="middle">everything is linked: RustPython, the JS page, the core</text>
+  <text class="mono box-sub-sm" x="1056" y="807" text-anchor="middle">?runtime= picks the installed half</text>
+  <text class="mono box-sub-sm" x="1056" y="831" text-anchor="middle">?addons= fetches a bundle beside it</text>
 
-  <rect class="chip" x="110" y="674" width="200" height="42" rx="5" fill="#f6cfa6" stroke="#cf9a55" />
-  <text class="t box-title" x="210" y="691" text-anchor="middle">one import</text>
-  <text class="t box-sub" x="210" y="706" text-anchor="middle">the doorway; no filesystem, no network</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="82" y="890" width="1304" height="244" rx="12" fill="url(#band-dark)" stroke="url(#stroke-slate)" stroke-width="1.25" />
+  </g>
+  <text class="mono band-label" transform="translate(46, 1012) rotate(-90)" text-anchor="middle">3. ONE ADDON FORMAT</text>
 
-  <rect class="chip" x="322" y="674" width="200" height="42" rx="5" fill="#f6cfa6" stroke="#cf9a55" />
-  <text class="t box-title" x="422" y="691" text-anchor="middle">no executable memory</text>
-  <text class="t box-sub" x="422" y="706" text-anchor="middle">wasmi interprets; third-party code is data</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="102" y="910" width="330" height="74" rx="10" fill="url(#card-purple)" />
+  </g>
+  <g clip-path="url(#clip-addon-1)">
+    <rect x="102" y="910" width="100" height="74" fill="url(#sheen-purple)" />
+    <rect x="102" y="910" width="5" height="74" fill="#a78bfa" />
+  </g>
+  <rect x="102" y="910" width="330" height="74" rx="10" fill="none" stroke="url(#stroke-purple)" stroke-width="1.35" />
+  <text class="mono box-title-md" x="267" y="941" text-anchor="middle">mods/Toy/addon.wasm</text>
+  <text class="mono box-sub" x="267" y="967" text-anchor="middle">--addons mods</text>
 
-  <rect class="chip" x="534" y="674" width="200" height="42" rx="5" fill="#f6cfa6" stroke="#cf9a55" />
-  <text class="t box-title" x="634" y="691" text-anchor="middle">a fuel budget</text>
-  <text class="t box-sub" x="634" y="706" text-anchor="middle">a runaway loop traps, it does not freeze</text>
+  <path class="wire" d="M 432 947 L 482 947" />
 
-  <rect class="chip" x="746" y="674" width="248" height="42" rx="5" fill="#f6cfa6" stroke="#cf9a55" />
-  <text class="t box-title" x="870" y="691" text-anchor="middle">read-only until it asks</text>
-  <text class="t box-sub" x="870" y="706" text-anchor="middle">writes only if &lt;stem&gt;.json says "read-write"</text>
+  
+  <g filter="url(#card-shadow)">
+    <rect x="482" y="910" width="504" height="74" rx="10" fill="url(#card-purple)" />
+  </g>
+  <g clip-path="url(#clip-addon-2)">
+    <rect x="482" y="910" width="110" height="74" fill="url(#sheen-purple)" />
+    <rect x="482" y="910" width="5" height="74" fill="#a78bfa" />
+  </g>
+  <rect x="482" y="910" width="504" height="74" rx="10" fill="none" stroke="url(#stroke-purple)" stroke-width="1.35" />
+  <text class="mono box-title-md" x="734" y="941" text-anchor="middle">the bundle: one import, ferrocad.call</text>
+  <text class="mono box-sub" x="734" y="967" text-anchor="middle">commands · run · stageMeshes over the doorway</text>
 
-  <text class="t note-italic" x="76" y="744" text-anchor="start">The capability is enforced at each host's door — document_api::is_write natively, loader.js in the page — so a refused write never reaches the document.</text>
+  <path class="wire" d="M 986 947 L 1036 947" />
+
+  
+  <g filter="url(#card-shadow)">
+    <rect x="1036" y="910" width="330" height="74" rx="10" fill="url(#card-purple)" />
+  </g>
+  <g clip-path="url(#clip-addon-3)">
+    <rect x="1036" y="910" width="100" height="74" fill="url(#sheen-purple)" />
+    <rect x="1036" y="910" width="5" height="74" fill="#a78bfa" />
+  </g>
+  <rect x="1036" y="910" width="330" height="74" rx="10" fill="none" stroke="url(#stroke-purple)" stroke-width="1.35" />
+  <text class="mono box-title-md" x="1201" y="941" text-anchor="middle">www/addons/toy.wasm</text>
+  <text class="mono box-sub" x="1201" y="967" text-anchor="middle">?addons=wasm</text>
+
+  
+  <text class="mono note" x="104" y="1016" text-anchor="start">• An addon is orthogonal to the script half: it rides beside whatever <tspan class="hi">--script-host</tspan> / <tspan class="hi">?runtime=</tspan> selected, including <tspan class="hi">plain</tspan>.</text>
+
+  <text class="mono note" x="104" y="1044" text-anchor="start">• The toy bundle is one source: <tspan class="code-hi">ferrocad_addon_toy</tspan> builds for wasm32 with no OCCT and no wasm-bindgen,</text>
+  <text class="mono note" x="120" y="1064" text-anchor="start">and both hosts run the bytes it produces.</text>
+
+  <text class="mono note" x="104" y="1092" text-anchor="start">• Disk: <tspan class="code-hi">mods/&lt;Name&gt;/addon.wasm</tspan> + <tspan class="code-hi">addon.json</tspan> · page: <tspan class="code-hi">www/addons/toy.wasm</tspan> + <tspan class="code-hi">toy.json</tspan> —</text>
+  <text class="mono note" x="120" y="1112" text-anchor="start">the manifest is <tspan class="code-hi">&lt;stem&gt;.json</tspan> beside the bundle.</text>
+
+  
+  <g filter="url(#card-shadow)">
+    <rect x="82" y="1156" width="1304" height="128" rx="12" fill="url(#sandbox-band)" stroke="url(#stroke-amber)" stroke-width="1.35" />
+  </g>
+  <text class="mono band-label-amber" transform="translate(46, 1220) rotate(-90)" text-anchor="middle">4. SANDBOX</text>
+
+  
+  <g filter="url(#card-shadow)">
+    <rect x="102" y="1174" width="296" height="92" rx="10" fill="url(#card-amber)" />
+  </g>
+  <g clip-path="url(#clip-sb-1)">
+    <rect x="102" y="1174" width="92" height="92" fill="url(#sheen-amber)" />
+    <rect x="102" y="1174" width="5" height="92" fill="#f59e0b" />
+  </g>
+  <rect x="102" y="1174" width="296" height="92" rx="10" fill="none" stroke="url(#stroke-amber)" stroke-width="1.35" />
+  <text class="mono box-title-sm" x="250" y="1204" text-anchor="middle">one import</text>
+  <text class="mono cell-sub" x="250" y="1229" text-anchor="middle">the doorway; no filesystem,</text>
+  <text class="mono cell-sub" x="250" y="1249" text-anchor="middle">no network</text>
+
+  
+  <g filter="url(#card-shadow)">
+    <rect x="416" y="1174" width="296" height="92" rx="10" fill="url(#card-amber)" />
+  </g>
+  <g clip-path="url(#clip-sb-2)">
+    <rect x="416" y="1174" width="92" height="92" fill="url(#sheen-amber)" />
+    <rect x="416" y="1174" width="5" height="92" fill="#f59e0b" />
+  </g>
+  <rect x="416" y="1174" width="296" height="92" rx="10" fill="none" stroke="url(#stroke-amber)" stroke-width="1.35" />
+  <text class="mono box-title-sm" x="564" y="1204" text-anchor="middle">no executable memory</text>
+  <text class="mono cell-sub" x="564" y="1229" text-anchor="middle">wasmi interprets;</text>
+  <text class="mono cell-sub" x="564" y="1249" text-anchor="middle">third-party code is data</text>
+
+  
+  <g filter="url(#card-shadow)">
+    <rect x="730" y="1174" width="296" height="92" rx="10" fill="url(#card-amber)" />
+  </g>
+  <g clip-path="url(#clip-sb-3)">
+    <rect x="730" y="1174" width="92" height="92" fill="url(#sheen-amber)" />
+    <rect x="730" y="1174" width="5" height="92" fill="#f59e0b" />
+  </g>
+  <rect x="730" y="1174" width="296" height="92" rx="10" fill="none" stroke="url(#stroke-amber)" stroke-width="1.35" />
+  <text class="mono box-title-sm" x="878" y="1204" text-anchor="middle">a fuel budget</text>
+  <text class="mono cell-sub" x="878" y="1229" text-anchor="middle">a runaway loop traps,</text>
+  <text class="mono cell-sub" x="878" y="1249" text-anchor="middle">it does not freeze</text>
+
+  
+  <g filter="url(#card-shadow)">
+    <rect x="1044" y="1174" width="322" height="92" rx="10" fill="url(#card-amber)" />
+  </g>
+  <g clip-path="url(#clip-sb-4)">
+    <rect x="1044" y="1174" width="96" height="92" fill="url(#sheen-amber)" />
+    <rect x="1044" y="1174" width="5" height="92" fill="#f59e0b" />
+  </g>
+  <rect x="1044" y="1174" width="322" height="92" rx="10" fill="none" stroke="url(#stroke-amber)" stroke-width="1.35" />
+  <text class="mono box-title-sm" x="1205" y="1204" text-anchor="middle">read-only until it asks</text>
+  <text class="mono cell-sub" x="1205" y="1229" text-anchor="middle">writes only if &lt;stem&gt;.json</text>
+  <text class="mono cell-sub" x="1205" y="1249" text-anchor="middle">says "read-write"</text>
+
+  
+  <text class="mono note-italic" x="82" y="1318" text-anchor="start">The capability is enforced at each host's door — document_api::is_write natively, loader.js in the page —</text>
+  <text class="mono note-italic" x="82" y="1340" text-anchor="start">so a refused write never reaches the document.</text>
 </svg>

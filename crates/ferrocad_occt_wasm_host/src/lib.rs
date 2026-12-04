@@ -512,6 +512,51 @@ impl GeometryBackend for OcctWasmBackend {
             .map_err(to_geom)
     }
 
+    fn outer_wire(&self, shape: &Shape) -> Option<Shape> {
+        let id = self.shape_id(shape).ok()?;
+        let wire = self.exchange::<abi::OuterWire>(&abi::ShapeId { id }).ok()?;
+        wire.map(|wire| self.shape(wire.id))
+    }
+
+    fn children(&self, shape: &Shape) -> Vec<Shape> {
+        let Ok(id) = self.shape_id(shape) else {
+            return Vec::new();
+        };
+        let Ok(children) = self.exchange::<abi::Children>(&abi::ShapeId { id }) else {
+            return Vec::new();
+        };
+        children
+            .into_iter()
+            .map(|child| self.shape(child.id))
+            .collect()
+    }
+
+    fn count_sub_shapes(&self, shape: &Shape, kind: &str) -> Result<usize, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        let request = abi::SubShapeCountRequest {
+            shape: id,
+            kind: kind.to_string(),
+        };
+        let count = self
+            .exchange::<abi::CountSubShapes>(&request)
+            .map_err(to_geom)?;
+        Ok(count as usize)
+    }
+
+    fn clean(&self, shape: &Shape) -> Option<Shape> {
+        let id = self.shape_id(shape).ok()?;
+        let cleaned = self.exchange::<abi::Clean>(&abi::ShapeId { id }).ok()?;
+        cleaned.map(|cleaned| self.shape(cleaned.id))
+    }
+
+    fn reversed(&self, shape: &Shape) -> Result<Shape, GeomError> {
+        let id = self.shape_id(shape).map_err(to_geom)?;
+        let reversed = self
+            .exchange::<abi::Reversed>(&abi::ShapeId { id })
+            .map_err(to_geom)?;
+        Ok(self.shape(reversed.id))
+    }
+
     fn save_shape(&self, shape: &Shape) -> Vec<u8> {
         let Ok(id) = self.shape_id(shape) else {
             return Vec::new();

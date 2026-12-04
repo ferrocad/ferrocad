@@ -53,6 +53,11 @@ const BASELINE: &[&str] = &[
     "is_closed",
     "shape_tolerance",
     "shape_hash",
+    "outer_wire",
+    "children",
+    "count_sub_shapes",
+    "clean",
+    "reversed",
 ];
 
 #[test]

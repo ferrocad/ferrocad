@@ -323,6 +323,44 @@ fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
             let value = backend.shape_hash(&shape).map_err(geom)?;
             Ok(value.encode())
         }),
+        abi::Op::OuterWire => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let wire_shape = backend.outer_wire(&shape).map(|wire_shape| abi::ShapeId {
+                id: insert(wire_shape),
+            });
+            Ok(wire_shape.encode())
+        }),
+        abi::Op::Children => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let children: Vec<abi::ShapeId> = backend
+                .children(&shape)
+                .into_iter()
+                .map(|child| abi::ShapeId { id: insert(child) })
+                .collect();
+            Ok(children.encode())
+        }),
+        abi::Op::CountSubShapes => run(|| {
+            let req = abi::SubShapeCountRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let count = backend.count_sub_shapes(&shape, &req.kind).map_err(geom)? as u64;
+            Ok(count.encode())
+        }),
+        abi::Op::Clean => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let cleaned = backend.clean(&shape).map(|cleaned| abi::ShapeId {
+                id: insert(cleaned),
+            });
+            Ok(cleaned.encode())
+        }),
+        abi::Op::Reversed => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let reversed = backend.reversed(&shape).map_err(geom)?;
+            Ok(shape_id(reversed))
+        }),
     }
 }
 

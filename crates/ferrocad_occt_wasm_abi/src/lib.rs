@@ -239,6 +239,16 @@ op_registry! {
     ShapeTolerance => "shape_tolerance", Trait, ShapeId => f64;
     /// A stable hash of the shape.
     ShapeHash => "shape_hash", Trait, ShapeId => u64;
+    /// The outer wire of a face.
+    OuterWire => "outer_wire", Trait, ShapeId => Option<ShapeId>;
+    /// The immediate sub-shapes of a shape (one level down).
+    Children => "children", Trait, ShapeId => Vec<ShapeId>;
+    /// Count of sub-shapes of a named kind (`Face`, `Edge`, …).
+    CountSubShapes => "count_sub_shapes", Trait, SubShapeCountRequest => u64;
+    /// A copy with redundant edges/faces unified.
+    Clean => "clean", Trait, ShapeId => Option<ShapeId>;
+    /// The shape with reversed orientation.
+    Reversed => "reversed", Trait, ShapeId => ShapeId;
 }
 
 // ---------------------------------------------------------------------------
@@ -365,6 +375,12 @@ pub struct MomentsWire(pub [f64; 3]);
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct ElementKindWire(pub u8);
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SubShapeCountRequest {
+    pub shape: u32,
+    pub kind: String,
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct OptimalBoundsRequest {
     pub shape: u32,
@@ -420,6 +436,8 @@ postcard_codec!(
     bool,
     f64,
     u64,
+    Vec<ShapeId>,
+    SubShapeCountRequest,
     OptimalBoundsRequest,
     Option<ShapeId>,
     Option<MassPropertiesWire>,

@@ -222,7 +222,9 @@ jobs:
   # composition with the Sculpt app script and its curated mod set
   # (`packaging/editions/sculpt.json`).
   edition:
-    needs: verify
+    # The editions ship the sandboxed kernel (the app's default geometry backend),
+    # so they wait for the kernel artifact and stage it under lib/ferrocad/kernel.
+    needs: [verify, kernel]
     if: ${{ !inputs.web_only }}
     strategy:
       fail-fast: false
@@ -270,6 +272,12 @@ jobs:
         with:
           extra: librsvg2-bin python3-dev
 
+      - name: Fetch the sandboxed OCCT kernel
+        uses: actions/download-artifact@v8
+        with:
+          name: ferrocad-kernel-wasm
+          path: target/kernel
+
       - name: Fetch OCCT 8.0.1 novtk (conda-forge, rootless) — Linux
         if: runner.os == 'Linux'
         env:
@@ -314,11 +322,11 @@ jobs:
 
       - name: Bundle and package the edition (Linux)
         if: runner.os == 'Linux'
-        run: bash packaging/linux/appimage.sh --edition ${{ matrix.edition }} --occt --check-init
+        run: bash packaging/linux/appimage.sh --edition ${{ matrix.edition }} --occt --kernel --check-init
 
       - name: Bundle and package the edition (Windows)
         if: runner.os == 'Windows'
-        run: pwsh -File packaging/windows/portable.ps1 -Edition ${{ matrix.edition }} -Occt -CheckInit
+        run: pwsh -File packaging/windows/portable.ps1 -Edition ${{ matrix.edition }} -Occt -Kernel -CheckInit
 
       - name: Smoke-test the AppImage
         # AppRun sets LD_LIBRARY_PATH to the bundled lib/ and runtime/; the boot

@@ -159,7 +159,7 @@ fn main() {
 fn usage() {
     println!("cargo xtask bundle [--debug] [--out DIR] [--python|--system-python]");
     println!("                   [--edition parametric] [--occt|--occt-prefix DIR]");
-    println!("                   [--offline] [--check-init]");
+    println!("                   [--kernel|--kernel-dir DIR] [--offline] [--check-init]");
     println!("cargo xtask occt [--occt-prefix DIR] [--offline]   # resolve/fetch OCCT 7.8.1");
     println!("cargo xtask python   # fetch a python-build-standalone runtime");
     println!("cargo xtask mods [--freecad TAG] [--only WB,WB]   # fetch workbench scripts");
@@ -177,6 +177,9 @@ struct Options {
     edition: Option<String>,
     occt: bool,
     occt_prefix: Option<PathBuf>,
+    /// Stage the sandboxed OCCT kernel (`ferrocad_occt_wasm.wasm` + manifest).
+    kernel: bool,
+    kernel_dir: Option<PathBuf>,
     offline: bool,
     check_init: bool,
 }
@@ -192,6 +195,8 @@ impl Options {
             edition: None,
             occt: false,
             occt_prefix: None,
+            kernel: false,
+            kernel_dir: None,
             offline: false,
             check_init: false,
         };
@@ -217,6 +222,11 @@ impl Options {
                 "--occt-prefix" => {
                     opts.occt = true;
                     opts.occt_prefix = Some(PathBuf::from(value(&mut args, "--occt-prefix")?));
+                }
+                "--kernel" => opts.kernel = true,
+                "--kernel-dir" => {
+                    opts.kernel = true;
+                    opts.kernel_dir = Some(PathBuf::from(value(&mut args, "--kernel-dir")?));
                 }
                 "--offline" => opts.offline = true,
                 "--check-init" => opts.check_init = true,
@@ -494,6 +504,34 @@ fn bundle(opts: &Options) -> Result<(), String> {
         for (source, destination) in licenses {
             copy_file(&source, &out.join("LICENSES").join(destination))?;
         }
+    }
+
+    // The sandboxed kernel is the app's default; stage it beside the binary's
+    // `lib/` so `ferrocad_occt_wasm_host::locate` finds it (the same layout the
+    // AppImage and the Windows zip unpack to). The linked OCCT fallback stays in
+    // the package, so a missing kernel is slower, not fatal.
+    if opts.kernel {
+        eprintln!("== bundling the sandboxed OCCT kernel ==");
+        let source = opts
+            .kernel_dir
+            .clone()
+            .unwrap_or_else(|| root.join("target").join("kernel"));
+        let wasm = source.join("ferrocad_occt_wasm.wasm");
+        let manifest = source.join("manifest-kernel-wasm32-unknown-unknown.json");
+        if !wasm.is_file() || !manifest.is_file() {
+            return Err(format!(
+                "--kernel: {} must hold ferrocad_occt_wasm.wasm and \
+                 manifest-kernel-wasm32-unknown-unknown.json; run tools/package-kernel.sh",
+                source.display()
+            ));
+        }
+        let destination = out.join("lib").join("ferrocad").join("kernel");
+        copy_file(&wasm, &destination.join("ferrocad_occt_wasm.wasm"))?;
+        copy_file(
+            &manifest,
+            &destination.join("manifest-kernel-wasm32-unknown-unknown.json"),
+        )?;
+        eprintln!("bundled the kernel into {}", destination.display());
     }
 
     if opts.check_init {

@@ -158,9 +158,17 @@ Numbered like the `D` slices in [`distribution.md`](distribution.md) §7.
 
 ```sh
 cargo xtask occt [--occt-prefix DIR] [--offline]
-cargo xtask bundle --edition parametric --occt [--check-init]
-cargo xtask bundle --edition parametric --occt-prefix DIR [--check-init]
+cargo xtask bundle --edition parametric --occt [--kernel] [--check-init]
+cargo xtask bundle --edition parametric --occt-prefix DIR [--kernel] [--check-init]
 ```
+
+`--kernel` (or `--kernel-dir DIR`) stages the sandboxed kernel the app now runs by
+default: `ferrocad_occt_wasm.wasm` and its manifest, taken from `target/kernel` (where
+`tools/package-kernel.sh` writes) or `DIR`, into `lib/ferrocad/kernel/`. That is the
+layout `ferrocad_occt_wasm_host::locate` searches beside the executable, so the staged
+`bin/ferrocad --check-init` exercises the wasm kernel, not just the linked fallback. The
+package still carries the linked OCCT closure: with no kernel artifact present the app
+logs the fallback and uses it.
 
 - `--edition parametric` builds `ferrocad_parametric` and stages it as the
 generic `bin/ferrocad` in `target/dist/ferrocad-parametric/`. `--occt` resolves
@@ -174,7 +182,9 @@ copied under `LICENSES/`. `packaging/linux/AppRun` puts `lib/` on
 prefix (for example a system 7.9 beside the 8.0.1 prefix), instead of silently
 producing an artifact with missing libraries.
 - `--check-init` runs the staged `bin/ferrocad --check-init` with only the staged
-`lib/` and `runtime/lib` on the loader path. It never opens a window. The edition
+`lib/` and `runtime/lib` on the loader path. It never opens a window, and with
+`--kernel` the boot reports `geometry kernel: OCCT in the wasm sandbox` before it
+imports `Part`. The edition
 entry point implements the flag and imports its app script, which imports
 `Part`, so the check exercises the kernel and the display hooks, not just the
 shared shell.

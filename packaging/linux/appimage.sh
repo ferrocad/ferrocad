@@ -6,7 +6,11 @@
 # tool is run with --appimage-extract-and-run, so FUSE is not required.
 #
 #   packaging/linux/appimage.sh [--debug] [--edition parametric] [--occt]
-#                               [--check-init]
+#                               [--kernel] [--check-init]
+#
+# `--kernel` (forwarded to `cargo xtask bundle`) stages the sandboxed
+# `ferrocad_occt_wasm.wasm` + manifest under lib/ferrocad/kernel; that is the
+# geometry kernel the app runs by default.
 #
 # The base app's artifact is ferrocad-<arch>.AppImage; an edition's is
 # ferrocad-<edition>-<arch>.AppImage (see docs/developer/architecture/edition-publishing.md).

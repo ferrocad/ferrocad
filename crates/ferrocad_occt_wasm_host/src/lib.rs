@@ -171,6 +171,11 @@ pub fn search_dirs() -> Vec<std::path::PathBuf> {
     {
         dirs.push(bin.join("kernel"));
         dirs.push(bin.join("lib").join("ferrocad").join("kernel"));
+        // The packaged layout: `usr/bin/<exe>` with `usr/lib/ferrocad/kernel`, or
+        // `<app>/bin/<exe>` with `<app>/lib/ferrocad/kernel` (the Windows zip).
+        if let Some(prefix) = bin.parent() {
+            dirs.push(prefix.join("lib").join("ferrocad").join("kernel"));
+        }
         dirs.push(bin.to_path_buf());
         let mut up = bin.parent();
         for _ in 0..2 {

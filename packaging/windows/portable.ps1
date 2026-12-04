@@ -1,12 +1,14 @@
 # Build a portable FerroCAD distribution (and a .zip) for Windows.
 #
 #   powershell -ExecutionPolicy Bypass -File packaging\windows\portable.ps1 [-DebugBuild]
-#       [-Edition parametric] [-Occt] [-CheckInit]
+#       [-Edition parametric] [-Occt] [-Kernel] [-CheckInit]
 #
 # The base artifact is ferrocad-windows-x86_64.zip; an edition's is
 # ferrocad-<edition>-windows-x86_64.zip (see
 # docs/developer/architecture/edition-publishing.md). `-Occt` copies the OCCT DLL closure
-# into bin/ beside ferrocad.exe, where the loader finds it first.
+# into bin/ beside ferrocad.exe, where the loader finds it first. `-Kernel` copies the
+# sandboxed `ferrocad_occt_wasm.wasm` + manifest into lib/ferrocad/kernel, which is the
+# geometry kernel the app runs by default.
 #
 # Requires a Rust toolchain and CPython headers (PyO3). An MSIX/WiX installer is a
 # later step (see docs/developer/architecture/distribution.md).
@@ -17,6 +19,7 @@ param(
     [switch]$DebugBuild,
     [string]$Edition = '',
     [switch]$Occt,
+    [switch]$Kernel,
     [switch]$CheckInit
 )
 $ErrorActionPreference = 'Stop'
@@ -41,6 +44,7 @@ try {
     if ($DebugBuild) { $bundleArgs += '--debug' }
     if ($Edition) { $bundleArgs += @('--edition', $Edition) }
     if ($Occt) { $bundleArgs += '--occt' }
+    if ($Kernel) { $bundleArgs += '--kernel' }
     if ($CheckInit) { $bundleArgs += '--check-init' }
     & cargo xtask bundle @bundleArgs
     if ($LASTEXITCODE -ne 0) { throw "cargo xtask bundle failed" }

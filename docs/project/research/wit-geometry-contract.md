@@ -475,6 +475,13 @@ exnref and jco refuses it otherwise. The output (~30 MB
 `ferrocad_geometry.core.wasm` + 261 KiB glue + `interfaces/*.d.ts`) is
 gitignored under `www/kernel-wit/generated/`: generate it, do not commit it.
 
+`transpile-kernel.sh` also writes `ferrocad_geometry.core.wasm.br` (Brotli q9
+by default: 31,830,098 → 5,876,149 B here, ~5 s; the release kernel uses q11 via
+`tools/package-kernel.sh`). `kernel-wit-serve.py` sends it with
+`Content-Encoding: br` when the client advertises `br`, so the browser decodes it
+before `WebAssembly.compileStreaming` — the same transfer path a production
+host/CDN uses. Without `br`, or without the `.br` file, it serves the raw module.
+
 Three hand-written files under `www/kernel-wit/`:
 
 - `kernel.worker.js` — imports the generated module, owns every guest `Shape`,
@@ -492,8 +499,9 @@ Three hand-written files under `www/kernel-wit/`:
 - `harness.html` / `harness.js` — the graded page.
 
 Headless grade (`crates/ferrocad_web_gpui/kernel-wit-harness.sh`, a CDP driver so
-it waits for the async worker round-trips; Chrome 157, SwiftShader): **17/17
-checks pass** on `makeBox(10,10,10)`:
+it waits for the async worker round-trips, and `kernel-wit-serve.py` for the
+Brotli transfer; Chrome 157, SwiftShader): **17/17 checks pass** on
+`makeBox(10,10,10)`:
 
 - bounds `0..10`, volume 1000, area 600, 6 faces / 12 edges;
 - `tessellate-binary` → 12 triangles / 1361 B; `save-shape` → 3747 B and a

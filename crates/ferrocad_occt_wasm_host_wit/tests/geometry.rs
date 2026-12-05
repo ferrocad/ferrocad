@@ -292,6 +292,80 @@ fn geometry_parity_with_raw() {
     // released when the host is dropped; no explicit `drop_shape` is needed.
 }
 
+fn kind_code(kind: ElementKind) -> u8 {
+    match kind {
+        ElementKind::Solid => 0,
+        ElementKind::Shell => 1,
+        ElementKind::Face => 2,
+        ElementKind::Wire => 3,
+        ElementKind::Edge => 4,
+        ElementKind::Vertex => 5,
+    }
+}
+
+#[test]
+fn slice2_queries_match_the_raw_abi() {
+    let (Some(mut raw), Some(wit)) = (raw(), geometry()) else {
+        eprintln!(
+            "skipping: build target/ferrocad_occt_wasm_wit.raw.wasm and \
+             target/ferrocad_geometry.component.wasm"
+        );
+        return;
+    };
+
+    let raw_box = raw.make_box(10.0, 10.0, 10.0).expect("raw make_box");
+    let wit_box = wit.make_box(10.0, 10.0, 10.0).expect("wit make_box");
+
+    // `shape_hash` is TShape identity, and the raw and WIT boxes are separate
+    // OCCT shapes, so the values are not comparable across the lanes. Assert
+    // each is nonzero and stable on its own handle.
+    let raw_hash = raw.exchange::<abi::ShapeHash>(&raw_box).expect("raw hash");
+    let wit_hash = wit.shape_hash(&wit_box).expect("wit hash");
+    assert_ne!(raw_hash, 0, "raw hash");
+    assert_ne!(wit_hash, 0, "wit hash");
+    assert_eq!(
+        wit.shape_hash(&wit_box).expect("wit hash again"),
+        wit_hash,
+        "hash is stable for one handle"
+    );
+    assert_eq!(
+        raw.exchange::<abi::IsValid>(&raw_box).expect("raw valid"),
+        wit.is_valid(&wit_box),
+        "validity"
+    );
+
+    let raw_kind = raw
+        .exchange::<abi::ElementKind>(&raw_box)
+        .expect("raw element kind")
+        .map(|kind| kind.0);
+    let wit_kind = wit.element_kind(&wit_box).map(kind_code);
+    assert_eq!(raw_kind, wit_kind, "element kind");
+
+    for (kind_name, kind) in [("Face", ElementKind::Face), ("Edge", ElementKind::Edge)] {
+        let raw_count = raw
+            .exchange::<abi::CountSubShapes>(&abi::SubShapeCountRequest {
+                shape: raw_box.id,
+                kind: kind_name.to_string(),
+            })
+            .expect("raw count");
+        let wit_count = wit
+            .count_sub_shapes(&wit_box, kind_name)
+            .expect("wit count") as u64;
+        assert_eq!(raw_count, wit_count, "{kind_name} count");
+
+        let names = wit.elements(&wit_box, kind);
+        let children = wit.sub_shapes(&wit_box, kind).expect("fanout");
+        assert_eq!(names.len(), children.len(), "{kind_name} name/fanout count");
+        assert_eq!(
+            raw_count,
+            children.len() as u64,
+            "{kind_name} raw/fanout count"
+        );
+    }
+
+    let _ = raw.drop_shape(raw_box);
+}
+
 #[test]
 fn failure_kind_mapping() {
     let Some(wit) = geometry() else {

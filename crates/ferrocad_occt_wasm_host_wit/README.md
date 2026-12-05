@@ -100,6 +100,21 @@ takes a resolved handle; `load_shape` is `Option`-shaped), so those two reasons
 remain guest-internal. The compiled component is shared across the tests with a
 `OnceLock`, so the suite pays one Cranelift compile, not one per test.
 
+## Fanout bench (Slice 2)
+
+`examples/bench_fanout.rs` drives the same component through
+`WasmGeometryHost` and measures `elements` (names) vs `sub-shapes` (owned
+handles) on a 10 mm box, a filleted box, and a fused higher-topology solid,
+including the deferred-drop burst on the next call. Release, median of 20: the
+fanout delta is within ±4 µs (N ≤ 31) and the drain is 2.5–6.3 µs. The tables
+and the synthetic 1024-handle scaling limit are in
+[`wit-geometry-contract.md`](../../docs/project/research/wit-geometry-contract.md) §10.
+
+```sh
+cargo run --release -p ferrocad_occt_wasm_host_wit \
+    --features component-model --example bench_fanout
+```
+
 ## The control: `tessellate` is in the world
 
 The original plan was to call `tessellate` through the raw export in *both*

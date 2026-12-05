@@ -304,3 +304,64 @@ shapes) runs the trait contract in ~0.02 s. The OCCT parity suite
 (`ferrocad_occt_wasm_host_wit/tests/geometry.rs`) runs this host through
 `GeometryBackend` against the raw ABI, sharing one compiled component across the
 tests.
+
+## 10. Slice 2: cheap queries and fanout (2026-12-05)
+
+The contract adds, on `resource shape`:
+
+```wit
+/// Owned handles for the same enumeration `elements` names (Slice 2).
+sub-shapes: func(kind: element-kind) -> result<list<shape>, error>;
+
+shape-hash: func() -> result<u64, error>;
+is-valid: func() -> bool;
+element-kind: func() -> option<element-kind>;
+count-sub-shapes: func(kind: string) -> result<u64, error>;
+```
+
+These map to the existing trait methods `shape_hash -> Result<u64>`,
+`is_valid -> bool`, `element_kind -> Option<ElementKind>`,
+`count_sub_shapes(&str) -> Result<usize>`, and the same `elements`
+enumeration. `sub-shapes` is **additive**: `elements -> list<string>` stays for
+the cheap-name path, and the generic host exposes the fanout as
+`WasmGeometryHost::sub_shapes` (an inherent method, not a trait override)
+rather than replacing `elements`' sub-shape views.
+
+### Measurement (release, this machine; 2026-12-05)
+
+Fast fixture, median of 30, `N` = faces. `lifecycle` = sub-shapes call + drop +
+the drain at the next host call.
+
+```text
+N      elements us   sub-shapes us   drain us   lifecycle us
+12           8.45            5.73        3.96          11.66
+64          48.05           31.02       16.17          61.37
+256        178.66          146.93       73.56         226.48
+1024       467.66          528.62      383.58        1146.87
+```
+
+OCCT component, median of 20; `elements` includes the OCCT sub-shape
+extraction, `delta` is the resource fanout on top of it.
+
+```text
+solid   kind    N   elements us  sub-shapes us  delta us  drain us  lifecycle us
+box     Face    6         7.33           7.40      0.07      2.99         14.79
+box     Edge   12        13.10          15.46      2.37      4.50         19.56
+fillet  Face    7         6.34           5.48     -0.86      2.51         10.05
+fillet  Edge   15        12.74          15.11      2.36      3.67         17.19
+fused   Face   14        13.52           9.61     -3.91      3.37         15.56
+fused   Edge   31        22.43          22.81      0.38      6.31         32.83
+```
+
+**Read:** at the measured CAD cardinalities the fanout delta is within noise
+(±4 µs) and the deferred-drop burst is 2.5–6.3 µs, so `list<shape>` is safe
+there. The synthetic 1024-handle case shows the scaling limit: a 0.38 ms drain
+(2.3 % of a 16.67 ms frame) and 1.15 ms call+drain (6.9 %). An operation that can
+return thousands of handles should stream or cap them instead of fanning out in
+one call. Absolute timings are machine- and OCCT-version-specific; only same-run
+comparisons transfer.
+
+The OCCT parity suite (`slice2_queries_match_the_raw_abi`) pins `is_valid`,
+`element_kind`, `count_sub_shapes`, the `elements`/`sub-shapes` counts, and a
+nonzero stable `shape_hash` against the raw ABI. `shape_hash` is TShape identity,
+so raw and WIT values are not compared across lanes.

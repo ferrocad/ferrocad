@@ -151,6 +151,31 @@ fn a_trap_retires_and_stale_handles_are_refused() {
 }
 
 #[test]
+fn cheap_queries_and_fanout_map_through_the_trait() {
+    let host = host();
+    // The fixture reads `dx` as its face count.
+    let shape = host.make_box(4.0, 1.0, 1.0).expect("make_box");
+
+    assert!(host.is_valid(&shape));
+    assert_eq!(host.element_kind(&shape), Some(ElementKind::Solid));
+    assert!(host.shape_hash(&shape).is_ok());
+    assert_eq!(host.count_sub_shapes(&shape, "Face").expect("faces"), 4);
+    assert_eq!(host.count_sub_shapes(&shape, "Edge").expect("edges"), 1);
+
+    let names = host.elements(&shape, ElementKind::Face);
+    assert_eq!(names.len(), 4);
+    assert_eq!(names[0].name, "Face1");
+
+    let children = host
+        .sub_shapes(&shape, ElementKind::Face)
+        .expect("sub-shapes fanout");
+    assert_eq!(children.len(), 4);
+    for child in &children {
+        assert!(host.validate(child).is_ok(), "owned child handle");
+    }
+}
+
+#[test]
 fn a_handle_from_another_host_is_refused() {
     let first = host();
     let second = host();

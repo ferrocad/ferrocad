@@ -155,6 +155,17 @@ fn to_element_kind(kind: WitElementKind) -> GeomElementKind {
     }
 }
 
+fn from_element_kind(kind: GeomElementKind) -> WitElementKind {
+    match kind {
+        GeomElementKind::Solid => WitElementKind::Solid,
+        GeomElementKind::Shell => WitElementKind::Shell,
+        GeomElementKind::Face => WitElementKind::Face,
+        GeomElementKind::Wire => WitElementKind::Wire,
+        GeomElementKind::Edge => WitElementKind::Edge,
+        GeomElementKind::Vertex => WitElementKind::Vertex,
+    }
+}
+
 impl Guest for Component {
     type Shape = ShapeRecord;
 
@@ -211,6 +222,16 @@ impl GuestShape for ShapeRecord {
         ensure_initialised();
         let shape = arena_get(self.id)?;
         Ok(backend().resolve(&shape, &name).map(arena_insert))
+    }
+
+    fn sub_shapes(&self, kind: WitElementKind) -> Result<Vec<ShapeHandle>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(backend()
+            .elements(&shape, to_element_kind(kind))
+            .into_iter()
+            .map(|element| arena_insert(element.shape))
+            .collect())
     }
 
     fn is_edge_degenerate(&self, edge: String) -> Result<bool, Error> {
@@ -316,6 +337,35 @@ impl GuestShape for ShapeRecord {
         ensure_initialised();
         let shape = arena_get(self.id)?;
         backend().shape_tolerance(&shape).map_err(error_to_wit)
+    }
+
+    fn shape_hash(&self) -> Result<u64, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        backend().shape_hash(&shape).map_err(error_to_wit)
+    }
+
+    fn is_valid(&self) -> bool {
+        ensure_initialised();
+        match arena_get(self.id) {
+            Ok(shape) => backend().is_valid(&shape),
+            Err(_) => false,
+        }
+    }
+
+    fn element_kind(&self) -> Option<WitElementKind> {
+        ensure_initialised();
+        let shape = arena_get(self.id).ok()?;
+        backend().element_kind(&shape).map(from_element_kind)
+    }
+
+    fn count_sub_shapes(&self, kind: String) -> Result<u64, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let count = backend()
+            .count_sub_shapes(&shape, &kind)
+            .map_err(error_to_wit)?;
+        Ok(count as u64)
     }
 
     fn tessellate_binary(&self, options: WitTessellationOptions) -> Result<Vec<u8>, Error> {

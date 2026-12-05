@@ -243,6 +243,34 @@ impl WasmGeometryHost {
         }
     }
 
+    /// Owned handles for the elements of `kind` (the WIT `sub-shapes` fanout).
+    ///
+    /// `GeometryBackend::elements` names the same sub-shapes; this creates one
+    /// guest resource per element, which is the cost the fanout comparison
+    /// measures. The resources are released when these `Shape` values drop.
+    pub fn sub_shapes(&self, shape: &Shape, kind: ElementKind) -> Result<Vec<Shape>, Error> {
+        let lease = owned(shape)?;
+        let kind = to_wit_element_kind(kind);
+        self.guest(|inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let resource = lookup_or_return!(live, token, generation, lease);
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_sub_shapes(&mut live.store, resource, kind)?;
+            Ok(result.map_err(CallError::Guest).map(|resources| {
+                resources
+                    .into_iter()
+                    .map(|resource| keep_shape(live, token, resource, None, Arc::clone(&drops)))
+                    .collect()
+            }))
+        })
+    }
+
     /// The current instance generation. Increments when a trap retires it.
     pub fn generation(&self) -> u64 {
         self.lock().generation
@@ -420,6 +448,17 @@ fn to_wit_element_kind(kind: ElementKind) -> WitElementKind {
         ElementKind::Wire => WitElementKind::Wire,
         ElementKind::Edge => WitElementKind::Edge,
         ElementKind::Vertex => WitElementKind::Vertex,
+    }
+}
+
+fn from_wit_element_kind(kind: WitElementKind) -> ElementKind {
+    match kind {
+        WitElementKind::Solid => ElementKind::Solid,
+        WitElementKind::Shell => ElementKind::Shell,
+        WitElementKind::Face => ElementKind::Face,
+        WitElementKind::Wire => ElementKind::Wire,
+        WitElementKind::Edge => ElementKind::Edge,
+        WitElementKind::Vertex => ElementKind::Vertex,
     }
 }
 
@@ -689,6 +728,84 @@ impl GeometryBackend for WasmGeometryHost {
                 .call_shape_tolerance(&mut live.store, resource)?;
             Ok(result.map_err(CallError::Guest))
         })?)
+    }
+
+    fn shape_hash(&self, shape: &Shape) -> Result<u64, ferrocad_geom::GeomError> {
+        let lease = owned(shape)?;
+        Ok(self.guest(|inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let resource = lookup_or_return!(live, token, generation, lease);
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_shape_hash(&mut live.store, resource)?;
+            Ok(result.map_err(CallError::Guest))
+        })?)
+    }
+
+    fn is_valid(&self, shape: &Shape) -> bool {
+        let Ok(lease) = owned(shape) else {
+            return false;
+        };
+        let result: Result<Option<bool>, Error> = self.call(|inner| {
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let token = inner.token;
+            let generation = inner.generation;
+            let resource = match lookup(live, token, generation, lease) {
+                Ok(resource) => resource,
+                Err(_) => return Ok(None),
+            };
+            Ok(Some(
+                live.world
+                    .ferrocad_geometry_backend()
+                    .shape()
+                    .call_is_valid(&mut live.store, resource)?,
+            ))
+        });
+        matches!(result, Ok(Some(true)))
+    }
+
+    fn element_kind(&self, shape: &Shape) -> Option<ElementKind> {
+        let lease = owned(shape).ok()?;
+        let result: Result<Option<WitElementKind>, Error> = self.call(|inner| {
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let token = inner.token;
+            let generation = inner.generation;
+            let resource = match lookup(live, token, generation, lease) {
+                Ok(resource) => resource,
+                Err(_) => return Ok(None),
+            };
+            Ok(live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_element_kind(&mut live.store, resource)?)
+        });
+        result.ok().flatten().map(from_wit_element_kind)
+    }
+
+    fn count_sub_shapes(
+        &self,
+        shape: &Shape,
+        kind: &str,
+    ) -> Result<usize, ferrocad_geom::GeomError> {
+        let lease = owned(shape)?;
+        let count = self.guest(|inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let resource = lookup_or_return!(live, token, generation, lease);
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_count_sub_shapes(&mut live.store, resource, kind)?;
+            Ok(result.map_err(CallError::Guest))
+        })?;
+        Ok(count as usize)
     }
 
     fn tessellate(

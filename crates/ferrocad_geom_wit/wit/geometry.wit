@@ -101,6 +101,9 @@ interface backend {
         elements: func(kind: element-kind) -> result<list<string>, error>;
         /// Resolve a positional name (Edge1) to a handle.
         resolve: func(name: string) -> result<option<shape>, error>;
+        /// Owned handles for the same enumeration `elements` names (Slice 2).
+        /// Additive: `elements` stays for the cheap-name path.
+        sub-shapes: func(kind: element-kind) -> result<list<shape>, error>;
         /// Per-edge degeneracy (the trait's `is_degenerate` takes an edge).
         is-edge-degenerate: func(edge: string) -> result<bool, error>;
 
@@ -117,6 +120,12 @@ interface backend {
         bounds: func() -> result<option<bounds>, error>;
         mass-properties: func() -> result<option<mass-properties>, error>;
         shape-tolerance: func() -> result<f64, error>;
+
+        /// Cheap queries.
+        shape-hash: func() -> result<u64, error>;
+        is-valid: func() -> bool;
+        element-kind: func() -> option<element-kind>;
+        count-sub-shapes: func(kind: string) -> result<u64, error>;
 
         /// Hot viewport path: shipped FCMB payload with part topology.
         tessellate-binary: func(options: tessellation-options) -> result<list<u8>, error>;

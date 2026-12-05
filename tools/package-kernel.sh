@@ -5,8 +5,14 @@
 #
 # The caller must source `tools/wasm-prepare.sh` and run
 # `prepare_wasm_toolchain` / `prepare_wasm_kernel` first. `wasm-opt` is optional
-# (the unoptimized module is still valid); `brotli` is required for the `.br`
-# asset.
+# (the unoptimized module is still valid); `brotli` is required for the raw
+# module's `.br` asset.
+#
+# Also builds the product geometry WIT component
+# (`ferrocad_geometry.component.wasm`) beside the raw pair, with a `.br` when
+# Brotli is available. The desktop editions and the browser host load the
+# component by default. `wasm-tools` is optional: without it the component is
+# skipped with a warning and the raw kernel still ships.
 set -eu
 
 : "${OCCT_WASM_ROOT:?source tools/wasm-prepare.sh and run prepare_wasm_kernel first}"
@@ -85,3 +91,31 @@ JSON
 echo "kernel artifact: $OUT"
 echo "  wasm: $WASM_SIZE bytes ($WASM_SHA)"
 echo "  br:   $BR_SIZE bytes ($BR_SHA)"
+
+# The product geometry component: the same crate built with `geometry-wit` and
+# componentized with `wasm-tools`. The host reads it by filename from the same
+# directory as the raw pair, so it needs no manifest entry and the raw manifest
+# above is unchanged.
+if command -v wasm-tools >/dev/null 2>&1; then
+  # Same target dir as crates/ferrocad_occt_wasm_host_wit/build-geometry.sh, so
+  # a browser build's cached wasm C++ objects are reused when they are present.
+  COMPONENT_TARGET_DIR=${WIT_GUEST_TARGET_DIR:-target/wasm-cargo}
+  CARGO_TARGET_DIR="$COMPONENT_TARGET_DIR" \
+    cargo build --release -p ferrocad_occt_wasm --target wasm32-unknown-unknown \
+      --features geometry-wit --locked
+  COMPONENT_CORE="$COMPONENT_TARGET_DIR/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm"
+  COMPONENT="$OUT/ferrocad_geometry.component.wasm"
+  wasm-tools component new "$COMPONENT_CORE" -o "$COMPONENT"
+  echo "  component: $(size_of "$COMPONENT") bytes"
+
+  if command -v "$BROTLI" >/dev/null 2>&1; then
+    "$BROTLI" -q 11 -f -o "$COMPONENT.br" "$COMPONENT"
+  elif python3 -c 'import brotli' >/dev/null 2>&1; then
+    python3 -c 'import brotli, sys; open(sys.argv[2], "wb").write(brotli.compress(open(sys.argv[1], "rb").read(), quality=11))' \
+      "$COMPONENT" "$COMPONENT.br"
+  else
+    echo "brotli not found; shipping the component uncompressed" >&2
+  fi
+else
+  echo "wasm-tools not found; skipping ferrocad_geometry.component.wasm (the raw kernel still ships)" >&2
+fi

@@ -1,4 +1,5 @@
-//! Per-op bench: Native OCCT / Wasmtime raw ABI / Wasmtime WIT, side by side.
+//! Per-op bench across the **product** geometry doorways, side by side:
+//! native OCCT, the shipped raw-ABI wasm kernel, and the WIT product component.
 //!
 //! ```sh
 //! # raw + WIT
@@ -10,16 +11,30 @@
 //!     --features component-model,native-bench
 //! ```
 //!
-//! Each op is measured on a **fixed input**, matching the earlier native/raw
-//! table: `make_box` builds a 10 mm box; `fillet` fillets one edge of a box;
-//! `fuse` unions a 10 mm and a 5 mm box; `tessellate` tessellates a plain box
-//! (12 triangles); `save_shape` saves a plain box (~3.7 KB BRep). Ops that need
-//! a shape build it untimed before the measurement.
+//! Each lane is a real `GeometryBackend` the app can install:
 //!
-//! The raw and WIT columns run the **same** wasm OCCT build, so `WIT − raw` is
-//! the controlled interface delta and is asserted to produce identical geometry.
-//! The native column runs this checkout's native OCCT (a different version from
-//! the wasm prefix), so `raw − native` is version- and machine-specific.
+//! - **native** — [`ferrocad_occt::OcctBackend`], in-process native OCCT;
+//! - **raw** — [`ferrocad_occt_wasm_host::OcctWasmBackend`] over the shipped
+//!   `target/kernel/ferrocad_occt_wasm.wasm` (the raw `alloc`/`dealloc`/`invoke`
+//!   ABI on a worker thread);
+//! - **WIT** — [`ferrocad_geom_wasm_host::WasmGeometryHost`] over
+//!   `target/ferrocad_geometry.component.wasm` (the `ferrocad:geometry` world).
+//!
+//! Every lane runs the same fixed script through [`GeometryBackend`]: build a
+//! 10 mm box; fillet one edge; fuse the filleted box with a 5 mm box;
+//! tessellate a plain box (12 triangles); save a plain box (~3.7 KB BRep). Ops
+//! that need a shape build it untimed before the measurement. Because the two
+//! wasm lanes are worker-thread hosts, their numbers include the channel round
+//! trip the product pays — that is the point of measuring the product doorways
+//! rather than an in-process side channel.
+//!
+//! The two wasm lanes run the same OCCT source, so their geometry is compared
+//! for equality as a control. The native lane is a different OCCT build, so its
+//! bytes are reported, not compared.
+//!
+//! The WIT world wires a subset of the trait today, so its conformance line
+//! shows many `unsupported` checks: that is the remaining WIT feature-parity
+//! backlog, and the bench reports it rather than hiding it.
 
 #[cfg(feature = "component-model")]
 fn main() {
@@ -41,23 +56,21 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 #[cfg(feature = "component-model")]
-use ferrocad_geom::Tessellation;
-#[cfg(feature = "component-model")]
-use ferrocad_occt_wasm_abi as abi;
-#[cfg(feature = "component-model")]
-use ferrocad_occt_wasm_abi::WireDecode;
-#[cfg(feature = "component-model")]
-use ferrocad_occt_wasm_host_wit::{Error, KernelComponentHost, RawKernel};
-
-#[cfg(feature = "native-bench")]
 use ferrocad_geom::{ElementKind, GeometryBackend, TessellationOptions};
+#[cfg(feature = "component-model")]
+use ferrocad_geom_wasm_host::WasmGeometryHost;
+#[cfg(feature = "component-model")]
+use ferrocad_occt_wasm_host::OcctWasmBackend;
+
 #[cfg(feature = "native-bench")]
 use ferrocad_occt::OcctBackend;
 
 #[cfg(feature = "component-model")]
-const EDGE: &str = "Edge1";
-#[cfg(feature = "component-model")]
 const FRAME_US: f64 = 16_670.0; // 16.67 ms
+
+/// The five ops every lane is timed on, in table order.
+#[cfg(feature = "component-model")]
+const OPS: [&str; 5] = ["make_box", "fillet", "fuse", "tessellate", "save_shape"];
 
 #[cfg(feature = "component-model")]
 struct Samples {
@@ -87,151 +100,75 @@ fn median(samples: &[f64]) -> f64 {
     sorted[sorted.len() / 2]
 }
 
+/// Run the fixed op script once per iteration against any `GeometryBackend`.
 #[cfg(feature = "component-model")]
-fn run_raw(kernel: &mut RawKernel, iterations: usize) -> Result<Samples, Error> {
+fn run_backend(backend: &dyn GeometryBackend, iterations: usize) -> Result<Samples, String> {
     let mut times = BTreeMap::new();
-    let mut mesh = None;
-    let mut brep = None;
-
-    for _ in 0..iterations {
-        let start = Instant::now();
-        let a = kernel.make_box(10.0, 10.0, 10.0)?;
-        record(&mut times, "make_box", micros(start));
-
-        let start = Instant::now();
-        let b = kernel.fillet(a, vec![EDGE.to_string()], 1.0)?;
-        record(&mut times, "fillet", micros(start));
-
-        let c = kernel.make_box(5.0, 5.0, 5.0)?; // setup, untimed
-        let start = Instant::now();
-        let d = kernel.fuse(b, c, 1e-6)?;
-        record(&mut times, "fuse", micros(start));
-
-        let e = kernel.make_box(10.0, 10.0, 10.0)?; // setup, untimed
-        let start = Instant::now();
-        let tessellated = kernel.tessellate(e, 0.2, 0.5, false)?;
-        record(&mut times, "tessellate", micros(start));
-
-        let f = kernel.make_box(10.0, 10.0, 10.0)?; // setup, untimed
-        let start = Instant::now();
-        let saved = kernel.save_shape(f)?;
-        record(&mut times, "save_shape", micros(start));
-
-        for id in [a, b, c, d, e, f] {
-            kernel.drop_shape(id)?;
-        }
-        mesh = Some(tessellated.0);
-        brep = Some(saved.0);
-    }
-
-    let (triangles, brep_len, brep) = summarize(&mesh, &brep);
-    Ok(Samples { times, triangles, brep_len, brep })
-}
-
-#[cfg(feature = "component-model")]
-fn run_wit(host: &mut KernelComponentHost, iterations: usize) -> Result<Samples, Error> {
-    let mut times = BTreeMap::new();
-    let mut mesh = None;
-    let mut brep = None;
-
-    for _ in 0..iterations {
-        let start = Instant::now();
-        let a = host.make_box(10.0, 10.0, 10.0)?;
-        record(&mut times, "make_box", micros(start));
-
-        let start = Instant::now();
-        let b = host.fillet(a, vec![EDGE.to_string()], 1.0)?;
-        record(&mut times, "fillet", micros(start));
-
-        let c = host.make_box(5.0, 5.0, 5.0)?; // setup, untimed
-        let start = Instant::now();
-        let d = host.fuse(b, c, 1e-6)?;
-        record(&mut times, "fuse", micros(start));
-
-        let e = host.make_box(10.0, 10.0, 10.0)?; // setup, untimed
-        let start = Instant::now();
-        let tessellated = host.tessellate(e, 0.2, 0.5, false)?;
-        record(&mut times, "tessellate", micros(start));
-
-        let f = host.make_box(10.0, 10.0, 10.0)?; // setup, untimed
-        let start = Instant::now();
-        let saved = host.save_shape(f)?;
-        record(&mut times, "save_shape", micros(start));
-
-        for shape in [a, b, c, d, e, f] {
-            host.drop_shape(shape)?;
-        }
-        let decoded =
-            abi::Mesh::decode(&tessellated).map_err(|error| Error::Kernel(error.to_string()))?;
-        mesh = Some(decoded.0);
-        brep = Some(saved);
-    }
-
-    let (triangles, brep_len, brep) = summarize(&mesh, &brep);
-    Ok(Samples { times, triangles, brep_len, brep })
-}
-
-#[cfg(feature = "native-bench")]
-fn run_native(backend: &OcctBackend, iterations: usize) -> Result<Samples, ferrocad_geom::GeomError> {
-    let mut times = BTreeMap::new();
-    let mut mesh = None;
-    let mut brep_bytes = None;
-
     let options = TessellationOptions {
         linear_deflection: Some(0.2),
         angular_deflection: 0.5,
         relative: false,
     };
+    let mut triangles = 0;
+    let mut brep = Vec::new();
 
     for _ in 0..iterations {
         let start = Instant::now();
-        let a = backend.make_box(10.0, 10.0, 10.0)?;
+        let a = backend
+            .make_box(10.0, 10.0, 10.0)
+            .map_err(|e| e.to_string())?;
         record(&mut times, "make_box", micros(start));
 
-        let edges = backend.elements(&a, ElementKind::Edge);
-        let edge = edges.into_iter().next().expect("a box has an edge");
+        let edge = backend
+            .elements(&a, ElementKind::Edge)
+            .into_iter()
+            .next()
+            .ok_or("a box has an edge")?;
         let start = Instant::now();
-        let b = backend.fillet(&a, std::slice::from_ref(&edge), 1.0)?;
+        let b = backend
+            .fillet(&a, std::slice::from_ref(&edge), 1.0)
+            .map_err(|e| e.to_string())?;
         record(&mut times, "fillet", micros(start));
 
-        let c = backend.make_box(5.0, 5.0, 5.0)?; // setup, untimed
+        let c = backend.make_box(5.0, 5.0, 5.0).map_err(|e| e.to_string())?; // setup, untimed
         let start = Instant::now();
-        let d = backend.fuse(&b.shape, &c, 1e-6)?;
+        let d = backend
+            .fuse(&b.shape, &c, 1e-6)
+            .map_err(|e| e.to_string())?;
         record(&mut times, "fuse", micros(start));
 
-        let e = backend.make_box(10.0, 10.0, 10.0)?; // setup, untimed
+        let e = backend
+            .make_box(10.0, 10.0, 10.0)
+            .map_err(|e| e.to_string())?; // setup, untimed
         let start = Instant::now();
-        let mesh_value = backend.tessellate(&e, &options)?;
+        let mesh = backend
+            .tessellate(&e, &options)
+            .map_err(|e| e.to_string())?;
         record(&mut times, "tessellate", micros(start));
 
-        let f = backend.make_box(10.0, 10.0, 10.0)?; // setup, untimed
+        let f = backend
+            .make_box(10.0, 10.0, 10.0)
+            .map_err(|e| e.to_string())?; // setup, untimed
         let start = Instant::now();
         let saved = backend.save_shape(&f);
         record(&mut times, "save_shape", micros(start));
 
         let _ = &d;
-        mesh = Some(mesh_value);
-        brep_bytes = Some(saved);
+        triangles = mesh.triangles.len() / 3;
+        brep = saved;
     }
 
     Ok(Samples {
         times,
-        triangles: mesh.as_ref().map_or(0, |m| m.triangles.len() / 3),
-        brep_len: brep_bytes.as_ref().map_or(0, Vec::len),
-        brep: brep_bytes.unwrap_or_default(),
+        triangles,
+        brep_len: brep.len(),
+        brep,
     })
 }
 
+/// The two wasm lanes run the same OCCT source: geometry must be identical.
 #[cfg(feature = "component-model")]
-fn summarize(mesh: &Option<Tessellation>, brep: &Option<Vec<u8>>) -> (usize, usize, Vec<u8>) {
-    let mesh = mesh.as_ref().expect("at least one iteration");
-    let brep = brep.as_ref().expect("at least one iteration");
-    (mesh.triangles.len() / 3, brep.len(), brep.clone())
-}
-
-/// Raw and WIT run the same wasm build: geometry must be identical.
-#[cfg(feature = "component-model")]
-fn compare(raw: &Samples, wit: &Samples) -> Result<(), String> {
+fn compare_geometry(raw: &Samples, wit: &Samples) -> Result<(), String> {
     if raw.triangles != wit.triangles {
         return Err(format!(
             "triangle count differs: raw {} vs WIT {}",
@@ -257,38 +194,53 @@ fn compare(raw: &Samples, wit: &Samples) -> Result<(), String> {
     Ok(())
 }
 
+/// One conformance line per lane; the unsupported count is the WIT backlog.
+#[cfg(feature = "component-model")]
+fn conformance_line(label: &str, backend: &dyn GeometryBackend) -> String {
+    let report = ferrocad_occt_conformance::run(backend);
+    let mut line = format!(
+        "{label:<7} conformance: {} supported, {} unsupported, {} failed",
+        report.supported.len(),
+        report.unsupported.len(),
+        report.failed.len()
+    );
+    for failure in &report.failed {
+        line.push_str(&format!("\n  FAILED {}: {}", failure.check, failure.detail));
+    }
+    line
+}
+
 #[cfg(feature = "component-model")]
 fn real_main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let raw_path = std::env::var("OCCT_WASM_MODULE")
-        .unwrap_or_else(|_| "target/ferrocad_occt_wasm_wit.raw.wasm".to_string());
+        .unwrap_or_else(|_| "target/kernel/ferrocad_occt_wasm.wasm".to_string());
     let wit_path = std::env::var("OCCT_WASM_COMPONENT")
-        .unwrap_or_else(|_| "target/ferrocad_occt_wasm_wit.component.wasm".to_string());
+        .unwrap_or_else(|_| "target/ferrocad_geometry.component.wasm".to_string());
     let iterations: usize = std::env::var("BENCH_ITERS")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(20);
 
-    eprintln!("loading raw core module: {raw_path}");
-    let raw_bytes = std::fs::read(&raw_path)?;
-    let mut raw = RawKernel::from_bytes(&raw_bytes)?;
+    eprintln!("loading raw kernel:      {raw_path}");
+    let raw = OcctWasmBackend::from_path(&raw_path)?;
 
     eprintln!("loading WIT component:   {wit_path}");
     let wit_bytes = std::fs::read(&wit_path)?;
-    let mut wit = KernelComponentHost::from_bytes(&wit_bytes)?;
+    let wit = WasmGeometryHost::from_bytes(&wit_bytes)?;
 
     eprintln!("warming up ...");
-    run_raw(&mut raw, 1)?;
-    run_wit(&mut wit, 1)?;
+    run_backend(&raw, 1)?;
+    run_backend(&wit, 1)?;
     #[cfg(feature = "native-bench")]
-    run_native(&OcctBackend::new(), 1)?;
+    run_backend(&OcctBackend::new(), 1)?;
 
     eprintln!("measuring {iterations} iteration(s) per lane ...");
-    let raw_samples = run_raw(&mut raw, iterations)?;
-    let wit_samples = run_wit(&mut wit, iterations)?;
-    compare(&raw_samples, &wit_samples)?;
+    let raw_samples = run_backend(&raw, iterations)?;
+    let wit_samples = run_backend(&wit, iterations)?;
+    compare_geometry(&raw_samples, &wit_samples)?;
 
     #[cfg(feature = "native-bench")]
-    let native_samples = Some(run_native(&OcctBackend::new(), iterations)?);
+    let native_samples = Some(run_backend(&OcctBackend::new(), iterations)?);
     #[cfg(not(feature = "native-bench"))]
     let native_samples: Option<Samples> = None;
 
@@ -305,7 +257,10 @@ fn real_main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         ),
         None => println!(
             "geometry: raw {} tri / {} B, WIT {} tri / {} B (native lane off: --features native-bench)",
-            raw_samples.triangles, raw_samples.brep_len, wit_samples.triangles, wit_samples.brep_len
+            raw_samples.triangles,
+            raw_samples.brep_len,
+            wit_samples.triangles,
+            wit_samples.brep_len
         ),
     }
     println!("n = {iterations} per lane (cold first iteration included)");
@@ -317,7 +272,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "op", "native µs", "raw µs", "WIT µs", "raw−native", "WIT−raw"
         );
         println!("{}", "-".repeat(78));
-        for op in ["make_box", "fillet", "fuse", "tessellate", "save_shape"] {
+        for op in OPS {
             let n = median(native.times.get(op).expect("native op"));
             let r = median(raw_samples.times.get(op).expect("raw op"));
             let w = median(wit_samples.times.get(op).expect("WIT op"));
@@ -337,7 +292,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "share of 16.67 ms", "native", "raw", "WIT"
         );
         println!("{}", "-".repeat(62));
-        for op in ["make_box", "fillet", "fuse", "tessellate", "save_shape"] {
+        for op in OPS {
             let n = median(native.times.get(op).expect("native op"));
             let r = median(raw_samples.times.get(op).expect("raw op"));
             let w = median(wit_samples.times.get(op).expect("WIT op"));
@@ -355,7 +310,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             "op", "raw µs", "WIT µs", "delta µs", "delta %"
         );
         println!("{}", "-".repeat(70));
-        for op in ["make_box", "fillet", "fuse", "tessellate", "save_shape"] {
+        for op in OPS {
             let r = median(raw_samples.times.get(op).expect("raw op"));
             let w = median(wit_samples.times.get(op).expect("WIT op"));
             println!(
@@ -368,5 +323,12 @@ fn real_main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             );
         }
     }
+
+    println!();
+    println!("{}", conformance_line("raw", &raw));
+    println!("{}", conformance_line("WIT", &wit));
+    #[cfg(feature = "native-bench")]
+    println!("{}", conformance_line("native", &OcctBackend::new()));
+
     Ok(())
 }

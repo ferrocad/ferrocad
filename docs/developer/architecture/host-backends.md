@@ -277,14 +277,15 @@ make a split visible; the composition tests run in
 `ferrocad_parametric/tests/composition.rs` and `composition_surface.rs` for exactly
 that reason.
 
-### The geometry kernel: sandboxed by default
+### The geometry kernel: WIT by default
 
 The **script** half is not the only half a host chooses. The OCCT kernel behind
-`ferrocad_part` is selected separately, and the desktop default is the sandboxed one:
+`ferrocad_part` is selected separately, and the default is the WIT component (the
+browser installs the same boundary through jco, see `ferrocad_shell_web`):
 
 ```text
---geometry-backend=wasm    (default)  OCCT in the raw wasm guest
---geometry-backend=wit                OCCT through the ferrocad:geometry WIT component
+--geometry-backend=wit     (default)  OCCT through the ferrocad:geometry WIT component
+--geometry-backend=wasm               OCCT in the raw wasm guest (full surface)
 --geometry-backend=native             OCCT linked into the process
 FERROCAD_GEOMETRY_BACKEND             the same choice without a flag
 FERROCAD_KERNEL_BACKEND               an alias for the same choice
@@ -296,7 +297,11 @@ registers a kernel lazily on first use; `ferrocad_shell_python::backend::install
 wins that race at boot). One process, one kernel — the document tree and
 `Part.makeBox` can never disagree about which OCCT produced a shape.
 
-The wasm choice loads `ferrocad_occt_wasm.wasm` and its manifest through
+The WIT choice loads `ferrocad_geometry.component.wasm` through
+`ferrocad_geom_wasm_host`; it exposes the product-shaped 28-check subset (an op
+outside it answers `UnsupportedOperation`). When the component is absent it falls
+back to the raw wasm choice, then native. The raw wasm choice loads
+`ferrocad_occt_wasm.wasm` and its manifest through
 `ferrocad_occt_wasm_host` (Wasmtime, in-process but sandboxed: a kernel trap is a
 recoverable error, not a `SIGSEGV`). The pair is found, first match wins, in
 `FERROCAD_KERNEL_DIR`, `FERROCAD_KERNEL_WASM`/`FERROCAD_KERNEL_MANIFEST`,

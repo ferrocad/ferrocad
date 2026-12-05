@@ -23,7 +23,8 @@ use self::exports::ferrocad::geometry::backend::{
 };
 use self::exports::ferrocad::geometry::types::{
     Bounds, CapabilitySet, ElementKind, Error, InvalidError, InvalidReason, MassProperties, Mat4x4,
-    Placement, TessellationOptions, Vec3,
+    Orientation, Placement, PrincipalProperties as WitPrincipalProperties, ShapeType,
+    TessellationOptions, Vec3,
 };
 
 struct Component;
@@ -185,6 +186,28 @@ impl GuestShape for FakeShape {
     fn shape_tolerance(&self) -> Result<f64, Error> {
         Ok(1.0e-7)
     }
+
+    // BEGIN GENERATED: fixture-shape (tools/gen_geometry_wit.py)
+    fn static_moments(&self) -> Result<Option<Vec3>, Error> {
+        Ok(None)
+    }
+
+    fn inertia_matrix(&self) -> Result<Option<Mat4x4>, Error> {
+        Ok(None)
+    }
+
+    fn principal_properties(&self) -> Result<Option<WitPrincipalProperties>, Error> {
+        Ok(None)
+    }
+
+    fn shape_type(&self) -> Option<ShapeType> {
+        None
+    }
+
+    fn orientation(&self) -> Option<Orientation> {
+        None
+    }
+    // END GENERATED: fixture-shape
 
     fn shape_hash(&self) -> Result<u64, Error> {
         Ok(u64::from(self.id))

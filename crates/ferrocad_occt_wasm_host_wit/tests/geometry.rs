@@ -490,6 +490,13 @@ const WIT_BASELINE: &[&str] = &[
     "bounds",
     "mass_properties",
     "center_of_mass",
+    // BEGIN GENERATED: wit-baseline (tools/gen_geometry_wit.py)
+    "static_moments",
+    "inertia_matrix",
+    "principal_properties",
+    "shape_type",
+    "orientation",
+    // END GENERATED: wit-baseline
     "element_kind",
     "count_sub_shapes",
     "is_valid",

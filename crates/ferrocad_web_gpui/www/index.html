@@ -539,6 +539,16 @@
       }
     }
 
+    // WIT is the browser default. The bridge owns the jco component (and its
+    // 30 MB core wasm); it is optional, so a tree without
+    // `kernel-wit/generated/` falls back to linked OCCT instead of failing boot.
+    try {
+      setBootStage("Loading the WIT geometry lane");
+      globalThis.__ferrocadWit = await import("./kernel-wit/wit-bridge.js");
+    } catch (error) {
+      console.warn("ferrocad: WIT geometry lane unavailable:", String(error));
+    }
+
     try {
       const bytes = await wasm;
       setBootStage("Starting the shell");

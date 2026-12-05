@@ -20,14 +20,16 @@
 //!
 //! # Which kernel
 //!
-//! [`resolve_kernel`] picks the OCCT the document half registers. The desktop
-//! default is the **sandboxed wasm kernel**: the same geometry, out of process, behind
-//! `ferrocad_occt_wasm_host`'s `alloc`/`invoke` doorway, so a kernel fault is a
-//! recoverable trap. It loads `ferrocad_occt_wasm.wasm` (with its manifest) from
-//! `FERROCAD_KERNEL_DIR`, `target/kernel`, or the directories beside the executable;
-//! when none is present — or the build turned the `wasm-kernel` feature off — the
-//! native OCCT backend answers instead. `--geometry-backend=native`
-//! (`FERROCAD_GEOMETRY_BACKEND`) forces the linked kernel.
+//! [`resolve_kernel`] picks the OCCT the document half registers. The default is the
+//! **WIT component**: the same geometry behind the product-shaped
+//! `ferrocad:geometry` boundary (`ferrocad_geom_wasm_host`). That boundary wires a
+//! subset of the trait, so an op outside it keeps its `UnsupportedOperation`
+//! default. It loads `ferrocad_geometry.component.wasm` from
+//! `FERROCAD_GEOMETRY_COMPONENT`, `FERROCAD_KERNEL_DIR`, `target/`, or beside the
+//! executable; when that is absent — or the build turned `wit-kernel` off — it falls
+//! back to the raw sandbox (`ferrocad_occt_wasm.wasm`, the full surface), then to
+//! native OCCT. `--geometry-backend=wasm` (`FERROCAD_GEOMETRY_BACKEND`) selects the
+//! raw surface; `--geometry-backend=native` forces the linked kernel.
 //!
 //! `--geometry-backend=wit` (`FERROCAD_KERNEL_BACKEND=wit`) selects the
 //! product-shaped WIT component instead: `ferrocad_geometry.component.wasm` from
@@ -64,17 +66,29 @@ static KERNEL: OnceLock<Arc<dyn GeometryBackend>> = OnceLock::new();
 
 /// Build (once) the geometry kernel this process registers.
 ///
-/// [`GeometryKernel::Wasm`] — the default — loads the packaged guest
-/// (`ferrocad_occt_wasm.wasm` + its manifest, see [`search_dirs`]); native OCCT is
-/// the fallback when the build did not link the host, no artifact is present, or the
-/// artifact fails verification. A selection can therefore never leave the document
-/// half without a kernel, and the fallback is logged rather than silent.
+/// [`GeometryKernel::Wit`] — the default — loads the geometry component
+/// (`ferrocad_geometry.component.wasm`, see [`locate_component`]). Its boundary
+/// wires a subset of the trait, so an op outside that surface keeps its
+/// `UnsupportedOperation` default; the raw sandbox (`ferrocad_occt_wasm.wasm`) and
+/// then native OCCT are the fallbacks when the component is absent or fails to
+/// load. A selection can therefore never leave the document half without a kernel,
+/// and the fallback is logged rather than silent.
 ///
 /// `choice` is what `--geometry-backend=` asked for. `None` consults
-/// `FERROCAD_GEOMETRY_BACKEND`, then defaults to the sandbox.
+/// `FERROCAD_GEOMETRY_BACKEND`, then defaults to the WIT component.
 ///
 /// Whether the wasm kernel can be found is a property of *this run*, not of the
 /// target: a wasm build has the kernel linked and always answers from it.
+/// Pre-seed the process-wide kernel before [`resolve_kernel`] builds one.
+///
+/// The browser host uses this to install its main-thread WIT bridge; it has no
+/// command line, so the seeded kernel is the choice. [`install_kernel`] then
+/// registers it with `ferrocad_part` like any other. Returns `false` when a
+/// kernel is already installed.
+pub fn install_backend(kernel: Arc<dyn GeometryBackend>) -> bool {
+    KERNEL.set(kernel).is_ok()
+}
+
 pub fn resolve_kernel(choice: Option<GeometryKernel>) -> Arc<dyn GeometryBackend> {
     Arc::clone(KERNEL.get_or_init(|| build_kernel(choice)))
 }
@@ -119,17 +133,34 @@ fn build_kernel(choice: Option<GeometryKernel>) -> Arc<dyn GeometryBackend> {
                     return kernel;
                 }
                 Ok(None) => eprintln!(
-                    "ferrocad: geometry kernel: native OCCT (no geometry component; set \
-                     FERROCAD_GEOMETRY_COMPONENT or build \
+                    "ferrocad: geometry kernel: no geometry component; falling back to the \
+                     wasm sandbox (set FERROCAD_GEOMETRY_COMPONENT or build \
                      target/ferrocad_geometry.component.wasm)"
                 ),
                 Err(error) => eprintln!(
-                    "ferrocad: geometry kernel: native OCCT (the geometry component did not \
+                    "ferrocad: geometry kernel: the geometry component did not load: \
+                     {error}; falling back to the wasm sandbox"
+                ),
+            }
+            // The full-surface fallback before native OCCT: if the component is
+            // missing, the raw ABI kernel still serves every op.
+            #[cfg(all(feature = "wasm-kernel", not(target_family = "wasm")))]
+            match wasm_kernel() {
+                Ok(Some(kernel)) => {
+                    eprintln!("ferrocad: geometry kernel: OCCT in the wasm sandbox (WIT fallback)");
+                    return kernel;
+                }
+                Ok(None) => eprintln!(
+                    "ferrocad: geometry kernel: native OCCT (no packaged wasm kernel; set \
+                     FERROCAD_KERNEL_DIR or run tools/package-kernel.sh)"
+                ),
+                Err(error) => eprintln!(
+                    "ferrocad: geometry kernel: native OCCT (the packaged wasm kernel did not \
                      load: {error})"
                 ),
             }
-            #[cfg(not(all(feature = "wit-kernel", not(target_family = "wasm"))))]
-            eprintln!("ferrocad: geometry kernel: native OCCT (the wit-kernel feature is off)");
+            #[cfg(not(all(feature = "wasm-kernel", not(target_family = "wasm"))))]
+            eprintln!("ferrocad: geometry kernel: OCCT linked into the module");
         }
         GeometryKernel::Native => {
             eprintln!("ferrocad: geometry kernel: native OCCT (--geometry-backend=native)");

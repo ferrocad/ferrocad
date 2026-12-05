@@ -56,6 +56,10 @@ pub fn main() {
     unsafe { __wasm_call_ctors() };
     // Logging and the panic hook; must run before the application.
     gpui::web_init();
+    // WIT is the browser default: install the page's main-thread jco bridge
+    // before the document half builds its kernel. Without the bridge this falls
+    // back to linked OCCT (the fallback is logged).
+    let _ = ferrocad_shell_web::install_wit_kernel();
 
     // WebGL2 on purpose: browser WebGPU is absent on Linux desktop Chrome, and
     // `Auto` would probe for it first.

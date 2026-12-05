@@ -35,7 +35,7 @@ use crate::settings::PythonSettings;
 /// the kernel linked into its own module, so both are no-ops.
 ///
 /// `choice` is `--geometry-backend=`; `None` consults `FERROCAD_GEOMETRY_BACKEND`, then
-/// defaults to the sandbox.
+/// defaults to the WIT component.
 pub fn install_kernel(choice: Option<ferrocad_shell_api::GeometryKernel>) {
     #[cfg(all(feature = "part", not(target_family = "wasm")))]
     ferrocad_shell_rust::install_kernel(choice);

@@ -43,6 +43,10 @@ ferrocad_stage.workspace = true
 # The page's JavaScript script half: its only implementation is a `window`
 # bridge, so the crate is `cfg(wasm)`.
 ferrocad_shell_js.workspace = true
+# The browser WIT backend implements `GeometryBackend` over the page's jco
+# bridge, so it needs the seam and its DTOs.
+ferrocad_geom.workspace = true
+ferrocad_types.workspace = true
 # Reading `window.location.search` without a DOM crate: `js-sys` is the same
 # version wasm-bindgen already pulls in, and `Reflect::get` walks the two
 # properties the switch needs.

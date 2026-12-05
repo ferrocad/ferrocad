@@ -1,11 +1,14 @@
 //! `GeometryBackend` over a `ferrocad:geometry@0.1.0` component.
 //!
 //! This is the generic host: it names no kernel and depends on no OCCT crate.
-//! It wires the Slice 1 WIT surface (`make_box`, `save_shape`, `load_shape`,
-//! `fillet`, `fuse`, `place`, `moved`, `transform_geometry`, `bounds`,
-//! `mass_properties`, `shape_tolerance`, `is_edge_degenerate`,
-//! `tessellate_binary`, `elements`, `resolve`, `capabilities`) and leaves every
-//! other trait method to its `UnsupportedOperation` default.
+//! It wires the WIT surface that exists today — `make_box`, `save_shape`,
+//! `load_shape`, `fillet`, `fuse`, `cut`, `place`, `moved`,
+//! `transform_geometry`, `bounds`, `mass_properties`, `shape_tolerance`,
+//! `static_moments`, `inertia_matrix`, `principal_properties`, `shape_type`,
+//! `orientation`, `shape_hash`, `is_valid`, `element_kind`, `count_sub_shapes`,
+//! `is_edge_degenerate`, `tessellate_binary`, `elements`, `resolve` and
+//! `capabilities` — and leaves every other trait method to its
+//! `UnsupportedOperation` default.
 //!
 //! ## Deferred drops
 //!
@@ -36,7 +39,7 @@ use wasmtime::{Engine, Store};
 
 use ferrocad_geom::{
     Capabilities, ElementKind, ElementRef, GeometryBackend, History, MassProperties, OpResult,
-    Shape, Tessellation, TessellationOptions, unsupported,
+    PrincipalProperties, Shape, Tessellation, TessellationOptions, unsupported,
 };
 use ferrocad_types::{Matrix4, Placement, Vector3};
 
@@ -50,8 +53,9 @@ wasmtime::component::bindgen!({
 pub use self::exports::ferrocad::geometry::types::{
     Bounds as WitBounds, CapabilitySet, ElementKind as WitElementKind, Error as GuestError,
     InvalidError, InvalidReason, MassProperties as WitMassProperties, Mat4x4 as WitMat4x4,
-    Placement as WitPlacement, Rotation as WitRotation,
-    TessellationOptions as WitTessellationOptions, Vec3 as WitVec3,
+    Orientation, Placement as WitPlacement, PrincipalProperties as WitPrincipalProperties,
+    Rotation as WitRotation, ShapeType, TessellationOptions as WitTessellationOptions,
+    Vec3 as WitVec3,
 };
 
 /// A host-side handle to a guest resource.
@@ -630,6 +634,98 @@ fn from_wit_element_kind(kind: WitElementKind) -> ElementKind {
     }
 }
 
+fn vec3_to_array(value: WitVec3) -> [f64; 3] {
+    [value.x, value.y, value.z]
+}
+
+fn mat4_from_wit(matrix: WitMat4x4) -> Option<Matrix4> {
+    matrix.m.try_into().ok().map(|m| Matrix4 { m })
+}
+
+fn principal_from_wit(properties: WitPrincipalProperties) -> Option<PrincipalProperties> {
+    let moments: [f64; 3] = properties.moments.try_into().ok()?;
+    let axes: [Vector3; 3] = properties
+        .axes
+        .into_iter()
+        .map(from_wit_vec3)
+        .collect::<Vec<_>>()
+        .try_into()
+        .ok()?;
+    let radius_of_gyration: [f64; 3] = properties.radius_of_gyration.try_into().ok()?;
+    Some(PrincipalProperties {
+        symmetry_axis: properties.symmetry_axis,
+        symmetry_point: properties.symmetry_point,
+        moments: (moments[0], moments[1], moments[2]),
+        axes: (axes[0], axes[1], axes[2]),
+        radius_of_gyration: (
+            radius_of_gyration[0],
+            radius_of_gyration[1],
+            radius_of_gyration[2],
+        ),
+    })
+}
+
+/// A shape handle as the generated query methods see it: an owned resource, or a
+/// named sub-shape view that must be resolved inside the worker job.
+enum ShapeAccess {
+    Owned(ShapeLease),
+    Sub { parent: ShapeLease, name: String },
+}
+
+fn shape_access(shape: &Shape) -> Result<ShapeAccess, Error> {
+    match shape.downcast_ref::<HostShape>() {
+        Some(HostShape {
+            kind: ShapeKind::Owned { handle, .. },
+        }) => Ok(ShapeAccess::Owned(handle.lease)),
+        Some(HostShape {
+            kind: ShapeKind::Sub { parent, name },
+        }) => Ok(ShapeAccess::Sub {
+            parent: *parent,
+            name: name.clone(),
+        }),
+        None => Err(Error::ForeignShape),
+    }
+}
+
+/// Resolve `access` to an owned guest resource inside the current worker job.
+///
+/// A sub-shape view is resolved here (one hop, no extra channel round trip) and
+/// the caller must drop the returned temporary after the query — the `bool` is
+/// `true` for that case. The temporary is never registered in the lease map, so
+/// a query loop over sub-shapes cannot leak it past the call.
+fn resolve_in_job(
+    live: &mut Live,
+    token: u64,
+    generation: u64,
+    access: ShapeAccess,
+) -> wasmtime::Result<Result<(ResourceAny, bool), CallError>> {
+    match access {
+        ShapeAccess::Owned(lease) => match lookup(live, token, generation, lease) {
+            Ok(resource) => Ok(Ok((resource, false))),
+            Err(error) => Ok(Err(CallError::Host(error))),
+        },
+        ShapeAccess::Sub { parent, name } => {
+            let parent_resource = match lookup(live, token, generation, parent) {
+                Ok(resource) => resource,
+                Err(error) => return Ok(Err(CallError::Host(error))),
+            };
+            let resolved = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_resolve(&mut live.store, parent_resource, &name)?;
+            match resolved {
+                Ok(Some(resource)) => Ok(Ok((resource, true))),
+                Ok(None) => Ok(Err(CallError::Guest(GuestError::Invalid(InvalidError {
+                    reason: InvalidReason::UnresolvableElement,
+                    message: format!("no element named {name}"),
+                })))),
+                Err(error) => Ok(Err(CallError::Guest(error))),
+            }
+        }
+    }
+}
+
 /// The capabilities the WIT surface actually wires.
 ///
 /// `BOOLEANS` now covers both `fuse` and `cut`; `CHAMFER` stays excluded because
@@ -900,6 +996,150 @@ impl GeometryBackend for WasmGeometryHost {
         .ok()
         .flatten()
     }
+
+    // BEGIN GENERATED: host-shape (tools/gen_geometry_wit.py)
+    fn static_moments(&self, shape: &Shape) -> Option<[f64; 3]> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) =
+                match resolve_in_job(live, token, generation, access)? {
+                    Ok(pair) => pair,
+                    Err(error) => return Ok(Err(error)),
+                };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_static_moments(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|moments| moments.map(vec3_to_array)))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn inertia_matrix(&self, shape: &Shape) -> Option<Matrix4> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) =
+                match resolve_in_job(live, token, generation, access)? {
+                    Ok(pair) => pair,
+                    Err(error) => return Ok(Err(error)),
+                };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_inertia_matrix(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|matrix| matrix.and_then(mat4_from_wit)))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn principal_properties(&self, shape: &Shape) -> Option<PrincipalProperties> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) =
+                match resolve_in_job(live, token, generation, access)? {
+                    Ok(pair) => pair,
+                    Err(error) => return Ok(Err(error)),
+                };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_principal_properties(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|properties| properties.and_then(principal_from_wit)))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn shape_type(&self, shape: &Shape) -> Option<&'static str> {
+        let access = shape_access(shape).ok()?;
+        let value: Option<ShapeType> = self
+            .call(move |inner| {
+                let token = inner.token;
+                let generation = inner.generation;
+                let live = inner.live.as_mut().expect("ensure_live made one");
+                let (resource, temporary) =
+                    match resolve_in_job(live, token, generation, access)? {
+                        Ok(pair) => pair,
+                        Err(_) => return Ok(None),
+                    };
+                let result = live
+                    .world
+                    .ferrocad_geometry_backend()
+                    .shape()
+                    .call_shape_type(&mut live.store, resource);
+                if temporary {
+                    let _ = resource.resource_drop(&mut live.store);
+                }
+                result
+            })
+            .ok()?;
+        value.map(|value| match value {
+            ShapeType::Compound => "Compound",
+            ShapeType::CompSolid => "CompSolid",
+            ShapeType::Solid => "Solid",
+            ShapeType::Shell => "Shell",
+            ShapeType::Face => "Face",
+            ShapeType::Wire => "Wire",
+            ShapeType::Edge => "Edge",
+            ShapeType::Vertex => "Vertex",
+            ShapeType::Shape => "Shape",
+        })
+    }
+
+    fn orientation(&self, shape: &Shape) -> Option<&'static str> {
+        let access = shape_access(shape).ok()?;
+        let value: Option<Orientation> = self
+            .call(move |inner| {
+                let token = inner.token;
+                let generation = inner.generation;
+                let live = inner.live.as_mut().expect("ensure_live made one");
+                let (resource, temporary) =
+                    match resolve_in_job(live, token, generation, access)? {
+                        Ok(pair) => pair,
+                        Err(_) => return Ok(None),
+                    };
+                let result = live
+                    .world
+                    .ferrocad_geometry_backend()
+                    .shape()
+                    .call_orientation(&mut live.store, resource);
+                if temporary {
+                    let _ = resource.resource_drop(&mut live.store);
+                }
+                result
+            })
+            .ok()?;
+        value.map(|value| match value {
+            Orientation::Forward => "Forward",
+            Orientation::Reversed => "Reversed",
+            Orientation::Internal => "Internal",
+            Orientation::External => "External",
+        })
+    }
+    // END GENERATED: host-shape
 
     fn shape_tolerance(&self, shape: &Shape) -> Result<f64, ferrocad_geom::GeomError> {
         let lease = owned(shape)?;

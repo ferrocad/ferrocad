@@ -32,8 +32,9 @@ use self::exports::ferrocad::geometry::backend::{
 };
 use self::exports::ferrocad::geometry::types::{
     Bounds, CapabilitySet, ElementKind as WitElementKind, Error, InvalidError,
-    InvalidReason as WitInvalidReason, KernelError, MassProperties, Mat4x4,
-    Placement as WitPlacement, TessellationOptions as WitTessellationOptions, Vec3,
+    InvalidReason as WitInvalidReason, KernelError, MassProperties, Mat4x4, Orientation,
+    Placement as WitPlacement, PrincipalProperties as WitPrincipalProperties, ShapeType,
+    TessellationOptions as WitTessellationOptions, Vec3,
 };
 
 struct Component;
@@ -121,6 +122,38 @@ fn to_vector(v: Vector3) -> Vec3 {
         x: v.x,
         y: v.y,
         z: v.z,
+    }
+}
+
+fn vec3_from_array([x, y, z]: [f64; 3]) -> Vec3 {
+    Vec3 { x, y, z }
+}
+
+fn mat4_to_wit(matrix: &Matrix4) -> Mat4x4 {
+    Mat4x4 {
+        m: matrix.m.to_vec(),
+    }
+}
+
+fn principal_to_wit(properties: &ferrocad_geom::PrincipalProperties) -> WitPrincipalProperties {
+    WitPrincipalProperties {
+        symmetry_axis: properties.symmetry_axis,
+        symmetry_point: properties.symmetry_point,
+        moments: vec![
+            properties.moments.0,
+            properties.moments.1,
+            properties.moments.2,
+        ],
+        axes: vec![
+            to_vector(properties.axes.0),
+            to_vector(properties.axes.1),
+            to_vector(properties.axes.2),
+        ],
+        radius_of_gyration: vec![
+            properties.radius_of_gyration.0,
+            properties.radius_of_gyration.1,
+            properties.radius_of_gyration.2,
+        ],
     }
 }
 
@@ -346,6 +379,59 @@ impl GuestShape for ShapeRecord {
         let shape = arena_get(self.id)?;
         backend().shape_tolerance(&shape).map_err(error_to_wit)
     }
+
+    // BEGIN GENERATED: guest-shape (tools/gen_geometry_wit.py)
+    fn static_moments(&self) -> Result<Option<Vec3>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(backend().static_moments(&shape).map(vec3_from_array))
+    }
+
+    fn inertia_matrix(&self) -> Result<Option<Mat4x4>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(backend().inertia_matrix(&shape).map(|matrix| mat4_to_wit(&matrix)))
+    }
+
+    fn principal_properties(&self) -> Result<Option<WitPrincipalProperties>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(backend().principal_properties(&shape).map(|properties| principal_to_wit(&properties)))
+    }
+
+    fn shape_type(&self) -> Option<ShapeType> {
+        ensure_initialised();
+        let shape = arena_get(self.id).ok()?;
+        backend().shape_type(&shape).and_then(|value| {
+            Some(match value {
+                "Compound" => ShapeType::Compound,
+                "CompSolid" => ShapeType::CompSolid,
+                "Solid" => ShapeType::Solid,
+                "Shell" => ShapeType::Shell,
+                "Face" => ShapeType::Face,
+                "Wire" => ShapeType::Wire,
+                "Edge" => ShapeType::Edge,
+                "Vertex" => ShapeType::Vertex,
+                "Shape" => ShapeType::Shape,
+                _ => return None,
+            })
+        })
+    }
+
+    fn orientation(&self) -> Option<Orientation> {
+        ensure_initialised();
+        let shape = arena_get(self.id).ok()?;
+        backend().orientation(&shape).and_then(|value| {
+            Some(match value {
+                "Forward" => Orientation::Forward,
+                "Reversed" => Orientation::Reversed,
+                "Internal" => Orientation::Internal,
+                "External" => Orientation::External,
+                _ => return None,
+            })
+        })
+    }
+    // END GENERATED: guest-shape
 
     fn shape_hash(&self) -> Result<u64, Error> {
         ensure_initialised();

@@ -102,4 +102,6 @@ if [ "$NO_OPEN" = 0 ]; then
 fi
 echo "serving http://localhost:$PORT  (Ctrl-C to stop)"
 cd crates/ferrocad_web_gpui/www
-exec python3 -m http.server "$PORT"
+# The lane's server sends the precompressed WIT core wasm with
+# `Content-Encoding: br`; `http.server` would send it raw.
+exec python3 "$SCRIPT_DIR/kernel-wit-serve.py" --directory . --port "$PORT"

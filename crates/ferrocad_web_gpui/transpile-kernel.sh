@@ -16,8 +16,9 @@
 #
 # The 30 MB core wasm is also written Brotli-compressed (`*.wasm.br`);
 # `kernel-wit-serve.py` serves it with `Content-Encoding: br`. The default
-# quality is 10 (~40 s, ~5.1 MiB here); the release kernel uses 11 via
-# `tools/package-kernel.sh`. If no Brotli tool is installed the raw file is
+# quality is 9 (~5 s, ~5.6 MiB here), which keeps local iteration fast; set
+# BROTLI_QUALITY=10/11 for a smaller artifact (the release kernel uses 11 via
+# `tools/package-kernel.sh`). If no Brotli tool is installed the raw file is
 # served instead.
 set -eu
 
@@ -26,7 +27,7 @@ cd "$SCRIPT_DIR/../.."
 
 COMPONENT="${COMPONENT:-target/ferrocad_geometry.component.wasm}"
 OUT="${OUT:-crates/ferrocad_web_gpui/www/kernel-wit/generated}"
-BROTLI_QUALITY="${BROTLI_QUALITY:-10}"
+BROTLI_QUALITY="${BROTLI_QUALITY:-9}"
 
 if [ ! -f "$COMPONENT" ]; then
     echo "missing $COMPONENT" >&2

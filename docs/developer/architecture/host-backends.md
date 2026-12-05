@@ -283,9 +283,11 @@ The **script** half is not the only half a host chooses. The OCCT kernel behind
 `ferrocad_part` is selected separately, and the desktop default is the sandboxed one:
 
 ```text
---geometry-backend=wasm    (default)  OCCT in the wasm guest
+--geometry-backend=wasm    (default)  OCCT in the raw wasm guest
+--geometry-backend=wit                OCCT through the ferrocad:geometry WIT component
 --geometry-backend=native             OCCT linked into the process
 FERROCAD_GEOMETRY_BACKEND             the same choice without a flag
+FERROCAD_KERNEL_BACKEND               an alias for the same choice
 ```
 
 `ferrocad_shell_rust::resolve_kernel` builds the kernel once and registers it through
@@ -301,6 +303,18 @@ recoverable error, not a `SIGSEGV`). The pair is found, first match wins, in
 `target/kernel` (where `tools/package-kernel.sh` writes), and `kernel/` or
 `lib/ferrocad/kernel/` beside the executable — so a development rebuild takes effect
 without moving files, and an installer can ship the pair next to the binary.
+
+The `wit` choice is the product-shaped boundary: it loads
+`ferrocad_geometry.component.wasm` through `ferrocad_geom_wasm_host`, which
+implements `GeometryBackend` over the component, and exposes `cancel()` through
+Wasmtime epochs. It is found in `FERROCAD_GEOMETRY_COMPONENT`,
+`FERROCAD_KERNEL_DIR`, `target/`, or beside the executable. The component's
+`capabilities()` is masked to the WIT surface (`BOOLEANS`, `FILLET`,
+`TESSELLATION`, `TOPOLOGY`; `CHAMFER` stays off because no WIT op exposes it),
+and an unwired method keeps its `UnsupportedOperation` default. The sample
+document's headless `--stl` export matches linked OCCT in triangle count, bounds,
+area and volume; only last-bit vertex/normal values differ, from the wasm vs
+native OCCT build.
 
 **Falling back is not failing.** A build with `--no-default-features`, a run with no
 artifact (a fresh checkout, a package that did not ship the kernel), or an artifact that

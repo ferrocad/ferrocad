@@ -47,11 +47,10 @@ fn capabilities_are_intersected_with_the_wired_surface() {
     let capabilities = host.capabilities();
 
     // The fixture advertises all five; the host keeps only what the WIT wires.
+    assert!(capabilities.contains(Capabilities::BOOLEANS));
     assert!(capabilities.contains(Capabilities::FILLET));
     assert!(capabilities.contains(Capabilities::TESSELLATION));
     assert!(capabilities.contains(Capabilities::TOPOLOGY));
-    // `cut` is not in the world, so the BOOLEANS bit (union + difference) goes.
-    assert!(!capabilities.contains(Capabilities::BOOLEANS));
     // No WIT op exposes chamfering.
     assert!(!capabilities.contains(Capabilities::CHAMFER));
 }
@@ -60,10 +59,6 @@ fn capabilities_are_intersected_with_the_wired_surface() {
 fn unwired_ops_answer_unsupported() {
     let host = host();
     let a = host.make_box(1.0, 1.0, 1.0).expect("make_box");
-    let b = host.make_box(1.0, 1.0, 1.0).expect("make_box");
-
-    let error = host.cut(&a, &b, 0.0).expect_err("cut is not wired");
-    assert_eq!(unsupported_name(&error), Some("cut"));
 
     let error = host
         .make_cylinder(
@@ -93,6 +88,8 @@ fn wired_ops_round_trip_through_the_trait() {
 
     let fused = host.fuse(&a, &b, 0.0).expect("fuse");
     assert_eq!(assert_saved(&host, &fused.shape), 3);
+    let cut = host.cut(&a, &b, 0.0).expect("cut");
+    assert_saved(&host, &cut.shape);
 
     let edges = host.elements(&a, ElementKind::Edge);
     assert_eq!(edges.len(), 1, "one Edge");

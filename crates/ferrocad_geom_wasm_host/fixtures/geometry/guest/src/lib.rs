@@ -138,6 +138,10 @@ impl GuestShape for FakeShape {
         Ok(new_shape(0))
     }
 
+    fn cut(&self, _other: ShapeBorrow<'_>, _tolerance: f64) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
     fn place(&self, _placement: Placement) -> Result<ShapeHandle, Error> {
         Ok(new_shape(0))
     }

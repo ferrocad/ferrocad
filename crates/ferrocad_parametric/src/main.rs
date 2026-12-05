@@ -28,12 +28,16 @@
 //! `--script-host=cpython,js` puts the page beside CPython, which stays the primary —
 //! with one host per language; see `docs/project/tasks/backend-parity.md` B7–B8.
 //!
-//! `--geometry-backend=native` (`FERROCAD_GEOMETRY_BACKEND`) links OCCT into the
-//! process instead of running the **sandboxed wasm kernel** the desktop now installs by
-//! default. That kernel is `target/kernel/ferrocad_occt_wasm.wasm` + its manifest —
-//! where `tools/package-kernel.sh` writes — or the same pair beside the binary
+//! `--geometry-backend=native` (`FERROCAD_GEOMETRY_BACKEND`, or the
+//! `FERROCAD_KERNEL_BACKEND` alias) links OCCT into the process instead of running
+//! the **sandboxed wasm kernel** the desktop now installs by default. That kernel is
+//! `target/kernel/ferrocad_occt_wasm.wasm` + its manifest — where
+//! `tools/package-kernel.sh` writes — or the same pair beside the binary
 //! (`FERROCAD_KERNEL_DIR` names another directory). Absent an artifact, the app logs
 //! that it is falling back and uses linked OCCT, so a checkout is never worse off.
+//! `--geometry-backend=wit` selects the product-shaped WIT component instead
+//! (`ferrocad_geometry.component.wasm`); it runs the same OCCT code through
+//! `WasmGeometryHost` and falls back to native with a log line when absent.
 //!
 //! `cargo run -p ferrocad_parametric -- --addons mods/GridOverlay` narrows the boot to
 //! that mod: every mod the checkout or payload makes visible loads when the flag is absent,

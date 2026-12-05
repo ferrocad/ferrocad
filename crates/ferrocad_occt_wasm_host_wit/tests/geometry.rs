@@ -205,6 +205,20 @@ fn geometry_parity_with_raw() {
         "fuse BRep"
     );
 
+    let raw_cut = raw
+        .exchange::<abi::Cut>(&abi::BinaryRequest {
+            a: raw_a.id,
+            b: raw_b.id,
+            tolerance: 0.0,
+        })
+        .expect("raw cut");
+    let wit_cut = wit.cut(&wit_a, &wit_b, 0.0).expect("wit cut");
+    assert_eq!(
+        raw.save_shape(raw_cut).expect("raw save cut").0,
+        wit.save_shape(&wit_cut.shape),
+        "cut BRep"
+    );
+
     // place / moved / transform_geometry at identity: geometry unchanged.
     let raw_placed = raw
         .exchange::<abi::Place>(&abi::PlaceRequest {
@@ -266,13 +280,13 @@ fn geometry_parity_with_raw() {
         "load-shape triangle count"
     );
 
-    // The guest advertises booleans and chamfer; the host masks both because
-    // the WIT surface wires neither.
+    // The guest advertises all five. `cut` is now wired, so BOOLEANS survives;
+    // chamfer is still masked because no WIT op exposes it.
     let capabilities = wit.capabilities();
+    assert!(capabilities.contains(Capabilities::BOOLEANS));
     assert!(capabilities.contains(Capabilities::FILLET));
     assert!(capabilities.contains(Capabilities::TESSELLATION));
     assert!(capabilities.contains(Capabilities::TOPOLOGY));
-    assert!(!capabilities.contains(Capabilities::BOOLEANS));
     assert!(!capabilities.contains(Capabilities::CHAMFER));
 
     for id in [
@@ -281,6 +295,7 @@ fn geometry_parity_with_raw() {
         raw_a,
         raw_b,
         raw_fused,
+        raw_cut,
         raw_placed,
         raw_moved,
         raw_transformed,

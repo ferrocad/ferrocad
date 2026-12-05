@@ -429,3 +429,31 @@ under 60 µs (0.36 % of a 16.67 ms frame).
 Fast suite: 11/11 contract tests (including cancel-in-flight and
 cancel-while-idle) and 3/3 echo lifecycle. OCCT parity: 4/4 through the worker.
 ```
+
+## 12. `cut`, the boolean capability, and shell wiring (2026-12-05)
+
+- **`cut` is wired.** The WIT world gains
+  `cut: func(other: borrow<shape>, tolerance: f64) -> result<shape, error>`; the
+  guest calls `OcctBackend::cut`, and `WasmGeometryHost` implements
+  `GeometryBackend::cut`. `BOOLEANS` is now in the wired capability set, so
+  `capabilities()` advertises union **and** difference; `CHAMFER` stays masked
+  because no WIT op exposes it. The OCCT parity suite compares raw and WIT `cut`
+  BReps byte-for-byte and expects `BOOLEANS` on both capability checks.
+- **The shell can select the WIT kernel.**
+  `GeometryKernel::Wit` (`--geometry-backend=wit`,
+  `FERROCAD_GEOMETRY_BACKEND=wit` or the `FERROCAD_KERNEL_BACKEND=wit` alias)
+  makes `ferrocad_shell_rust` load `ferrocad_geometry.component.wasm` through
+  `WasmGeometryHost` (feature `wit-kernel`, on by default) and install it with
+  `ferrocad_part::register`. The artifact is looked for in
+  `FERROCAD_GEOMETRY_COMPONENT`, `FERROCAD_KERNEL_DIR`, `target/`, and beside
+  the executable; a missing artifact or a build without the feature logs one
+  line and falls back to linked OCCT.
+- **Document equivalence (headless `--stl`, sample `Fillet`).** Native and WIT
+  both export 40 triangles / a 2084-byte binary STL, with identical bounds,
+  area (583.043898988589) and volume (980.094094543525). The bytes differ only
+  in last-bit vertex/normal values, which come from the wasm vs native OCCT
+  build. The same-build control is the parity suite (raw core module vs WIT
+  component, byte-identical BRep/tessellation for box/fillet/fuse/cut).
+- The raw sandbox `--stl` lane was not used for the grade: `wasmi` interpreting
+  the 20 MB module exceeded the 10-minute bound here, so the same-build control
+  remains the parity suite rather than a raw document export.

@@ -3251,6 +3251,7 @@ version = "0.1.5"
 dependencies = [
  "ferrocad_core",
  "ferrocad_geom",
+ "ferrocad_geom_wasm_host",
  "ferrocad_inventor",
  "ferrocad_occt",
  "ferrocad_occt_wasm_host",

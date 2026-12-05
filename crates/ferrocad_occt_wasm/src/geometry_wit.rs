@@ -280,6 +280,14 @@ impl GuestShape for ShapeRecord {
         Ok(arena_insert(result.shape))
     }
 
+    fn cut(&self, other: ShapeBorrow<'_>, tolerance: f64) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let a = arena_get(self.id)?;
+        let b = arena_get(other.get::<ShapeRecord>().id)?;
+        let result = backend().cut(&a, &b, tolerance).map_err(error_to_wit)?;
+        Ok(arena_insert(result.shape))
+    }
+
     fn place(&self, placement: WitPlacement) -> Result<ShapeHandle, Error> {
         ensure_initialised();
         let shape = arena_get(self.id)?;

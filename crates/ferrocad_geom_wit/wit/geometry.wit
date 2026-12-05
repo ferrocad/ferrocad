@@ -110,6 +110,7 @@ interface backend {
         /// Operations return only the new shape (lineage stays host-side).
         fillet: func(edges: list<string>, radius: f64) -> result<shape, error>;
         fuse: func(other: borrow<shape>, tolerance: f64) -> result<shape, error>;
+        cut: func(other: borrow<shape>, tolerance: f64) -> result<shape, error>;
 
         /// Location-only placement vs. baked geometry (drops lineage).
         place: func(placement: placement) -> result<shape, error>;

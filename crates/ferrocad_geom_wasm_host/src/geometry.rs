@@ -630,13 +630,13 @@ fn from_wit_element_kind(kind: WitElementKind) -> ElementKind {
     }
 }
 
-/// The capabilities the Slice 1 WIT surface actually wires.
+/// The capabilities the WIT surface actually wires.
 ///
-/// `BOOLEANS` is excluded because the bit covers difference as well as union and
-/// `cut` is not in the world; `CHAMFER` is excluded because no WIT op exposes it.
-/// A caller therefore never sees a capability whose operation would answer
-/// `UnsupportedOperation`.
-const WIRED_CAPABILITIES: Capabilities = Capabilities::FILLET
+/// `BOOLEANS` now covers both `fuse` and `cut`; `CHAMFER` stays excluded because
+/// no WIT op exposes it. A caller therefore never sees a capability whose
+/// operation would answer `UnsupportedOperation`.
+const WIRED_CAPABILITIES: Capabilities = Capabilities::BOOLEANS
+    .union(Capabilities::FILLET)
     .union(Capabilities::TESSELLATION)
     .union(Capabilities::TOPOLOGY);
 
@@ -721,11 +721,30 @@ impl GeometryBackend for WasmGeometryHost {
 
     fn cut(
         &self,
-        _a: &Shape,
-        _b: &Shape,
-        _tolerance: f64,
+        a: &Shape,
+        b: &Shape,
+        tolerance: f64,
     ) -> Result<OpResult, ferrocad_geom::GeomError> {
-        Err(unsupported("cut"))
+        let a = owned(a)?;
+        let b = owned(b)?;
+        let shape = self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let a = lookup_or_return!(live, token, generation, a);
+            let b = lookup_or_return!(live, token, generation, b);
+            let result = live.world.ferrocad_geometry_backend().shape().call_cut(
+                &mut live.store,
+                a,
+                b,
+                tolerance,
+            )?;
+            Ok(result
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?;
+        Ok(OpResult::new(shape, History::default()))
     }
 
     fn fillet(

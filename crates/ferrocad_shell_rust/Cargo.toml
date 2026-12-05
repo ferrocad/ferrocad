@@ -32,14 +32,19 @@ log = "0.4"
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 # The sandboxed kernel: a Wasmtime host for the packaged OCCT `.wasm`.
 ferrocad_occt_wasm_host = { workspace = true, optional = true }
+# The product-shaped WIT host: a component exporting `ferrocad:geometry`.
+ferrocad_geom_wasm_host = { workspace = true, optional = true, features = [
+    "component-model",
+] }
 
 [features]
 # Load the sandboxed kernel when one is packaged beside the binary (or in
 # `target/kernel`); fall back to linked OCCT when it is absent. Default on, so a
 # desktop edition runs the kernel out of process unless `--geometry-backend=native`.
 # `--no-default-features` builds the pre-sandbox path with no Wasmtime dependency.
-default = ["wasm-kernel"]
+default = ["wasm-kernel", "wit-kernel"]
 wasm-kernel = ["dep:ferrocad_occt_wasm_host"]
+wit-kernel = ["dep:ferrocad_geom_wasm_host"]
 
 [dev-dependencies]
 # The `ScriptHost` contract names a `Scene` and an `EventListener`; the tests write a

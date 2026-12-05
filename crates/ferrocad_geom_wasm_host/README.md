@@ -11,7 +11,7 @@ but not a default member.
 ## Wiring
 
 Slice 1's WIT surface is wired through the trait: `make_box`, `save_shape`,
-`load_shape`, `fillet`, `fuse`, `place`, `moved`, `transform_geometry`,
+`load_shape`, `fillet`, `fuse`, `cut`, `place`, `moved`, `transform_geometry`,
 `bounds`, `mass_properties`, `shape_tolerance`, `is_edge_degenerate`,
 `tessellate_binary`, `elements`, `resolve`, `capabilities`. Slice 2 adds
 `shape_hash`, `is_valid`, `element_kind`, `count_sub_shapes`, and the
@@ -25,10 +25,9 @@ host decodes with the neutral codec in `ferrocad_geom`.
 ## Capabilities
 
 `capabilities()` intersects the guest's `capability-set` with the WIT surface:
-`FILLET`, `TESSELLATION`, `TOPOLOGY`. `BOOLEANS` is masked because the bit covers
-difference as well as union and `cut` is not wired; `CHAMFER` is masked because
-no WIT op exposes it. A caller never sees a capability whose operation would
-answer `UnsupportedOperation`.
+`BOOLEANS` (union + difference, both wired), `FILLET`, `TESSELLATION` and
+`TOPOLOGY`. `CHAMFER` is masked because no WIT op exposes it. A caller never
+sees a capability whose operation would answer `UnsupportedOperation`.
 
 ## Deferred drops
 
@@ -164,11 +163,12 @@ runs in ~0.02 s after the one-time build.
 
 ## Proven / not
 
-**Proven:** the generic host drives the Slice 1 and Slice 2 worlds through the
+**Proven:** the generic host drives the Slice 1/2 + `cut` world through the
 trait, masks unwired capabilities, defers drops safely across a respawn, keeps
 resource fanout within noise at realistic CAD cardinalities, and runs the store
-on a worker thread whose `cancel()` interrupts an in-flight call.
+on a worker thread whose `cancel()` interrupts an in-flight call. The shell can
+select it (`--geometry-backend=wit`), and the sample document's headless STL
+matches linked OCCT in topology, bounds, area and volume.
 
-**Not:** the browser component path, shell wiring / product grading, and the
-OCCT per-op cost comparison. The OCCT parity and bench suite stays in
-`ferrocad_occt_wasm_host_wit`.
+**Not:** the browser component path and the OCCT per-op cost comparison. The
+OCCT parity and bench suite stays in `ferrocad_occt_wasm_host_wit`.

@@ -220,10 +220,12 @@ pub struct EditionArgs {
     pub open: Option<std::path::PathBuf>,
     /// `--geometry-backend <name>`: which kernel the Part composition installs.
     ///
-    /// `wasm` (the default) runs OCCT in the sandboxed wasm guest, `native` links it into
-    /// the process. `None` leaves it to `FERROCAD_GEOMETRY_BACKEND`, then the sandbox. A
-    /// build that did not link the wasm host, or a run with no packaged artifact, falls
-    /// back to native OCCT with a log line rather than booting without a kernel.
+    /// `wasm` (the default) runs OCCT in the sandboxed raw wasm guest, `wit` runs it
+    /// through the `ferrocad:geometry` WIT component, and `native` links it into the
+    /// process. `None` leaves it to `FERROCAD_GEOMETRY_BACKEND` (or the
+    /// `FERROCAD_KERNEL_BACKEND` alias), then the sandbox. A build that did not link
+    /// the host, or a run with no packaged artifact, falls back to native OCCT with a
+    /// log line rather than booting without a kernel.
     pub geometry: Option<GeometryKernel>,
     /// `--script-host <names>`: which scripting halves the window installs (`plain`,
     /// `cpython`, `pywasm`, `js`), comma-separated for more than one. Empty leaves it to
@@ -292,7 +294,7 @@ pub fn edition_args() -> Result<EditionArgs, String> {
             "--geometry-backend" => {
                 let name = args
                     .next()
-                    .ok_or_else(|| "--geometry-backend wants wasm or native".to_string())?;
+                    .ok_or_else(|| "--geometry-backend wants wasm, wit or native".to_string())?;
                 parsed.geometry = Some(GeometryKernel::from_name(&name)?);
             }
             flag if flag.starts_with("--geometry-backend=") => {

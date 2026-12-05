@@ -157,17 +157,25 @@ pub enum GeometryKernel {
     Wasm,
     /// OCCT linked into this process (the pre-sandbox path).
     Native,
+    /// OCCT through the `ferrocad:geometry` WIT component on Wasmtime
+    /// (`ferrocad_geom_wasm_host`), the product-shaped boundary.
+    Wit,
 }
 
 impl GeometryKernel {
     /// Every choice, in the order a help line should list them.
-    pub const ALL: [GeometryKernel; 2] = [GeometryKernel::Wasm, GeometryKernel::Native];
+    pub const ALL: [GeometryKernel; 3] = [
+        GeometryKernel::Wasm,
+        GeometryKernel::Wit,
+        GeometryKernel::Native,
+    ];
 
     /// The name the switch uses and the host logs.
     pub fn id(self) -> &'static str {
         match self {
             GeometryKernel::Wasm => "wasm",
             GeometryKernel::Native => "native",
+            GeometryKernel::Wit => "wit",
         }
     }
 
@@ -176,21 +184,26 @@ impl GeometryKernel {
         match name.trim() {
             "wasm" | "sandbox" => Ok(GeometryKernel::Wasm),
             "native" | "linked" => Ok(GeometryKernel::Native),
+            "wit" | "component" | "component-model" => Ok(GeometryKernel::Wit),
             other => Err(format!(
-                "unknown geometry backend {other:?}; expected wasm or native"
+                "unknown geometry backend {other:?}; expected wasm, wit or native"
             )),
         }
     }
 
-    /// The choice named by `FERROCAD_GEOMETRY_BACKEND`, if it is set.
+    /// The choice named by `FERROCAD_GEOMETRY_BACKEND` or its alias
+    /// `FERROCAD_KERNEL_BACKEND`, if either is set.
     ///
     /// The command line is the desktop's switch; the environment variable is what a
     /// harness or a wrapper can set without rewriting one.
     pub fn from_env() -> Result<Option<Self>, String> {
-        match std::env::var("FERROCAD_GEOMETRY_BACKEND") {
-            Ok(name) if !name.trim().is_empty() => Self::from_name(&name).map(Some),
-            _ => Ok(None),
+        for variable in ["FERROCAD_GEOMETRY_BACKEND", "FERROCAD_KERNEL_BACKEND"] {
+            match std::env::var(variable) {
+                Ok(name) if !name.trim().is_empty() => return Self::from_name(&name).map(Some),
+                _ => {}
+            }
         }
+        Ok(None)
     }
 }
 
@@ -392,8 +405,14 @@ mod tests {
     fn the_geometry_backend_names_match_the_switch() {
         assert_eq!(GeometryKernel::from_name("wasm"), Ok(GeometryKernel::Wasm));
         assert_eq!(GeometryKernel::from_name(" native "), Ok(GeometryKernel::Native));
+        assert_eq!(GeometryKernel::from_name("wit"), Ok(GeometryKernel::Wit));
+        assert_eq!(
+            GeometryKernel::from_name("component"),
+            Ok(GeometryKernel::Wit)
+        );
         assert_eq!(GeometryKernel::Wasm.id(), "wasm");
         assert_eq!(GeometryKernel::Native.id(), "native");
+        assert_eq!(GeometryKernel::Wit.id(), "wit");
         // The default is the sandbox: a flag that says nothing installs it.
         assert_eq!(GeometryKernel::default(), GeometryKernel::Wasm);
     }
@@ -401,6 +420,6 @@ mod tests {
     #[test]
     fn an_unknown_geometry_backend_is_refused() {
         let error = GeometryKernel::from_name("occt").unwrap_err();
-        assert!(error.contains("wasm or native"), "{error}");
+        assert!(error.contains("wasm, wit or native"), "{error}");
     }
 }

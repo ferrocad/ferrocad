@@ -415,6 +415,18 @@ op_registry! {
     MakeShapeFromMesh => "make_shape_from_mesh", Trait, MeshRequest => ShapeId;
     /// The higher-level elements an element belongs to.
     Ancestors => "ancestors", Trait, AncestorsRequest => Vec<ElementWire>;
+    /// How smoothly two adjacent elements meet.
+    Continuity => "continuity", Trait, ContinuityRequest => Option<ContinuityWire>;
+    /// An exact circular or conical helix edge.
+    MakeHelix => "make_helix", Trait, HelixRequest => ShapeId;
+    /// A thread solid lofted on coaxial cylinders.
+    MakeThread => "make_thread", Trait, ThreadRequest => ShapeId;
+    /// A fillet whose radius runs from `start` to `end` along each edge.
+    FilletVariable => "fillet_variable", Trait, FilletVariableRequest => ShapeId;
+    /// A face on an elementary surface bounded by wires.
+    MakeFaceOnSurface => "make_face_on_surface", Trait, FaceOnSurfaceRequest => ShapeId;
+    /// The face of a surface over a parameter rectangle.
+    MakeFaceOnBand => "make_face_on_band", Trait, FaceOnBandRequest => ShapeId;
     /// Boolean intersection.
     Common => "common", Trait, BinaryRequest => ShapeId;
     /// Whether two shapes are geometrically equal.
@@ -1271,6 +1283,279 @@ pub struct AncestorsRequest {
     pub shape: u32,
     pub element: String,
     pub kind: ElementKindWire,
+}
+
+/// `continuity` (the shape and the two element shapes to compare).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ContinuityRequest {
+    pub shape: u32,
+    pub a: u32,
+    pub b: u32,
+}
+
+/// A continuity level, as a wire code.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ContinuityWire(pub u8);
+
+impl From<ferrocad_geom::Continuity> for ContinuityWire {
+    fn from(continuity: ferrocad_geom::Continuity) -> Self {
+        use ferrocad_geom::Continuity;
+        ContinuityWire(match continuity {
+            Continuity::C0 => 0,
+            Continuity::G1 => 1,
+            Continuity::C1 => 2,
+            Continuity::G2 => 3,
+            Continuity::C2 => 4,
+        })
+    }
+}
+
+impl From<ContinuityWire> for ferrocad_geom::Continuity {
+    fn from(wire: ContinuityWire) -> Self {
+        match wire.0 {
+            0 => ferrocad_geom::Continuity::C0,
+            1 => ferrocad_geom::Continuity::G1,
+            2 => ferrocad_geom::Continuity::C1,
+            3 => ferrocad_geom::Continuity::G2,
+            _ => ferrocad_geom::Continuity::C2,
+        }
+    }
+}
+
+/// `Part.makeHelix` (pitch, height, radius, cone angle in degrees, handedness).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct HelixRequest {
+    pub pitch: f64,
+    pub height: f64,
+    pub radius: f64,
+    pub angle: f64,
+    pub left: bool,
+}
+
+/// `Part.makeThread` (pitch, depth, height and radius).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ThreadRequest {
+    pub pitch: f64,
+    pub depth: f64,
+    pub height: f64,
+    pub radius: f64,
+}
+
+/// A variable-radius fillet (the shape, its edges and the two radii per edge).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FilletVariableRequest {
+    pub shape: u32,
+    pub edges: Vec<u32>,
+    pub start_radii: Vec<f64>,
+    pub end_radii: Vec<f64>,
+}
+
+/// `Part.Face(surface, wires)` (an elementary surface and its bounding wires).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FaceOnSurfaceRequest {
+    pub surface: SurfaceSpecWire,
+    pub wires: Vec<u32>,
+}
+
+/// `GeomSurface.toShape` (a surface and the parameter rectangle).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FaceOnBandRequest {
+    pub surface: SurfaceSpecWire,
+    pub u1: f64,
+    pub u2: f64,
+    pub v1: f64,
+    pub v2: f64,
+}
+
+/// An elementary surface to build a face on, in wire form.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum SurfaceSpecWire {
+    Plane {
+        origin: [f64; 3],
+        normal: [f64; 3],
+        x_dir: [f64; 3],
+        direct: bool,
+    },
+    Cylinder {
+        origin: [f64; 3],
+        axis: [f64; 3],
+        x_dir: [f64; 3],
+        radius: f64,
+        direct: bool,
+    },
+    Cone {
+        origin: [f64; 3],
+        axis: [f64; 3],
+        x_dir: [f64; 3],
+        radius: f64,
+        semi_angle: f64,
+        direct: bool,
+    },
+    Sphere {
+        center: [f64; 3],
+        axis: [f64; 3],
+        x_dir: [f64; 3],
+        radius: f64,
+        direct: bool,
+    },
+    Torus {
+        center: [f64; 3],
+        axis: [f64; 3],
+        x_dir: [f64; 3],
+        major_radius: f64,
+        minor_radius: f64,
+        direct: bool,
+    },
+}
+
+impl From<&ferrocad_geom::SurfaceSpec> for SurfaceSpecWire {
+    fn from(spec: &ferrocad_geom::SurfaceSpec) -> Self {
+        use ferrocad_geom::SurfaceSpec;
+        match spec {
+            SurfaceSpec::Plane {
+                origin,
+                normal,
+                x_dir,
+                direct,
+            } => SurfaceSpecWire::Plane {
+                origin: arr(*origin),
+                normal: arr(*normal),
+                x_dir: arr(*x_dir),
+                direct: *direct,
+            },
+            SurfaceSpec::Cylinder {
+                origin,
+                axis,
+                x_dir,
+                radius,
+                direct,
+            } => SurfaceSpecWire::Cylinder {
+                origin: arr(*origin),
+                axis: arr(*axis),
+                x_dir: arr(*x_dir),
+                radius: *radius,
+                direct: *direct,
+            },
+            SurfaceSpec::Cone {
+                origin,
+                axis,
+                x_dir,
+                radius,
+                semi_angle,
+                direct,
+            } => SurfaceSpecWire::Cone {
+                origin: arr(*origin),
+                axis: arr(*axis),
+                x_dir: arr(*x_dir),
+                radius: *radius,
+                semi_angle: *semi_angle,
+                direct: *direct,
+            },
+            SurfaceSpec::Sphere {
+                center,
+                axis,
+                x_dir,
+                radius,
+                direct,
+            } => SurfaceSpecWire::Sphere {
+                center: arr(*center),
+                axis: arr(*axis),
+                x_dir: arr(*x_dir),
+                radius: *radius,
+                direct: *direct,
+            },
+            SurfaceSpec::Torus {
+                center,
+                axis,
+                x_dir,
+                major_radius,
+                minor_radius,
+                direct,
+            } => SurfaceSpecWire::Torus {
+                center: arr(*center),
+                axis: arr(*axis),
+                x_dir: arr(*x_dir),
+                major_radius: *major_radius,
+                minor_radius: *minor_radius,
+                direct: *direct,
+            },
+        }
+    }
+}
+
+impl From<SurfaceSpecWire> for ferrocad_geom::SurfaceSpec {
+    fn from(spec: SurfaceSpecWire) -> Self {
+        use ferrocad_geom::SurfaceSpec;
+        match spec {
+            SurfaceSpecWire::Plane {
+                origin,
+                normal,
+                x_dir,
+                direct,
+            } => SurfaceSpec::Plane {
+                origin: v3(origin),
+                normal: v3(normal),
+                x_dir: v3(x_dir),
+                direct,
+            },
+            SurfaceSpecWire::Cylinder {
+                origin,
+                axis,
+                x_dir,
+                radius,
+                direct,
+            } => SurfaceSpec::Cylinder {
+                origin: v3(origin),
+                axis: v3(axis),
+                x_dir: v3(x_dir),
+                radius,
+                direct,
+            },
+            SurfaceSpecWire::Cone {
+                origin,
+                axis,
+                x_dir,
+                radius,
+                semi_angle,
+                direct,
+            } => SurfaceSpec::Cone {
+                origin: v3(origin),
+                axis: v3(axis),
+                x_dir: v3(x_dir),
+                radius,
+                semi_angle,
+                direct,
+            },
+            SurfaceSpecWire::Sphere {
+                center,
+                axis,
+                x_dir,
+                radius,
+                direct,
+            } => SurfaceSpec::Sphere {
+                center: v3(center),
+                axis: v3(axis),
+                x_dir: v3(x_dir),
+                radius,
+                direct,
+            },
+            SurfaceSpecWire::Torus {
+                center,
+                axis,
+                x_dir,
+                major_radius,
+                minor_radius,
+                direct,
+            } => SurfaceSpec::Torus {
+                center: v3(center),
+                axis: v3(axis),
+                x_dir: v3(x_dir),
+                major_radius,
+                minor_radius,
+                direct,
+            },
+        }
+    }
 }
 
 /// A shape, the sub-shape kind name and an optional name to skip.
@@ -2173,6 +2458,15 @@ postcard_codec!(
     SplitShapeWire,
     MeshRequest,
     AncestorsRequest,
+    ContinuityRequest,
+    ContinuityWire,
+    HelixRequest,
+    ThreadRequest,
+    FilletVariableRequest,
+    FaceOnSurfaceRequest,
+    FaceOnBandRequest,
+    SurfaceSpecWire,
+    Option<ContinuityWire>,
     Option<Bspline2dWire>,
     EqualRequest,
     RangeWire,

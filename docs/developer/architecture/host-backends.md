@@ -317,16 +317,16 @@ wire does not yet cover the whole `GeometryBackend` trait:
   lineage is not replayed across the doorway. Element names fall back to their positional
   self-names; a workflow that depends on lineage-tracked sub-element names should run
   `--geometry-backend=native`.
-- **Unwired operations.** The methods with a default stub in the trait —
-  `make_face_on_surface`, `make_face_on_band`, `reflect_lines`, `fillet_variable`,
-  `make_helix`, `make_thread`, and the `continuity` read — answer
-  `UnsupportedOperation`/`None`/`false` over the wasm kernel. They are the remaining
-  wire backlog (see `docs/project/tasks/backend-parity.md` and the op registry). The
-  transforms and state reads, parameter ranges, curve/surface queries, construction
-  verbs (wires/faces/shells/solids and swept surfaces), edit/offset/section/slice, the
-  byte round-trips, `dist_to_shape`, tolerance/containment, the B-spline family, the
-  revolve/chamfer/remove/replace edits, and the topology/history family (the general
-  fuse, mesh building and ancestor reads) are wired and asserted by the shared
+- **Unwired operations.** `reflect_lines` is the one trait method left on its default:
+  hidden-line removal (HLR) is not part of the wasm kernel, so it answers
+  `UnsupportedOperation` over the guest and only the native backend serves it. Every
+  other `GeometryBackend` method is wired: the transforms and state reads, parameter
+  ranges, curve/surface queries, construction verbs (wires/faces/shells/solids and
+  swept surfaces), edit/offset/section/slice, the byte round-trips, `dist_to_shape`,
+  tolerance/containment, the B-spline family, the revolve/chamfer/remove/replace edits,
+  the topology/history family (the general fuse, mesh building and ancestor reads), and
+  the sweep edits and surface helpers (`make_helix`, `make_thread`, `fillet_variable`,
+  `make_face_on_surface`, `make_face_on_band`, `continuity`) are asserted by the shared
   conformance suite.
 
   Three methods are host-local by nature: `classify` maps a transport failure to

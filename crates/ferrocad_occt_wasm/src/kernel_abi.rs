@@ -1025,6 +1025,67 @@ pub(crate) fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                 .collect();
             Ok(wires.encode())
         }),
+        abi::Op::Continuity => run(|| {
+            let req = abi::ContinuityRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let a = ElementRef {
+                shape: get(req.a).map_err(wire)?,
+                name: String::new(),
+            };
+            let b = ElementRef {
+                shape: get(req.b).map_err(wire)?,
+                name: String::new(),
+            };
+            let continuity: Option<abi::ContinuityWire> = backend
+                .continuity(&shape, &a, &b)
+                .map(abi::ContinuityWire::from);
+            Ok(continuity.encode())
+        }),
+        abi::Op::MakeHelix => run(|| {
+            let req = abi::HelixRequest::decode(request).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .make_helix(req.pitch, req.height, req.radius, req.angle, req.left)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::MakeThread => run(|| {
+            let req = abi::ThreadRequest::decode(request).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .make_thread(req.pitch, req.depth, req.height, req.radius)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::FilletVariable => run(|| {
+            let req = abi::FilletVariableRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            let edges = shapes(&req.edges).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .fillet_variable(&shape, &edges, &req.start_radii, &req.end_radii)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::MakeFaceOnSurface => run(|| {
+            let req = abi::FaceOnSurfaceRequest::decode(request).map_err(wire)?;
+            let wires = shapes(&req.wires).map_err(wire)?;
+            let surface = ferrocad_geom::SurfaceSpec::from(req.surface);
+            Ok(shape_id(
+                backend
+                    .make_face_on_surface(&surface, &wires)
+                    .map_err(geom)?,
+            ))
+        }),
+        abi::Op::MakeFaceOnBand => run(|| {
+            let req = abi::FaceOnBandRequest::decode(request).map_err(wire)?;
+            let surface = ferrocad_geom::SurfaceSpec::from(req.surface);
+            Ok(shape_id(
+                backend
+                    .make_face_on_band(&surface, req.u1, req.u2, req.v1, req.v2)
+                    .map_err(geom)?,
+            ))
+        }),
         abi::Op::Common => run(|| {
             let req = abi::BinaryRequest::decode(request).map_err(wire)?;
             let a = get(req.a).map_err(wire)?;

@@ -22,8 +22,8 @@
 
 use ferrocad_curves::{EdgeCurve, LineSegment, NurbsCurve};
 use ferrocad_geom::{
-    BsplineEdit, ElementKind, ElementRef, GeomError, GeometryBackend, Shape, TessellationOptions,
-    ToleranceKind, UnsupportedOperation,
+    BsplineEdit, Continuity, ElementKind, ElementRef, GeomError, GeometryBackend, Shape,
+    SurfaceData, SurfaceSpec, TessellationOptions, ToleranceKind, UnsupportedOperation,
 };
 use ferrocad_types::{Matrix4, Placement, Rotation, Vector3};
 
@@ -339,6 +339,12 @@ const CHECKS: &[(&str, Check)] = &[
     ("general_fuse", general_fuse),
     ("make_shape_from_mesh", make_shape_from_mesh),
     ("ancestors", ancestors),
+    ("continuity", continuity),
+    ("make_helix", make_helix),
+    ("make_thread", make_thread),
+    ("fillet_variable", fillet_variable),
+    ("make_face_on_surface", make_face_on_surface),
+    ("make_face_on_band", make_face_on_band),
     ("make_sphere", make_sphere),
     ("make_cylinder", make_cylinder),
     ("make_cone", make_cone),
@@ -1537,6 +1543,143 @@ fn ancestors(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
         ));
     }
     Outcome::Pass
+}
+
+fn continuity(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let faces = backend.elements(&fixture.a, ElementKind::Face);
+    let Some(face) = faces.first() else {
+        return Outcome::Unsupported;
+    };
+    let edges = backend.ancestors(&fixture.a, face, ElementKind::Edge);
+    if edges.len() < 2 {
+        return Outcome::Unsupported;
+    }
+    let mut adjacent = 0;
+    for i in 0..edges.len() {
+        for j in (i + 1)..edges.len() {
+            if let Some(level) = backend.continuity(&fixture.a, &edges[i], &edges[j]) {
+                if level != Continuity::C0 {
+                    return Outcome::Fail(format!("a box corner reports {level:?}, not C0"));
+                }
+                adjacent += 1;
+            }
+        }
+    }
+    if adjacent == 0 {
+        Outcome::Unsupported
+    } else {
+        Outcome::Pass
+    }
+}
+
+fn make_helix(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let helix = attempt!(backend.make_helix(1.0, 4.0, 2.0, 0.0, false));
+    if !backend.is_valid(&helix) {
+        return Outcome::Fail("the helix edge is not valid".to_string());
+    }
+    match backend.bounds(&helix) {
+        Some((min, max))
+            if close(min.z, 0.0) && close(max.z, 4.0) && (max.x - 2.0).abs() < 0.01 =>
+        {
+            Outcome::Pass
+        }
+        Some((min, max)) => Outcome::Fail(format!("helix z {}..{}, xmax {}", min.z, max.z, max.x)),
+        None => Outcome::Unsupported,
+    }
+}
+
+fn make_thread(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let thread = attempt!(backend.make_thread(1.0, 0.5, 4.0, 2.0));
+    if !backend.is_valid(&thread) {
+        return Outcome::Fail("the thread solid is not valid".to_string());
+    }
+    match triangles(backend, &thread) {
+        Ok(0) | Err(Outcome::Unsupported) => {
+            Outcome::Fail("the thread produced no mesh".to_string())
+        }
+        Ok(_) => Outcome::Pass,
+        Err(outcome) => outcome,
+    }
+}
+
+fn fillet_variable(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    // Round every box edge with a 1 -> 2 mm radius law.
+    let edges: Vec<Shape> = backend
+        .elements(&fixture.a, ElementKind::Edge)
+        .into_iter()
+        .map(|edge| edge.shape)
+        .collect();
+    if edges.is_empty() {
+        return Outcome::Unsupported;
+    }
+    let starts = vec![1.0; edges.len()];
+    let ends = vec![2.0; edges.len()];
+    let result = attempt!(backend.fillet_variable(&fixture.a, &edges, &starts, &ends));
+    if !backend.is_valid(&result) {
+        return Outcome::Fail("the variable fillet is not valid".to_string());
+    }
+    match triangles(backend, &result) {
+        Ok(count) if count > 12 => Outcome::Pass,
+        Ok(count) => Outcome::Fail(format!("expected a filleted mesh, got {count} triangles")),
+        Err(outcome) => outcome,
+    }
+}
+
+fn make_face_on_surface(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Unsupported;
+    };
+    let Some(wire) = backend.outer_wire(face) else {
+        return Outcome::Unsupported;
+    };
+    let Some(SurfaceData::Plane {
+        origin,
+        normal,
+        x_dir,
+        ..
+    }) = backend.surface_data(face)
+    else {
+        return Outcome::Unsupported;
+    };
+    let spec = SurfaceSpec::Plane {
+        origin,
+        normal,
+        x_dir,
+        direct: true,
+    };
+    let rebuilt = attempt!(backend.make_face_on_surface(&spec, &[wire]));
+    let Some((min, max)) = backend.bounds(&rebuilt) else {
+        return Outcome::Unsupported;
+    };
+    match backend.bounds(face) {
+        Some((fmin, fmax))
+            if close3(min, fmin.x, fmin.y, fmin.z) && close3(max, fmax.x, fmax.y, fmax.z) =>
+        {
+            Outcome::Pass
+        }
+        Some(_) => Outcome::Fail("the rebuilt face does not match the source bounds".to_string()),
+        None => Outcome::Unsupported,
+    }
+}
+
+fn make_face_on_band(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let spec = SurfaceSpec::Plane {
+        origin: Vector3::new(0.0, 0.0, 0.0),
+        normal: Vector3::new(0.0, 0.0, 1.0),
+        x_dir: Vector3::new(1.0, 0.0, 0.0),
+        direct: true,
+    };
+    let face = attempt!(backend.make_face_on_band(&spec, 0.0, 10.0, 0.0, 10.0));
+    match backend.bounds(&face) {
+        Some((min, max)) if close3(min, 0.0, 0.0, 0.0) && close3(max, 10.0, 10.0, 0.0) => {
+            Outcome::Pass
+        }
+        Some((min, max)) => Outcome::Fail(format!(
+            "band bounds ({}, {}, {})..({}, {}, {})",
+            min.x, min.y, min.z, max.x, max.y, max.z
+        )),
+        None => Outcome::Unsupported,
+    }
 }
 
 fn is_valid(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {

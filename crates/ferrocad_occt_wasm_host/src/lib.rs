@@ -35,10 +35,10 @@ use std::thread::JoinHandle;
 
 use ferrocad_curves::{EdgeCurve, NurbsCurve};
 use ferrocad_geom::{
-    Bspline2dData, BsplineEdit, BsplineSurfaceData, Capabilities, ElementKind, ElementRef,
-    FailureKind, GeomError, GeometryBackend, History, InvalidReason, MassProperties, OpResult,
-    PrincipalProperties, Shape, ShapeDistance, SurfaceData, Tessellation, TessellationOptions,
-    ToleranceKind, UnsupportedOperation,
+    Bspline2dData, BsplineEdit, BsplineSurfaceData, Capabilities, Continuity, ElementKind,
+    ElementRef, FailureKind, GeomError, GeometryBackend, History, InvalidReason, MassProperties,
+    OpResult, PrincipalProperties, Shape, ShapeDistance, SurfaceData, SurfaceSpec, Tessellation,
+    TessellationOptions, ToleranceKind, UnsupportedOperation,
 };
 use ferrocad_occt_artifacts::KernelManifest;
 use ferrocad_occt_wasm_abi::{self as abi, WireDecode, WireEncode};
@@ -2076,6 +2076,112 @@ impl GeometryBackend for OcctWasmBackend {
                 name: wire.name,
             })
             .collect()
+    }
+
+    fn continuity(&self, shape: &Shape, a: &ElementRef, b: &ElementRef) -> Option<Continuity> {
+        let shape_id = self.shape_id(shape).ok()?;
+        let a_id = self.shape_id(&a.shape).ok()?;
+        let b_id = self.shape_id(&b.shape).ok()?;
+        let request = abi::ContinuityRequest {
+            shape: shape_id,
+            a: a_id,
+            b: b_id,
+        };
+        let wire = self.exchange::<abi::Continuity>(&request).ok()?;
+        wire.map(Continuity::from)
+    }
+
+    fn make_helix(
+        &self,
+        pitch: f64,
+        height: f64,
+        radius: f64,
+        angle: f64,
+        left: bool,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::HelixRequest {
+            pitch,
+            height,
+            radius,
+            angle,
+            left,
+        };
+        let id = self.exchange::<abi::MakeHelix>(&request).map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_thread(
+        &self,
+        pitch: f64,
+        depth: f64,
+        height: f64,
+        radius: f64,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::ThreadRequest {
+            pitch,
+            depth,
+            height,
+            radius,
+        };
+        let id = self
+            .exchange::<abi::MakeThread>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn fillet_variable(
+        &self,
+        shape: &Shape,
+        edges: &[Shape],
+        start_radii: &[f64],
+        end_radii: &[f64],
+    ) -> Result<Shape, GeomError> {
+        let request = abi::FilletVariableRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            edges: self.shape_ids(edges)?,
+            start_radii: start_radii.to_vec(),
+            end_radii: end_radii.to_vec(),
+        };
+        let id = self
+            .exchange::<abi::FilletVariable>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_face_on_surface(
+        &self,
+        surface: &SurfaceSpec,
+        wires: &[Shape],
+    ) -> Result<Shape, GeomError> {
+        let request = abi::FaceOnSurfaceRequest {
+            surface: abi::SurfaceSpecWire::from(surface),
+            wires: self.shape_ids(wires)?,
+        };
+        let id = self
+            .exchange::<abi::MakeFaceOnSurface>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
+    fn make_face_on_band(
+        &self,
+        surface: &SurfaceSpec,
+        u1: f64,
+        u2: f64,
+        v1: f64,
+        v2: f64,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::FaceOnBandRequest {
+            surface: abi::SurfaceSpecWire::from(surface),
+            u1,
+            u2,
+            v1,
+            v2,
+        };
+        let id = self
+            .exchange::<abi::MakeFaceOnBand>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
     }
 
     /// Classify a failed call for the UI.

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>FerroCAD — WIT geometry browser lane</title>
+    <style>
+      body { font: 14px/1.4 system-ui, sans-serif; margin: 2rem; max-width: 60rem; }
+      h1 { font-size: 1.2rem; }
+      #result { white-space: pre-wrap; background: #f4f4f4; padding: 1rem; border-radius: 6px; }
+      .note { color: #555; }
+    </style>
+  </head>
+  <body>
+    <h1>FerroCAD · <code>ferrocad:geometry@0.1.0</code> in a Web Worker</h1>
+    <p class="note">
+      This page runs the jco-transpiled OCCT component on a worker thread and
+      asserts the same geometry the desktop parity suite does. It is the browser
+      half of the WIT lane; <code>kernel-adapter.js</code> is the main-thread client.
+    </p>
+    <pre id="result">running…</pre>
+    <script type="module" src="./harness.js"></script>
+  </body>
+</html>

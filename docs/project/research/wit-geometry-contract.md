@@ -286,10 +286,10 @@ wires the Slice 1 surface above; every other trait method keeps its
 `UnsupportedOperation` default (`cut` is explicit, because the trait gives it no
 default).
 
-- **Capabilities are intersected, not forwarded.** `FILLET`, `TESSELLATION` and
-  `TOPOLOGY` survive; `BOOLEANS` is masked because the bit covers difference and
-  `cut` is not wired, and `CHAMFER` has no WIT op. A caller never sees a
-  capability whose operation would answer `UnsupportedOperation`.
+- **Capabilities are intersected, not forwarded.** `BOOLEANS`, `FILLET`,
+  `CHAMFER`, `TESSELLATION` and `TOPOLOGY` all survive now that `cut`, `common`
+  and `chamfer` are wired. A caller never sees a capability whose operation
+  would answer `UnsupportedOperation`.
 - **Drops are deferred and generation-guarded.** A `Shape` clone shares an
   `Arc<LeaseHandle>`; the last clone queues its lease without taking the store
   lock, and the host drains the queue at the next call. A lease from an earlier
@@ -436,8 +436,8 @@ cancel-while-idle) and 3/3 echo lifecycle. OCCT parity: 4/4 through the worker.
   `cut: func(other: borrow<shape>, tolerance: f64) -> result<shape, error>`; the
   guest calls `OcctBackend::cut`, and `WasmGeometryHost` implements
   `GeometryBackend::cut`. `BOOLEANS` is now in the wired capability set, so
-  `capabilities()` advertises union **and** difference; `CHAMFER` stays masked
-  because no WIT op exposes it. The OCCT parity suite compares raw and WIT `cut`
+  `capabilities()` advertises union **and** difference; `CHAMFER` is now wired
+  and advertised too. The OCCT parity suite compares raw and WIT `cut`
   BReps byte-for-byte and expects `BOOLEANS` on both capability checks.
 - **The shell can select the WIT kernel.**
   `GeometryKernel::Wit` (`--geometry-backend=wit`,
@@ -476,7 +476,7 @@ exnref and jco refuses it otherwise. The output (~30 MB
 gitignored under `www/kernel-wit/generated/`: generate it, do not commit it.
 
 `transpile-kernel.sh` also writes `ferrocad_geometry.core.wasm.br` (Brotli q9
-by default: the current 65-op component is 35,585,628 → 6,398,474 B, ~6 s).
+by default: the current 75-op component is 35,614,291 → 6,403,331 B, ~6 s).
 `BROTLI_QUALITY` accepts 0–11 for a smaller artifact; the release kernel uses
 q11 via `tools/package-kernel.sh`. `kernel-wit-serve.py` sends it with
 `Content-Encoding: br` when the client advertises `br`, so the browser decodes it
@@ -526,8 +526,8 @@ Warm single-sample perf logged by the harness (not a benchmark): makeBox ≈1.2 
 tessellate ≈3.8 ms, save ≈7.7 ms.
 
 Feature coverage is measured separately by the shared 129-check
-`ferrocad_occt_conformance` suite: the WIT desktop host reports **86 supported /
-43 unsupported / 0 failed** (the 82 wire-backed checks plus four trait defaults derived
+`ferrocad_occt_conformance` suite: the WIT desktop host reports **96 supported /
+33 unsupported / 0 failed** (the 92 wire-backed checks plus four trait defaults derived
 from wired primitives; see `occt-backend-parity-status.md` §2.1). The browser
 harness above is a geometry smoke test, not that suite.
 

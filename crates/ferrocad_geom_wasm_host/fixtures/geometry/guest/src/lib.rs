@@ -22,10 +22,10 @@ use self::exports::ferrocad::geometry::backend::{
     Guest, GuestShape, Shape as ShapeHandle, ShapeBorrow,
 };
 use self::exports::ferrocad::geometry::types::{
-    Bounds, CapabilitySet, Derivatives, ElementKind, Error, InvalidError, InvalidReason,
-    MassProperties, Mat4x4, MinMax, Orientation, ParameterBounds, ParameterRange, Placement,
-    PrincipalProperties as WitPrincipalProperties, ShapeDistance, ShapeType, SurfacePeriodicity,
-    TessellationOptions, ToleranceKind as WitToleranceKind, Uv, Vec3,
+    Bounds, CapabilitySet, Continuity, Derivatives, ElementKind, Error, InvalidError,
+    InvalidReason, MassProperties, Mat4x4, MinMax, Orientation, ParameterBounds, ParameterRange,
+    Placement, PrincipalProperties as WitPrincipalProperties, ShapeDistance, ShapeType,
+    SurfacePeriodicity, TessellationOptions, ToleranceKind as WitToleranceKind, Uv, Vec3,
 };
 
 struct Component;
@@ -94,6 +94,28 @@ impl Guest for Component {
             Err(invalid("the fixture only accepts its own save bytes"))
         }
     }
+
+    // BEGIN GENERATED: fixture-component (tools/gen_geometry_wit.py)
+    fn general_fuse(_shapes: Vec<ShapeBorrow<'_>>, _tolerance: f64) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_compound(_shapes: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn from_step_bytes(_bytes: Vec<u8>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn from_brep_string(_brep: String) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn from_brep_binary(_bytes: Vec<u8>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+    // END GENERATED: fixture-component
 
     fn capabilities() -> CapabilitySet {
         CapabilitySet {
@@ -543,6 +565,31 @@ impl GuestShape for FakeShape {
         _avoid: Option<String>,
     ) -> Result<Vec<ShapeHandle>, Error> {
         Ok(Vec::new())
+    }
+
+    fn common(&self, _other: ShapeBorrow<'_>, _tolerance: f64) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn chamfer(
+        &self,
+        _edges: Vec<String>,
+        _d1: f64,
+        _d2: Option<f64>,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn revolve(&self, _center: Vec3, _axis: Vec3, _angle: f64) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn ancestors(&self, _element: String, _kind: ElementKind) -> Result<Vec<String>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn continuity(&self, _a: String, _b: String) -> Option<Continuity> {
+        None
     }
     // END GENERATED: fixture-shape
 

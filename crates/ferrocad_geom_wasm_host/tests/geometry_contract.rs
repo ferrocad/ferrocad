@@ -46,13 +46,13 @@ fn capabilities_are_intersected_with_the_wired_surface() {
     let host = host();
     let capabilities = host.capabilities();
 
-    // The fixture advertises all five; the host keeps only what the WIT wires.
+    // The fixture advertises all five; the host keeps only what the WIT wires,
+    // and the WIT world now wires chamfering too.
     assert!(capabilities.contains(Capabilities::BOOLEANS));
     assert!(capabilities.contains(Capabilities::FILLET));
+    assert!(capabilities.contains(Capabilities::CHAMFER));
     assert!(capabilities.contains(Capabilities::TESSELLATION));
     assert!(capabilities.contains(Capabilities::TOPOLOGY));
-    // No WIT op exposes chamfering.
-    assert!(!capabilities.contains(Capabilities::CHAMFER));
 }
 
 #[test]

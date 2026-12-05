@@ -298,7 +298,7 @@ wins that race at boot). One process, one kernel — the document tree and
 `Part.makeBox` can never disagree about which OCCT produced a shape.
 
 The WIT choice loads `ferrocad_geometry.component.wasm` through
-`ferrocad_geom_wasm_host`; it exposes the product-shaped 86-check subset (an op
+`ferrocad_geom_wasm_host`; it exposes the product-shaped 96-check subset (an op
 outside it answers `UnsupportedOperation`). When the component is absent it falls
 back to the raw wasm choice, then native. The raw wasm choice loads
 `ferrocad_occt_wasm.wasm` and its manifest through
@@ -315,8 +315,8 @@ implements `GeometryBackend` over the component, and exposes `cancel()` through
 Wasmtime epochs. It is found in `FERROCAD_GEOMETRY_COMPONENT`,
 `FERROCAD_KERNEL_DIR`, `target/`, or beside the executable. The component's
 `capabilities()` is masked to the WIT surface (`BOOLEANS`, `FILLET`,
-`TESSELLATION`, `TOPOLOGY`; `CHAMFER` stays off because no WIT op exposes it),
-and an unwired method keeps its `UnsupportedOperation` default. The sample
+`CHAMFER`, `TESSELLATION`, `TOPOLOGY`), so an op outside that surface keeps its
+`UnsupportedOperation` default. The sample
 document's headless `--stl` export matches linked OCCT in triangle count, bounds,
 area and volume; only last-bit vertex/normal values differ, from the wasm vs
 native OCCT build.

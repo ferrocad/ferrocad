@@ -31,9 +31,9 @@ use self::exports::ferrocad::geometry::backend::{
     Guest, GuestShape, Shape as ShapeHandle, ShapeBorrow,
 };
 use self::exports::ferrocad::geometry::types::{
-    Bounds, CapabilitySet, Derivatives, ElementKind as WitElementKind, Error, InvalidError,
-    InvalidReason as WitInvalidReason, KernelError, MassProperties, Mat4x4, MinMax, Orientation,
-    ParameterBounds, ParameterRange, Placement as WitPlacement,
+    Bounds, CapabilitySet, Continuity as WitContinuity, Derivatives, ElementKind as WitElementKind,
+    Error, InvalidError, InvalidReason as WitInvalidReason, KernelError, MassProperties, Mat4x4,
+    MinMax, Orientation, ParameterBounds, ParameterRange, Placement as WitPlacement,
     PrincipalProperties as WitPrincipalProperties, ShapeDistance, ShapeType, SurfacePeriodicity,
     TessellationOptions as WitTessellationOptions, ToleranceKind as WitToleranceKind, Uv, Vec3,
 };
@@ -212,6 +212,16 @@ fn to_tolerance_kind(kind: WitToleranceKind) -> ferrocad_geom::ToleranceKind {
     }
 }
 
+fn to_wit_continuity(continuity: ferrocad_geom::Continuity) -> WitContinuity {
+    match continuity {
+        ferrocad_geom::Continuity::C0 => WitContinuity::C0,
+        ferrocad_geom::Continuity::G1 => WitContinuity::G1,
+        ferrocad_geom::Continuity::C1 => WitContinuity::C1,
+        ferrocad_geom::Continuity::G2 => WitContinuity::G2,
+        ferrocad_geom::Continuity::C2 => WitContinuity::C2,
+    }
+}
+
 impl Guest for Component {
     type Shape = ShapeRecord;
 
@@ -228,6 +238,47 @@ impl Guest for Component {
             .ok_or_else(|| invalid(WitInvalidReason::Other, "invalid BRep bytes"))?;
         Ok(arena_insert(shape))
     }
+
+    // BEGIN GENERATED: guest-component (tools/gen_geometry_wit.py)
+    fn general_fuse(shapes: Vec<ShapeBorrow<'_>>, tolerance: f64) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let mut input = Vec::with_capacity(shapes.len());
+        for shape in &shapes {
+            input.push(arena_get(shape.get::<ShapeRecord>().id)?);
+        }
+        let (result, _lineage) =
+            GeometryBackend::general_fuse(&backend(), &input, tolerance).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn make_compound(shapes: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let mut input = Vec::with_capacity(shapes.len());
+        for shape in &shapes {
+            input.push(arena_get(shape.get::<ShapeRecord>().id)?);
+        }
+        let result = GeometryBackend::make_compound(&backend(), &input).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn from_step_bytes(bytes: Vec<u8>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = GeometryBackend::from_step_bytes(&backend(), &bytes).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn from_brep_string(brep: String) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = GeometryBackend::from_brep_string(&backend(), &brep).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn from_brep_binary(bytes: Vec<u8>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = GeometryBackend::from_brep_binary(&backend(), &bytes).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+    // END GENERATED: guest-component
 
     fn capabilities() -> CapabilitySet {
         let caps = backend().capabilities();
@@ -999,6 +1050,90 @@ impl GuestShape for ShapeRecord {
             GeometryBackend::child_shapes_of_type(&backend(), &shape, &kind, avoid.as_deref())
                 .map_err(error_to_wit)?;
         Ok(value.into_iter().map(arena_insert).collect())
+    }
+
+    fn common(&self, other: ShapeBorrow<'_>, tolerance: f64) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let a = arena_get(self.id)?;
+        let b = arena_get(other.get::<ShapeRecord>().id)?;
+        let result =
+            GeometryBackend::common(&backend(), &a, &b, tolerance).map_err(error_to_wit)?;
+        Ok(arena_insert(result.shape))
+    }
+
+    fn chamfer(&self, edges: Vec<String>, d1: f64, d2: Option<f64>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let available = backend().elements(&shape, GeomElementKind::Edge);
+        let mut references = Vec::with_capacity(edges.len());
+        for name in &edges {
+            let found = available
+                .iter()
+                .find(|element| &element.name == name)
+                .ok_or_else(|| {
+                    invalid(
+                        WitInvalidReason::EdgeNotOnShape,
+                        &format!("unknown edge {name}"),
+                    )
+                })?;
+            references.push(ferrocad_geom::ElementRef {
+                shape: found.shape.clone(),
+                name: found.name.clone(),
+            });
+        }
+        let result = GeometryBackend::chamfer(&backend(), &shape, &references, d1, d2)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(result.shape))
+    }
+
+    fn revolve(&self, center: Vec3, axis: Vec3, angle: f64) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::revolve(
+            &backend(),
+            &shape,
+            to_wit_vec3(center),
+            to_wit_vec3(axis),
+            angle,
+        )
+        .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn ancestors(&self, element: String, kind: WitElementKind) -> Result<Vec<String>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let resolved = backend().resolve(&shape, &element).ok_or_else(|| {
+            invalid(
+                WitInvalidReason::UnresolvableElement,
+                &format!("no element named {element}"),
+            )
+        })?;
+        let reference = ferrocad_geom::ElementRef {
+            shape: resolved,
+            name: element,
+        };
+        Ok(backend()
+            .ancestors(&shape, &reference, to_element_kind(kind))
+            .into_iter()
+            .map(|element| element.name)
+            .collect())
+    }
+
+    fn continuity(&self, a: String, b: String) -> Option<WitContinuity> {
+        ensure_initialised();
+        let shape = arena_get(self.id).ok()?;
+        let first = backend().resolve(&shape, &a)?;
+        let second = backend().resolve(&shape, &b)?;
+        let first = ferrocad_geom::ElementRef {
+            shape: first,
+            name: a,
+        };
+        let second = ferrocad_geom::ElementRef {
+            shape: second,
+            name: b,
+        };
+        GeometryBackend::continuity(&backend(), &shape, &first, &second).map(to_wit_continuity)
     }
     // END GENERATED: guest-shape
 

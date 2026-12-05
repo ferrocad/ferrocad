@@ -316,6 +316,14 @@ document's headless `--stl` export matches linked OCCT in triangle count, bounds
 area and volume; only last-bit vertex/normal values differ, from the wasm vs
 native OCCT build.
 
+Together the three flags make **five** runtime variants of the kernel: `native`
+(desktop, linked), `wasm` on the desktop (Wasmtime `alloc`/`invoke`) and in the browser
+(the same ABI over `postMessage`), and `wit` on the desktop (the `ferrocad:geometry`
+component through `ferrocad_geom_wasm_host`) and in the browser (the same component; in
+progress). The `wasm` variants are the ones the conformance suite measures at full
+parity; the two `wit` variants expose the masked `capabilities()` subset above until
+their WIT surface catches up.
+
 **Falling back is not failing.** A build with `--no-default-features`, a run with no
 artifact (a fresh checkout, a package that did not ship the kernel), or an artifact that
 fails its SHA-256/ABI check all log one line and install linked OCCT instead. The log

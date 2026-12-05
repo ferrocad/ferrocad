@@ -1,6 +1,6 @@
 # Backend parity status: the OCCT kernel doorways
 
-Status: reference (measured 2026-12-04). Companion to
+Status: reference (measured 2026-12-05). Companion to
 [`backend-parity-status.md`](backend-parity-status.md) (the scripting runtimes) and
 [`occt-roadmap.md`](https://github.com/ferrocad/ferrocad_occt_cxx/blob/main/docs/occt-roadmap.md).
 
@@ -12,16 +12,30 @@ What *can* drift is doorway coverage, and that is what this page measures.
 
 The shared suite `ferrocad_occt_conformance` runs the same checks against both
 doorways. The `geometry` CI job requires **all** of them on native; the `wasm`
-job requires the checked-in baseline and fails on any wrong answer, while
-reporting the remaining checks as the demand backlog.
+job requires the checked-in baseline and fails on any wrong answer. There is no
+remaining demand backlog: every check now passes on the wasm doorway too.
 
 ## 1. The doorways at a glance
+
+There are **five** geometry doorways: three over the raw `alloc`/`invoke` ABI (native,
+wasm host, wasm web) and two over the component-model `ferrocad:geometry` WIT world
+(wit desktop, wit web). The three ABI doorways are at full conformance parity; the two
+WIT doorways are still landing and expose a masked subset of the surface (below).
 
 | Doorway | Host | Kernel | Transport |
 | --- | --- | --- | --- |
 | **Native** | desktop, in process | `OcctBackend` | direct `GeometryBackend` calls |
 | **Wasm host** | desktop | the same `OcctBackend`, inside the guest | `alloc`/`dealloc`/`invoke` (§3) |
 | **Wasm web** | browser worker | the same `OcctBackend`, inside the guest | the same ABI over `postMessage` |
+| **WIT desktop** | desktop | the same `OcctBackend`, inside a component | `ferrocad:geometry` WIT via `ferrocad_geom_wasm_host` (Wasmtime component) |
+| **WIT web** | browser worker | the same `OcctBackend`, inside a component | the same `ferrocad:geometry` WIT in the browser (in progress) |
+
+The WIT doorways load a `ferrocad_geometry.component.wasm` and drive it through
+`ferrocad_geom_wasm_host`; the component's `capabilities()` is masked to the WIT surface
+it exposes (`BOOLEANS`, `FILLET`, `TESSELLATION`, `TOPOLOGY`; `CHAMFER` is off until a WIT
+op exposes it), so an op outside that surface keeps its `UnsupportedOperation` default.
+The 129/129 measurement in §2 is the three ABI doorways; the WIT doorways close the same
+gap as their WIT surface grows (see `ferrocad_occt_wasm_host_wit`).
 
 `OcctBackend` is a `Copy` zero-sized type (`pub struct OcctBackend;`), so the
 guest constructing it per `invoke` is free and carries no instance state. A
@@ -31,32 +45,31 @@ module, not on the backend value.
 The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 [`../developer/architecture.md`](../developer/architecture.md) §0.
 
-## 2. The measurement (2026-12-04)
+## 2. The measurement (2026-12-05)
+
+These counts cover the native and ABI (`alloc`/`invoke`) doorways; the two WIT component
+doorways (§1) are measured separately and expose a masked subset.
 
 | Measure | Value |
 | --- | --- |
 | `GeometryBackend` trait methods | **155** |
-| ABI `Op` variants | **47** (45 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
-| guest `dispatch` arms | **45** (47 ops; `fuse`/`cut` and `place`/`relocate` share an arm) |
-| host proxy methods | **46** (the 45 trait ops plus `capabilities`, which is not an op) |
+| ABI `Op` variants | **150** (148 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
+| guest `dispatch` | covers all **150** ops (a pair or two share an arm, e.g. `fuse`/`cut`) |
+| host proxy methods | **148** (every `Trait` op; `capabilities` is host-local, not an op) |
 | op registry | one `op_registry!` macro in `ferrocad_occt_wasm_abi` |
 | wire ABI version | **2** (typed `postcard` bodies; opcodes are name hashes, not hand numbers) |
 | op gate | `tools/wasm_ops.py --check` (ABI ↔ guest ↔ host ↔ baseline) |
 | kernel version | guest exports `abi_version()`; host fails closed on mismatch |
 | unknown opcode | `STATUS_UNSUPPORTED` → `GeomError::UnsupportedOperation` |
-| app demand (distinct methods called via `backend()`) | **~45** |
-| shared conformance checks | **47** |
-| native doorway | **47 / 47 supported**, 0 failed |
-| wasm doorway | **47 supported, 0 unsupported, 0 failed** |
+| shared conformance checks | **129** |
+| native doorway | **129 / 129 supported**, 0 failed |
+| wasm doorway | **129 supported, 0 unsupported, 0 failed** |
 
-The wasm "47 supported" is the 45 baseline checks plus `copy_shape` (whose
-trait default clones the handle, the blessed behaviour for an immutable-handle
-backend) and `center_of_mass` (whose trait default derives it from
-`mass_properties`). The wasm doorway now matches native: no conformance check
-is left on the default implementation.
-`same_shape` is deliberately **not** in the suite: its trait default compares
-`Shape` handle identity (`Arc::ptr_eq`), not OCCT `TShape + location`, so across
-the wasm arena it would pass only by accident. It is a wire-backlog op (§5).
+The wasm "129 supported" is the whole suite; the checked-in baseline pins 127 of
+them, and the two beyond it are the trait defaults `copy_shape` (clones the
+handle, the blessed behaviour for an immutable-handle backend) and
+`center_of_mass` (derives from `mass_properties`). The wasm doorway matches
+native exactly: no conformance check is left on the default implementation.
 
 Steady-state cost of the doorway (release, measured on one machine; a 10 mm box):
 
@@ -79,9 +92,9 @@ compute-heavy booleans are close to native.
 | Box primitive | ✅ | ✅ | `make_box` |
 | Sphere / cylinder / cone | ✅ | ✅ | `make_sphere`, `make_cylinder`, `make_cone` |
 | Fuse / cut | ✅ | ✅ | |
-| Common / general fuse | ✅ | ✅ (common) | `common`; general fuse still backlog |
+| Common / general fuse | ✅ | ✅ | `common`, `general_fuse` |
 | Fillet | ✅ | ✅ | edge list by name |
-| Chamfer / variable fillet | ✅ | — | backlog |
+| Chamfer / variable fillet | ✅ | ✅ | `chamfer`, `fillet_variable` |
 | Tessellation | ✅ | ✅ | |
 | Element enumeration (`elements`) | ✅ | ✅ | |
 | Element resolution (`resolve`) | ✅ | ✅ | |
@@ -100,15 +113,15 @@ compute-heavy booleans are close to native.
 | Surface data / curve (`surface_data`, `curve_of`) | ✅ | ✅ | |
 | Shape kind / state (`element_kind`, `is_degenerate`, `is_closed`, `shape_tolerance`, `shape_hash`) | ✅ | ✅ | |
 | Shape type / orientation (`shape_type`, `orientation`) | ✅ | ✅ | |
-| Validity (`is_valid`) | ✅ | — | backlog |
+| Validity (`is_valid`) | ✅ | ✅ | `is_valid` |
 | Is equal (`is_equal`) | ✅ | ✅ | |
-| Shape identity (`same_shape`) | ✅ | — | backlog: needs arena-id semantics, not handle `Arc` |
+| Shape identity (`same_shape`) | ✅ | ✅ | `same_shape` over the guest arena id |
 | Clean / reversed | ✅ | ✅ | |
 | Refine | ✅ | ✅ | `refine` |
 | Compound / vertex construction | ✅ | ✅ | `make_compound`, `make_vertex` |
 | Extrude | ✅ | ✅ | `extrude` |
-| IGES read / write | ✅ | ❌ | **non-goal** (kernel carries no `TKDEIGES`) |
-| HLR / reflect lines | ✅ | ❌ | **non-goal** (kernel carries no `TKHLR`) |
+| IGES read / write | ✅ | ✅ write / ❌ read | export `iges_bytes` over the guest; import (`from_iges_bytes`) is native-only (OCCT has no IGES `ReadStream`) |
+| HLR / reflect lines | ✅ | ✅ | `reflect_lines`; needs `ferrocad_occt_cxx` 0.4.6 (`TKHLR`) |
 | Filesystem I/O | ✅ | ❌ | **non-goal** (byte verbs instead) |
 
 ## 4. What is one implementation (guaranteed parity)
@@ -159,22 +172,20 @@ compute-heavy booleans are close to native.
   abort, and the host respawns on the next call (`HostError::StaleShape`
   invalidates the old arena). See the host crate docs.
 
-## 5. What is not on the wire yet
+## 5. Coverage notes (what the suite does not assert)
 
-The conformance suite now passes end to end on the wasm doorway (47 / 47), the
-same as native. What remains is deliberately outside the suite:
+The conformance suite passes end to end on the wasm doorway (129 / 129), the same
+as native; nothing is left on a trait default. Two methods are deliberately
+outside the shared suite:
 
-- **Not yet asserted** (needs a richer fixture or correct semantics):
-  `make_edge`, `make_wire`, `make_face`, `make_faces`, `transform`, `moved`,
-  `face_value_at`, `face_uv_nodes`, `is_infinite`, `is_valid`.
-- **Shape identity**: `same_shape`. The trait default is `Shape::is_same`
-  (`Arc::ptr_eq` on the handle), which is **not** OCCT `TShape + location`:
-  two host handles for the same arena id carry different `Arc`s, so the default
-  would answer `false` where OCCT answers `true`, and `true` for a cloned copy
-  where OCCT answers `false`. Implement it over the guest arena id (and
-  generation) before claiming it.
+- `split_shape`: wired and gate-checked, but the `(tool, face)` pairing is awkward
+  to build from the shared fixture, so it has no behavioural check.
+- `from_iges_bytes`: native-only (so not over the guest). OCCT's
+  `IGESSelect_WorkLibrary` implements `ReadFile` but not `ReadStream`, so the
+  native backend stages the bytes in a temporary file and a filesystem-less guest
+  cannot import IGES; it is covered by a native unit test instead.
 
-Wiring any of these is the same four steps (§6); no geometry is reimplemented.
+Adding coverage is the same four steps (§6); no geometry is reimplemented.
 
 ## 6. How parity grows (the Strangler Fig rule for kernel ops)
 

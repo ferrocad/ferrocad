@@ -457,3 +457,61 @@ cancel-while-idle) and 3/3 echo lifecycle. OCCT parity: 4/4 through the worker.
 - The raw sandbox `--stl` lane was not used for the grade: `wasmi` interpreting
   the 20 MB module exceeded the 10-minute bound here, so the same-build control
   remains the parity suite rather than a raw document export.
+
+## 13. Browser lane: jco → JS adapter → Web Worker (2026-12-05)
+
+The browser half of the WIT geometry lane now runs the same component in a real
+browser. The artifact comes from the already-built component via
+`crates/ferrocad_web_gpui/transpile-kernel.sh`:
+
+```sh
+npx -y @bytecodealliance/jco transpile target/ferrocad_geometry.component.wasm \
+  -o crates/ferrocad_web_gpui/www/kernel-wit/generated \
+  --name ferrocad_geometry --bindgen-enable-wasm-exnref
+```
+
+`--bindgen-enable-wasm-exnref` is required: the OCCT core module is built with
+exnref and jco refuses it otherwise. The output (~30 MB
+`ferrocad_geometry.core.wasm` + 261 KiB glue + `interfaces/*.d.ts`) is
+gitignored under `www/kernel-wit/generated/`: generate it, do not commit it.
+
+Three hand-written files under `www/kernel-wit/`:
+
+- `kernel.worker.js` — imports the generated module, owns every guest `Shape`,
+  and exposes a flat integer-id API (never the resource objects). A module
+  worker evaluates the 30 MB component at import time (top-level await), and
+  Chrome drops messages posted before that evaluation completes, so the worker
+  posts `{__ready}` only after its `onmessage` is installed and the adapter
+  queues requests until then.
+- `kernel-adapter.js` — main-thread client: a reply map, generation-scoped
+  handles (`handle + generation`, so a pre-`cancel()` handle is refused rather
+  than aliasing a fresh resource — the same token+generation rule the desktop
+  host enforces), and `cancel()` = terminate + respawn. Terminate is the
+  browser's coarse analogue of epoch interruption: in-flight calls reject with
+  `Cancelled`, and the next call spawns a new worker at the next generation.
+- `harness.html` / `harness.js` — the graded page.
+
+Headless grade (`crates/ferrocad_web_gpui/kernel-wit-harness.sh`, a CDP driver so
+it waits for the async worker round-trips; Chrome 157, SwiftShader): **17/17
+checks pass** on `makeBox(10,10,10)`:
+
+- bounds `0..10`, volume 1000, area 600, 6 faces / 12 edges;
+- `tessellate-binary` → 12 triangles / 1361 B; `save-shape` → 3747 B and a
+  `load-shape` round trip of the same size;
+- `fillet(Edge1, 1)` → 40 triangles; `fuse`/`cut` valid; `place` (90° about Z +
+  translation) → min.x −9 / max.y 12; `transform-geometry` translation valid;
+- lifecycle: `cancel()` bumps 1 → 2, a pre-cancel handle is `StaleShape`, the
+  respawn serves, and an in-flight call rejects with `Cancelled`.
+
+Warm single-sample perf logged by the harness (not a benchmark): makeBox ≈1.2 ms,
+tessellate ≈3.8 ms, save ≈7.7 ms.
+
+Proven: the component instantiates and runs in a browser worker; the exnref core
+module transpiles with jco and produces the same geometry the desktop parity
+suite does; the stale-handle rule holds across a worker restart.
+
+Not proven / not attempted: installing this lane into the GPUI shell — it is a
+standalone worker harness, and the browser shell links OCCT into its own wasm and
+uses the Rust `GeometryBackend`, so a JS adapter is not a drop-in trait object;
+epoch-level cancellation parity (terminate is coarse); and browser op timing
+beyond the three single-sample numbers above.

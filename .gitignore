@@ -46,3 +46,7 @@ __pycache__/
 # after publishing; never committed. See docs/distribution.md.
 /crates/ferrocad/python/
 /crates/ferrocad/mods/
+
+# The jco-transpiled browser kernel (~30 MB core wasm); build it with
+# crates/ferrocad_web_gpui/transpile-kernel.sh, never commit it.
+/crates/ferrocad_web_gpui/www/kernel-wit/generated/

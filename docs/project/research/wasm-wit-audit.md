@@ -276,8 +276,10 @@ The kernel token port from this design **landed 2026-12-04**
 wiring.
 
 Remaining: wire the pilot host into the shell behind a flag, grade it against the
-shipped addon path, decide the browser component path (jco or equivalent), and
-implement per-handle resource release. The pilot retains each `ResourceAny` until the
+shipped addon path, wire the browser component path into the shell (jco is chosen
+and lands as a standalone worker harness — see
+[`wit-geometry-contract.md`](wit-geometry-contract.md) §13), and implement
+per-handle resource release. The pilot retains each `ResourceAny` until the
 instance retires; that instance-lifetime retention is deliberate and is **not** the
 kernel/shipped-addon drop model.
 
@@ -337,8 +339,10 @@ export-only, so `wasm-tools component new` needs no WASI adapter); `stage-meshes
 absent.
 
 Not proven: that the product installs this boundary (the §8 re-scope stands),
-the worker-thread cost of a production WIT host, the browser component path, and
-the full op registry (this is a controlled five-op set).
+the worker-thread cost of a production WIT host, shell wiring for the browser
+lane (it now runs as a standalone worker harness — see
+[`wit-geometry-contract.md`](wit-geometry-contract.md) §13 — not inside the GPUI
+shell), and the full op registry (this is a controlled five-op set).
 
 Because the guest `resource shape` releases its arena slot on drop — and the
 host calls `ResourceAny::resource_drop` per op — the bench also demonstrates the

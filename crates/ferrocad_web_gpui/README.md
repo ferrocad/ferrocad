@@ -433,3 +433,21 @@ Headless Chrome, WebGL2 through ANGLE/SwiftShader
 - **Hardware (G-buffer) picking.** It reads a texel back with a blocking `poll`, which
   cannot complete on the web, so the browser uses the viewport's CPU ray cast instead
   (same queue and camera, no GPU readback).
+
+## WIT geometry lane (standalone)
+
+`www/kernel-wit/` runs the `ferrocad:geometry@0.1.0` component through jco on a
+dedicated worker — the browser half of the WIT boundary, separate from this shell.
+It is deliberately **not** wired into the GPUI app: that app links OCCT into its own
+wasm and uses the Rust `GeometryBackend`, so a JS adapter is not a drop-in trait
+object. The lane is the standalone proof that the component instantiates and runs in
+a browser worker, with the same geometry the desktop parity suite asserts.
+
+```sh
+sh crates/ferrocad_occt_wasm_host_wit/build-geometry.sh   # the component
+sh crates/ferrocad_web_gpui/transpile-kernel.sh           # jco -> www/kernel-wit/generated
+sh crates/ferrocad_web_gpui/kernel-wit-harness.sh         # headless Chrome grade
+```
+
+`generated/` is ignored (the core wasm is ~30 MB). See
+[`docs/project/research/wit-geometry-contract.md`](../../docs/project/research/wit-geometry-contract.md) §13.

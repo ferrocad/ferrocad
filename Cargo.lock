@@ -2993,6 +2993,7 @@ dependencies = [
  "ferrocad_geom",
  "ferrocad_geom_wasm_host",
  "ferrocad_occt",
+ "ferrocad_occt_conformance",
  "ferrocad_occt_wasm_abi",
  "ferrocad_types",
  "wasmtime",

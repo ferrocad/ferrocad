@@ -47,3 +47,4 @@ wasmtime = { version = "=51.0.0", default-features = false, features = [
 
 [dev-dependencies]
 ferrocad_types.workspace = true
+ferrocad_occt_conformance.workspace = true

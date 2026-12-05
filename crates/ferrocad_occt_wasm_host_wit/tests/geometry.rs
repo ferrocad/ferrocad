@@ -466,3 +466,49 @@ fn lifecycle_guards() {
     let fresh = first.make_box(1.0, 1.0, 1.0).expect("fresh");
     assert!(first.bounds(&fresh).is_some());
 }
+
+/// The shared `GeometryBackend` conformance suite, driven through the WIT
+/// component host (`ferrocad_geom_wasm_host::WasmGeometryHost`), so the WIT
+/// doorway is measured by the same 129 checks as native and the raw wasm ABI.
+///
+/// The `ferrocad:geometry` world wires a subset of the trait today
+/// (BOOLEANS/FILLET/TESSELLATION/TOPOLOGY); `WasmGeometryHost` leaves every
+/// other method on its `UnsupportedOperation` default, so the suite's
+/// `unsupported` list *is* the WIT surface gap. The baseline pins the checks
+/// that must keep passing; grow it as WIT ops land.
+const WIT_BASELINE: &[&str] = &[
+    "make_box",
+    "elements",
+    "tessellate",
+    "fuse",
+    "cut",
+    "fillet",
+    "resolve",
+    "place",
+    "save_shape",
+    "load_shape",
+    "bounds",
+    "mass_properties",
+    "center_of_mass",
+    "element_kind",
+    "count_sub_shapes",
+    "is_valid",
+    "same_shape",
+    "is_degenerate",
+    "is_infinite",
+    "shape_tolerance",
+    "shape_hash",
+    "transform_geometry",
+    "copy_shape",
+];
+
+#[test]
+fn wit_desktop_conformance() {
+    let Some(host) = geometry() else {
+        eprintln!("skipping: build target/ferrocad_geometry.component.wasm");
+        return;
+    };
+    let report = ferrocad_occt_conformance::run(&host);
+    println!("{}", report.render());
+    report.assert_baseline("wit desktop", WIT_BASELINE);
+}

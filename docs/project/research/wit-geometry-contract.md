@@ -476,12 +476,22 @@ exnref and jco refuses it otherwise. The output (~30 MB
 gitignored under `www/kernel-wit/generated/`: generate it, do not commit it.
 
 `transpile-kernel.sh` also writes `ferrocad_geometry.core.wasm.br` (Brotli q9
-by default: 31,830,098 → 5,876,149 B here, ~5 s; `BROTLI_QUALITY=10` gives
-5,319,410 B for ~40 s, and the release kernel uses q11 via
-`tools/package-kernel.sh`). `kernel-wit-serve.py` sends it with
+by default: the current 28-op component is 35,446,589 → 6,383,023 B, ~6 s).
+`BROTLI_QUALITY` accepts 0–11 for a smaller artifact; the release kernel uses
+q11 via `tools/package-kernel.sh`. `kernel-wit-serve.py` sends it with
 `Content-Encoding: br` when the client advertises `br`, so the browser decodes it
 before `WebAssembly.compileStreaming` — the same transfer path a production
 host/CDN uses. Without `br`, or without the `.br` file, it serves the raw module.
+
+The browser **shell** now installs this lane by default: `index.html` imports
+`wit-bridge.js` before `init()`, `ferrocad_shell_web::install_wit_kernel` attaches it
+to `ferrocad_shell_rust`'s kernel slot, and `ferrocad_shell_web::WitBridgeBackend`
+implements `GeometryBackend` over the main thread. The jco calls are synchronous, so
+no worker or `SharedArrayBuffer` bridge is needed (the shell already blocks the main
+thread for geometry). `crates/ferrocad_web_gpui/wit-shell-check.sh` boots the real
+shell and asserts the kernel line, `Box · 12 triangles`, `Fillet · 40 triangles`, and
+`stage draws Fillet`. A missing `generated/` tree logs a warning and falls back to
+linked OCCT.
 
 Three hand-written files under `www/kernel-wit/`:
 
@@ -516,8 +526,8 @@ Warm single-sample perf logged by the harness (not a benchmark): makeBox ≈1.2 
 tessellate ≈3.8 ms, save ≈7.7 ms.
 
 Feature coverage is measured separately by the shared 129-check
-`ferrocad_occt_conformance` suite: the WIT desktop host reports **23 supported /
-106 unsupported / 0 failed** (the 19 wired checks plus four trait defaults derived
+`ferrocad_occt_conformance` suite: the WIT desktop host reports **28 supported /
+101 unsupported / 0 failed** (the 24 wired checks plus four trait defaults derived
 from wired primitives; see `occt-backend-parity-status.md` §2.1). The browser
 harness above is a geometry smoke test, not that suite.
 
@@ -525,8 +535,8 @@ Proven: the component instantiates and runs in a browser worker; the exnref core
 module transpiles with jco and produces the same geometry the desktop parity
 suite does; the stale-handle rule holds across a worker restart.
 
-Not proven / not attempted: installing this lane into the GPUI shell — it is a
-standalone worker harness, and the browser shell links OCCT into its own wasm and
-uses the Rust `GeometryBackend`, so a JS adapter is not a drop-in trait object;
-epoch-level cancellation parity (terminate is coarse); and browser op timing
-beyond the three single-sample numbers above.
+Not proven / not attempted: an **asynchronous** worker-hosted lane — the trait is
+synchronous, so a worker would need a blocking spin on the main thread with no UI
+benefit, and the main-thread bridge is what ships; epoch-level cancellation parity
+(the adapter's `cancel()` terminates and respawns); and browser op timing beyond the
+three single-sample numbers above.

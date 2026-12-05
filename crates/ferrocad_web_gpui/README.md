@@ -434,22 +434,28 @@ Headless Chrome, WebGL2 through ANGLE/SwiftShader
   cannot complete on the web, so the browser uses the viewport's CPU ray cast instead
   (same queue and camera, no GPU readback).
 
-## WIT geometry lane (standalone)
+## WIT geometry lane (the browser default)
 
-`www/kernel-wit/` runs the `ferrocad:geometry@0.1.0` component through jco on a
-dedicated worker — the browser half of the WIT boundary, separate from this shell.
-It is deliberately **not** wired into the GPUI app: that app links OCCT into its own
-wasm and uses the Rust `GeometryBackend`, so a JS adapter is not a drop-in trait
-object. The lane is the standalone proof that the component instantiates and runs in
-a browser worker, with the same geometry the desktop parity suite asserts.
+This shell's geometry **defaults to the WIT component**. `index.html` imports
+`www/kernel-wit/wit-bridge.js` before `init()`; the module owns the jco-transpiled
+`ferrocad:geometry@0.1.0` resources and is installed as
+`globalThis.__ferrocadWit`. `ferrocad_shell_web::install_wit_kernel` attaches it to
+`ferrocad_shell_rust`'s kernel slot, and `WitBridgeBackend` implements
+`GeometryBackend` over the main thread — the jco calls are synchronous, so there is
+no worker or `SharedArrayBuffer`. If `generated/` is absent the page logs a warning
+and the shell falls back to linked OCCT.
 
 ```sh
 sh crates/ferrocad_occt_wasm_host_wit/build-geometry.sh   # the component
 sh crates/ferrocad_web_gpui/transpile-kernel.sh           # jco -> www/kernel-wit/generated
-sh crates/ferrocad_web_gpui/kernel-wit-harness.sh         # headless Chrome grade
+sh crates/ferrocad_web_gpui/run.sh --build-only           # the shell
+sh crates/ferrocad_web_gpui/wit-shell-check.sh            # boot + draw grade
+sh crates/ferrocad_web_gpui/kernel-wit-harness.sh         # 17-check geometry grade
 ```
 
 `generated/` is ignored (the core wasm is ~30 MB; it is also written
 Brotli-compressed and `kernel-wit-serve.py` serves it with `Content-Encoding: br`,
-31.8 MB → 5.9 MB at q9). See
-[`docs/project/research/wit-geometry-contract.md`](../../docs/project/research/wit-geometry-contract.md) §13.
+35.4 MB → 6.4 MB at q9). The WIT world wires 28 of the shared suite's 129 checks;
+an op outside it returns `UnsupportedOperation` until it lands. See
+[`docs/project/research/wit-geometry-contract.md`](../../docs/project/research/wit-geometry-contract.md) §13
+and [`docs/project/occt-backend-parity-status.md`](../../docs/project/occt-backend-parity-status.md) §2.1.

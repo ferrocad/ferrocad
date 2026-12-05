@@ -64,6 +64,42 @@ interface types {
         center: vec3,
     }
 
+    // BEGIN GENERATED: wit-types (tools/gen_geometry_wit.py)
+    /// The kernel's own shape type (`TopoDS_Shape::ShapeType`).
+    enum shape-type {
+        compound,
+        comp-solid,
+        solid,
+        shell,
+        face,
+        wire,
+        edge,
+        vertex,
+        shape,
+    }
+
+    /// The shape orientation (`TopAbs_Orientation`).
+    enum orientation {
+        forward,
+        reversed,
+        internal,
+        external,
+    }
+
+    /// Mirrors `ferrocad_geom::PrincipalProperties`.
+    ///
+    /// `moments` and `radius-of-gyration` carry 3 values; `axes` carries 3
+    /// vectors. Lists (not tuples) match `rotation.q`/`mat4x4.m`; the guest
+    /// and host validate the lengths.
+    record principal-properties {
+        symmetry-axis: bool,
+        symmetry-point: bool,
+        moments: list<f64>,
+        axes: list<vec3>,
+        radius-of-gyration: list<f64>,
+    }
+    // END GENERATED: wit-types
+
     enum element-kind {
         solid,
         shell,
@@ -85,16 +121,22 @@ interface types {
 }
 
 interface backend {
+    // BEGIN GENERATED: wit-use (tools/gen_geometry_wit.py)
     use types.{
         error,
         placement,
         mat4x4,
+        vec3,
         bounds,
         mass-properties,
         element-kind,
         tessellation-options,
         capability-set,
+        principal-properties,
+        shape-type,
+        orientation,
     };
+    // END GENERATED: wit-use
 
     resource shape {
         /// Element names for one kind (Slice 1: no resource fanout).
@@ -121,6 +163,19 @@ interface backend {
         bounds: func() -> result<option<bounds>, error>;
         mass-properties: func() -> result<option<mass-properties>, error>;
         shape-tolerance: func() -> result<f64, error>;
+
+        // BEGIN GENERATED: wit-backend (tools/gen_geometry_wit.py)
+        /// First moments of volume `(lx, ly, lz)`, straight from the kernel.
+        static-moments: func() -> result<option<vec3>, error>;
+        /// The 3x3 inertia matrix in the top-left of a 4x4 (16 row-major values).
+        inertia-matrix: func() -> result<option<mat4x4>, error>;
+        /// Principal moments, axes and radii of gyration; `none` when unmeasurable.
+        principal-properties: func() -> result<option<principal-properties>, error>;
+        /// The kernel's own shape type (`Solid`, `Face`, …).
+        shape-type: func() -> option<shape-type>;
+        /// The shape orientation (`Forward`, `Reversed`, `Internal`, `External`).
+        orientation: func() -> option<orientation>;
+        // END GENERATED: wit-backend
 
         /// Cheap queries.
         shape-hash: func() -> result<u64, error>;

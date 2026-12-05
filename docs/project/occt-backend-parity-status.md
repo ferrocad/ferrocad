@@ -17,21 +17,26 @@ remaining demand backlog: every check now passes on the wasm doorway too.
 
 ## 1. The doorways at a glance
 
-There are **five** geometry doorways: three over the raw `alloc`/`invoke` ABI (native,
-wasm host, wasm web) and two over the component-model `ferrocad:geometry` WIT world
-(wit desktop, wit web). The three ABI doorways are at full conformance parity; the two
-WIT doorways are still landing and expose a masked subset of the surface (below).
+There are **five** geometry doorways: native, the raw `alloc`/`invoke` wasm host, the
+browser's linked-OCCT build, and the two component-model `ferrocad:geometry` doorways
+(WIT desktop and WIT web). Native and the raw wasm host measure 129/129 on the shared
+suite; the browser's linked build runs the same `OcctBackend` code, and the two WIT
+doorways expose the 28-check subset (below). **WIT is now the default on both the
+desktop and the browser**; the raw and linked kernels are the full-surface fallback.
 
 | Doorway | Host | Kernel | Transport |
 | --- | --- | --- | --- |
 | **Native** | desktop, in process | `OcctBackend` | direct `GeometryBackend` calls |
 | **Wasm host** | desktop | the same `OcctBackend`, inside the guest | `alloc`/`dealloc`/`invoke` (§3) |
-| **Wasm web** | browser worker | the same `OcctBackend`, inside the guest | the same ABI over `postMessage` |
+| **Linked wasm (browser)** | browser main thread | the same `OcctBackend`, compiled into the app's wasm | direct `GeometryBackend` calls (no guest boundary) |
 | **WIT desktop** | desktop | the same `OcctBackend`, inside a component | `ferrocad:geometry` WIT via `ferrocad_geom_wasm_host` (Wasmtime component) |
-| **WIT web** | browser worker | the same `OcctBackend`, inside a component | the same `ferrocad:geometry` WIT via jco (standalone harness, `wit-geometry-contract.md` §13; not yet in the browser shell) |
+| **WIT web** | browser main thread | the same `OcctBackend`, inside a jco-transpiled component | `ferrocad:geometry` via jco, installed as `globalThis.__ferrocadWit` (main-thread wasm-bindgen bridge; no worker) |
 
-The WIT doorways load a `ferrocad_geometry.component.wasm` and drive it through
-`ferrocad_geom_wasm_host`; the component's `capabilities()` is masked to the WIT surface
+The WIT desktop doorway loads a `ferrocad_geometry.component.wasm` and drives it
+through `ferrocad_geom_wasm_host`; the WIT web doorway runs the same component
+through jco on the main thread (`ferrocad_shell_web::install_wit_kernel`, no
+worker — the component's calls are synchronous). Both the component's
+`capabilities()` is masked to the WIT surface
 it exposes (`BOOLEANS`, `FILLET`, `TESSELLATION`, `TOPOLOGY`; `CHAMFER` is off until a WIT
 op exposes it), so an op outside that surface keeps its `UnsupportedOperation` default.
 The 129/129 measurement in §2 is the three ABI doorways; the WIT doorways run the same
@@ -75,23 +80,32 @@ native exactly: no conformance check is left on the default implementation.
 
 The component-model doorways run the same 129 checks through
 `ferrocad_geom_wasm_host::WasmGeometryHost`. Over the current
-`ferrocad_geometry.component.wasm` the **WIT desktop doorway reports 23
-supported, 106 unsupported, 0 failed** (re-measured 2026-12-05, 4.9 s warm):
+`ferrocad_geometry.component.wasm` the **WIT desktop doorway reports 28
+supported, 101 unsupported, 0 failed** (re-measured 2026-12-05, after the first
+shape-read parity wave):
 
-- The 23 are the 19 checks whose ops the WIT world wires, plus four trait
+- The 28 are the 24 checks whose ops the WIT world wires, plus four trait
 defaults that derive from wired primitives — `center_of_mass`
 (`mass_properties`), `same_shape` (`shape_hash`), `is_infinite` (bounds), and
 `copy_shape` (handle clone). `moved` and `capabilities` are wired but are not
 suite checks.
-- The 106 `unsupported` entries are the WIT surface backlog; the suite prints
+- The 101 `unsupported` entries are the WIT surface backlog; the suite prints
 them by name. `WIT_BASELINE` in
-`crates/ferrocad_occt_wasm_host_wit/tests/geometry.rs` pins the 23 and may only
+`crates/ferrocad_occt_wasm_host_wit/tests/geometry.rs` pins the 28 and may only
 grow.
 
 So the WIT doorways are not at ABI parity yet: the *component* exposes a
-product-shaped subset (22 WIT ops), while the raw ABI doorways expose all 150
-ops. The browser WIT doorway runs the same component through jco, but its
-17-check harness is a geometry smoke test, not the 129-check suite.
+product-shaped subset (27 WIT ops), while the raw ABI doorways expose all 150
+ops.
+
+The WIT web doorway is the same component through jco, and the browser shell now
+installs it **by default** (`ferrocad_shell_web::install_wit_kernel`).
+`crates/ferrocad_web_gpui/wit-shell-check.sh` boots the real shell in headless
+Chrome and asserts the kernel line, `Box · 12 triangles`, `Fillet · 40
+triangles`, and `stage draws Fillet`, with the core wasm served Brotli-compressed
+(35.4 MB → 6.4 MB). A missing `kernel-wit/generated/` tree logs a warning and
+falls back to linked OCCT. The separate 17-check jco harness in
+`www/kernel-wit/harness.html` remains a focused geometry smoke test.
 
 Steady-state cost of the doorway (release, measured on one machine; a 10 mm box):
 

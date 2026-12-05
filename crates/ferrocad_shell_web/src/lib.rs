@@ -51,6 +51,44 @@ use ferrocad_shell_api::settings::SettingsBackend;
 
 pub mod mods;
 
+#[cfg(target_family = "wasm")]
+mod wit_bridge;
+
+/// Install the browser's WIT geometry kernel as the shared one.
+///
+/// The page installs `globalThis.__ferrocadWit` before the wasm module starts
+/// (`www/index.html` → `www/kernel-wit/wit-bridge.js`); this attaches it to
+/// `ferrocad_shell_rust`'s kernel slot so the document half uses the
+/// `ferrocad:geometry` component instead of building the linked-OCCT fallback.
+/// A missing bridge returns `false` and the host boots on linked OCCT.
+pub fn install_wit_kernel() -> bool {
+    #[cfg(target_family = "wasm")]
+    {
+        match wit_bridge::WitBridgeBackend::new() {
+            Ok(backend) => {
+                let installed = ferrocad_shell_rust::install_backend(std::sync::Arc::new(backend));
+                if installed {
+                    log::info!(
+                        "ferrocad: geometry kernel: OCCT in the WIT component (browser, jco)"
+                    );
+                }
+                installed
+            }
+            Err(error) => {
+                log::warn!(
+                    "ferrocad: geometry kernel: the WIT component did not load: {error}; \
+                     using linked OCCT"
+                );
+                false
+            }
+        }
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        false
+    }
+}
+
 pub use ferrocad_shell_api::runtime::Runtime;
 
 /// The document half on its own.

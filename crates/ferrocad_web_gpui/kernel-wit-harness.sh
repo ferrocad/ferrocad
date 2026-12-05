@@ -4,7 +4,8 @@
 #   crates/ferrocad_web_gpui/kernel-wit-harness.sh
 #   PORT=8137 CHROME=/path/to/chrome crates/ferrocad_web_gpui/kernel-wit-harness.sh
 #
-# Serves the already-transpiled `www/kernel-wit/generated/` component and loads
+# Serves the already-transpiled `www/kernel-wit/generated/` component (Brotli-
+# compressed when `.wasm.br` is present, via `kernel-wit-serve.py`) and loads
 # `harness.html` in headless Chrome through `kernel-wit-harness.mjs` (DevTools
 # protocol, so it waits for the async worker round-trips rather than dumping the
 # DOM on an early virtual-time tick). The harness asserts box bounds, mass
@@ -68,7 +69,9 @@ CHROME=$(find_chrome) || {
 }
 
 TMP=$(mktemp -d)
-python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$WWW" \
+# The lane's server sends the precompressed core wasm with `Content-Encoding: br`;
+# `http.server` would send it raw.
+python3 "$SCRIPT_DIR/kernel-wit-serve.py" --directory "$WWW" --port "$PORT" \
     >"$TMP/server.log" 2>&1 &
 SERVER_PID=$!
 
@@ -87,4 +90,12 @@ if ! kill -0 "$SERVER_PID" 2>/dev/null; then
 fi
 
 echo "headless Chrome: $BASE/kernel-wit/harness.html"
-node "$SCRIPT_DIR/kernel-wit-harness.mjs" "$BASE/kernel-wit/harness.html" "$CHROME"
+status=0
+node "$SCRIPT_DIR/kernel-wit-harness.mjs" "$BASE/kernel-wit/harness.html" "$CHROME" || status=$?
+if grep -Fq 'serving brotli:' "$TMP/server.log"; then
+    echo "transfer:"
+    grep -F 'serving brotli:' "$TMP/server.log" | sed 's/^/  /'
+else
+    echo "note: the core wasm was served uncompressed (no .br; rerun transpile-kernel.sh)"
+fi
+exit "$status"

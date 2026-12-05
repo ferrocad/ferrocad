@@ -449,5 +449,7 @@ sh crates/ferrocad_web_gpui/transpile-kernel.sh           # jco -> www/kernel-wi
 sh crates/ferrocad_web_gpui/kernel-wit-harness.sh         # headless Chrome grade
 ```
 
-`generated/` is ignored (the core wasm is ~30 MB). See
+`generated/` is ignored (the core wasm is ~30 MB; it is also written
+Brotli-compressed and `kernel-wit-serve.py` serves it with `Content-Encoding: br`,
+31.8 MB → 5.9 MB). See
 [`docs/project/research/wit-geometry-contract.md`](../../docs/project/research/wit-geometry-contract.md) §13.

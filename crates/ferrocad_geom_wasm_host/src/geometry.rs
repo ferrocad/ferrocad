@@ -1,13 +1,13 @@
 //! `GeometryBackend` over a `ferrocad:geometry@0.1.0` component.
 //!
 //! This is the generic host: it names no kernel and depends on no OCCT crate.
-//! It wires the WIT surface that exists today — `make_box`, `save_shape`,
-//! `load_shape`, `fillet`, `fuse`, `cut`, `place`, `moved`,
-//! `transform_geometry`, `bounds`, `mass_properties`, `shape_tolerance`,
-//! `static_moments`, `inertia_matrix`, `principal_properties`, `shape_type`,
-//! `orientation`, `shape_hash`, `is_valid`, `element_kind`, `count_sub_shapes`,
-//! `is_edge_degenerate`, `tessellate_binary`, `elements`, `resolve` and
-//! `capabilities` — and leaves every other trait method to its
+//! The generated `host-shape` block wires the mechanical WIT surface (transforms,
+//! shape/list/vector/parameter queries and two-shape predicates); the
+//! hand-written methods wire `make_box`, `save_shape`, `load_shape`, `fillet`,
+//! `fuse`, `cut`, `place`, `moved`, `transform_geometry`, `bounds`,
+//! `mass_properties`, `shape_tolerance`, `shape_hash`, `is_valid`,
+//! `element_kind`, `count_sub_shapes`, `is_edge_degenerate`, `tessellate_binary`,
+//! `elements`, `resolve` and `capabilities`. Every other trait method keeps its
 //! `UnsupportedOperation` default.
 //!
 //! ## Deferred drops
@@ -39,7 +39,8 @@ use wasmtime::{Engine, Store};
 
 use ferrocad_geom::{
     Capabilities, ElementKind, ElementRef, GeometryBackend, History, MassProperties, OpResult,
-    PrincipalProperties, Shape, Tessellation, TessellationOptions, unsupported,
+    PrincipalProperties, Shape, ShapeDistance, Tessellation, TessellationOptions, ToleranceKind,
+    unsupported,
 };
 use ferrocad_types::{Matrix4, Placement, Vector3};
 
@@ -55,7 +56,7 @@ pub use self::exports::ferrocad::geometry::types::{
     InvalidError, InvalidReason, MassProperties as WitMassProperties, Mat4x4 as WitMat4x4,
     Orientation, Placement as WitPlacement, PrincipalProperties as WitPrincipalProperties,
     Rotation as WitRotation, ShapeType, TessellationOptions as WitTessellationOptions,
-    Vec3 as WitVec3,
+    ToleranceKind as WitToleranceKind, Vec3 as WitVec3,
 };
 
 /// A host-side handle to a guest resource.
@@ -634,6 +635,18 @@ fn from_wit_element_kind(kind: WitElementKind) -> ElementKind {
     }
 }
 
+fn to_wit_tolerance_kind(kind: ToleranceKind) -> WitToleranceKind {
+    match kind {
+        ToleranceKind::All => WitToleranceKind::All,
+        ToleranceKind::Vertex => WitToleranceKind::Vertex,
+        ToleranceKind::Edge => WitToleranceKind::Edge,
+        ToleranceKind::Face => WitToleranceKind::Face,
+        ToleranceKind::Wire => WitToleranceKind::Wire,
+        ToleranceKind::Shell => WitToleranceKind::Shell,
+        ToleranceKind::Solid => WitToleranceKind::Solid,
+    }
+}
+
 fn vec3_to_array(value: WitVec3) -> [f64; 3] {
     [value.x, value.y, value.z]
 }
@@ -1004,11 +1017,10 @@ impl GeometryBackend for WasmGeometryHost {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
-            let (resource, temporary) =
-                match resolve_in_job(live, token, generation, access)? {
-                    Ok(pair) => pair,
-                    Err(error) => return Ok(Err(error)),
-                };
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
             let result = live
                 .world
                 .ferrocad_geometry_backend()
@@ -1017,7 +1029,9 @@ impl GeometryBackend for WasmGeometryHost {
             if temporary {
                 let _ = resource.resource_drop(&mut live.store);
             }
-            Ok(result?.map_err(CallError::Guest).map(|moments| moments.map(vec3_to_array)))
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|moments| moments.map(vec3_to_array)))
         })
         .ok()
         .flatten()
@@ -1029,11 +1043,10 @@ impl GeometryBackend for WasmGeometryHost {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
-            let (resource, temporary) =
-                match resolve_in_job(live, token, generation, access)? {
-                    Ok(pair) => pair,
-                    Err(error) => return Ok(Err(error)),
-                };
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
             let result = live
                 .world
                 .ferrocad_geometry_backend()
@@ -1042,7 +1055,9 @@ impl GeometryBackend for WasmGeometryHost {
             if temporary {
                 let _ = resource.resource_drop(&mut live.store);
             }
-            Ok(result?.map_err(CallError::Guest).map(|matrix| matrix.and_then(mat4_from_wit)))
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|matrix| matrix.and_then(mat4_from_wit)))
         })
         .ok()
         .flatten()
@@ -1054,11 +1069,10 @@ impl GeometryBackend for WasmGeometryHost {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
-            let (resource, temporary) =
-                match resolve_in_job(live, token, generation, access)? {
-                    Ok(pair) => pair,
-                    Err(error) => return Ok(Err(error)),
-                };
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
             let result = live
                 .world
                 .ferrocad_geometry_backend()
@@ -1067,7 +1081,9 @@ impl GeometryBackend for WasmGeometryHost {
             if temporary {
                 let _ = resource.resource_drop(&mut live.store);
             }
-            Ok(result?.map_err(CallError::Guest).map(|properties| properties.and_then(principal_from_wit)))
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|properties| properties.and_then(principal_from_wit)))
         })
         .ok()
         .flatten()
@@ -1080,11 +1096,10 @@ impl GeometryBackend for WasmGeometryHost {
                 let token = inner.token;
                 let generation = inner.generation;
                 let live = inner.live.as_mut().expect("ensure_live made one");
-                let (resource, temporary) =
-                    match resolve_in_job(live, token, generation, access)? {
-                        Ok(pair) => pair,
-                        Err(_) => return Ok(None),
-                    };
+                let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                    Ok(pair) => pair,
+                    Err(_) => return Ok(None),
+                };
                 let result = live
                     .world
                     .ferrocad_geometry_backend()
@@ -1116,11 +1131,10 @@ impl GeometryBackend for WasmGeometryHost {
                 let token = inner.token;
                 let generation = inner.generation;
                 let live = inner.live.as_mut().expect("ensure_live made one");
-                let (resource, temporary) =
-                    match resolve_in_job(live, token, generation, access)? {
-                        Ok(pair) => pair,
-                        Err(_) => return Ok(None),
-                    };
+                let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                    Ok(pair) => pair,
+                    Err(_) => return Ok(None),
+                };
                 let result = live
                     .world
                     .ferrocad_geometry_backend()
@@ -1138,6 +1152,1696 @@ impl GeometryBackend for WasmGeometryHost {
             Orientation::Internal => "Internal",
             Orientation::External => "External",
         })
+    }
+
+    fn relocate(
+        &self,
+        shape: &Shape,
+        placement: &Placement,
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        let placement = to_wit_placement(placement);
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_relocate(&mut live.store, resource, &placement);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn transform(
+        &self,
+        shape: &Shape,
+        matrix: &Matrix4,
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        let matrix = WitMat4x4 {
+            m: matrix.m.to_vec(),
+        };
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_transform(&mut live.store, resource, &matrix);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn general_transform(
+        &self,
+        shape: &Shape,
+        matrix: &Matrix4,
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        let matrix = WitMat4x4 {
+            m: matrix.m.to_vec(),
+        };
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_general_transform(&mut live.store, resource, &matrix);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn sew(&self, shape: &Shape, tolerance: f64) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live.world.ferrocad_geometry_backend().shape().call_sew(
+                &mut live.store,
+                resource,
+                tolerance,
+            );
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn reversed(&self, shape: &Shape) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_reversed(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn edge_first_vertex(&self, shape: &Shape) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_edge_first_vertex(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn edge_last_vertex(&self, shape: &Shape) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_edge_last_vertex(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn outer_wire(&self, shape: &Shape) -> Option<Shape> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_outer_wire(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|maybe| maybe.map(|resource| keep_shape(live, token, resource, None, drops))))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn clean(&self, shape: &Shape) -> Option<Shape> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_clean(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|maybe| maybe.map(|resource| keep_shape(live, token, resource, None, drops))))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn refine(&self, shape: &Shape) -> Option<OpResult> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_refine(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|maybe| {
+                maybe.map(|resource| {
+                    OpResult::new(
+                        keep_shape(live, token, resource, None, drops),
+                        History::default(),
+                    )
+                })
+            }))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn children(&self, shape: &Shape) -> Vec<Shape> {
+        let Ok(access) = shape_access(shape) else {
+            return Vec::new();
+        };
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_children(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|resources| {
+                resources
+                    .into_iter()
+                    .map(|resource| keep_shape(live, token, resource, None, Arc::clone(&drops)))
+                    .collect()
+            }))
+        })
+        .unwrap_or_default()
+    }
+
+    fn sub_shapes_of_type(&self, shape: &Shape, kind: &str) -> Vec<Shape> {
+        let kind = kind.to_string();
+        let Ok(access) = shape_access(shape) else {
+            return Vec::new();
+        };
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_sub_shapes_of_type(&mut live.store, resource, &kind);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|resources| {
+                resources
+                    .into_iter()
+                    .map(|resource| keep_shape(live, token, resource, None, Arc::clone(&drops)))
+                    .collect()
+            }))
+        })
+        .unwrap_or_default()
+    }
+
+    fn vertex_point(&self, shape: &Shape) -> Option<Vector3> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_vertex_point(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|value| value.map(from_wit_vec3)))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn line_direction(&self, shape: &Shape) -> Option<Vector3> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_line_direction(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|value| value.map(from_wit_vec3)))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn planar_normal(&self, shape: &Shape) -> Option<Vector3> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_planar_normal(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|value| value.map(from_wit_vec3)))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn optimal_bounds(
+        &self,
+        shape: &Shape,
+        use_triangulation: bool,
+        use_tolerance: bool,
+    ) -> Option<(Vector3, Vector3)> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_optimal_bounds(&mut live.store, resource, use_triangulation, use_tolerance);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|bounds| {
+                bounds.map(|WitBounds { min, max }| (from_wit_vec3(min), from_wit_vec3(max)))
+            }))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn edge_parameter_range(&self, shape: &Shape) -> Result<(f64, f64), ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_edge_parameter_range(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|range| (range.first, range.last)))
+        })?)
+    }
+
+    fn face_parameter_range(
+        &self,
+        shape: &Shape,
+    ) -> Result<(f64, f64, f64, f64), ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_face_parameter_range(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|bounds| (bounds.u0, bounds.u1, bounds.v0, bounds.v1)))
+        })?)
+    }
+
+    fn surface_bounds(
+        &self,
+        shape: &Shape,
+    ) -> Result<(f64, f64, f64, f64), ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_surface_bounds(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|bounds| (bounds.u0, bounds.u1, bounds.v0, bounds.v1)))
+        })?)
+    }
+
+    fn surface_periodicity(
+        &self,
+        shape: &Shape,
+    ) -> Result<(bool, bool, f64, f64), ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_surface_periodicity(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|periodicity| {
+                (
+                    periodicity.u_periodic,
+                    periodicity.v_periodic,
+                    periodicity.u_period,
+                    periodicity.v_period,
+                )
+            }))
+        })?)
+    }
+
+    fn face_is_part_of_domain(
+        &self,
+        shape: &Shape,
+        u: f64,
+        v: f64,
+    ) -> Result<bool, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_face_is_part_of_domain(&mut live.store, resource, u, v);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn edge_value_at(&self, shape: &Shape, t: f64) -> Result<Vector3, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_edge_value_at(&mut live.store, resource, t);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(from_wit_vec3))
+        })?)
+    }
+
+    fn edge_derivative_at(
+        &self,
+        shape: &Shape,
+        t: f64,
+        order: i32,
+    ) -> Result<Vector3, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_edge_derivative_at(&mut live.store, resource, t, order);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(from_wit_vec3))
+        })?)
+    }
+
+    fn edge_curvature_at(&self, shape: &Shape, t: f64) -> Result<f64, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_edge_curvature_at(&mut live.store, resource, t);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn edge_parameter_by_length(
+        &self,
+        shape: &Shape,
+        length: f64,
+        tolerance: f64,
+    ) -> Result<f64, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_edge_parameter_by_length(&mut live.store, resource, length, tolerance);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn edge_discretize(
+        &self,
+        shape: &Shape,
+        mode: i32,
+        value: f64,
+        curvature: f64,
+        minimum: i32,
+        first: f64,
+        last: f64,
+    ) -> Result<Vec<Vector3>, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_edge_discretize(
+                    &mut live.store,
+                    resource,
+                    mode,
+                    value,
+                    curvature,
+                    minimum,
+                    first,
+                    last,
+                );
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|points| points.into_iter().map(from_wit_vec3).collect()))
+        })?)
+    }
+
+    fn face_value_at(
+        &self,
+        shape: &Shape,
+        u: f64,
+        v: f64,
+    ) -> Result<Vector3, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_face_value_at(&mut live.store, resource, u, v);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(from_wit_vec3))
+        })?)
+    }
+
+    fn face_curvature_at(
+        &self,
+        shape: &Shape,
+        u: f64,
+        v: f64,
+    ) -> Result<(f64, f64), ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_face_curvature_at(&mut live.store, resource, u, v);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|pair| (pair.min, pair.max)))
+        })?)
+    }
+
+    fn face_derivative_at(
+        &self,
+        shape: &Shape,
+        u: f64,
+        v: f64,
+        order: i32,
+    ) -> Result<(Vector3, Vector3), ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_face_derivative_at(&mut live.store, resource, u, v, order);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|pair| (from_wit_vec3(pair.du), from_wit_vec3(pair.dv))))
+        })?)
+    }
+
+    fn face_uv_nodes(&self, shape: &Shape) -> Result<Vec<(f64, f64)>, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_face_uv_nodes(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|nodes| nodes.into_iter().map(|uv| (uv.u, uv.v)).collect()))
+        })?)
+    }
+
+    fn surface_normal(
+        &self,
+        shape: &Shape,
+        u: f64,
+        v: f64,
+    ) -> Result<Vector3, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_surface_normal(&mut live.store, resource, u, v);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(from_wit_vec3))
+        })?)
+    }
+
+    fn surface_parameter(
+        &self,
+        shape: &Shape,
+        point: Vector3,
+    ) -> Result<(f64, f64), ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_surface_parameter(&mut live.store, resource, to_wit_vec3(point));
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|uv| (uv.u, uv.v)))
+        })?)
+    }
+
+    fn surface_curvature(
+        &self,
+        shape: &Shape,
+        u: f64,
+        v: f64,
+    ) -> Result<(f64, f64), ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_surface_curvature(&mut live.store, resource, u, v);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|pair| (pair.min, pair.max)))
+        })?)
+    }
+
+    fn global_tolerance(&self, shape: &Shape, mode: i32) -> Result<f64, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_global_tolerance(&mut live.store, resource, mode);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn is_closed(&self, shape: &Shape) -> Result<bool, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_is_closed(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn is_equal(&self, shape: &Shape, other: &Shape) -> Result<bool, ferrocad_geom::GeomError> {
+        let first = shape_access(shape)?;
+        let second = shape_access(other)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (a, a_temporary) = match resolve_in_job(live, token, generation, first)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let (b, b_temporary) = match resolve_in_job(live, token, generation, second)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_is_equal(&mut live.store, a, b);
+            if a_temporary {
+                let _ = a.resource_drop(&mut live.store);
+            }
+            if b_temporary {
+                let _ = b.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest))
+        })?)
+    }
+
+    fn is_partner(&self, shape: &Shape, other: &Shape) -> Result<bool, ferrocad_geom::GeomError> {
+        let first = shape_access(shape)?;
+        let second = shape_access(other)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (a, a_temporary) = match resolve_in_job(live, token, generation, first)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let (b, b_temporary) = match resolve_in_job(live, token, generation, second)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_is_partner(&mut live.store, a, b);
+            if a_temporary {
+                let _ = a.resource_drop(&mut live.store);
+            }
+            if b_temporary {
+                let _ = b.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest))
+        })?)
+    }
+
+    fn dist_to_shape(
+        &self,
+        shape: &Shape,
+        other: &Shape,
+    ) -> Result<ShapeDistance, ferrocad_geom::GeomError> {
+        let first = shape_access(shape)?;
+        let second = shape_access(other)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (a, a_temporary) = match resolve_in_job(live, token, generation, first)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let (b, b_temporary) = match resolve_in_job(live, token, generation, second)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_dist_to_shape(&mut live.store, a, b);
+            if a_temporary {
+                let _ = a.resource_drop(&mut live.store);
+            }
+            if b_temporary {
+                let _ = b.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|distance| ShapeDistance {
+                    distance: distance.distance,
+                    first: from_wit_vec3(distance.first),
+                    second: from_wit_vec3(distance.second),
+                }))
+        })?)
+    }
+
+    fn to_nurbs(&self, shape: &Shape) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_to_nurbs(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn complement(&self, shape: &Shape) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_complement(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn shell_free_edges(&self, shape: &Shape) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_shell_free_edges(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn face_validate(&self, shape: &Shape) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_face_validate(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn fix_shape(
+        &self,
+        shape: &Shape,
+        precision: f64,
+        min_tolerance: f64,
+        max_tolerance: f64,
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_fix_shape(
+                    &mut live.store,
+                    resource,
+                    precision,
+                    min_tolerance,
+                    max_tolerance,
+                );
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn connect_edges_to_wires(
+        &self,
+        shape: &Shape,
+        shared: bool,
+        tolerance: f64,
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_connect_edges_to_wires(&mut live.store, resource, shared, tolerance);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn split_edge(
+        &self,
+        shape: &Shape,
+        parameters: &[f64],
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        let parameters = parameters.to_vec();
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_split_edge(&mut live.store, resource, &parameters);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn with_orientation(
+        &self,
+        shape: &Shape,
+        orientation: &str,
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        let orientation = orientation.to_string();
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_with_orientation(&mut live.store, resource, &orientation);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn section(&self, shape: &Shape, other: &Shape) -> Result<Shape, ferrocad_geom::GeomError> {
+        let first = shape_access(shape)?;
+        let second = shape_access(other)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (a, a_temporary) = match resolve_in_job(live, token, generation, first)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let (b, b_temporary) = match resolve_in_job(live, token, generation, second)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result =
+                live.world
+                    .ferrocad_geometry_backend()
+                    .shape()
+                    .call_section(&mut live.store, a, b);
+            if a_temporary {
+                let _ = a.resource_drop(&mut live.store);
+            }
+            if b_temporary {
+                let _ = b.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn slice(
+        &self,
+        shape: &Shape,
+        direction: Vector3,
+        distance: f64,
+    ) -> Result<Vec<Shape>, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live.world.ferrocad_geometry_backend().shape().call_slice(
+                &mut live.store,
+                resource,
+                to_wit_vec3(direction),
+                distance,
+            );
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|resources| {
+                resources
+                    .into_iter()
+                    .map(|resource| keep_shape(live, token, resource, None, Arc::clone(&drops)))
+                    .collect()
+            }))
+        })?)
+    }
+
+    fn is_seam(&self, shape: &Shape, other: &Shape) -> Result<bool, ferrocad_geom::GeomError> {
+        let first = shape_access(shape)?;
+        let second = shape_access(other)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (a, a_temporary) = match resolve_in_job(live, token, generation, first)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let (b, b_temporary) = match resolve_in_job(live, token, generation, second)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result =
+                live.world
+                    .ferrocad_geometry_backend()
+                    .shape()
+                    .call_is_seam(&mut live.store, a, b);
+            if a_temporary {
+                let _ = a.resource_drop(&mut live.store);
+            }
+            if b_temporary {
+                let _ = b.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest))
+        })?)
+    }
+
+    fn is_inside(
+        &self,
+        shape: &Shape,
+        point: Vector3,
+        tolerance: f64,
+        check_face: bool,
+    ) -> Result<bool, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_is_inside(
+                    &mut live.store,
+                    resource,
+                    to_wit_vec3(point),
+                    tolerance,
+                    check_face,
+                );
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn face_normal_at(
+        &self,
+        shape: &Shape,
+        u: f64,
+        v: f64,
+    ) -> Result<Vector3, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_face_normal_at(&mut live.store, resource, u, v);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(from_wit_vec3))
+        })?)
+    }
+
+    fn brep_string(&self, shape: &Shape) -> Result<String, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_brep_string(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn dump_string(&self, shape: &Shape) -> Result<String, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_dump_string(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn brep_binary(&self, shape: &Shape) -> Result<Vec<u8>, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_brep_binary(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn step_bytes(&self, shape: &Shape) -> Result<Vec<u8>, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_step_bytes(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn iges_bytes(&self, shape: &Shape) -> Result<Vec<u8>, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_iges_bytes(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn stl_bytes(
+        &self,
+        shape: &Shape,
+        deflection: f64,
+    ) -> Result<Vec<u8>, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_stl_bytes(&mut live.store, resource, deflection);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|value| value))
+        })?)
+    }
+
+    fn tolerance_in(
+        &self,
+        shape: &Shape,
+        minimum: f64,
+        maximum: f64,
+        kind: ToleranceKind,
+    ) -> Result<Vec<Shape>, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        let kind = to_wit_tolerance_kind(kind);
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_tolerance_in(&mut live.store, resource, minimum, maximum, kind);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|resources| {
+                resources
+                    .into_iter()
+                    .map(|resource| keep_shape(live, token, resource, None, Arc::clone(&drops)))
+                    .collect()
+            }))
+        })?)
+    }
+
+    fn tolerance_over(
+        &self,
+        shape: &Shape,
+        value: f64,
+        kind: ToleranceKind,
+    ) -> Result<Vec<Shape>, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        let kind = to_wit_tolerance_kind(kind);
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_tolerance_over(&mut live.store, resource, value, kind);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|resources| {
+                resources
+                    .into_iter()
+                    .map(|resource| keep_shape(live, token, resource, None, Arc::clone(&drops)))
+                    .collect()
+            }))
+        })?)
+    }
+
+    fn child_shapes_of_type(
+        &self,
+        shape: &Shape,
+        kind: &str,
+        avoid: Option<&str>,
+    ) -> Result<Vec<Shape>, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        let kind = kind.to_string();
+        let avoid = avoid.map(str::to_string);
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_child_shapes_of_type(&mut live.store, resource, &kind, avoid.as_deref());
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|resources| {
+                resources
+                    .into_iter()
+                    .map(|resource| keep_shape(live, token, resource, None, Arc::clone(&drops)))
+                    .collect()
+            }))
+        })?)
     }
     // END GENERATED: host-shape
 

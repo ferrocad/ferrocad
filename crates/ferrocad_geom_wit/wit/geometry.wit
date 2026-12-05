@@ -86,6 +86,17 @@ interface types {
         external,
     }
 
+    /// Which sub-shapes a tolerance query selects (`ferrocad_geom::ToleranceKind`).
+    enum tolerance-kind {
+        all,
+        vertex,
+        edge,
+        face,
+        wire,
+        shell,
+        solid,
+    }
+
     /// Mirrors `ferrocad_geom::PrincipalProperties`.
     ///
     /// `moments` and `radius-of-gyration` carry 3 values; `axes` carries 3
@@ -97,6 +108,53 @@ interface types {
         moments: list<f64>,
         axes: list<vec3>,
         radius-of-gyration: list<f64>,
+    }
+
+    /// A curve parameter range `(first, last)`.
+    record parameter-range {
+        first: f64,
+        last: f64,
+    }
+
+    /// A surface parameter rectangle `(u0, u1, v0, v1)`.
+    record parameter-bounds {
+        u0: f64,
+        u1: f64,
+        v0: f64,
+        v1: f64,
+    }
+
+    /// A `(min, max)` pair of curvature values.
+    record min-max {
+        min: f64,
+        max: f64,
+    }
+
+    /// A surface parameter pair `(u, v)`.
+    record uv {
+        u: f64,
+        v: f64,
+    }
+
+    /// Surface periodicity: flags and periods, `(u, v)` order.
+    record surface-periodicity {
+        u-periodic: bool,
+        v-periodic: bool,
+        u-period: f64,
+        v-period: f64,
+    }
+
+    /// The partial derivatives `(du, dv)` of a surface.
+    record derivatives {
+        du: vec3,
+        dv: vec3,
+    }
+
+    /// Mirrors `ferrocad_geom::ShapeDistance`.
+    record shape-distance {
+        distance: f64,
+        first: vec3,
+        second: vec3,
     }
     // END GENERATED: wit-types
 
@@ -133,8 +191,16 @@ interface backend {
         tessellation-options,
         capability-set,
         principal-properties,
+        parameter-range,
+        parameter-bounds,
+        min-max,
+        uv,
+        surface-periodicity,
+        derivatives,
+        shape-distance,
         shape-type,
         orientation,
+        tolerance-kind,
     };
     // END GENERATED: wit-use
 
@@ -175,6 +241,126 @@ interface backend {
         shape-type: func() -> option<shape-type>;
         /// The shape orientation (`Forward`, `Reversed`, `Internal`, `External`).
         orientation: func() -> option<orientation>;
+        /// Move by a **rigid** placement, keeping the kernel's native identity.
+        relocate: func(placement: placement) -> result<shape, error>;
+        /// Apply a 4x4 similarity matrix to the shape.
+        transform: func(matrix: mat4x4) -> result<shape, error>;
+        /// Apply a general affine matrix to the underlying geometry.
+        general-transform: func(matrix: mat4x4) -> result<shape, error>;
+        /// Sew the faces into shells, joining boundaries within `tolerance`.
+        sew: func(tolerance: f64) -> result<shape, error>;
+        /// A copy with the reversed orientation.
+        reversed: func() -> result<shape, error>;
+        /// The vertex an edge starts at in its own orientation.
+        edge-first-vertex: func() -> result<shape, error>;
+        /// The vertex an edge ends at in its own orientation.
+        edge-last-vertex: func() -> result<shape, error>;
+        /// The outer boundary wire of a face.
+        outer-wire: func() -> result<option<shape>, error>;
+        /// A copy with redundant edges/faces unified.
+        clean: func() -> result<option<shape>, error>;
+        /// A copy with redundant edges unified (lineage stays host-side).
+        refine: func() -> result<option<shape>, error>;
+        /// The immediate sub-shapes, one topological level down.
+        children: func() -> result<list<shape>, error>;
+        /// The sub-shapes of an aggregate kernel shape type (`Compound`, `CompSolid`).
+        sub-shapes-of-type: func(kind: string) -> result<list<shape>, error>;
+        /// The point of a vertex shape.
+        vertex-point: func() -> result<option<vec3>, error>;
+        /// The direction of a straight edge.
+        line-direction: func() -> result<option<vec3>, error>;
+        /// The normal of the plane a planar shape lies in.
+        planar-normal: func() -> result<option<vec3>, error>;
+        /// The tight bounds from `BRepBndLib::AddOptimal`.
+        optimal-bounds: func(use-triangulation: bool, use-tolerance: bool) -> result<option<bounds>, error>;
+        /// The parameter range `(first, last)` of an edge.
+        edge-parameter-range: func() -> result<parameter-range, error>;
+        /// The `(u0, u1, v0, v1)` parameter bounds of a face's boundary.
+        face-parameter-range: func() -> result<parameter-bounds, error>;
+        /// The untrimmed parameter bounds of a face's underlying surface.
+        surface-bounds: func() -> result<parameter-bounds, error>;
+        /// A face's surface periodicity `(u, v, u-period, v-period)`.
+        surface-periodicity: func() -> result<surface-periodicity, error>;
+        /// Whether `(u, v)` lies inside a face's trimmed domain.
+        face-is-part-of-domain: func(u: f64, v: f64) -> result<bool, error>;
+        /// The 3D point of an edge at curve parameter `t`.
+        edge-value-at: func(t: f64) -> result<vec3, error>;
+        /// The derivative of order `order` of an edge's curve at `t`.
+        edge-derivative-at: func(t: f64, order: s32) -> result<vec3, error>;
+        /// The curvature of an edge's curve at parameter `t`.
+        edge-curvature-at: func(t: f64) -> result<f64, error>;
+        /// The curve parameter `length` along an edge from its first parameter.
+        edge-parameter-by-length: func(length: f64, tolerance: f64) -> result<f64, error>;
+        /// Sample an edge into points.
+        edge-discretize: func(mode: s32, value: f64, curvature: f64, minimum: s32, first: f64, last: f64) -> result<list<vec3>, error>;
+        /// The 3D point of a face at surface parameters `(u, v)`.
+        face-value-at: func(u: f64, v: f64) -> result<vec3, error>;
+        /// The `(min, max)` principal curvatures of a face at `(u, v)`.
+        face-curvature-at: func(u: f64, v: f64) -> result<min-max, error>;
+        /// The partial derivatives `(du, dv)` of order `order` of a face at `(u, v)`.
+        face-derivative-at: func(u: f64, v: f64, order: s32) -> result<derivatives, error>;
+        /// The `(u, v)` nodes of a face's triangulation.
+        face-uv-nodes: func() -> result<list<uv>, error>;
+        /// The unit normal of a face's underlying surface at `(u, v)`.
+        surface-normal: func(u: f64, v: f64) -> result<vec3, error>;
+        /// The `(u, v)` of `point` on a face's surface.
+        surface-parameter: func(point: vec3) -> result<uv, error>;
+        /// The `(min, max)` principal curvatures of a face's surface at `(u, v)`.
+        surface-curvature: func(u: f64, v: f64) -> result<min-max, error>;
+        /// The average, maximum or minimum tolerance over the sub-shapes.
+        global-tolerance: func(mode: s32) -> result<f64, error>;
+        /// Whether the shape is closed.
+        is-closed: func() -> result<bool, error>;
+        /// Whether two shapes share TShape, location **and** orientation.
+        is-equal: func(other: borrow<shape>) -> result<bool, error>;
+        /// Whether two shapes share the same TShape, whatever their locations.
+        is-partner: func(other: borrow<shape>) -> result<bool, error>;
+        /// The minimum distance between two shapes and the closest point on each.
+        dist-to-shape: func(other: borrow<shape>) -> result<shape-distance, error>;
+        /// Convert every curve and surface to its NURBS form.
+        to-nurbs: func() -> result<shape, error>;
+        /// A copy with the complement of the shape orientation.
+        complement: func() -> result<shape, error>;
+        /// The boundary edges of a shell that have one adjacent face.
+        shell-free-edges: func() -> result<shape, error>;
+        /// A repaired copy of a face.
+        face-validate: func() -> result<shape, error>;
+        /// Repair the shape with the kernel's shape fixer.
+        fix-shape: func(precision: f64, min-tolerance: f64, max-tolerance: f64) -> result<shape, error>;
+        /// Connect the shape's edges into wires within `tolerance`.
+        connect-edges-to-wires: func(shared: bool, tolerance: f64) -> result<shape, error>;
+        /// Split an edge at `parameters`, returning a chain of edges.
+        split-edge: func(parameters: list<f64>) -> result<shape, error>;
+        /// A copy with a new orientation (`Forward`, `Reversed`, …).
+        with-orientation: func(orientation: string) -> result<shape, error>;
+        /// The intersection of the shape and `other`.
+        section: func(other: borrow<shape>) -> result<shape, error>;
+        /// The wires where the shape meets a plane.
+        slice: func(direction: vec3, distance: f64) -> result<list<shape>, error>;
+        /// Whether an edge is a seam of `face`.
+        is-seam: func(other: borrow<shape>) -> result<bool, error>;
+        /// Whether `point` lies inside the shape.
+        is-inside: func(point: vec3, tolerance: f64, check-face: bool) -> result<bool, error>;
+        /// The outward unit surface normal of a face at `(u, v)`.
+        face-normal-at: func(u: f64, v: f64) -> result<vec3, error>;
+        /// The kernel's ASCII BREP text for the shape.
+        brep-string: func() -> result<string, error>;
+        /// The `BRepTools::Dump` text of the shape.
+        dump-string: func() -> result<string, error>;
+        /// The kernel's binary BREP bytes for the shape.
+        brep-binary: func() -> result<list<u8>, error>;
+        /// The shape serialized as STEP bytes.
+        step-bytes: func() -> result<list<u8>, error>;
+        /// The shape serialized as IGES bytes.
+        iges-bytes: func() -> result<list<u8>, error>;
+        /// The shape as binary STL, meshed with `deflection`.
+        stl-bytes: func(deflection: f64) -> result<list<u8>, error>;
+        /// The sub-shapes whose tolerance lies within `[minimum, maximum]`.
+        tolerance-in: func(minimum: f64, maximum: f64, kind: tolerance-kind) -> result<list<shape>, error>;
+        /// The sub-shapes whose tolerance is greater than `value`.
+        tolerance-over: func(value: f64, kind: tolerance-kind) -> result<list<shape>, error>;
+        /// The sub-shapes of `kind`, minus those with an ancestor of type `avoid`.
+        child-shapes-of-type: func(kind: string, avoid: option<string>) -> result<list<shape>, error>;
         // END GENERATED: wit-backend
 
         /// Cheap queries.

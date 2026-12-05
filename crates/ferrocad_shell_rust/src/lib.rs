@@ -194,12 +194,26 @@ fn wit_kernel() -> Result<Option<Arc<dyn GeometryBackend>>, String> {
     Ok(Some(Arc::new(host)))
 }
 
+/// The geometry component `tools/package-kernel.sh` writes beside the raw pair.
+#[cfg(all(feature = "wit-kernel", not(target_family = "wasm")))]
+const COMPONENT_NAME: &str = "ferrocad_geometry.component.wasm";
+
 /// Where the WIT component is looked for, most specific first.
+///
+/// 1. `FERROCAD_GEOMETRY_COMPONENT` — the component file itself.
+/// 2. `FERROCAD_KERNEL_DIR` — the directory that also holds the raw pair, which
+///    is where an edition stages the kernel.
+/// 3. The checkout's `target/` (see `build-geometry.sh`), then the directories
+///    `search_dirs` names for the raw pair: `target/kernel`, then the
+///    executable-relative layouts including `<exe>/lib/ferrocad/kernel`.
+/// 4. The working directory.
+///
+/// The component rides beside the raw pair under `lib/ferrocad/kernel`, so the
+/// packaged layouts are the same as `search_dirs`'s. Unlike the raw module it
+/// has no manifest, so only the filename has to match.
 #[cfg(all(feature = "wit-kernel", not(target_family = "wasm")))]
 fn locate_component() -> Option<std::path::PathBuf> {
-    use std::path::{Path, PathBuf};
-
-    const NAME: &str = "ferrocad_geometry.component.wasm";
+    use std::path::PathBuf;
 
     if let Ok(path) = std::env::var("FERROCAD_GEOMETRY_COMPONENT") {
         let path = PathBuf::from(path);
@@ -208,28 +222,70 @@ fn locate_component() -> Option<std::path::PathBuf> {
         }
     }
     if let Ok(dir) = std::env::var("FERROCAD_KERNEL_DIR") {
-        let path = Path::new(&dir).join(NAME);
+        let path = PathBuf::from(dir).join(COMPONENT_NAME);
         if path.is_file() {
             return Some(path);
         }
     }
-    // A checkout: the workspace target directory (the build writes it there).
-    let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+    // A checkout: `build-geometry.sh` writes the component to the workspace
+    // target directory, which `search_dirs` does not name.
+    let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target")
-        .join(NAME);
+        .join(COMPONENT_NAME);
     if target.is_file() {
         return Some(target);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let path = dir.join(NAME);
-            if path.is_file() {
-                return Some(path);
+    locate_component_in(&component_search_dirs()).or_else(|| {
+        let cwd = PathBuf::from(COMPONENT_NAME);
+        cwd.is_file().then_some(cwd)
+    })
+}
+
+/// The directories a packaged component can live in, most specific first.
+#[cfg(all(feature = "wit-kernel", not(target_family = "wasm")))]
+fn component_search_dirs() -> Vec<std::path::PathBuf> {
+    #[cfg(feature = "wasm-kernel")]
+    {
+        // The raw-kernel lookup already names every packaged layout, including
+        // `$FERROCAD_KERNEL_DIR` and `<exe>/lib/ferrocad/kernel`, and the
+        // component is staged beside the raw pair, so the directories match.
+        crate::search_dirs()
+    }
+    #[cfg(not(feature = "wasm-kernel"))]
+    {
+        // `wit-kernel` without `wasm-kernel`: replicate `search_dirs`'s list so
+        // a component-only build still finds an edition's staged kernel.
+        let mut dirs = Vec::new();
+        if let Some(dir) = std::env::var_os("FERROCAD_KERNEL_DIR") {
+            dirs.push(std::path::PathBuf::from(dir));
+        }
+        dirs.push(std::path::PathBuf::from("target/kernel"));
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(bin) = exe.parent()
+        {
+            dirs.push(bin.join("kernel"));
+            dirs.push(bin.join("lib").join("ferrocad").join("kernel"));
+            if let Some(prefix) = bin.parent() {
+                dirs.push(prefix.join("lib").join("ferrocad").join("kernel"));
+            }
+            dirs.push(bin.to_path_buf());
+            let mut up = bin.parent();
+            for _ in 0..2 {
+                let Some(dir) = up else { break };
+                dirs.push(dir.join("kernel"));
+                up = dir.parent();
             }
         }
+        dirs
     }
-    let cwd = Path::new(NAME);
-    cwd.is_file().then(|| cwd.to_path_buf())
+}
+
+/// The first directory in `dirs` that holds the component.
+#[cfg(all(feature = "wit-kernel", not(target_family = "wasm")))]
+fn locate_component_in(dirs: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    dirs.iter()
+        .map(|dir| dir.join(COMPONENT_NAME))
+        .find(|path| path.is_file())
 }
 
 fn native_kernel() -> Arc<dyn GeometryBackend> {
@@ -239,6 +295,22 @@ fn native_kernel() -> Arc<dyn GeometryBackend> {
 #[cfg(all(test, feature = "wit-kernel", not(target_family = "wasm")))]
 mod wit_kernel_tests {
     use ferrocad_geom::Capabilities;
+
+    #[test]
+    fn the_component_is_found_in_a_kernel_directory() {
+        let dir = std::env::temp_dir().join(format!("ferrocad-component-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create the temp directory");
+        let component = dir.join(super::COMPONENT_NAME);
+        std::fs::write(&component, b"not a real component").expect("write the component");
+
+        // The edition layout: the component beside the raw pair in
+        // `lib/ferrocad/kernel` (or `target/kernel` in a checkout).
+        assert_eq!(super::locate_component_in(&[dir.clone()]), Some(component));
+        assert_eq!(super::locate_component_in(&[dir.join("absent")]), None);
+
+        std::fs::remove_dir_all(&dir).expect("remove the temp directory");
+    }
 
     #[test]
     fn the_wit_kernel_loads_a_box() {

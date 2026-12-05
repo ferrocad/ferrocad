@@ -42,6 +42,10 @@ function matrix(value) {
   return { m: new Float64Array(value.m) };
 }
 
+function vec3(value) {
+  return { x: value.x, y: value.y, z: value.z };
+}
+
 function options(value) {
   return {
     linear: value.linear ?? undefined,
@@ -189,4 +193,284 @@ export function tessellateBinary(id, optionsJson) {
 
 export function saveShape(id) {
   return entry(id).shape.saveShape();
+}
+
+export function relocate(id, placementJson) {
+  return register(entry(id).shape.relocate(placement(JSON.parse(placementJson))));
+}
+
+export function transform(id, matrixJson) {
+  return register(entry(id).shape.transform(matrix(JSON.parse(matrixJson))));
+}
+
+export function generalTransform(id, matrixJson) {
+  return register(entry(id).shape.generalTransform(matrix(JSON.parse(matrixJson))));
+}
+
+export function sew(id, tolerance) {
+  return register(entry(id).shape.sew(tolerance));
+}
+
+export function reversed(id) {
+  return register(entry(id).shape.reversed());
+}
+
+export function edgeFirstVertex(id) {
+  return register(entry(id).shape.edgeFirstVertex());
+}
+
+export function edgeLastVertex(id) {
+  return register(entry(id).shape.edgeLastVertex());
+}
+
+export function outerWire(id) {
+  return register(entry(id).shape.outerWire());
+}
+
+export function clean(id) {
+  return register(entry(id).shape.clean());
+}
+
+export function refine(id) {
+  return register(entry(id).shape.refine());
+}
+
+export function children(id) {
+  return JSON.stringify(entry(id).shape.children().map((shape) => register(shape)));
+}
+
+export function subShapesOfType(id, kind) {
+  return JSON.stringify(entry(id).shape.subShapesOfType(kind).map((shape) => register(shape)));
+}
+
+export function vertexPoint(id) {
+  const value = entry(id).shape.vertexPoint();
+  return value ? JSON.stringify(vec3(value)) : '';
+}
+
+export function lineDirection(id) {
+  const value = entry(id).shape.lineDirection();
+  return value ? JSON.stringify(vec3(value)) : '';
+}
+
+export function planarNormal(id) {
+  const value = entry(id).shape.planarNormal();
+  return value ? JSON.stringify(vec3(value)) : '';
+}
+
+export function optimalBounds(id, useTriangulation, useTolerance) {
+  const value = entry(id).shape.optimalBounds(useTriangulation, useTolerance);
+  return value ? JSON.stringify(value) : '';
+}
+
+export function edgeParameterRange(id) {
+  const value = entry(id).shape.edgeParameterRange();
+  return JSON.stringify({ first: value.first, last: value.last });
+}
+
+export function faceParameterRange(id) {
+  const value = entry(id).shape.faceParameterRange();
+  return JSON.stringify({ u0: value.u0, u1: value.u1, v0: value.v0, v1: value.v1 });
+}
+
+export function surfaceBounds(id) {
+  const value = entry(id).shape.surfaceBounds();
+  return JSON.stringify({ u0: value.u0, u1: value.u1, v0: value.v0, v1: value.v1 });
+}
+
+export function surfacePeriodicity(id) {
+  const value = entry(id).shape.surfacePeriodicity();
+  return JSON.stringify({
+    uPeriodic: value.uPeriodic,
+    vPeriodic: value.vPeriodic,
+    uPeriod: value.uPeriod,
+    vPeriod: value.vPeriod,
+  });
+}
+
+export function faceIsPartOfDomain(id, u, v) {
+  return entry(id).shape.faceIsPartOfDomain(u, v);
+}
+
+export function edgeValueAt(id, t) {
+  return JSON.stringify(vec3(entry(id).shape.edgeValueAt(t)));
+}
+
+export function edgeDerivativeAt(id, t, order) {
+  return JSON.stringify(vec3(entry(id).shape.edgeDerivativeAt(t, order)));
+}
+
+export function edgeCurvatureAt(id, t) {
+  return entry(id).shape.edgeCurvatureAt(t);
+}
+
+export function edgeParameterByLength(id, length, tolerance) {
+  return entry(id).shape.edgeParameterByLength(length, tolerance);
+}
+
+export function edgeDiscretize(id, mode, value, curvature, minimum, first, last) {
+  return JSON.stringify(
+    entry(id).shape.edgeDiscretize(mode, value, curvature, minimum, first, last).map(vec3),
+  );
+}
+
+export function faceValueAt(id, u, v) {
+  return JSON.stringify(vec3(entry(id).shape.faceValueAt(u, v)));
+}
+
+export function faceCurvatureAt(id, u, v) {
+  const value = entry(id).shape.faceCurvatureAt(u, v);
+  return JSON.stringify({ min: value.min, max: value.max });
+}
+
+export function faceDerivativeAt(id, u, v, order) {
+  const value = entry(id).shape.faceDerivativeAt(u, v, order);
+  return JSON.stringify({ du: vec3(value.du), dv: vec3(value.dv) });
+}
+
+export function faceUvNodes(id) {
+  return JSON.stringify(entry(id).shape.faceUvNodes().map((node) => ({ u: node.u, v: node.v })));
+}
+
+export function surfaceNormal(id, u, v) {
+  return JSON.stringify(vec3(entry(id).shape.surfaceNormal(u, v)));
+}
+
+export function surfaceParameter(id, pointJson) {
+  const value = entry(id).shape.surfaceParameter(JSON.parse(pointJson));
+  return JSON.stringify({ u: value.u, v: value.v });
+}
+
+export function surfaceCurvature(id, u, v) {
+  const value = entry(id).shape.surfaceCurvature(u, v);
+  return JSON.stringify({ min: value.min, max: value.max });
+}
+
+export function globalTolerance(id, mode) {
+  return entry(id).shape.globalTolerance(mode);
+}
+
+export function isClosed(id) {
+  return entry(id).shape.isClosed();
+}
+
+export function isEqual(a, b) {
+  return entry(a).shape.isEqual(entry(b).shape);
+}
+
+export function isPartner(a, b) {
+  return entry(a).shape.isPartner(entry(b).shape);
+}
+
+export function distToShape(a, b) {
+  const value = entry(a).shape.distToShape(entry(b).shape);
+  return JSON.stringify({
+    distance: value.distance,
+    first: vec3(value.first),
+    second: vec3(value.second),
+  });
+}
+
+export function toNurbs(id) {
+  return register(entry(id).shape.toNurbs());
+}
+
+export function complement(id) {
+  return register(entry(id).shape.complement());
+}
+
+export function shellFreeEdges(id) {
+  return register(entry(id).shape.shellFreeEdges());
+}
+
+export function faceValidate(id) {
+  return register(entry(id).shape.faceValidate());
+}
+
+export function fixShape(id, precision, minTolerance, maxTolerance) {
+  return register(entry(id).shape.fixShape(precision, minTolerance, maxTolerance));
+}
+
+export function connectEdgesToWires(id, shared, tolerance) {
+  return register(entry(id).shape.connectEdgesToWires(shared, tolerance));
+}
+
+export function splitEdge(id, parametersJson) {
+  return register(entry(id).shape.splitEdge(new Float64Array(JSON.parse(parametersJson))));
+}
+
+export function withOrientation(id, orientation) {
+  return register(entry(id).shape.withOrientation(orientation));
+}
+
+export function section(id, other) {
+  return register(entry(id).shape.section(entry(other).shape));
+}
+
+export function slice(id, directionJson, distance) {
+  return JSON.stringify(
+    entry(id)
+      .shape.slice(JSON.parse(directionJson), distance)
+      .map((shape) => register(shape)),
+  );
+}
+
+export function isSeam(id, face) {
+  return entry(id).shape.isSeam(entry(face).shape);
+}
+
+export function isInside(id, pointJson, tolerance, checkFace) {
+  return entry(id).shape.isInside(JSON.parse(pointJson), tolerance, checkFace);
+}
+
+export function faceNormalAt(id, u, v) {
+  return JSON.stringify(vec3(entry(id).shape.faceNormalAt(u, v)));
+}
+
+export function brepString(id) {
+  return entry(id).shape.brepString();
+}
+
+export function dumpString(id) {
+  return entry(id).shape.dumpString();
+}
+
+export function brepBinary(id) {
+  return entry(id).shape.brepBinary();
+}
+
+export function stepBytes(id) {
+  return entry(id).shape.stepBytes();
+}
+
+export function igesBytes(id) {
+  return entry(id).shape.igesBytes();
+}
+
+export function stlBytes(id, deflection) {
+  return entry(id).shape.stlBytes(deflection);
+}
+
+export function toleranceIn(id, minimum, maximum, kind) {
+  return JSON.stringify(
+    entry(id)
+      .shape.toleranceIn(minimum, maximum, kind)
+      .map((shape) => register(shape)),
+  );
+}
+
+export function toleranceOver(id, value, kind) {
+  return JSON.stringify(
+    entry(id)
+      .shape.toleranceOver(value, kind)
+      .map((shape) => register(shape)),
+  );
+}
+
+export function childShapesOfType(id, kind, avoid) {
+  return JSON.stringify(
+    entry(id)
+      .shape.childShapesOfType(kind, avoid)
+      .map((shape) => register(shape)),
+  );
 }

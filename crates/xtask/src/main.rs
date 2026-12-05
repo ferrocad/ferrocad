@@ -531,6 +531,22 @@ fn bundle(opts: &Options) -> Result<(), String> {
             &manifest,
             &destination.join("manifest-kernel-wasm32-unknown-unknown.json"),
         )?;
+        // The WIT component is the default kernel; it sits beside the raw pair
+        // and `locate_component` searches this directory. Optional so an older
+        // kernel artifact still bundles (the shell then falls back to raw).
+        let component = source.join("ferrocad_geometry.component.wasm");
+        if component.is_file() {
+            copy_file(
+                &component,
+                &destination.join("ferrocad_geometry.component.wasm"),
+            )?;
+        } else {
+            eprintln!(
+                "note: {} has no ferrocad_geometry.component.wasm; the package will \
+                 fall back to the raw kernel",
+                source.display()
+            );
+        }
         eprintln!("bundled the kernel into {}", destination.display());
     }
 

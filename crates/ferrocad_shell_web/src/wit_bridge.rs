@@ -9,14 +9,15 @@
 //!
 //! Only the ops the WIT world wires are overridden; every other method keeps the
 //! trait's `UnsupportedOperation` default, exactly as the desktop
-//! `WasmGeometryHost` does (the same 28/129 conformance floor).
+//! `WasmGeometryHost` does (the same 86/129 conformance floor).
 #![cfg(target_family = "wasm")]
 
 use std::sync::Arc;
 
 use ferrocad_geom::{
     Capabilities, ElementKind, ElementRef, GeomError, GeometryBackend, History, MassProperties,
-    OpResult, PrincipalProperties, Shape, Tessellation, TessellationOptions, decode_tessellation,
+    OpResult, PrincipalProperties, Shape, ShapeDistance, Tessellation, TessellationOptions,
+    ToleranceKind, decode_tessellation,
 };
 use ferrocad_types::{Matrix4, Placement, Vector3};
 use wasm_bindgen::prelude::*;
@@ -107,6 +108,212 @@ extern "C" {
 
     #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = saveShape, catch)]
     fn js_save_shape(id: i32) -> Result<js_sys::Uint8Array, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = relocate, catch)]
+    fn js_relocate(id: i32, placement: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = transform, catch)]
+    fn js_transform(id: i32, matrix: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = generalTransform, catch)]
+    fn js_general_transform(id: i32, matrix: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = sew, catch)]
+    fn js_sew(id: i32, tolerance: f64) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = reversed, catch)]
+    fn js_reversed(id: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = edgeFirstVertex, catch)]
+    fn js_edge_first_vertex(id: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = edgeLastVertex, catch)]
+    fn js_edge_last_vertex(id: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = children, catch)]
+    fn js_children(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = subShapesOfType, catch)]
+    fn js_sub_shapes_of_type(id: i32, kind: &str) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = outerWire, catch)]
+    fn js_outer_wire(id: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = clean, catch)]
+    fn js_clean(id: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = refine, catch)]
+    fn js_refine(id: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = vertexPoint, catch)]
+    fn js_vertex_point(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = lineDirection, catch)]
+    fn js_line_direction(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = planarNormal, catch)]
+    fn js_planar_normal(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = optimalBounds, catch)]
+    fn js_optimal_bounds(
+        id: i32,
+        use_triangulation: bool,
+        use_tolerance: bool,
+    ) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = edgeParameterRange, catch)]
+    fn js_edge_parameter_range(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = faceParameterRange, catch)]
+    fn js_face_parameter_range(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = surfaceBounds, catch)]
+    fn js_surface_bounds(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = surfacePeriodicity, catch)]
+    fn js_surface_periodicity(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = faceIsPartOfDomain, catch)]
+    fn js_face_is_part_of_domain(id: i32, u: f64, v: f64) -> Result<bool, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = edgeValueAt, catch)]
+    fn js_edge_value_at(id: i32, t: f64) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = edgeDerivativeAt, catch)]
+    fn js_edge_derivative_at(id: i32, t: f64, order: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = edgeCurvatureAt, catch)]
+    fn js_edge_curvature_at(id: i32, t: f64) -> Result<f64, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = edgeParameterByLength, catch)]
+    fn js_edge_parameter_by_length(id: i32, length: f64, tolerance: f64) -> Result<f64, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = edgeDiscretize, catch)]
+    fn js_edge_discretize(
+        id: i32,
+        mode: i32,
+        value: f64,
+        curvature: f64,
+        minimum: i32,
+        first: f64,
+        last: f64,
+    ) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = faceValueAt, catch)]
+    fn js_face_value_at(id: i32, u: f64, v: f64) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = faceCurvatureAt, catch)]
+    fn js_face_curvature_at(id: i32, u: f64, v: f64) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = faceDerivativeAt, catch)]
+    fn js_face_derivative_at(id: i32, u: f64, v: f64, order: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = faceUvNodes, catch)]
+    fn js_face_uv_nodes(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = surfaceNormal, catch)]
+    fn js_surface_normal(id: i32, u: f64, v: f64) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = surfaceParameter, catch)]
+    fn js_surface_parameter(id: i32, point: &str) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = surfaceCurvature, catch)]
+    fn js_surface_curvature(id: i32, u: f64, v: f64) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = globalTolerance, catch)]
+    fn js_global_tolerance(id: i32, mode: i32) -> Result<f64, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = isClosed, catch)]
+    fn js_is_closed(id: i32) -> Result<bool, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = isEqual, catch)]
+    fn js_is_equal(a: i32, b: i32) -> Result<bool, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = isPartner, catch)]
+    fn js_is_partner(a: i32, b: i32) -> Result<bool, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = distToShape, catch)]
+    fn js_dist_to_shape(a: i32, b: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = toNurbs, catch)]
+    fn js_to_nurbs(id: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = complement, catch)]
+    fn js_complement(id: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = shellFreeEdges, catch)]
+    fn js_shell_free_edges(id: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = faceValidate, catch)]
+    fn js_face_validate(id: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = fixShape, catch)]
+    fn js_fix_shape(
+        id: i32,
+        precision: f64,
+        min_tolerance: f64,
+        max_tolerance: f64,
+    ) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = connectEdgesToWires, catch)]
+    fn js_connect_edges_to_wires(id: i32, shared: bool, tolerance: f64) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = splitEdge, catch)]
+    fn js_split_edge(id: i32, parameters: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = withOrientation, catch)]
+    fn js_with_orientation(id: i32, orientation: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = section, catch)]
+    fn js_section(a: i32, b: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = slice, catch)]
+    fn js_slice(id: i32, direction: &str, distance: f64) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = isSeam, catch)]
+    fn js_is_seam(edge: i32, face: i32) -> Result<bool, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = isInside, catch)]
+    fn js_is_inside(
+        id: i32,
+        point: &str,
+        tolerance: f64,
+        check_face: bool,
+    ) -> Result<bool, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = faceNormalAt, catch)]
+    fn js_face_normal_at(id: i32, u: f64, v: f64) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = brepString, catch)]
+    fn js_brep_string(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = dumpString, catch)]
+    fn js_dump_string(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = brepBinary, catch)]
+    fn js_brep_binary(id: i32) -> Result<js_sys::Uint8Array, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = stepBytes, catch)]
+    fn js_step_bytes(id: i32) -> Result<js_sys::Uint8Array, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = igesBytes, catch)]
+    fn js_iges_bytes(id: i32) -> Result<js_sys::Uint8Array, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = stlBytes, catch)]
+    fn js_stl_bytes(id: i32, deflection: f64) -> Result<js_sys::Uint8Array, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = toleranceIn, catch)]
+    fn js_tolerance_in(id: i32, minimum: f64, maximum: f64, kind: &str) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = toleranceOver, catch)]
+    fn js_tolerance_over(id: i32, value: f64, kind: &str) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = childShapesOfType, catch)]
+    fn js_child_shapes_of_type(
+        id: i32,
+        kind: &str,
+        avoid: Option<&str>,
+    ) -> Result<String, JsValue>;
 }
 
 /// The browser's WIT kernel, behind the shared `GeometryBackend` seam.
@@ -229,6 +436,32 @@ fn options_json(options: &TessellationOptions) -> String {
 
 fn floats(value: &serde_json::Value) -> Option<Vec<f64>> {
     Some(value.as_array()?.iter().filter_map(|v| v.as_f64()).collect())
+}
+
+fn shape_from_id(id: i32) -> Option<Shape> {
+    (id >= 0).then(|| make_shape(id))
+}
+
+fn parse_vec3(text: &str) -> Option<Vector3> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    Some(vec3(&value))
+}
+
+fn parse_shape_ids(text: &str) -> Vec<Shape> {
+    let ids: Vec<i32> = serde_json::from_str(text).unwrap_or_default();
+    ids.into_iter().map(make_shape).collect()
+}
+
+fn tolerance_kind_name(kind: ToleranceKind) -> &'static str {
+    match kind {
+        ToleranceKind::All => "all",
+        ToleranceKind::Vertex => "vertex",
+        ToleranceKind::Edge => "edge",
+        ToleranceKind::Face => "face",
+        ToleranceKind::Wire => "wire",
+        ToleranceKind::Shell => "shell",
+        ToleranceKind::Solid => "solid",
+    }
 }
 
 fn static_shape_type(name: &str) -> Option<&'static str> {
@@ -514,11 +747,455 @@ impl GeometryBackend for WitBridgeBackend {
         let Ok(id) = shape_id(shape) else {
             return Vec::new();
         };
-        let Ok(json) = js_sub_shapes(id, kind) else {
+        js_sub_shapes_of_type(id, kind)
+            .map(|json| parse_shape_ids(&json))
+            .unwrap_or_default()
+    }
+
+    fn relocate(&self, shape: &Shape, placement: &Placement) -> Result<Shape, GeomError> {
+        js_relocate(shape_id(shape)?, &placement_json(placement))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn transform(&self, shape: &Shape, matrix: &Matrix4) -> Result<Shape, GeomError> {
+        let json = serde_json::json!({ "m": matrix.m }).to_string();
+        js_transform(shape_id(shape)?, &json)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn general_transform(&self, shape: &Shape, matrix: &Matrix4) -> Result<Shape, GeomError> {
+        let json = serde_json::json!({ "m": matrix.m }).to_string();
+        js_general_transform(shape_id(shape)?, &json)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn sew(&self, shape: &Shape, tolerance: f64) -> Result<Shape, GeomError> {
+        js_sew(shape_id(shape)?, tolerance)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn reversed(&self, shape: &Shape) -> Result<Shape, GeomError> {
+        js_reversed(shape_id(shape)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn edge_first_vertex(&self, edge: &Shape) -> Result<Shape, GeomError> {
+        js_edge_first_vertex(shape_id(edge)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn edge_last_vertex(&self, edge: &Shape) -> Result<Shape, GeomError> {
+        js_edge_last_vertex(shape_id(edge)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn outer_wire(&self, shape: &Shape) -> Option<Shape> {
+        shape_from_id(js_outer_wire(shape_id(shape).ok()?).ok()?)
+    }
+
+    fn clean(&self, shape: &Shape) -> Option<Shape> {
+        shape_from_id(js_clean(shape_id(shape).ok()?).ok()?)
+    }
+
+    fn refine(&self, shape: &Shape) -> Option<OpResult> {
+        let shape = shape_from_id(js_refine(shape_id(shape).ok()?).ok()?)?;
+        Some(OpResult::new(shape, History::default()))
+    }
+
+    fn children(&self, shape: &Shape) -> Vec<Shape> {
+        let Ok(id) = shape_id(shape) else {
             return Vec::new();
         };
-        let ids: Vec<i32> = serde_json::from_str(&json).unwrap_or_default();
-        ids.into_iter().map(make_shape).collect()
+        js_children(id)
+            .map(|json| parse_shape_ids(&json))
+            .unwrap_or_default()
+    }
+
+    fn vertex_point(&self, shape: &Shape) -> Option<Vector3> {
+        parse_vec3(&js_vertex_point(shape_id(shape).ok()?).ok()?)
+    }
+
+    fn line_direction(&self, edge: &Shape) -> Option<Vector3> {
+        parse_vec3(&js_line_direction(shape_id(edge).ok()?).ok()?)
+    }
+
+    fn planar_normal(&self, shape: &Shape) -> Option<Vector3> {
+        parse_vec3(&js_planar_normal(shape_id(shape).ok()?).ok()?)
+    }
+
+    fn optimal_bounds(
+        &self,
+        shape: &Shape,
+        use_triangulation: bool,
+        use_tolerance: bool,
+    ) -> Option<(Vector3, Vector3)> {
+        let id = shape_id(shape).ok()?;
+        let json = js_optimal_bounds(id, use_triangulation, use_tolerance).ok()?;
+        if json.is_empty() {
+            return None;
+        }
+        let value: serde_json::Value = serde_json::from_str(&json).ok()?;
+        Some((vec3(value.get("min")?), vec3(value.get("max")?)))
+    }
+
+    fn edge_parameter_range(&self, edge: &Shape) -> Result<(f64, f64), GeomError> {
+        let json = js_edge_parameter_range(shape_id(edge)?).map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        Ok((num(&value, "first"), num(&value, "last")))
+    }
+
+    fn face_parameter_range(&self, face: &Shape) -> Result<(f64, f64, f64, f64), GeomError> {
+        let json = js_face_parameter_range(shape_id(face)?).map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        Ok((
+            num(&value, "u0"),
+            num(&value, "u1"),
+            num(&value, "v0"),
+            num(&value, "v1"),
+        ))
+    }
+
+    fn surface_bounds(&self, face: &Shape) -> Result<(f64, f64, f64, f64), GeomError> {
+        let json = js_surface_bounds(shape_id(face)?).map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        Ok((
+            num(&value, "u0"),
+            num(&value, "u1"),
+            num(&value, "v0"),
+            num(&value, "v1"),
+        ))
+    }
+
+    fn surface_periodicity(&self, face: &Shape) -> Result<(bool, bool, f64, f64), GeomError> {
+        let json = js_surface_periodicity(shape_id(face)?).map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        Ok((
+            value
+                .get("uPeriodic")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false),
+            value
+                .get("vPeriodic")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false),
+            num(&value, "uPeriod"),
+            num(&value, "vPeriod"),
+        ))
+    }
+
+    fn face_is_part_of_domain(&self, face: &Shape, u: f64, v: f64) -> Result<bool, GeomError> {
+        js_face_is_part_of_domain(shape_id(face)?, u, v).map_err(bridge)
+    }
+
+    fn edge_value_at(&self, edge: &Shape, t: f64) -> Result<Vector3, GeomError> {
+        let json = js_edge_value_at(shape_id(edge)?, t).map_err(bridge)?;
+        parse_vec3(&json).ok_or_else(|| fail("the bridge returned no edge point"))
+    }
+
+    fn edge_derivative_at(
+        &self,
+        edge: &Shape,
+        t: f64,
+        order: i32,
+    ) -> Result<Vector3, GeomError> {
+        let json = js_edge_derivative_at(shape_id(edge)?, t, order).map_err(bridge)?;
+        parse_vec3(&json).ok_or_else(|| fail("the bridge returned no edge derivative"))
+    }
+
+    fn edge_curvature_at(&self, edge: &Shape, t: f64) -> Result<f64, GeomError> {
+        js_edge_curvature_at(shape_id(edge)?, t).map_err(bridge)
+    }
+
+    fn edge_parameter_by_length(
+        &self,
+        edge: &Shape,
+        length: f64,
+        tolerance: f64,
+    ) -> Result<f64, GeomError> {
+        js_edge_parameter_by_length(shape_id(edge)?, length, tolerance).map_err(bridge)
+    }
+
+    fn edge_discretize(
+        &self,
+        edge: &Shape,
+        mode: i32,
+        value: f64,
+        curvature: f64,
+        minimum: i32,
+        first: f64,
+        last: f64,
+    ) -> Result<Vec<Vector3>, GeomError> {
+        let json = js_edge_discretize(shape_id(edge)?, mode, value, curvature, minimum, first, last)
+            .map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        let points = value
+            .as_array()
+            .ok_or_else(|| fail("the bridge returned no edge points"))?;
+        Ok(points.iter().map(vec3).collect())
+    }
+
+    fn face_value_at(&self, face: &Shape, u: f64, v: f64) -> Result<Vector3, GeomError> {
+        let json = js_face_value_at(shape_id(face)?, u, v).map_err(bridge)?;
+        parse_vec3(&json).ok_or_else(|| fail("the bridge returned no face point"))
+    }
+
+    fn face_curvature_at(&self, face: &Shape, u: f64, v: f64) -> Result<(f64, f64), GeomError> {
+        let json = js_face_curvature_at(shape_id(face)?, u, v).map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        Ok((num(&value, "min"), num(&value, "max")))
+    }
+
+    fn face_derivative_at(
+        &self,
+        face: &Shape,
+        u: f64,
+        v: f64,
+        order: i32,
+    ) -> Result<(Vector3, Vector3), GeomError> {
+        let json = js_face_derivative_at(shape_id(face)?, u, v, order).map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        Ok((
+            vec3(value.get("du").ok_or_else(|| fail("missing du"))?),
+            vec3(value.get("dv").ok_or_else(|| fail("missing dv"))?),
+        ))
+    }
+
+    fn face_uv_nodes(&self, face: &Shape) -> Result<Vec<(f64, f64)>, GeomError> {
+        let json = js_face_uv_nodes(shape_id(face)?).map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        let nodes = value
+            .as_array()
+            .ok_or_else(|| fail("the bridge returned no UV nodes"))?;
+        Ok(nodes.iter().map(|node| (num(node, "u"), num(node, "v"))).collect())
+    }
+
+    fn surface_normal(&self, face: &Shape, u: f64, v: f64) -> Result<Vector3, GeomError> {
+        let json = js_surface_normal(shape_id(face)?, u, v).map_err(bridge)?;
+        parse_vec3(&json).ok_or_else(|| fail("the bridge returned no surface normal"))
+    }
+
+    fn surface_parameter(&self, face: &Shape, point: Vector3) -> Result<(f64, f64), GeomError> {
+        let point = serde_json::json!({ "x": point.x, "y": point.y, "z": point.z }).to_string();
+        let json = js_surface_parameter(shape_id(face)?, &point).map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        Ok((num(&value, "u"), num(&value, "v")))
+    }
+
+    fn surface_curvature(&self, face: &Shape, u: f64, v: f64) -> Result<(f64, f64), GeomError> {
+        let json = js_surface_curvature(shape_id(face)?, u, v).map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        Ok((num(&value, "min"), num(&value, "max")))
+    }
+
+    fn global_tolerance(&self, shape: &Shape, mode: i32) -> Result<f64, GeomError> {
+        js_global_tolerance(shape_id(shape)?, mode).map_err(bridge)
+    }
+
+    fn is_closed(&self, shape: &Shape) -> Result<bool, GeomError> {
+        js_is_closed(shape_id(shape)?).map_err(bridge)
+    }
+
+    fn is_equal(&self, a: &Shape, b: &Shape) -> Result<bool, GeomError> {
+        js_is_equal(shape_id(a)?, shape_id(b)?).map_err(bridge)
+    }
+
+    fn is_partner(&self, a: &Shape, b: &Shape) -> Result<bool, GeomError> {
+        js_is_partner(shape_id(a)?, shape_id(b)?).map_err(bridge)
+    }
+
+    fn dist_to_shape(&self, first: &Shape, second: &Shape) -> Result<ShapeDistance, GeomError> {
+        let json = js_dist_to_shape(shape_id(first)?, shape_id(second)?).map_err(bridge)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
+        Ok(ShapeDistance {
+            distance: num(&value, "distance"),
+            first: vec3(value.get("first").ok_or_else(|| fail("missing first point"))?),
+            second: vec3(value.get("second").ok_or_else(|| fail("missing second point"))?),
+        })
+    }
+
+    fn to_nurbs(&self, shape: &Shape) -> Result<Shape, GeomError> {
+        js_to_nurbs(shape_id(shape)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn complement(&self, shape: &Shape) -> Result<Shape, GeomError> {
+        js_complement(shape_id(shape)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn shell_free_edges(&self, shell: &Shape) -> Result<Shape, GeomError> {
+        js_shell_free_edges(shape_id(shell)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn face_validate(&self, face: &Shape) -> Result<Shape, GeomError> {
+        js_face_validate(shape_id(face)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn fix_shape(
+        &self,
+        shape: &Shape,
+        precision: f64,
+        min_tolerance: f64,
+        max_tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        js_fix_shape(shape_id(shape)?, precision, min_tolerance, max_tolerance)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn connect_edges_to_wires(
+        &self,
+        shape: &Shape,
+        shared: bool,
+        tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        js_connect_edges_to_wires(shape_id(shape)?, shared, tolerance)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn split_edge(&self, edge: &Shape, parameters: &[f64]) -> Result<Shape, GeomError> {
+        let json = serde_json::to_string(parameters).map_err(|error| fail(error.to_string()))?;
+        js_split_edge(shape_id(edge)?, &json)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn with_orientation(&self, shape: &Shape, orientation: &str) -> Result<Shape, GeomError> {
+        js_with_orientation(shape_id(shape)?, orientation)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn section(&self, a: &Shape, b: &Shape) -> Result<Shape, GeomError> {
+        js_section(shape_id(a)?, shape_id(b)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn slice(
+        &self,
+        shape: &Shape,
+        direction: Vector3,
+        distance: f64,
+    ) -> Result<Vec<Shape>, GeomError> {
+        let direction = serde_json::json!({
+            "x": direction.x,
+            "y": direction.y,
+            "z": direction.z,
+        })
+        .to_string();
+        let json = js_slice(shape_id(shape)?, &direction, distance).map_err(bridge)?;
+        Ok(parse_shape_ids(&json))
+    }
+
+    fn is_seam(&self, edge: &Shape, face: &Shape) -> Result<bool, GeomError> {
+        js_is_seam(shape_id(edge)?, shape_id(face)?).map_err(bridge)
+    }
+
+    fn is_inside(
+        &self,
+        shape: &Shape,
+        point: Vector3,
+        tolerance: f64,
+        check_face: bool,
+    ) -> Result<bool, GeomError> {
+        let point = serde_json::json!({ "x": point.x, "y": point.y, "z": point.z }).to_string();
+        js_is_inside(shape_id(shape)?, &point, tolerance, check_face).map_err(bridge)
+    }
+
+    fn face_normal_at(&self, face: &Shape, u: f64, v: f64) -> Result<Vector3, GeomError> {
+        let json = js_face_normal_at(shape_id(face)?, u, v).map_err(bridge)?;
+        parse_vec3(&json).ok_or_else(|| fail("the bridge returned no face normal"))
+    }
+
+    fn brep_string(&self, shape: &Shape) -> Result<String, GeomError> {
+        js_brep_string(shape_id(shape)?).map_err(bridge)
+    }
+
+    fn dump_string(&self, shape: &Shape) -> Result<String, GeomError> {
+        js_dump_string(shape_id(shape)?).map_err(bridge)
+    }
+
+    fn brep_binary(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        js_brep_binary(shape_id(shape)?)
+            .map(|bytes| bytes.to_vec())
+            .map_err(bridge)
+    }
+
+    fn step_bytes(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        js_step_bytes(shape_id(shape)?)
+            .map(|bytes| bytes.to_vec())
+            .map_err(bridge)
+    }
+
+    fn iges_bytes(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
+        js_iges_bytes(shape_id(shape)?)
+            .map(|bytes| bytes.to_vec())
+            .map_err(bridge)
+    }
+
+    fn stl_bytes(&self, shape: &Shape, deflection: f64) -> Result<Vec<u8>, GeomError> {
+        js_stl_bytes(shape_id(shape)?, deflection)
+            .map(|bytes| bytes.to_vec())
+            .map_err(bridge)
+    }
+
+    fn tolerance_in(
+        &self,
+        shape: &Shape,
+        minimum: f64,
+        maximum: f64,
+        kind: ToleranceKind,
+    ) -> Result<Vec<Shape>, GeomError> {
+        let json = js_tolerance_in(shape_id(shape)?, minimum, maximum, tolerance_kind_name(kind))
+            .map_err(bridge)?;
+        Ok(parse_shape_ids(&json))
+    }
+
+    fn tolerance_over(
+        &self,
+        shape: &Shape,
+        value: f64,
+        kind: ToleranceKind,
+    ) -> Result<Vec<Shape>, GeomError> {
+        let json = js_tolerance_over(shape_id(shape)?, value, tolerance_kind_name(kind))
+            .map_err(bridge)?;
+        Ok(parse_shape_ids(&json))
+    }
+
+    fn child_shapes_of_type(
+        &self,
+        shape: &Shape,
+        kind: &str,
+        avoid: Option<&str>,
+    ) -> Result<Vec<Shape>, GeomError> {
+        let json = js_child_shapes_of_type(shape_id(shape)?, kind, avoid).map_err(bridge)?;
+        Ok(parse_shape_ids(&json))
     }
 
     fn capabilities(&self) -> Capabilities {

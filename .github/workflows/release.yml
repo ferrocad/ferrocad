@@ -354,17 +354,28 @@ jobs:
 
   # The linked kernel artifact: the Layer 3B host downloads this instead of
   # building it. `tools/package-kernel.sh` optimizes, compresses and hashes the
-  # default module and writes its manifest; the `release` job attaches both.
+  # default module and writes its manifest, and also stages the product geometry
+  # component (`ferrocad_geometry.component.wasm`) beside it; the `release` job
+  # attaches all of it. The shell finds the component by filename in the same
+  # directory an edition stages the kernel (`lib/ferrocad/kernel`).
   kernel:
     needs: verify
     if: ${{ !inputs.web_only }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Two wasm builds: the raw module and the `geometry-wit` component.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - name: Install wasm-tools
+        # Componentizes the geometry guest. Pinned to the version the checked-in
+        # fixtures and the import gate were verified with; the host is wasmtime
+        # 51, which accepts this component-model encoding.
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-tools@1.264.0
       - name: Install Brotli
         # Brotli is required for the `.br` asset. `wasm-opt` comes from the
         # pinned Binaryen below, because the distro package may predate exnref.

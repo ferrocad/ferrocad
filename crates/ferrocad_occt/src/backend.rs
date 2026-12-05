@@ -3797,10 +3797,7 @@ impl GeometryBackend for OcctBackend {
         // Stage the bytes in a temporary file and use `ReadFile`. The reader
         // loads the model into memory during `ReadFile`, so the file is removed
         // as soon as that returns.
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_nanos())
-            .unwrap_or(0);
+        let stamp = crate::iges_stamp::stamp();
         let mut path = std::env::temp_dir();
         path.push(format!("ferrocad-iges-{}-{stamp}.igs", std::process::id()));
         std::fs::write(&path, bytes).map_err(|_error| {

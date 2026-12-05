@@ -48,6 +48,8 @@ pub mod chfi2d;
 mod curve;
 mod error;
 mod history;
+#[cfg(not(target_arch = "wasm32"))]
+mod iges_stamp;
 mod shape;
 pub mod part_ops;
 mod policy;

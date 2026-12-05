@@ -1,3 +1,6 @@
+// wasm-audit: native-only — this host runs a Wasmtime worker on a std thread;
+// the browser uses the main-thread jco bridge instead.
+
 //! `GeometryBackend` over a `ferrocad:geometry@0.1.0` component.
 //!
 //! This is the generic host: it names no kernel and depends on no OCCT crate.

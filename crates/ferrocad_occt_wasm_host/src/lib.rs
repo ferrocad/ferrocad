@@ -1,3 +1,6 @@
+// wasm-audit: native-only — the desktop Wasmtime host owns a std thread; the
+// browser uses the main-thread jco bridge instead.
+
 //! Desktop Wasmtime host for the OCCT wasm kernel (spec §4).
 //!
 //! Layer 3B: a pure-Rust peer of the native `ferrocad_occt` backend behind

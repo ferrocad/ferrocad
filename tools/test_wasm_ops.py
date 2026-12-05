@@ -23,10 +23,9 @@ import wasm_ops  # noqa: E402
 REGISTRY = """
 op_registry! {
     /// doc
-    Ping = 0, "ping", Internal, req = "none", resp = "u8";
+    Ping => "ping", Internal, Empty => Version;
     /// doc
-    MakeBox = 1, "make_box", Trait,
-        req = "f64 x", resp = "u32";
+    MakeBox => "make_box", Trait, MakeBoxRequest => ShapeId;
 }
 """
 
@@ -37,7 +36,7 @@ class TestParse(unittest.TestCase):
         self.assertEqual([entry.variant for entry in entries], ["Ping", "MakeBox"])
         self.assertEqual(entries[1].name, "make_box")
         self.assertEqual(entries[1].kind, "Trait")
-        self.assertEqual(entries[1].request, "f64 x")
+        self.assertEqual(entries[1].request, "MakeBoxRequest")
 
     def test_pascal(self):
         self.assertEqual(wasm_ops.pascal("from_step_bytes"), "FromStepBytes")
@@ -130,7 +129,9 @@ class TestTheRealTree(unittest.TestCase):
         host_block = wasm_ops.block_after(
             wasm_ops.read(wasm_ops.HOST), wasm_ops.HOST_MARKER
         )
-        host_ops = set(wasm_ops.OP_REF.findall(host_block))
+        host_ops = set(wasm_ops.OP_REF.findall(host_block)) | set(
+            wasm_ops.EXCHANGE.findall(host_block)
+        )
         chunks = wasm_ops.method_chunks(host_block)
         baseline = wasm_ops.parse_baseline(wasm_ops.read(wasm_ops.KERNEL_TEST))
         self.assertEqual(

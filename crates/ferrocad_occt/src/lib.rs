@@ -89,6 +89,24 @@ mod tests {
     }
 
     #[test]
+    fn iges_roundtrip_rebuilds_the_box() {
+        // `from_iges_bytes` stages the bytes in a temp file because OCCT's IGES
+        // reader has no `ReadStream`; this exercises that path end to end.
+        let backend = OcctBackend::new();
+        let cube = backend.make_box(10.0, 10.0, 10.0).unwrap();
+        let bytes = backend.iges_bytes(&cube).expect("IGES export");
+        assert!(!bytes.is_empty(), "IGES export produced no bytes");
+        let imported = backend.from_iges_bytes(&bytes).expect("IGES import");
+        let mesh = backend
+            .tessellate(&imported, &TessellationOptions::absolute(0.2))
+            .unwrap();
+        assert!(
+            !mesh.triangles.is_empty(),
+            "the imported IGES shape has no triangles"
+        );
+    }
+
+    #[test]
     fn a_box_tessellates_with_part_identity() {
         let backend = OcctBackend::new();
         let cube = backend.make_box(10.0, 10.0, 10.0).unwrap();

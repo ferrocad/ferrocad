@@ -3792,17 +3792,30 @@ impl GeometryBackend for OcctBackend {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn from_iges_bytes(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
+        // OCCT's `IGESSelect_WorkLibrary` implements `ReadFile` but **not**
+        // `ReadStream` (unlike STEP's), so IGES cannot be read from a memory
+        // stream: `ReadStream` falls back to the base-class default and fails.
+        // Stage the bytes in a temporary file and use `ReadFile`. The reader
+        // loads the model into memory during `ReadFile`, so the file is removed
+        // as soon as that returns.
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos())
+            .unwrap_or(0);
+        let mut path = std::env::temp_dir();
+        path.push(format!("ferrocad-iges-{}-{stamp}.igs", std::process::id()));
+        std::fs::write(&path, bytes).map_err(|_error| {
+            GeomError::from(OcctError::InvalidInput {
+                what: "could not stage the IGES bytes for reading",
+            })
+        })?;
+
         let mut reader = ffi::iges_control::IGESControl_Reader_new();
-        let status = ffi::iges_control::read_iges_stream(
-            reader.pin_mut(),
-            "buffer.iges".to_string(),
-            bytes,
-        );
+        let status =
+            ffi::iges_control::read_iges(reader.pin_mut(), path.to_string_lossy().into_owned());
+        let _ = std::fs::remove_file(&path);
         if status != ffi::if_select::IFSelect_ReturnStatus::IFSelect_RetDone {
-            return Err(OcctError::InvalidInput {
-                what: "IGES bytes",
-            }
-            .into());
+            return Err(OcctError::InvalidInput { what: "IGES bytes" }.into());
         }
         let progress = ffi::message::Message_ProgressRange_new();
         reader.pin_mut().TransferRoots(&progress);

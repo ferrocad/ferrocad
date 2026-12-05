@@ -336,9 +336,13 @@ wire does not yet cover the whole `GeometryBackend` trait:
 
   `split_shape` is wired and gate-checked but not behaviourally asserted: the
   `(tool, face)` pairing is awkward to build from the shared fixture, so the conformance
-  suite leaves it out (as it does for `from_iges_bytes`). `iges_bytes`/`from_iges_bytes`
-  are wired but the wasm kernel does not build OCCT's IGES support, so they report a
-  kernel error over the guest; the native backend serves them.
+  suite leaves it out. `from_iges_bytes` is likewise not in the shared suite because
+  IGES import is native-only: OCCT's `IGESSelect_WorkLibrary` implements `ReadFile` but
+  not `ReadStream` (STEP's does), so there is no in-memory reader. The native backend
+  therefore stages the bytes in a temporary file and reads it back with `ReadFile`
+  (covered by a native unit test), and a filesystem-less guest cannot import IGES at all.
+  `iges_bytes` (export) works wherever `TKDEIGES` is linked; over the guest that needs
+  `ferrocad_occt_cxx` 0.4.6, which adds it to the wasm link set alongside `TKHLR`.
 - **Direct native helpers.** The `Part` bindings that call `ferrocad_occt::part_ops`
   directly instead of the seam cannot downcast a wasm handle: the
   `Part.BSplineSurface` classes, `Part.ChFi2d` and `Part.ShapeFix` need native OCCT until

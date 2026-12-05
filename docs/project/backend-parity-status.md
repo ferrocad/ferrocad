@@ -324,11 +324,15 @@ The closed detail is in
   byte pair), `exportStep`/`exportIges` (memory-stream writers/readers),
   `makeEvolved` (`BRepOffsetAPI_MakeEvolved`) and the six `Geom_BSplineCurve`
   editing mutators. The byte formats travel as base64
+  The byte formats travel as base64
   through the doorway (`dumpsBinary`/`loadsBinary`, `dumpsStep`/`loadsStep`,
   `dumpsIges`/`loadsIges`), so the shared class does the file I/O and the browser
   can still use the byte verbs. `reflectLines` (`HLRAppli_ReflectLines`, `TKHLR`)
-  and IGES (`TKDEIGES`) are desktop-only: the wasm kernel carries neither, so the
-  backend answers unsupported there.
+  and IGES export (`TKDEIGES`) now work on both engines: `ferrocad_occt_cxx` 0.4.6
+  links `TKHLR` and `TKDEIGES` into the wasm kernel, so the backend serves them over
+  the guest. IGES **import** (`loadsIges`, `from_iges_bytes`) stays desktop-only:
+  OCCT's `IGESSelect_WorkLibrary` implements `ReadFile` but not `ReadStream`, so a
+  filesystem-less browser cannot read IGES from memory.
   Still missing from the shared class: upstream's `mapShapes(generated, modified,
   op)` (it *defines* element names and the naming design is unsettled, so a silent
   no-op would hand out wrong names) and Coin's `writeInventor` (a non-goal).

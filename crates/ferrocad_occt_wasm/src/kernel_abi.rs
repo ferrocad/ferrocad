@@ -1041,6 +1041,23 @@ pub(crate) fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                 .map(abi::ContinuityWire::from);
             Ok(continuity.encode())
         }),
+        abi::Op::ReflectLines => run(|| {
+            let req = abi::ReflectLinesRequest::decode(request).map_err(wire)?;
+            let shape = get(req.shape).map_err(wire)?;
+            Ok(shape_id(
+                backend
+                    .reflect_lines(
+                        &shape,
+                        vector3(req.view),
+                        vector3(req.position),
+                        vector3(req.up),
+                        &req.edge_type,
+                        req.visible,
+                        req.on_shape,
+                    )
+                    .map_err(geom)?,
+            ))
+        }),
         abi::Op::MakeHelix => run(|| {
             let req = abi::HelixRequest::decode(request).map_err(wire)?;
             Ok(shape_id(

@@ -238,6 +238,7 @@ const CHECKS: &[(&str, Check)] = &[
     ("load_shape", load_shape),
     ("step_bytes", step_bytes),
     ("from_step_bytes", from_step_bytes),
+    ("iges_bytes", iges_bytes),
     ("bounds", bounds),
     ("optimal_bounds", optimal_bounds),
     ("mass_properties", mass_properties),
@@ -340,6 +341,7 @@ const CHECKS: &[(&str, Check)] = &[
     ("make_shape_from_mesh", make_shape_from_mesh),
     ("ancestors", ancestors),
     ("continuity", continuity),
+    ("reflect_lines", reflect_lines),
     ("make_helix", make_helix),
     ("make_thread", make_thread),
     ("fillet_variable", fillet_variable),
@@ -1572,6 +1574,26 @@ fn continuity(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
     }
 }
 
+fn reflect_lines(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    // The box outline seen along +z, matching `Shape.reflectLines(View(0,0,1),
+    // OnShape=True)`: the defaults are origin position, +y up and "OutLine".
+    let lines = attempt!(backend.reflect_lines(
+        &fixture.a,
+        Vector3::new(0.0, 0.0, 1.0),
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(0.0, 1.0, 0.0),
+        "OutLine",
+        true,
+        true,
+    ));
+    let edges = backend.elements(&lines, ElementKind::Edge);
+    if edges.is_empty() {
+        Outcome::Fail("reflect_lines produced no edges".to_string())
+    } else {
+        Outcome::Pass
+    }
+}
+
 fn make_helix(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
     let helix = attempt!(backend.make_helix(1.0, 4.0, 2.0, 0.0, false));
     if !backend.is_valid(&helix) {
@@ -1739,6 +1761,15 @@ fn from_step_bytes(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome 
         Ok(12) => Outcome::Pass,
         Ok(count) => Outcome::Fail(format!("expected 12 triangles, got {count}")),
         Err(outcome) => outcome,
+    }
+}
+
+fn iges_bytes(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let bytes = attempt!(backend.iges_bytes(&fixture.a));
+    if bytes.is_empty() {
+        Outcome::Fail("IGES output is empty".to_string())
+    } else {
+        Outcome::Pass
     }
 }
 

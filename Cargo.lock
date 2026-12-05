@@ -2937,9 +2937,9 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_occt_cxx"
-version = "0.4.5"
+version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d505eac6924ba7f6bdd0ea31d94121693c08beee8e814048ee94101ead45cb62"
+checksum = "218b37cf9bc0221c08cf80b8c168041384954ed0e86196135257d99b4973d4cb"
 dependencies = [
  "cmake",
  "cxx",
@@ -8254,7 +8254,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -9654,7 +9654,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]

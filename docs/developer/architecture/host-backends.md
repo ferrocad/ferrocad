@@ -323,46 +323,40 @@ line names which kernel answered, because that is the first question a geometry 
 asks.
 
 **What this costs.** The wasm kernel is the same OCCT geometry — the shared conformance
-suite asserts it op by op, and the desktop compositions (`--check-init`, the box, dress-up
-and push/pull round trips, the two-script-half surface comparison) pass over it — but the
-wire does not yet cover the whole `GeometryBackend` trait:
+suite asserts it op by op (over the guest it now reports **0 unsupported**, so every
+`GeometryBackend` method is on the wire), and the desktop compositions (`--check-init`,
+the box, dress-up and push/pull round trips, the two-script-half surface comparison) pass
+over it. The wired families are the transforms and state reads, parameter ranges,
+curve/surface queries, construction verbs (wires/faces/shells/solids and swept surfaces),
+edit/offset/section/slice, the byte round-trips, `dist_to_shape`, tolerance/containment,
+the B-spline family, the revolve/chamfer/remove/replace edits, the topology/history family
+(the general fuse, mesh building and ancestor reads), the sweep edits and surface helpers
+(`make_helix`, `make_thread`, `fillet_variable`, `make_face_on_surface`,
+`make_face_on_band`, `continuity`), IGES export (`iges_bytes`) and hidden-line removal
+(`reflect_lines`). HLR and IGES export need `ferrocad_occt_cxx` 0.4.6, which links
+`TKHLR` and `TKDEIGES` into the wasm kernel.
+
+Two caveats remain:
 
 - **Operation history.** A boolean's `OpResult` carries an empty `History`, because
   lineage is not replayed across the doorway. Element names fall back to their positional
   self-names; a workflow that depends on lineage-tracked sub-element names should run
   `--geometry-backend=native`.
-- **Unwired operations.** `reflect_lines` is the one trait method left on its default:
-  hidden-line removal (HLR) is not part of the wasm kernel, so it answers
-  `UnsupportedOperation` over the guest and only the native backend serves it. Every
-  other `GeometryBackend` method is wired: the transforms and state reads, parameter
-  ranges, curve/surface queries, construction verbs (wires/faces/shells/solids and
-  swept surfaces), edit/offset/section/slice, the byte round-trips, `dist_to_shape`,
-  tolerance/containment, the B-spline family, the revolve/chamfer/remove/replace edits,
-  the topology/history family (the general fuse, mesh building and ancestor reads), and
-  the sweep edits and surface helpers (`make_helix`, `make_thread`, `fillet_variable`,
-  `make_face_on_surface`, `make_face_on_band`, `continuity`) are asserted by the shared
-  conformance suite.
-
-  Three methods are host-local by nature: `classify` maps a transport failure to
-  Invalid vs Kernel on the host, `intrinsic_lineage` reports an empty lineage (the wire
-  carries no lineage, matching the empty `History` on op results), and `null_shape` is
-  `None`.
-
-  `split_shape` is wired and gate-checked but not behaviourally asserted: the
-  `(tool, face)` pairing is awkward to build from the shared fixture, so the conformance
-  suite leaves it out. `from_iges_bytes` is likewise not in the shared suite because
-  IGES import is native-only: OCCT's `IGESSelect_WorkLibrary` implements `ReadFile` but
-  not `ReadStream` (STEP's does), so there is no in-memory reader. The native backend
-  therefore stages the bytes in a temporary file and reads it back with `ReadFile`
-  (covered by a native unit test), and a filesystem-less guest cannot import IGES at all.
-  `iges_bytes` (export) works wherever `TKDEIGES` is linked; over the guest that needs
-  `ferrocad_occt_cxx` 0.4.6, which adds it to the wasm link set alongside `TKHLR`.
 - **Direct native helpers.** The `Part` bindings that call `ferrocad_occt::part_ops`
   directly instead of the seam cannot downcast a wasm handle: the
   `Part.BSplineSurface` classes, `Part.ChFi2d` and `Part.ShapeFix` need native OCCT until
   their ops join the wire.
 
-`--geometry-backend=native` is the supported answer to all three today.
+Two coverage notes: `split_shape` is gate-checked but not behaviourally asserted (the
+`(tool, face)` pairing is awkward to build from the shared fixture); and
+`from_iges_bytes` is native-only, covered by a native unit test — OCCT's
+`IGESSelect_WorkLibrary` implements `ReadFile` but not `ReadStream` (STEP's does), so the
+native backend stages the bytes in a temporary file and a filesystem-less guest cannot
+import IGES at all. Three methods are host-local by nature: `classify` maps a transport
+failure to Invalid vs Kernel on the host, `intrinsic_lineage` reports an empty lineage
+(matching the empty `History` on op results), and `null_shape` is `None`.
+
+`--geometry-backend=native` is the supported answer to both caveats today.
 
 ### JS modules (wasm)
 

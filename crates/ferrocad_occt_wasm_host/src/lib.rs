@@ -2091,6 +2091,32 @@ impl GeometryBackend for OcctWasmBackend {
         wire.map(Continuity::from)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn reflect_lines(
+        &self,
+        shape: &Shape,
+        view: Vector3,
+        position: Vector3,
+        up: Vector3,
+        edge_type: &str,
+        visible: bool,
+        on_shape: bool,
+    ) -> Result<Shape, GeomError> {
+        let request = abi::ReflectLinesRequest {
+            shape: self.shape_id(shape).map_err(to_geom)?,
+            view: [view.x, view.y, view.z],
+            position: [position.x, position.y, position.z],
+            up: [up.x, up.y, up.z],
+            edge_type: edge_type.to_string(),
+            visible,
+            on_shape,
+        };
+        let id = self
+            .exchange::<abi::ReflectLines>(&request)
+            .map_err(to_geom)?;
+        Ok(self.shape(id.id))
+    }
+
     fn make_helix(
         &self,
         pitch: f64,

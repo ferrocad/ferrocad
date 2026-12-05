@@ -3764,7 +3764,6 @@ impl GeometryBackend for OcctBackend {
         Ok(Shape::new(crate::shape::OcctShape(shape)))
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn iges_bytes(&self, shape: &Shape) -> Result<Vec<u8>, GeomError> {
         let occt = downcast(shape)?;
         let guard = occt.borrow();
@@ -3890,7 +3889,6 @@ impl GeometryBackend for OcctBackend {
         Ok(erase(maker.pin_mut().Shape()))
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     #[allow(clippy::too_many_arguments)]
     fn reflect_lines(
         &self,

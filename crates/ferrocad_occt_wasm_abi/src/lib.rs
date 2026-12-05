@@ -419,6 +419,8 @@ op_registry! {
     Ancestors => "ancestors", Trait, AncestorsRequest => Vec<ElementWire>;
     /// How smoothly two adjacent elements meet.
     Continuity => "continuity", Trait, ContinuityRequest => Option<ContinuityWire>;
+    /// The outline (hidden-line-removal) edges of a shape seen from a view.
+    ReflectLines => "reflect_lines", Trait, ReflectLinesRequest => ShapeId;
     /// An exact circular or conical helix edge.
     MakeHelix => "make_helix", Trait, HelixRequest => ShapeId;
     /// A thread solid lofted on coaxial cylinders.
@@ -1293,6 +1295,19 @@ pub struct ContinuityRequest {
     pub shape: u32,
     pub a: u32,
     pub b: u32,
+}
+
+/// `Shape.reflectLines` (the shape, the view frame, the edge kind and the two
+/// visibility switches).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReflectLinesRequest {
+    pub shape: u32,
+    pub view: [f64; 3],
+    pub position: [f64; 3],
+    pub up: [f64; 3],
+    pub edge_type: String,
+    pub visible: bool,
+    pub on_shape: bool,
 }
 
 /// A continuity level, as a wire code.
@@ -2462,6 +2477,7 @@ postcard_codec!(
     AncestorsRequest,
     ContinuityRequest,
     ContinuityWire,
+    ReflectLinesRequest,
     HelixRequest,
     ThreadRequest,
     FilletVariableRequest,

@@ -474,3 +474,55 @@ export function childShapesOfType(id, kind, avoid) {
       .map((shape) => register(shape)),
   );
 }
+
+export function common(id, other, tolerance) {
+  return register(entry(id).shape.common(entry(other).shape, tolerance));
+}
+
+export function chamfer(id, edgesJson, d1, d2) {
+  return register(entry(id).shape.chamfer(JSON.parse(edgesJson), d1, d2));
+}
+
+export function revolve(id, centerJson, axisJson, angle) {
+  return register(
+    entry(id).shape.revolve(vec3(JSON.parse(centerJson)), vec3(JSON.parse(axisJson)), angle),
+  );
+}
+
+// `ancestors` names elements on the receiver, so resolve each name to a handle
+// and remember the parent exactly as `elements` does.
+export function ancestors(id, element, kind) {
+  const { shape } = entry(id);
+  return JSON.stringify(
+    shape.ancestors(element, kind).map((name) => ({
+      name,
+      id: register(shape.resolve(name), id, name),
+    })),
+  );
+}
+
+export function continuity(id, a, b) {
+  return entry(id).shape.continuity(a, b);
+}
+
+export function generalFuse(shapesJson, tolerance) {
+  const shapes = JSON.parse(shapesJson).map((id) => entry(id).shape);
+  return register(backend.generalFuse(shapes, tolerance));
+}
+
+export function makeCompound(shapesJson) {
+  const shapes = JSON.parse(shapesJson).map((id) => entry(id).shape);
+  return register(backend.makeCompound(shapes));
+}
+
+export function fromStepBytes(bytes) {
+  return register(backend.fromStepBytes(bytes));
+}
+
+export function fromBrepString(brep) {
+  return register(backend.fromBrepString(brep));
+}
+
+export function fromBrepBinary(bytes) {
+  return register(backend.fromBrepBinary(bytes));
+}

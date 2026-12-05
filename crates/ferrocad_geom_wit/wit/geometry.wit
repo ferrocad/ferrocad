@@ -97,6 +97,15 @@ interface types {
         solid,
     }
 
+    /// How smoothly two elements meet (`ferrocad_geom::Continuity`).
+    enum continuity {
+        c0,
+        g1,
+        c1,
+        g2,
+        c2,
+    }
+
     /// Mirrors `ferrocad_geom::PrincipalProperties`.
     ///
     /// `moments` and `radius-of-gyration` carry 3 values; `axes` carries 3
@@ -201,6 +210,7 @@ interface backend {
         shape-type,
         orientation,
         tolerance-kind,
+        continuity,
     };
     // END GENERATED: wit-use
 
@@ -361,6 +371,16 @@ interface backend {
         tolerance-over: func(value: f64, kind: tolerance-kind) -> result<list<shape>, error>;
         /// The sub-shapes of `kind`, minus those with an ancestor of type `avoid`.
         child-shapes-of-type: func(kind: string, avoid: option<string>) -> result<list<shape>, error>;
+        /// Boolean intersection with `other` (lineage stays host-side).
+        common: func(other: borrow<shape>, tolerance: f64) -> result<shape, error>;
+        /// Chamfer `edges` by `d1`, or the two-distance form when `d2` is present.
+        chamfer: func(edges: list<string>, d1: f64, d2: option<f64>) -> result<shape, error>;
+        /// Revolve about the axis through `center` along `axis` by `angle` radians.
+        revolve: func(center: vec3, axis: vec3, angle: f64) -> result<shape, error>;
+        /// The sub-elements of `kind` related to the named `element`.
+        ancestors: func(element: string, kind: element-kind) -> result<list<string>, error>;
+        /// How smoothly two named elements meet, when they are adjacent.
+        continuity: func(a: string, b: string) -> option<continuity>;
         // END GENERATED: wit-backend
 
         /// Cheap queries.
@@ -375,6 +395,19 @@ interface backend {
         /// Fallible native-shape serialization; the bytes are opaque to the contract.
         save-shape: func() -> result<list<u8>, error>;
     }
+
+    // BEGIN GENERATED: wit-backend-top (tools/gen_geometry_wit.py)
+    /// Fuse `shapes`; the combined shape crosses the wire, lineage stays host-side.
+    general-fuse: func(shapes: list<borrow<shape>>, tolerance: f64) -> result<shape, error>;
+    /// A compound of `shapes`.
+    make-compound: func(shapes: list<borrow<shape>>) -> result<shape, error>;
+    /// Read a shape from STEP bytes.
+    from-step-bytes: func(bytes: list<u8>) -> result<shape, error>;
+    /// Read a shape from ASCII BREP text.
+    from-brep-string: func(brep: string) -> result<shape, error>;
+    /// Read a shape from binary BREP bytes.
+    from-brep-binary: func(bytes: list<u8>) -> result<shape, error>;
+    // END GENERATED: wit-backend-top
 
     capabilities: func() -> capability-set;
     make-box: func(dx: f64, dy: f64, dz: f64) -> result<shape, error>;

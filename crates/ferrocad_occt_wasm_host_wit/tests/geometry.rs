@@ -280,14 +280,13 @@ fn geometry_parity_with_raw() {
         "load-shape triangle count"
     );
 
-    // The guest advertises all five. `cut` is now wired, so BOOLEANS survives;
-    // chamfer is still masked because no WIT op exposes it.
+    // The guest advertises all five, and the WIT world now wires them all.
     let capabilities = wit.capabilities();
     assert!(capabilities.contains(Capabilities::BOOLEANS));
     assert!(capabilities.contains(Capabilities::FILLET));
+    assert!(capabilities.contains(Capabilities::CHAMFER));
     assert!(capabilities.contains(Capabilities::TESSELLATION));
     assert!(capabilities.contains(Capabilities::TOPOLOGY));
-    assert!(!capabilities.contains(Capabilities::CHAMFER));
 
     for id in [
         raw_box,
@@ -554,6 +553,16 @@ const WIT_BASELINE: &[&str] = &[
     "tolerance_in",
     "tolerance_over",
     "child_shapes_of_type",
+    "common",
+    "chamfer",
+    "revolve",
+    "general_fuse",
+    "make_compound",
+    "from_step_bytes",
+    "from_brep_string",
+    "from_brep_binary",
+    "ancestors",
+    "continuity",
     // END GENERATED: wit-baseline
     "element_kind",
     "count_sub_shapes",

@@ -9,15 +9,15 @@
 //!
 //! Only the ops the WIT world wires are overridden; every other method keeps the
 //! trait's `UnsupportedOperation` default, exactly as the desktop
-//! `WasmGeometryHost` does (the same 86/129 conformance floor).
+//! `WasmGeometryHost` does (the same 96/129 conformance floor).
 #![cfg(target_family = "wasm")]
 
 use std::sync::Arc;
 
 use ferrocad_geom::{
-    Capabilities, ElementKind, ElementRef, GeomError, GeometryBackend, History, MassProperties,
-    OpResult, PrincipalProperties, Shape, ShapeDistance, Tessellation, TessellationOptions,
-    ToleranceKind, decode_tessellation,
+    Capabilities, Continuity, ElementKind, ElementRef, GeomError, GeometryBackend, History,
+    MassProperties, OpResult, PrincipalProperties, Shape, ShapeDistance, Tessellation,
+    TessellationOptions, ToleranceKind, decode_tessellation,
 };
 use ferrocad_types::{Matrix4, Placement, Vector3};
 use wasm_bindgen::prelude::*;
@@ -314,6 +314,36 @@ extern "C" {
         kind: &str,
         avoid: Option<&str>,
     ) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = common, catch)]
+    fn js_common(id: i32, other: i32, tolerance: f64) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = chamfer, catch)]
+    fn js_chamfer(id: i32, edges: &str, d1: f64, d2: Option<f64>) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = revolve, catch)]
+    fn js_revolve(id: i32, center: &str, axis: &str, angle: f64) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = ancestors, catch)]
+    fn js_ancestors(id: i32, element: &str, kind: &str) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = continuity, catch)]
+    fn js_continuity(id: i32, a: &str, b: &str) -> Result<Option<String>, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = generalFuse, catch)]
+    fn js_general_fuse(shapes: &str, tolerance: f64) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeCompound, catch)]
+    fn js_make_compound(shapes: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = fromStepBytes, catch)]
+    fn js_from_step_bytes(bytes: js_sys::Uint8Array) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = fromBrepString, catch)]
+    fn js_from_brep_string(brep: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = fromBrepBinary, catch)]
+    fn js_from_brep_binary(bytes: js_sys::Uint8Array) -> Result<i32, JsValue>;
 }
 
 /// The browser's WIT kernel, behind the shared `GeometryBackend` seam.
@@ -512,8 +542,19 @@ fn element_kind_from(name: &str) -> Option<ElementKind> {
     })
 }
 
+fn continuity_from(name: &str) -> Option<Continuity> {
+    Some(match name {
+        "c0" => Continuity::C0,
+        "g1" => Continuity::G1,
+        "c1" => Continuity::C1,
+        "g2" => Continuity::G2,
+        "c2" => Continuity::C2,
+        _ => return None,
+    })
+}
+
 /// Map the guest's advertised ops to bits, keeping only what the WIT world
-/// exposes (so `chamfer` never leaks through, as on the desktop host).
+/// exposes (the same wired set as the desktop host).
 fn decode_capabilities(json: &str) -> Capabilities {
     let ops: Vec<String> = serde_json::from_str(json).unwrap_or_default();
     let mut capabilities = Capabilities::empty();
@@ -521,6 +562,7 @@ fn decode_capabilities(json: &str) -> Capabilities {
         capabilities = capabilities.union(match op.as_str() {
             "booleans" => Capabilities::BOOLEANS,
             "fillet" => Capabilities::FILLET,
+            "chamfer" => Capabilities::CHAMFER,
             "tessellation" => Capabilities::TESSELLATION,
             "topology" => Capabilities::TOPOLOGY,
             _ => Capabilities::empty(),
@@ -1196,6 +1238,97 @@ impl GeometryBackend for WitBridgeBackend {
     ) -> Result<Vec<Shape>, GeomError> {
         let json = js_child_shapes_of_type(shape_id(shape)?, kind, avoid).map_err(bridge)?;
         Ok(parse_shape_ids(&json))
+    }
+
+    fn common(&self, a: &Shape, b: &Shape, tolerance: f64) -> Result<OpResult, GeomError> {
+        let id = js_common(shape_id(a)?, shape_id(b)?, tolerance).map_err(bridge)?;
+        Ok(OpResult::new(make_shape(id), History::default()))
+    }
+
+    fn chamfer(
+        &self,
+        shape: &Shape,
+        edges: &[ElementRef],
+        d1: f64,
+        d2: Option<f64>,
+    ) -> Result<OpResult, GeomError> {
+        let names: Vec<&str> = edges.iter().map(|edge| edge.name.as_str()).collect();
+        let json = serde_json::to_string(&names).map_err(|error| fail(error.to_string()))?;
+        let id = js_chamfer(shape_id(shape)?, &json, d1, d2).map_err(bridge)?;
+        Ok(OpResult::new(make_shape(id), History::default()))
+    }
+
+    fn revolve(
+        &self,
+        shape: &Shape,
+        center: Vector3,
+        axis: Vector3,
+        angle: f64,
+    ) -> Result<Shape, GeomError> {
+        let center = serde_json::json!({ "x": center.x, "y": center.y, "z": center.z })
+            .to_string();
+        let axis = serde_json::json!({ "x": axis.x, "y": axis.y, "z": axis.z }).to_string();
+        js_revolve(shape_id(shape)?, &center, &axis, angle)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn ancestors(&self, shape: &Shape, element: &ElementRef, kind: ElementKind) -> Vec<ElementRef> {
+        let Ok(id) = shape_id(shape) else {
+            return Vec::new();
+        };
+        let Ok(json) = js_ancestors(id, &element.name, element_kind_name(kind)) else {
+            return Vec::new();
+        };
+        let entries: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
+        entries
+            .into_iter()
+            .filter_map(|entry| {
+                Some(ElementRef {
+                    shape: make_shape(entry.get("id")?.as_i64()? as i32),
+                    name: entry.get("name")?.as_str()?.to_string(),
+                })
+            })
+            .collect()
+    }
+
+    fn continuity(&self, shape: &Shape, a: &ElementRef, b: &ElementRef) -> Option<Continuity> {
+        let id = shape_id(shape).ok()?;
+        let name = js_continuity(id, &a.name, &b.name).ok()??;
+        continuity_from(&name)
+    }
+
+    fn general_fuse(
+        &self,
+        shapes: &[Shape],
+        tolerance: f64,
+    ) -> Result<(Shape, Vec<Vec<Shape>>), GeomError> {
+        let ids: Vec<i32> = shapes.iter().map(shape_id).collect::<Result<_, _>>()?;
+        let json = serde_json::to_string(&ids).map_err(|error| fail(error.to_string()))?;
+        let id = js_general_fuse(&json, tolerance).map_err(bridge)?;
+        Ok((make_shape(id), vec![Vec::new(); shapes.len()]))
+    }
+
+    fn make_compound(&self, shapes: &[Shape]) -> Result<Shape, GeomError> {
+        let ids: Vec<i32> = shapes.iter().map(shape_id).collect::<Result<_, _>>()?;
+        let json = serde_json::to_string(&ids).map_err(|error| fail(error.to_string()))?;
+        js_make_compound(&json).map(make_shape).map_err(bridge)
+    }
+
+    fn from_step_bytes(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
+        js_from_step_bytes(js_sys::Uint8Array::from(bytes))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn from_brep_string(&self, brep: &str) -> Result<Shape, GeomError> {
+        js_from_brep_string(brep).map(make_shape).map_err(bridge)
+    }
+
+    fn from_brep_binary(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
+        js_from_brep_binary(js_sys::Uint8Array::from(bytes))
+            .map(make_shape)
+            .map_err(bridge)
     }
 
     fn capabilities(&self) -> Capabilities {

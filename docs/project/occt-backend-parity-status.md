@@ -28,14 +28,14 @@ WIT doorways are still landing and expose a masked subset of the surface (below)
 | **Wasm host** | desktop | the same `OcctBackend`, inside the guest | `alloc`/`dealloc`/`invoke` (§3) |
 | **Wasm web** | browser worker | the same `OcctBackend`, inside the guest | the same ABI over `postMessage` |
 | **WIT desktop** | desktop | the same `OcctBackend`, inside a component | `ferrocad:geometry` WIT via `ferrocad_geom_wasm_host` (Wasmtime component) |
-| **WIT web** | browser worker | the same `OcctBackend`, inside a component | the same `ferrocad:geometry` WIT in the browser (in progress) |
+| **WIT web** | browser worker | the same `OcctBackend`, inside a component | the same `ferrocad:geometry` WIT via jco (standalone harness, `wit-geometry-contract.md` §13; not yet in the browser shell) |
 
 The WIT doorways load a `ferrocad_geometry.component.wasm` and drive it through
 `ferrocad_geom_wasm_host`; the component's `capabilities()` is masked to the WIT surface
 it exposes (`BOOLEANS`, `FILLET`, `TESSELLATION`, `TOPOLOGY`; `CHAMFER` is off until a WIT
 op exposes it), so an op outside that surface keeps its `UnsupportedOperation` default.
-The 129/129 measurement in §2 is the three ABI doorways; the WIT doorways close the same
-gap as their WIT surface grows (see `ferrocad_occt_wasm_host_wit`).
+The 129/129 measurement in §2 is the three ABI doorways; the WIT doorways run the same
+checks but expose a smaller surface today (§2.1).
 
 `OcctBackend` is a `Copy` zero-sized type (`pub struct OcctBackend;`), so the
 guest constructing it per `invoke` is free and carries no instance state. A
@@ -70,6 +70,28 @@ them, and the two beyond it are the trait defaults `copy_shape` (clones the
 handle, the blessed behaviour for an immutable-handle backend) and
 `center_of_mass` (derives from `mass_properties`). The wasm doorway matches
 native exactly: no conformance check is left on the default implementation.
+
+### 2.1 The WIT doorway (2026-12-05)
+
+The component-model doorways run the same 129 checks through
+`ferrocad_geom_wasm_host::WasmGeometryHost`. Over the current
+`ferrocad_geometry.component.wasm` the **WIT desktop doorway reports 23
+supported, 106 unsupported, 0 failed** (re-measured 2026-12-05, 4.9 s warm):
+
+- The 23 are the 19 checks whose ops the WIT world wires, plus four trait
+defaults that derive from wired primitives — `center_of_mass`
+(`mass_properties`), `same_shape` (`shape_hash`), `is_infinite` (bounds), and
+`copy_shape` (handle clone). `moved` and `capabilities` are wired but are not
+suite checks.
+- The 106 `unsupported` entries are the WIT surface backlog; the suite prints
+them by name. `WIT_BASELINE` in
+`crates/ferrocad_occt_wasm_host_wit/tests/geometry.rs` pins the 23 and may only
+grow.
+
+So the WIT doorways are not at ABI parity yet: the *component* exposes a
+product-shaped subset (22 WIT ops), while the raw ABI doorways expose all 150
+ops. The browser WIT doorway runs the same component through jco, but its
+17-check harness is a geometry smoke test, not the 129-check suite.
 
 Steady-state cost of the doorway (release, measured on one machine; a 10 mm box):
 

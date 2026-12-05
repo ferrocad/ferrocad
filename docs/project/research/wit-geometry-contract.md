@@ -476,7 +476,7 @@ exnref and jco refuses it otherwise. The output (~30 MB
 gitignored under `www/kernel-wit/generated/`: generate it, do not commit it.
 
 `transpile-kernel.sh` also writes `ferrocad_geometry.core.wasm.br` (Brotli q9
-by default: the current 28-op component is 35,446,589 → 6,383,023 B, ~6 s).
+by default: the current 65-op component is 35,585,628 → 6,398,474 B, ~6 s).
 `BROTLI_QUALITY` accepts 0–11 for a smaller artifact; the release kernel uses
 q11 via `tools/package-kernel.sh`. `kernel-wit-serve.py` sends it with
 `Content-Encoding: br` when the client advertises `br`, so the browser decodes it
@@ -526,8 +526,8 @@ Warm single-sample perf logged by the harness (not a benchmark): makeBox ≈1.2 
 tessellate ≈3.8 ms, save ≈7.7 ms.
 
 Feature coverage is measured separately by the shared 129-check
-`ferrocad_occt_conformance` suite: the WIT desktop host reports **28 supported /
-101 unsupported / 0 failed** (the 24 wired checks plus four trait defaults derived
+`ferrocad_occt_conformance` suite: the WIT desktop host reports **86 supported /
+43 unsupported / 0 failed** (the 82 wire-backed checks plus four trait defaults derived
 from wired primitives; see `occt-backend-parity-status.md` §2.1). The browser
 harness above is a geometry smoke test, not that suite.
 

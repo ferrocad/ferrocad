@@ -22,9 +22,10 @@ use self::exports::ferrocad::geometry::backend::{
     Guest, GuestShape, Shape as ShapeHandle, ShapeBorrow,
 };
 use self::exports::ferrocad::geometry::types::{
-    Bounds, CapabilitySet, ElementKind, Error, InvalidError, InvalidReason, MassProperties, Mat4x4,
-    Orientation, Placement, PrincipalProperties as WitPrincipalProperties, ShapeType,
-    TessellationOptions, Vec3,
+    Bounds, CapabilitySet, Derivatives, ElementKind, Error, InvalidError, InvalidReason,
+    MassProperties, Mat4x4, MinMax, Orientation, ParameterBounds, ParameterRange, Placement,
+    PrincipalProperties as WitPrincipalProperties, ShapeDistance, ShapeType, SurfacePeriodicity,
+    TessellationOptions, ToleranceKind as WitToleranceKind, Uv, Vec3,
 };
 
 struct Component;
@@ -206,6 +207,342 @@ impl GuestShape for FakeShape {
 
     fn orientation(&self) -> Option<Orientation> {
         None
+    }
+
+    fn relocate(&self, _placement: Placement) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn transform(&self, _matrix: Mat4x4) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn general_transform(&self, _matrix: Mat4x4) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn sew(&self, _tolerance: f64) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn reversed(&self) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn edge_first_vertex(&self) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn edge_last_vertex(&self) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn outer_wire(&self) -> Result<Option<ShapeHandle>, Error> {
+        Ok(None)
+    }
+
+    fn clean(&self) -> Result<Option<ShapeHandle>, Error> {
+        Ok(None)
+    }
+
+    fn refine(&self) -> Result<Option<ShapeHandle>, Error> {
+        Ok(None)
+    }
+
+    fn children(&self) -> Result<Vec<ShapeHandle>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn sub_shapes_of_type(&self, _kind: String) -> Result<Vec<ShapeHandle>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn vertex_point(&self) -> Result<Option<Vec3>, Error> {
+        Ok(None)
+    }
+
+    fn line_direction(&self) -> Result<Option<Vec3>, Error> {
+        Ok(None)
+    }
+
+    fn planar_normal(&self) -> Result<Option<Vec3>, Error> {
+        Ok(None)
+    }
+
+    fn optimal_bounds(
+        &self,
+        _use_triangulation: bool,
+        _use_tolerance: bool,
+    ) -> Result<Option<Bounds>, Error> {
+        Ok(None)
+    }
+
+    fn edge_parameter_range(&self) -> Result<ParameterRange, Error> {
+        Ok(ParameterRange {
+            first: 0.0,
+            last: 1.0,
+        })
+    }
+
+    fn face_parameter_range(&self) -> Result<ParameterBounds, Error> {
+        Ok(ParameterBounds {
+            u0: 0.0,
+            u1: 1.0,
+            v0: 0.0,
+            v1: 1.0,
+        })
+    }
+
+    fn surface_bounds(&self) -> Result<ParameterBounds, Error> {
+        Ok(ParameterBounds {
+            u0: 0.0,
+            u1: 1.0,
+            v0: 0.0,
+            v1: 1.0,
+        })
+    }
+
+    fn surface_periodicity(&self) -> Result<SurfacePeriodicity, Error> {
+        Ok(SurfacePeriodicity {
+            u_periodic: false,
+            v_periodic: false,
+            u_period: 0.0,
+            v_period: 0.0,
+        })
+    }
+
+    fn face_is_part_of_domain(&self, _u: f64, _v: f64) -> Result<bool, Error> {
+        Ok(true)
+    }
+
+    fn edge_value_at(&self, _t: f64) -> Result<Vec3, Error> {
+        Ok(Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        })
+    }
+
+    fn edge_derivative_at(&self, _t: f64, _order: i32) -> Result<Vec3, Error> {
+        Ok(Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        })
+    }
+
+    fn edge_curvature_at(&self, _t: f64) -> Result<f64, Error> {
+        Ok(0.0)
+    }
+
+    fn edge_parameter_by_length(&self, _length: f64, _tolerance: f64) -> Result<f64, Error> {
+        Ok(0.0)
+    }
+
+    fn edge_discretize(
+        &self,
+        _mode: i32,
+        _value: f64,
+        _curvature: f64,
+        _minimum: i32,
+        _first: f64,
+        _last: f64,
+    ) -> Result<Vec<Vec3>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn face_value_at(&self, _u: f64, _v: f64) -> Result<Vec3, Error> {
+        Ok(Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        })
+    }
+
+    fn face_curvature_at(&self, _u: f64, _v: f64) -> Result<MinMax, Error> {
+        Ok(MinMax { min: 0.0, max: 0.0 })
+    }
+
+    fn face_derivative_at(&self, _u: f64, _v: f64, _order: i32) -> Result<Derivatives, Error> {
+        Ok(Derivatives {
+            du: Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            dv: Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        })
+    }
+
+    fn face_uv_nodes(&self) -> Result<Vec<Uv>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn surface_normal(&self, _u: f64, _v: f64) -> Result<Vec3, Error> {
+        Ok(Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        })
+    }
+
+    fn surface_parameter(&self, _point: Vec3) -> Result<Uv, Error> {
+        Ok(Uv { u: 0.0, v: 0.0 })
+    }
+
+    fn surface_curvature(&self, _u: f64, _v: f64) -> Result<MinMax, Error> {
+        Ok(MinMax { min: 0.0, max: 0.0 })
+    }
+
+    fn global_tolerance(&self, _mode: i32) -> Result<f64, Error> {
+        Ok(0.0)
+    }
+
+    fn is_closed(&self) -> Result<bool, Error> {
+        Ok(true)
+    }
+
+    fn is_equal(&self, other: ShapeBorrow<'_>) -> Result<bool, Error> {
+        let _ = other;
+        Ok(false)
+    }
+
+    fn is_partner(&self, other: ShapeBorrow<'_>) -> Result<bool, Error> {
+        let _ = other;
+        Ok(false)
+    }
+
+    fn dist_to_shape(&self, other: ShapeBorrow<'_>) -> Result<ShapeDistance, Error> {
+        let _ = other;
+        Ok(ShapeDistance {
+            distance: 0.0,
+            first: Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            second: Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        })
+    }
+
+    fn to_nurbs(&self) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn complement(&self) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn shell_free_edges(&self) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn face_validate(&self) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn fix_shape(
+        &self,
+        _precision: f64,
+        _min_tolerance: f64,
+        _max_tolerance: f64,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn connect_edges_to_wires(&self, _shared: bool, _tolerance: f64) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn split_edge(&self, _parameters: Vec<f64>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn with_orientation(&self, _orientation: String) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn section(&self, other: ShapeBorrow<'_>) -> Result<ShapeHandle, Error> {
+        let _ = other;
+        Ok(new_shape(0))
+    }
+
+    fn slice(&self, _direction: Vec3, _distance: f64) -> Result<Vec<ShapeHandle>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn is_seam(&self, other: ShapeBorrow<'_>) -> Result<bool, Error> {
+        let _ = other;
+        Ok(false)
+    }
+
+    fn is_inside(&self, _point: Vec3, _tolerance: f64, _check_face: bool) -> Result<bool, Error> {
+        Ok(false)
+    }
+
+    fn face_normal_at(&self, _u: f64, _v: f64) -> Result<Vec3, Error> {
+        Ok(Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        })
+    }
+
+    fn brep_string(&self) -> Result<String, Error> {
+        Ok(String::new())
+    }
+
+    fn dump_string(&self) -> Result<String, Error> {
+        Ok(String::new())
+    }
+
+    fn brep_binary(&self) -> Result<Vec<u8>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn step_bytes(&self) -> Result<Vec<u8>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn iges_bytes(&self) -> Result<Vec<u8>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn stl_bytes(&self, _deflection: f64) -> Result<Vec<u8>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn tolerance_in(
+        &self,
+        _minimum: f64,
+        _maximum: f64,
+        _kind: WitToleranceKind,
+    ) -> Result<Vec<ShapeHandle>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn tolerance_over(
+        &self,
+        _value: f64,
+        _kind: WitToleranceKind,
+    ) -> Result<Vec<ShapeHandle>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn child_shapes_of_type(
+        &self,
+        _kind: String,
+        _avoid: Option<String>,
+    ) -> Result<Vec<ShapeHandle>, Error> {
+        Ok(Vec::new())
     }
     // END GENERATED: fixture-shape
 

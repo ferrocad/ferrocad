@@ -15,28 +15,47 @@ see exactly what a hand edit would. A proc-macro cannot do this: `geometry.wit`
 must exist on disk before `wit-bindgen::generate!` and
 `wasmtime::component::bindgen!` expand.
 
-Scope: this pass covers the **mechanical** shape-level query/read forwards. The
-parametric builders (`make_loft`, `make_pipe`, `bspline_*`, …) take DTOs that
-need real WIT records and are intentionally left out until their doorway demand
-is clear.
+Scope: this pass covers the **mechanical** shape-level read/query/transform
+forwards. The parametric builders (`make_loft`, `make_pipe`, `bspline_*`, …)
+take DTOs that need real WIT records and are intentionally left out until their
+doorway demand is clear, as are the ops whose wire shape is still a design
+decision (see the module notes below each excluded trait method).
 """
 
 from __future__ import annotations
 
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 
 # ---------------------------------------------------------------------------
 # The declarative tables. Add an op here, not in five files.
 # ---------------------------------------------------------------------------
 
 # `kind` is the signature family the generator knows how to render:
-#   option_query  trait `fn(&Shape) -> Option<T>`  -> WIT `result<option<W>, error>`
-#   option_enum   trait `fn(&Shape) -> Option<&'static str>` -> WIT `option<E>`
+#   option_query     trait `fn(&Shape) -> Option<T>`           -> WIT `result<option<W>, error>`
+#   option_enum      trait `fn(&Shape) -> Option<&'static str>` -> WIT `option<E>`
+#   shape_transform  trait `fn(&Shape, …) -> Result<Shape>`    -> WIT `result<shape, error>`
+#   option_shape     trait `fn(&Shape) -> Option<Shape>`       -> WIT `result<option<shape>, error>`
+#   option_op_shape  trait `fn(&Shape) -> Option<OpResult>`    -> WIT `result<option<shape>, error>`
+#   shape_list       trait `fn(&Shape) -> Vec<Shape>`          -> WIT `result<list<shape>, error>`
+#   shape_list_str   as `shape_list` plus a `string` parameter
+#   option_vec3      trait `fn(&Shape) -> Option<Vector3>`     -> WIT `result<option<vec3>, error>`
+#   option_bounds    trait `fn(&Shape, bool, bool) -> Option<(Vector3, Vector3)>`
+#   value_result     trait `fn(&Shape, …) -> Result<T>`        -> WIT `result<W, error>`
+#   bool_other       trait `fn(&Shape, &Shape) -> Result<bool>` -> WIT `result<bool, error>`
+#   dist_to_shape    trait `fn(&Shape, &Shape) -> Result<ShapeDistance>`
 #
-# `guest_expr` is appended to `backend().<rust>(&shape)` in the guest; the
-# `*_to_wit`/`*_from_wit` helpers are hand-written once per value type.
+# `params` entries are
+#   (wit_name, wit_type, guest_name, guest_type, host_name, host_type)
+# so a kebab-case WIT spelling can differ from the Rust identifiers, and a guest
+# takes the WIT value by value while the host takes the trait reference.
+#
+# `guest_call`/`host_call` are the argument lists appended after the shape (and
+# after the resource in the host); they default to the parameter names.
+# `guest_expr`/`host_map` translate a `value_result` return value.
 OPS = [
     dict(
         wit="static-moments",
@@ -92,6 +111,785 @@ OPS = [
         wit_ret="option<orientation>",
         enum="orientation",
     ),
+    # --- transforms (shape in, shape out) ----------------------------------
+    dict(
+        wit="relocate",
+        rust="relocate",
+        check="relocate",
+        kind="shape_transform",
+        doc="Move by a **rigid** placement, keeping the kernel's native identity.",
+        params=[
+            ("placement", "placement", "placement", "WitPlacement", "placement", "&Placement")
+        ],
+        guest_call="&to_placement(placement)?",
+        host_prelude=["let placement = to_wit_placement(placement);"],
+        host_call="&placement",
+    ),
+    dict(
+        wit="transform",
+        rust="transform",
+        check="transform",
+        kind="shape_transform",
+        doc="Apply a 4x4 similarity matrix to the shape.",
+        params=[("matrix", "mat4x4", "matrix", "Mat4x4", "matrix", "&Matrix4")],
+        guest_prelude=[
+            "let values: [f64; 16] = matrix.m.try_into().map_err(|_| {",
+            '    invalid(WitInvalidReason::Other, "matrix must have 16 values")',
+            "})?;",
+        ],
+        guest_call="&Matrix4 { m: values }",
+        host_prelude=["let matrix = WitMat4x4 { m: matrix.m.to_vec() };"],
+        host_call="&matrix",
+    ),
+    dict(
+        wit="general-transform",
+        rust="general_transform",
+        check="general_transform",
+        kind="shape_transform",
+        doc="Apply a general affine matrix to the underlying geometry.",
+        params=[("matrix", "mat4x4", "matrix", "Mat4x4", "matrix", "&Matrix4")],
+        guest_prelude=[
+            "let values: [f64; 16] = matrix.m.try_into().map_err(|_| {",
+            '    invalid(WitInvalidReason::Other, "matrix must have 16 values")',
+            "})?;",
+        ],
+        guest_call="&Matrix4 { m: values }",
+        host_prelude=["let matrix = WitMat4x4 { m: matrix.m.to_vec() };"],
+        host_call="&matrix",
+    ),
+    dict(
+        wit="sew",
+        rust="sew",
+        check="sew",
+        kind="shape_transform",
+        doc="Sew the faces into shells, joining boundaries within `tolerance`.",
+        params=[("tolerance", "f64", "tolerance", "f64", "tolerance", "f64")],
+        guest_call="tolerance",
+        host_call="tolerance",
+    ),
+    dict(
+        wit="reversed",
+        rust="reversed",
+        check="reversed",
+        kind="shape_transform",
+        doc="A copy with the reversed orientation.",
+    ),
+    dict(
+        wit="edge-first-vertex",
+        rust="edge_first_vertex",
+        check="edge_first_vertex",
+        kind="shape_transform",
+        doc="The vertex an edge starts at in its own orientation.",
+    ),
+    dict(
+        wit="edge-last-vertex",
+        rust="edge_last_vertex",
+        check="edge_last_vertex",
+        kind="shape_transform",
+        doc="The vertex an edge ends at in its own orientation.",
+    ),
+    # --- shape-valued queries ----------------------------------------------
+    dict(
+        wit="outer-wire",
+        rust="outer_wire",
+        check="outer_wire",
+        kind="option_shape",
+        doc="The outer boundary wire of a face.",
+    ),
+    dict(
+        wit="clean",
+        rust="clean",
+        check="clean",
+        kind="option_shape",
+        doc="A copy with redundant edges/faces unified.",
+    ),
+    dict(
+        wit="refine",
+        rust="refine",
+        check="refine",
+        kind="option_op_shape",
+        doc="A copy with redundant edges unified (lineage stays host-side).",
+    ),
+    dict(
+        wit="children",
+        rust="children",
+        check="children",
+        kind="shape_list",
+        doc="The immediate sub-shapes, one topological level down.",
+    ),
+    dict(
+        wit="sub-shapes-of-type",
+        rust="sub_shapes_of_type",
+        check=None,
+        kind="shape_list_str",
+        doc="The sub-shapes of an aggregate kernel shape type (`Compound`, `CompSolid`).",
+        params=[("kind", "string", "kind", "String", "kind", "&str")],
+        host_call="&kind",
+    ),
+    # --- vector-valued queries ---------------------------------------------
+    dict(
+        wit="vertex-point",
+        rust="vertex_point",
+        check="vertex_point",
+        kind="option_vec3",
+        doc="The point of a vertex shape.",
+    ),
+    dict(
+        wit="line-direction",
+        rust="line_direction",
+        check="line_direction",
+        kind="option_vec3",
+        doc="The direction of a straight edge.",
+    ),
+    dict(
+        wit="planar-normal",
+        rust="planar_normal",
+        check="planar_normal",
+        kind="option_vec3",
+        doc="The normal of the plane a planar shape lies in.",
+    ),
+    dict(
+        wit="optimal-bounds",
+        rust="optimal_bounds",
+        check="optimal_bounds",
+        kind="option_bounds",
+        doc="The tight bounds from `BRepBndLib::AddOptimal`.",
+        params=[
+            (
+                "use-triangulation",
+                "bool",
+                "use_triangulation",
+                "bool",
+                "use_triangulation",
+                "bool",
+            ),
+            ("use-tolerance", "bool", "use_tolerance", "bool", "use_tolerance", "bool"),
+        ],
+        guest_call="use_triangulation, use_tolerance",
+        host_call="use_triangulation, use_tolerance",
+    ),
+    # --- scalar and record-valued parameter queries ------------------------
+    dict(
+        wit="edge-parameter-range",
+        rust="edge_parameter_range",
+        check="edge_parameter_range",
+        kind="value_result",
+        doc="The parameter range `(first, last)` of an edge.",
+        wit_ret="result<parameter-range, error>",
+        trait_ret="(f64, f64)",
+        guest_ret="ParameterRange",
+        guest_expr="ParameterRange { first: value.0, last: value.1 }",
+        host_map="|range| (range.first, range.last)",
+        fixture_expr="ParameterRange { first: 0.0, last: 1.0 }",
+    ),
+    dict(
+        wit="face-parameter-range",
+        rust="face_parameter_range",
+        check="face_parameter_range",
+        kind="value_result",
+        doc="The `(u0, u1, v0, v1)` parameter bounds of a face's boundary.",
+        wit_ret="result<parameter-bounds, error>",
+        trait_ret="(f64, f64, f64, f64)",
+        guest_ret="ParameterBounds",
+        guest_expr=(
+            "ParameterBounds { u0: value.0, u1: value.1, v0: value.2, v1: value.3 }"
+        ),
+        host_map="|bounds| (bounds.u0, bounds.u1, bounds.v0, bounds.v1)",
+        fixture_expr="ParameterBounds { u0: 0.0, u1: 1.0, v0: 0.0, v1: 1.0 }",
+    ),
+    dict(
+        wit="surface-bounds",
+        rust="surface_bounds",
+        check="surface_bounds",
+        kind="value_result",
+        doc="The untrimmed parameter bounds of a face's underlying surface.",
+        wit_ret="result<parameter-bounds, error>",
+        trait_ret="(f64, f64, f64, f64)",
+        guest_ret="ParameterBounds",
+        guest_expr=(
+            "ParameterBounds { u0: value.0, u1: value.1, v0: value.2, v1: value.3 }"
+        ),
+        host_map="|bounds| (bounds.u0, bounds.u1, bounds.v0, bounds.v1)",
+        fixture_expr="ParameterBounds { u0: 0.0, u1: 1.0, v0: 0.0, v1: 1.0 }",
+    ),
+    dict(
+        wit="surface-periodicity",
+        rust="surface_periodicity",
+        check="surface_periodicity",
+        kind="value_result",
+        doc="A face's surface periodicity `(u, v, u-period, v-period)`.",
+        wit_ret="result<surface-periodicity, error>",
+        trait_ret="(bool, bool, f64, f64)",
+        guest_ret="SurfacePeriodicity",
+        guest_expr=(
+            "SurfacePeriodicity { u_periodic: value.0, v_periodic: value.1, "
+            "u_period: value.2, v_period: value.3 }"
+        ),
+        host_map=(
+            "|periodicity| (periodicity.u_periodic, periodicity.v_periodic, "
+            "periodicity.u_period, periodicity.v_period)"
+        ),
+        fixture_expr=(
+            "SurfacePeriodicity { u_periodic: false, v_periodic: false, "
+            "u_period: 0.0, v_period: 0.0 }"
+        ),
+    ),
+    dict(
+        wit="face-is-part-of-domain",
+        rust="face_is_part_of_domain",
+        check="face_is_part_of_domain",
+        kind="value_result",
+        doc="Whether `(u, v)` lies inside a face's trimmed domain.",
+        wit_ret="result<bool, error>",
+        trait_ret="bool",
+        guest_ret="bool",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="true",
+        params=[("u", "f64", "u", "f64", "u", "f64"), ("v", "f64", "v", "f64", "v", "f64")],
+        guest_call="u, v",
+        host_call="u, v",
+    ),
+    dict(
+        wit="edge-value-at",
+        rust="edge_value_at",
+        check="edge_value_at",
+        kind="value_result",
+        doc="The 3D point of an edge at curve parameter `t`.",
+        wit_ret="result<vec3, error>",
+        trait_ret="Vector3",
+        guest_ret="Vec3",
+        guest_expr="to_vector(value)",
+        host_map="from_wit_vec3",
+        fixture_expr="Vec3 { x: 0.0, y: 0.0, z: 0.0 }",
+        params=[("t", "f64", "t", "f64", "t", "f64")],
+        guest_call="t",
+        host_call="t",
+    ),
+    dict(
+        wit="edge-derivative-at",
+        rust="edge_derivative_at",
+        check="edge_derivative_at",
+        kind="value_result",
+        doc="The derivative of order `order` of an edge's curve at `t`.",
+        wit_ret="result<vec3, error>",
+        trait_ret="Vector3",
+        guest_ret="Vec3",
+        guest_expr="to_vector(value)",
+        host_map="from_wit_vec3",
+        fixture_expr="Vec3 { x: 0.0, y: 0.0, z: 0.0 }",
+        params=[
+            ("t", "f64", "t", "f64", "t", "f64"),
+            ("order", "s32", "order", "i32", "order", "i32"),
+        ],
+        guest_call="t, order",
+        host_call="t, order",
+    ),
+    dict(
+        wit="edge-curvature-at",
+        rust="edge_curvature_at",
+        check="edge_curvature_at",
+        kind="value_result",
+        doc="The curvature of an edge's curve at parameter `t`.",
+        wit_ret="result<f64, error>",
+        trait_ret="f64",
+        guest_ret="f64",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="0.0",
+        params=[("t", "f64", "t", "f64", "t", "f64")],
+        guest_call="t",
+        host_call="t",
+    ),
+    dict(
+        wit="edge-parameter-by-length",
+        rust="edge_parameter_by_length",
+        check="edge_parameter_by_length",
+        kind="value_result",
+        doc="The curve parameter `length` along an edge from its first parameter.",
+        wit_ret="result<f64, error>",
+        trait_ret="f64",
+        guest_ret="f64",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="0.0",
+        params=[
+            ("length", "f64", "length", "f64", "length", "f64"),
+            ("tolerance", "f64", "tolerance", "f64", "tolerance", "f64"),
+        ],
+        guest_call="length, tolerance",
+        host_call="length, tolerance",
+    ),
+    dict(
+        wit="edge-discretize",
+        rust="edge_discretize",
+        check="edge_discretize",
+        kind="value_result",
+        doc="Sample an edge into points.",
+        wit_ret="result<list<vec3>, error>",
+        trait_ret="Vec<Vector3>",
+        guest_ret="Vec<Vec3>",
+        guest_expr="value.into_iter().map(to_vector).collect()",
+        host_map="|points| points.into_iter().map(from_wit_vec3).collect()",
+        fixture_expr="Vec::new()",
+        params=[
+            ("mode", "s32", "mode", "i32", "mode", "i32"),
+            ("value", "f64", "value", "f64", "value", "f64"),
+            ("curvature", "f64", "curvature", "f64", "curvature", "f64"),
+            ("minimum", "s32", "minimum", "i32", "minimum", "i32"),
+            ("first", "f64", "first", "f64", "first", "f64"),
+            ("last", "f64", "last", "f64", "last", "f64"),
+        ],
+        guest_call="mode, value, curvature, minimum, first, last",
+        host_call="mode, value, curvature, minimum, first, last",
+    ),
+    dict(
+        wit="face-value-at",
+        rust="face_value_at",
+        check="face_value_at",
+        kind="value_result",
+        doc="The 3D point of a face at surface parameters `(u, v)`.",
+        wit_ret="result<vec3, error>",
+        trait_ret="Vector3",
+        guest_ret="Vec3",
+        guest_expr="to_vector(value)",
+        host_map="from_wit_vec3",
+        fixture_expr="Vec3 { x: 0.0, y: 0.0, z: 0.0 }",
+        params=[("u", "f64", "u", "f64", "u", "f64"), ("v", "f64", "v", "f64", "v", "f64")],
+        guest_call="u, v",
+        host_call="u, v",
+    ),
+    dict(
+        wit="face-curvature-at",
+        rust="face_curvature_at",
+        check="face_curvature_at",
+        kind="value_result",
+        doc="The `(min, max)` principal curvatures of a face at `(u, v)`.",
+        wit_ret="result<min-max, error>",
+        trait_ret="(f64, f64)",
+        guest_ret="MinMax",
+        guest_expr="MinMax { min: value.0, max: value.1 }",
+        host_map="|pair| (pair.min, pair.max)",
+        fixture_expr="MinMax { min: 0.0, max: 0.0 }",
+        params=[("u", "f64", "u", "f64", "u", "f64"), ("v", "f64", "v", "f64", "v", "f64")],
+        guest_call="u, v",
+        host_call="u, v",
+    ),
+    dict(
+        wit="face-derivative-at",
+        rust="face_derivative_at",
+        check="face_derivative_at",
+        kind="value_result",
+        doc="The partial derivatives `(du, dv)` of order `order` of a face at `(u, v)`.",
+        wit_ret="result<derivatives, error>",
+        trait_ret="(Vector3, Vector3)",
+        guest_ret="Derivatives",
+        guest_expr="Derivatives { du: to_vector(value.0), dv: to_vector(value.1) }",
+        host_map="|pair| (from_wit_vec3(pair.du), from_wit_vec3(pair.dv))",
+        fixture_expr=(
+            "Derivatives { du: Vec3 { x: 0.0, y: 0.0, z: 0.0 }, "
+            "dv: Vec3 { x: 0.0, y: 0.0, z: 0.0 } }"
+        ),
+        params=[
+            ("u", "f64", "u", "f64", "u", "f64"),
+            ("v", "f64", "v", "f64", "v", "f64"),
+            ("order", "s32", "order", "i32", "order", "i32"),
+        ],
+        guest_call="u, v, order",
+        host_call="u, v, order",
+    ),
+    dict(
+        wit="face-uv-nodes",
+        rust="face_uv_nodes",
+        check="face_uv_nodes",
+        kind="value_result",
+        doc="The `(u, v)` nodes of a face's triangulation.",
+        wit_ret="result<list<uv>, error>",
+        trait_ret="Vec<(f64, f64)>",
+        guest_ret="Vec<Uv>",
+        guest_expr="value.into_iter().map(|(u, v)| Uv { u, v }).collect()",
+        host_map="|nodes| nodes.into_iter().map(|uv| (uv.u, uv.v)).collect()",
+        fixture_expr="Vec::new()",
+    ),
+    dict(
+        wit="surface-normal",
+        rust="surface_normal",
+        check="surface_normal",
+        kind="value_result",
+        doc="The unit normal of a face's underlying surface at `(u, v)`.",
+        wit_ret="result<vec3, error>",
+        trait_ret="Vector3",
+        guest_ret="Vec3",
+        guest_expr="to_vector(value)",
+        host_map="from_wit_vec3",
+        fixture_expr="Vec3 { x: 0.0, y: 0.0, z: 1.0 }",
+        params=[("u", "f64", "u", "f64", "u", "f64"), ("v", "f64", "v", "f64", "v", "f64")],
+        guest_call="u, v",
+        host_call="u, v",
+    ),
+    dict(
+        wit="surface-parameter",
+        rust="surface_parameter",
+        check="surface_parameter",
+        kind="value_result",
+        doc="The `(u, v)` of `point` on a face's surface.",
+        wit_ret="result<uv, error>",
+        trait_ret="(f64, f64)",
+        guest_ret="Uv",
+        guest_expr="Uv { u: value.0, v: value.1 }",
+        host_map="|uv| (uv.u, uv.v)",
+        fixture_expr="Uv { u: 0.0, v: 0.0 }",
+        params=[("point", "vec3", "point", "Vec3", "point", "Vector3")],
+        guest_call="to_wit_vec3(point)",
+        host_call="to_wit_vec3(point)",
+    ),
+    dict(
+        wit="surface-curvature",
+        rust="surface_curvature",
+        check="surface_curvature",
+        kind="value_result",
+        doc="The `(min, max)` principal curvatures of a face's surface at `(u, v)`.",
+        wit_ret="result<min-max, error>",
+        trait_ret="(f64, f64)",
+        guest_ret="MinMax",
+        guest_expr="MinMax { min: value.0, max: value.1 }",
+        host_map="|pair| (pair.min, pair.max)",
+        fixture_expr="MinMax { min: 0.0, max: 0.0 }",
+        params=[("u", "f64", "u", "f64", "u", "f64"), ("v", "f64", "v", "f64", "v", "f64")],
+        guest_call="u, v",
+        host_call="u, v",
+    ),
+    # --- remaining scalar queries -----------------------------------------
+    dict(
+        wit="global-tolerance",
+        rust="global_tolerance",
+        check="global_tolerance",
+        kind="value_result",
+        doc="The average, maximum or minimum tolerance over the sub-shapes.",
+        wit_ret="result<f64, error>",
+        trait_ret="f64",
+        guest_ret="f64",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="0.0",
+        params=[("mode", "s32", "mode", "i32", "mode", "i32")],
+        guest_call="mode",
+        host_call="mode",
+    ),
+    dict(
+        wit="is-closed",
+        rust="is_closed",
+        check="is_closed",
+        kind="value_result",
+        doc="Whether the shape is closed.",
+        wit_ret="result<bool, error>",
+        trait_ret="bool",
+        guest_ret="bool",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="true",
+    ),
+    # --- two-shape queries -------------------------------------------------
+    dict(
+        wit="is-equal",
+        rust="is_equal",
+        check="is_equal",
+        kind="bool_other",
+        doc="Whether two shapes share TShape, location **and** orientation.",
+    ),
+    dict(
+        wit="is-partner",
+        rust="is_partner",
+        check="is_partner",
+        kind="bool_other",
+        doc="Whether two shapes share the same TShape, whatever their locations.",
+    ),
+    dict(
+        wit="dist-to-shape",
+        rust="dist_to_shape",
+        check="dist_to_shape",
+        kind="dist_to_shape",
+        doc="The minimum distance between two shapes and the closest point on each.",
+    ),
+    # --- second wave: remaining mechanical transforms and reads -------------
+    dict(
+        wit="to-nurbs",
+        rust="to_nurbs",
+        check="to_nurbs",
+        kind="shape_transform",
+        doc="Convert every curve and surface to its NURBS form.",
+    ),
+    dict(
+        wit="complement",
+        rust="complement",
+        check="complement",
+        kind="shape_transform",
+        doc="A copy with the complement of the shape orientation.",
+    ),
+    dict(
+        wit="shell-free-edges",
+        rust="shell_free_edges",
+        check=None,
+        kind="shape_transform",
+        doc="The boundary edges of a shell that have one adjacent face.",
+    ),
+    dict(
+        wit="face-validate",
+        rust="face_validate",
+        check="face_validate",
+        kind="shape_transform",
+        doc="A repaired copy of a face.",
+    ),
+    dict(
+        wit="fix-shape",
+        rust="fix_shape",
+        check="fix_shape",
+        kind="shape_transform",
+        doc="Repair the shape with the kernel's shape fixer.",
+        params=[
+            ("precision", "f64", "precision", "f64", "precision", "f64"),
+            ("min-tolerance", "f64", "min_tolerance", "f64", "min_tolerance", "f64"),
+            ("max-tolerance", "f64", "max_tolerance", "f64", "max_tolerance", "f64"),
+        ],
+        guest_call="precision, min_tolerance, max_tolerance",
+        host_call="precision, min_tolerance, max_tolerance",
+    ),
+    dict(
+        wit="connect-edges-to-wires",
+        rust="connect_edges_to_wires",
+        check="connect_edges_to_wires",
+        kind="shape_transform",
+        doc="Connect the shape's edges into wires within `tolerance`.",
+        params=[
+            ("shared", "bool", "shared", "bool", "shared", "bool"),
+            ("tolerance", "f64", "tolerance", "f64", "tolerance", "f64"),
+        ],
+        guest_call="shared, tolerance",
+        host_call="shared, tolerance",
+    ),
+    dict(
+        wit="split-edge",
+        rust="split_edge",
+        check="split_edge",
+        kind="shape_transform",
+        doc="Split an edge at `parameters`, returning a chain of edges.",
+        params=[
+            ("parameters", "list<f64>", "parameters", "Vec<f64>", "parameters", "&[f64]")
+        ],
+        guest_call="&parameters",
+        host_prelude=["let parameters = parameters.to_vec();"],
+        host_call="&parameters",
+    ),
+    dict(
+        wit="with-orientation",
+        rust="with_orientation",
+        check="with_orientation",
+        kind="shape_transform",
+        doc="A copy with a new orientation (`Forward`, `Reversed`, …).",
+        params=[
+            ("orientation", "string", "orientation", "String", "orientation", "&str")
+        ],
+        guest_call="&orientation",
+        host_prelude=["let orientation = orientation.to_string();"],
+        host_call="&orientation",
+    ),
+    dict(
+        wit="section",
+        rust="section",
+        check="section",
+        kind="shape_other",
+        doc="The intersection of the shape and `other`.",
+    ),
+    dict(
+        wit="slice",
+        rust="slice",
+        check="slice",
+        kind="result_shape_list",
+        doc="The wires where the shape meets a plane.",
+        params=[
+            ("direction", "vec3", "direction", "Vec3", "direction", "Vector3"),
+            ("distance", "f64", "distance", "f64", "distance", "f64"),
+        ],
+        guest_call="to_wit_vec3(direction), distance",
+        host_call="to_wit_vec3(direction), distance",
+    ),
+    dict(
+        wit="is-seam",
+        rust="is_seam",
+        check="is_seam",
+        kind="bool_other",
+        doc="Whether an edge is a seam of `face`.",
+    ),
+    dict(
+        wit="is-inside",
+        rust="is_inside",
+        check="is_inside",
+        kind="value_result",
+        doc="Whether `point` lies inside the shape.",
+        wit_ret="result<bool, error>",
+        trait_ret="bool",
+        guest_ret="bool",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="false",
+        params=[
+            ("point", "vec3", "point", "Vec3", "point", "Vector3"),
+            ("tolerance", "f64", "tolerance", "f64", "tolerance", "f64"),
+            ("check-face", "bool", "check_face", "bool", "check_face", "bool"),
+        ],
+        guest_call="to_wit_vec3(point), tolerance, check_face",
+        host_call="to_wit_vec3(point), tolerance, check_face",
+    ),
+    dict(
+        wit="face-normal-at",
+        rust="face_normal_at",
+        check="face_normal_at",
+        kind="value_result",
+        doc="The outward unit surface normal of a face at `(u, v)`.",
+        wit_ret="result<vec3, error>",
+        trait_ret="Vector3",
+        guest_ret="Vec3",
+        guest_expr="to_vector(value)",
+        host_map="from_wit_vec3",
+        fixture_expr="Vec3 { x: 0.0, y: 0.0, z: 1.0 }",
+        params=[("u", "f64", "u", "f64", "u", "f64"), ("v", "f64", "v", "f64", "v", "f64")],
+        guest_call="u, v",
+        host_call="u, v",
+    ),
+    dict(
+        wit="brep-string",
+        rust="brep_string",
+        check="brep_string",
+        kind="value_result",
+        doc="The kernel's ASCII BREP text for the shape.",
+        wit_ret="result<string, error>",
+        trait_ret="String",
+        guest_ret="String",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="String::new()",
+    ),
+    dict(
+        wit="dump-string",
+        rust="dump_string",
+        check="dump_string",
+        kind="value_result",
+        doc="The `BRepTools::Dump` text of the shape.",
+        wit_ret="result<string, error>",
+        trait_ret="String",
+        guest_ret="String",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="String::new()",
+    ),
+    dict(
+        wit="brep-binary",
+        rust="brep_binary",
+        check="brep_binary",
+        kind="value_result",
+        doc="The kernel's binary BREP bytes for the shape.",
+        wit_ret="result<list<u8>, error>",
+        trait_ret="Vec<u8>",
+        guest_ret="Vec<u8>",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="Vec::new()",
+    ),
+    dict(
+        wit="step-bytes",
+        rust="step_bytes",
+        check="step_bytes",
+        kind="value_result",
+        doc="The shape serialized as STEP bytes.",
+        wit_ret="result<list<u8>, error>",
+        trait_ret="Vec<u8>",
+        guest_ret="Vec<u8>",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="Vec::new()",
+    ),
+    dict(
+        wit="iges-bytes",
+        rust="iges_bytes",
+        check="iges_bytes",
+        kind="value_result",
+        doc="The shape serialized as IGES bytes.",
+        wit_ret="result<list<u8>, error>",
+        trait_ret="Vec<u8>",
+        guest_ret="Vec<u8>",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="Vec::new()",
+    ),
+    dict(
+        wit="stl-bytes",
+        rust="stl_bytes",
+        check="stl_bytes",
+        kind="value_result",
+        doc="The shape as binary STL, meshed with `deflection`.",
+        wit_ret="result<list<u8>, error>",
+        trait_ret="Vec<u8>",
+        guest_ret="Vec<u8>",
+        guest_expr="value",
+        host_map="|value| value",
+        fixture_expr="Vec::new()",
+        params=[("deflection", "f64", "deflection", "f64", "deflection", "f64")],
+        guest_call="deflection",
+        host_call="deflection",
+    ),
+    dict(
+        wit="tolerance-in",
+        rust="tolerance_in",
+        check="tolerance_in",
+        kind="result_shape_list",
+        doc="The sub-shapes whose tolerance lies within `[minimum, maximum]`.",
+        params=[
+            ("minimum", "f64", "minimum", "f64", "minimum", "f64"),
+            ("maximum", "f64", "maximum", "f64", "maximum", "f64"),
+            ("kind", "tolerance-kind", "kind", "WitToleranceKind", "kind", "ToleranceKind"),
+        ],
+        guest_call="minimum, maximum, to_tolerance_kind(kind)",
+        host_prelude=["let kind = to_wit_tolerance_kind(kind);"],
+        host_call="minimum, maximum, kind",
+    ),
+    dict(
+        wit="tolerance-over",
+        rust="tolerance_over",
+        check="tolerance_over",
+        kind="result_shape_list",
+        doc="The sub-shapes whose tolerance is greater than `value`.",
+        params=[
+            ("value", "f64", "value", "f64", "value", "f64"),
+            ("kind", "tolerance-kind", "kind", "WitToleranceKind", "kind", "ToleranceKind"),
+        ],
+        guest_call="value, to_tolerance_kind(kind)",
+        host_prelude=["let kind = to_wit_tolerance_kind(kind);"],
+        host_call="value, kind",
+    ),
+    dict(
+        wit="child-shapes-of-type",
+        rust="child_shapes_of_type",
+        check="child_shapes_of_type",
+        kind="result_shape_list",
+        doc="The sub-shapes of `kind`, minus those with an ancestor of type `avoid`.",
+        params=[
+            ("kind", "string", "kind", "String", "kind", "&str"),
+            (
+                "avoid",
+                "option<string>",
+                "avoid",
+                "Option<String>",
+                "avoid",
+                "Option<&str>",
+            ),
+        ],
+        guest_call="&kind, avoid.as_deref()",
+        host_prelude=[
+            "let kind = kind.to_string();",
+            "let avoid = avoid.map(str::to_string);",
+        ],
+        host_call="&kind, avoid.as_deref()",
+    ),
 ]
 
 # Closed `&'static str` sets become WIT enums so a spelling/variant drift is a
@@ -123,6 +921,19 @@ ENUMS = {
             ("External", "external", "External"),
         ],
     ),
+    "tolerance-kind": dict(
+        rust="ToleranceKind",
+        doc="Which sub-shapes a tolerance query selects (`ferrocad_geom::ToleranceKind`).",
+        variants=[
+            ("All", "all", "All"),
+            ("Vertex", "vertex", "Vertex"),
+            ("Edge", "edge", "Edge"),
+            ("Face", "face", "Face"),
+            ("Wire", "wire", "Wire"),
+            ("Shell", "shell", "Shell"),
+            ("Solid", "solid", "Solid"),
+        ],
+    ),
 }
 
 RECORDS = {
@@ -141,6 +952,39 @@ RECORDS = {
             ("axes", "list<vec3>"),
             ("radius-of-gyration", "list<f64>"),
         ],
+    ),
+    "parameter-range": dict(
+        doc="A curve parameter range `(first, last)`.",
+        fields=[("first", "f64"), ("last", "f64")],
+    ),
+    "parameter-bounds": dict(
+        doc="A surface parameter rectangle `(u0, u1, v0, v1)`.",
+        fields=[("u0", "f64"), ("u1", "f64"), ("v0", "f64"), ("v1", "f64")],
+    ),
+    "min-max": dict(
+        doc="A `(min, max)` pair of curvature values.",
+        fields=[("min", "f64"), ("max", "f64")],
+    ),
+    "uv": dict(
+        doc="A surface parameter pair `(u, v)`.",
+        fields=[("u", "f64"), ("v", "f64")],
+    ),
+    "surface-periodicity": dict(
+        doc="Surface periodicity: flags and periods, `(u, v)` order.",
+        fields=[
+            ("u-periodic", "bool"),
+            ("v-periodic", "bool"),
+            ("u-period", "f64"),
+            ("v-period", "f64"),
+        ],
+    ),
+    "derivatives": dict(
+        doc="The partial derivatives `(du, dv)` of a surface.",
+        fields=[("du", "vec3"), ("dv", "vec3")],
+    ),
+    "shape-distance": dict(
+        doc="Mirrors `ferrocad_geom::ShapeDistance`.",
+        fields=[("distance", "f64"), ("first", "vec3"), ("second", "vec3")],
     ),
 }
 
@@ -199,32 +1043,97 @@ def render_wit_use() -> str:
     return "\n".join(lines) + "\n"
 
 
+def _wit_params(op: dict) -> str:
+    if op["kind"] in ("bool_other", "dist_to_shape", "shape_other"):
+        return "other: borrow<shape>"
+    return ", ".join(f"{wit}: {ty}" for wit, ty, *_ in op.get("params", []))
+
+
+def _guest_params(op: dict) -> str:
+    return "".join(f", {name}: {ty}" for _, _, name, ty, _, _ in op.get("params", []))
+
+
+def _host_params(op: dict) -> str:
+    return "".join(f", {name}: {ty}" for _, _, _, _, name, ty in op.get("params", []))
+
+
+def _fixture_params(op: dict) -> str:
+    # The fixture imports the WIT `placement` as `Placement` (not `WitPlacement`),
+    # and its stubs never read their arguments; the leading `_` keeps the build quiet.
+    return "".join(
+        f", _{name}: {'Placement' if ty == 'WitPlacement' else ty}"
+        for _, _, name, ty, _, _ in op.get("params", [])
+    )
+
+
+def _guest_call(op: dict) -> str:
+    if "guest_call" in op:
+        return op["guest_call"]
+    return ", ".join(name for _, _, name, _, _, _ in op.get("params", []))
+
+
+def _host_call(op: dict) -> str:
+    if "host_call" in op:
+        return op["host_call"]
+    return ", ".join(name for _, _, _, _, name, _ in op.get("params", []))
+
+
+def _with_args(call: str, args: str) -> str:
+    return f"{call}, {args}" if args else call
+
+
+_WIT_RETURNS = {
+    "shape_transform": "result<shape, error>",
+    "option_shape": "result<option<shape>, error>",
+    "option_op_shape": "result<option<shape>, error>",
+    "shape_list": "result<list<shape>, error>",
+    "shape_list_str": "result<list<shape>, error>",
+    "result_shape_list": "result<list<shape>, error>",
+    "option_vec3": "result<option<vec3>, error>",
+    "option_bounds": "result<option<bounds>, error>",
+    "bool_other": "result<bool, error>",
+    "dist_to_shape": "result<shape-distance, error>",
+    "shape_other": "result<shape, error>",
+}
+
+
+def _wit_ret(op: dict) -> str:
+    return op.get("wit_ret") or _WIT_RETURNS[op["kind"]]
+
+
 def render_wit_backend() -> str:
     lines: list[str] = []
     for op in OPS:
         lines += _doc("        ", op["doc"])
-        lines.append(f"        {op['wit']}: func() -> {op['wit_ret']};")
+        lines.append(f"        {op['wit']}: func({_wit_params(op)}) -> {_wit_ret(op)};")
     return "\n".join(lines) + "\n"
+
+
+def _guest_call_expr(op: dict) -> str:
+    args = _guest_call(op)
+    return _with_args(f"GeometryBackend::{op['rust']}(&backend(), &shape", args) + ")"
 
 
 def render_guest() -> str:
     lines: list[str] = []
     for op in OPS:
-        if op["kind"] == "option_query":
+        kind = op["kind"]
+        params = _guest_params(op)
+        if kind == "option_query":
             lines += [
                 f"    fn {op['rust']}(&self) -> Result<Option<{op['guest_ret']}>, Error> {{",
                 "        ensure_initialised();",
                 "        let shape = arena_get(self.id)?;",
-                f"        Ok(backend().{op['rust']}(&shape){op['guest_expr']})",
+                f"        Ok(GeometryBackend::{op['rust']}(&backend(), &shape){op['guest_expr']})",
                 "    }",
             ]
-        elif op["kind"] == "option_enum":
+        elif kind == "option_enum":
             enum = ENUMS[op["enum"]]
             lines += [
                 f"    fn {op['rust']}(&self) -> Option<{enum['rust']}> {{",
                 "        ensure_initialised();",
                 "        let shape = arena_get(self.id).ok()?;",
-                f"        backend().{op['rust']}(&shape).and_then(|value| {{",
+                f"        GeometryBackend::{op['rust']}(&backend(), &shape).and_then(|value| {{",
                 "            Some(match value {",
             ]
             for wire, _, variant in enum["variants"]:
@@ -235,6 +1144,126 @@ def render_guest() -> str:
                 "        })",
                 "    }",
             ]
+        elif kind == "shape_transform":
+            lines += [
+                f"    fn {op['rust']}(&self{params}) -> Result<ShapeHandle, Error> {{",
+                "        ensure_initialised();",
+                "        let shape = arena_get(self.id)?;",
+            ]
+            lines += [f"        {line}" for line in op.get("guest_prelude", [])]
+            lines += [
+                f"        let result = {_guest_call_expr(op)}.map_err(error_to_wit)?;",
+                "        Ok(arena_insert(result))",
+                "    }",
+            ]
+        elif kind == "option_shape":
+            lines += [
+                f"    fn {op['rust']}(&self) -> Result<Option<ShapeHandle>, Error> {{",
+                "        ensure_initialised();",
+                "        let shape = arena_get(self.id)?;",
+                f"        Ok(GeometryBackend::{op['rust']}(&backend(), &shape).map(arena_insert))",
+                "    }",
+            ]
+        elif kind == "option_op_shape":
+            lines += [
+                f"    fn {op['rust']}(&self) -> Result<Option<ShapeHandle>, Error> {{",
+                "        ensure_initialised();",
+                "        let shape = arena_get(self.id)?;",
+                f"        Ok(GeometryBackend::{op['rust']}(&backend(), &shape).map(|result| arena_insert(result.shape)))",
+                "    }",
+            ]
+        elif kind in ("shape_list", "shape_list_str"):
+            if kind == "shape_list_str":
+                call = "GeometryBackend::%s(&backend(), &shape, &kind)" % op["rust"]
+            else:
+                call = _guest_call_expr(op)
+            lines += [
+                f"    fn {op['rust']}(&self{params}) -> Result<Vec<ShapeHandle>, Error> {{",
+                "        ensure_initialised();",
+                "        let shape = arena_get(self.id)?;",
+                f"        Ok({call}.into_iter().map(arena_insert).collect())",
+                "    }",
+            ]
+        elif kind == "result_shape_list":
+            call = _guest_call_expr(op)
+            lines += [
+                f"    fn {op['rust']}(&self{params}) -> Result<Vec<ShapeHandle>, Error> {{",
+                "        ensure_initialised();",
+                "        let shape = arena_get(self.id)?;",
+                f"        let value = {call}.map_err(error_to_wit)?;",
+                "        Ok(value.into_iter().map(arena_insert).collect())",
+                "    }",
+            ]
+        elif kind == "option_vec3":
+            lines += [
+                f"    fn {op['rust']}(&self) -> Result<Option<Vec3>, Error> {{",
+                "        ensure_initialised();",
+                "        let shape = arena_get(self.id)?;",
+                f"        Ok(GeometryBackend::{op['rust']}(&backend(), &shape).map(to_vector))",
+                "    }",
+            ]
+        elif kind == "option_bounds":
+            args = _guest_call(op)
+            call = _with_args(f"GeometryBackend::{op['rust']}(&backend(), &shape", args) + ")"
+            lines += [
+                f"    fn {op['rust']}(&self{params}) -> Result<Option<Bounds>, Error> {{",
+                "        ensure_initialised();",
+                "        let shape = arena_get(self.id)?;",
+                f"        Ok({call}.map(|(min, max)| Bounds {{",
+                "            min: to_vector(min),",
+                "            max: to_vector(max),",
+                "        }))",
+                "    }",
+            ]
+        elif kind == "value_result":
+            call = _guest_call_expr(op)
+            lines += [
+                f"    fn {op['rust']}(&self{params}) -> Result<{op['guest_ret']}, Error> {{",
+                "        ensure_initialised();",
+                "        let shape = arena_get(self.id)?;",
+            ]
+            lines += [f"        {line}" for line in op.get("guest_prelude", [])]
+            lines += [
+                f"        let value = {call}.map_err(error_to_wit)?;",
+                f"        Ok({op['guest_expr']})",
+                "    }",
+            ]
+        elif kind == "bool_other":
+            lines += [
+                f"    fn {op['rust']}(&self, other: ShapeBorrow<'_>) -> Result<bool, Error> {{",
+                "        ensure_initialised();",
+                "        let a = arena_get(self.id)?;",
+                "        let b = arena_get(other.get::<ShapeRecord>().id)?;",
+                f"        GeometryBackend::{op['rust']}(&backend(), &a, &b).map_err(error_to_wit)",
+                "    }",
+            ]
+        elif kind == "dist_to_shape":
+            lines += [
+                "    fn dist_to_shape(&self, other: ShapeBorrow<'_>) -> Result<ShapeDistance, Error> {",
+                "        ensure_initialised();",
+                "        let a = arena_get(self.id)?;",
+                "        let b = arena_get(other.get::<ShapeRecord>().id)?;",
+                "        GeometryBackend::dist_to_shape(&backend(), &a, &b).map_err(error_to_wit).map(|distance| {",
+                "            ShapeDistance {",
+                "                distance: distance.distance,",
+                "                first: to_vector(distance.first),",
+                "                second: to_vector(distance.second),",
+                "            }",
+                "        })",
+                "    }",
+            ]
+        elif kind == "shape_other":
+            lines += [
+                f"    fn {op['rust']}(&self, other: ShapeBorrow<'_>) -> Result<ShapeHandle, Error> {{",
+                "        ensure_initialised();",
+                "        let a = arena_get(self.id)?;",
+                "        let b = arena_get(other.get::<ShapeRecord>().id)?;",
+                f"        let result = GeometryBackend::{op['rust']}(&backend(), &a, &b).map_err(error_to_wit)?;",
+                "        Ok(arena_insert(result))",
+                "    }",
+            ]
+        else:
+            raise SystemExit(f"unknown op kind {kind!r} for {op['wit']!r}")
         lines.append("")
     while lines and lines[-1] == "":
         lines.pop()
@@ -244,7 +1273,10 @@ def render_guest() -> str:
 def render_host() -> str:
     lines: list[str] = []
     for op in OPS:
-        if op["kind"] == "option_query":
+        kind = op["kind"]
+        params = _host_params(op)
+        args = _host_call(op)
+        if kind == "option_query":
             lines += [
                 f"    fn {op['rust']}(&self, shape: &Shape) -> Option<{op['trait_ret']}> {{",
                 "        let access = shape_access(shape).ok()?;",
@@ -271,7 +1303,7 @@ def render_host() -> str:
                 "        .flatten()",
                 "    }",
             ]
-        elif op["kind"] == "option_enum":
+        elif kind == "option_enum":
             enum = ENUMS[op["enum"]]
             lines += [
                 f"    fn {op['rust']}(&self, shape: &Shape) -> Option<&'static str> {{",
@@ -305,6 +1337,335 @@ def render_host() -> str:
                 "        })",
                 "    }",
             ]
+        elif kind == "shape_transform":
+            lines += [
+                f"    fn {op['rust']}(&self, shape: &Shape{params}) -> Result<Shape, ferrocad_geom::GeomError> {{",
+                "        let access = shape_access(shape)?;",
+            ]
+            lines += [f"        {line}" for line in op.get("host_prelude", [])]
+            lines += [
+                "        Ok(self.guest(move |inner| {",
+                "            let token = inner.token;",
+                "            let generation = inner.generation;",
+                "            let drops = Arc::clone(&inner.drops);",
+                "            let live = inner.live.as_mut().expect(\"ensure_live made one\");",
+                "            let (resource, temporary) =",
+                "                match resolve_in_job(live, token, generation, access)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
+                "            let result = live",
+                "                .world",
+                "                .ferrocad_geometry_backend()",
+                "                .shape()",
+                f"                .call_{op['rust']}(&mut live.store, resource, {args});"
+                if args
+                else f"                .call_{op['rust']}(&mut live.store, resource);",
+                "            if temporary {",
+                "                let _ = resource.resource_drop(&mut live.store);",
+                "            }",
+                "            Ok(result?.map_err(CallError::Guest).map(|resource| {",
+                "                keep_shape(live, token, resource, None, drops)",
+                "            }))",
+                "        })?)",
+                "    }",
+            ]
+        elif kind == "option_op_shape":
+            lines += [
+                f"    fn {op['rust']}(&self, shape: &Shape) -> Option<OpResult> {{",
+                "        let access = shape_access(shape).ok()?;",
+                "        self.guest(move |inner| {",
+                "            let token = inner.token;",
+                "            let generation = inner.generation;",
+                "            let drops = Arc::clone(&inner.drops);",
+                "            let live = inner.live.as_mut().expect(\"ensure_live made one\");",
+                "            let (resource, temporary) =",
+                "                match resolve_in_job(live, token, generation, access)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
+                "            let result = live",
+                "                .world",
+                "                .ferrocad_geometry_backend()",
+                "                .shape()",
+                f"                .call_{op['rust']}(&mut live.store, resource);",
+                "            if temporary {",
+                "                let _ = resource.resource_drop(&mut live.store);",
+                "            }",
+                "            Ok(result?.map_err(CallError::Guest).map(|maybe| {",
+                "                maybe.map(|resource| {",
+                "                    OpResult::new(",
+                "                        keep_shape(live, token, resource, None, drops),",
+                "                        History::default(),",
+                "                    )",
+                "                })",
+                "            }))",
+                "        })",
+                "        .ok()",
+                "        .flatten()",
+                "    }",
+            ]
+        elif kind == "option_shape":
+            lines += [
+                f"    fn {op['rust']}(&self, shape: &Shape) -> Option<Shape> {{",
+                "        let access = shape_access(shape).ok()?;",
+                "        self.guest(move |inner| {",
+                "            let token = inner.token;",
+                "            let generation = inner.generation;",
+                "            let drops = Arc::clone(&inner.drops);",
+                "            let live = inner.live.as_mut().expect(\"ensure_live made one\");",
+                "            let (resource, temporary) =",
+                "                match resolve_in_job(live, token, generation, access)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
+                "            let result = live",
+                "                .world",
+                "                .ferrocad_geometry_backend()",
+                "                .shape()",
+                f"                .call_{op['rust']}(&mut live.store, resource);",
+                "            if temporary {",
+                "                let _ = resource.resource_drop(&mut live.store);",
+                "            }",
+                "            Ok(result?.map_err(CallError::Guest).map(|maybe| {",
+                "                maybe.map(|resource| keep_shape(live, token, resource, None, drops))",
+                "            }))",
+                "        })",
+                "        .ok()",
+                "        .flatten()",
+                "    }",
+            ]
+        elif kind in ("shape_list", "shape_list_str"):
+            lines += [
+                f"    fn {op['rust']}(&self, shape: &Shape{params}) -> Vec<Shape> {{"
+            ]
+            if kind == "shape_list_str":
+                lines.append("        let kind = kind.to_string();")
+            lines += [
+                "        let Ok(access) = shape_access(shape) else {",
+                "            return Vec::new();",
+                "        };",
+            ]
+            lines += [f"        {line}" for line in op.get("host_prelude", [])]
+            lines += [
+                "        self.guest(move |inner| {",
+                "            let token = inner.token;",
+                "            let generation = inner.generation;",
+                "            let drops = Arc::clone(&inner.drops);",
+                "            let live = inner.live.as_mut().expect(\"ensure_live made one\");",
+                "            let (resource, temporary) =",
+                "                match resolve_in_job(live, token, generation, access)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
+                "            let result = live",
+                "                .world",
+                "                .ferrocad_geometry_backend()",
+                "                .shape()",
+                f"                .call_{op['rust']}(&mut live.store, resource, {args});"
+                if args
+                else f"                .call_{op['rust']}(&mut live.store, resource);",
+                "            if temporary {",
+                "                let _ = resource.resource_drop(&mut live.store);",
+                "            }",
+                "            Ok(result?.map_err(CallError::Guest).map(|resources| {",
+                "                resources",
+                "                    .into_iter()",
+                "                    .map(|resource| keep_shape(live, token, resource, None, Arc::clone(&drops)))",
+                "                    .collect()",
+                "            }))",
+                "        })",
+                "        .unwrap_or_default()",
+                "    }",
+            ]
+        elif kind == "result_shape_list":
+            lines += [
+                f"    fn {op['rust']}(&self, shape: &Shape{params}) -> Result<Vec<Shape>, ferrocad_geom::GeomError> {{",
+                "        let access = shape_access(shape)?;",
+            ]
+            lines += [f"        {line}" for line in op.get("host_prelude", [])]
+            lines += [
+                "        Ok(self.guest(move |inner| {",
+                "            let token = inner.token;",
+                "            let generation = inner.generation;",
+                "            let drops = Arc::clone(&inner.drops);",
+                "            let live = inner.live.as_mut().expect(\"ensure_live made one\");",
+                "            let (resource, temporary) =",
+                "                match resolve_in_job(live, token, generation, access)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
+                "            let result = live",
+                "                .world",
+                "                .ferrocad_geometry_backend()",
+                "                .shape()",
+                f"                .call_{op['rust']}(&mut live.store, resource, {args});"
+                if args
+                else f"                .call_{op['rust']}(&mut live.store, resource);",
+                "            if temporary {",
+                "                let _ = resource.resource_drop(&mut live.store);",
+                "            }",
+                "            Ok(result?.map_err(CallError::Guest).map(|resources| {",
+                "                resources",
+                "                    .into_iter()",
+                "                    .map(|resource| keep_shape(live, token, resource, None, Arc::clone(&drops)))",
+                "                    .collect()",
+                "            }))",
+                "        })?)",
+                "    }",
+            ]
+        elif kind == "option_vec3":
+            lines += [
+                f"    fn {op['rust']}(&self, shape: &Shape) -> Option<Vector3> {{",
+                "        let access = shape_access(shape).ok()?;",
+                "        self.guest(move |inner| {",
+                "            let token = inner.token;",
+                "            let generation = inner.generation;",
+                "            let live = inner.live.as_mut().expect(\"ensure_live made one\");",
+                "            let (resource, temporary) =",
+                "                match resolve_in_job(live, token, generation, access)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
+                "            let result = live",
+                "                .world",
+                "                .ferrocad_geometry_backend()",
+                "                .shape()",
+                f"                .call_{op['rust']}(&mut live.store, resource);",
+                "            if temporary {",
+                "                let _ = resource.resource_drop(&mut live.store);",
+                "            }",
+                "            Ok(result?.map_err(CallError::Guest).map(|value| value.map(from_wit_vec3)))",
+                "        })",
+                "        .ok()",
+                "        .flatten()",
+                "    }",
+            ]
+        elif kind == "option_bounds":
+            lines += [
+                f"    fn {op['rust']}(&self, shape: &Shape{params}) -> Option<(Vector3, Vector3)> {{",
+                "        let access = shape_access(shape).ok()?;",
+                "        self.guest(move |inner| {",
+                "            let token = inner.token;",
+                "            let generation = inner.generation;",
+                "            let live = inner.live.as_mut().expect(\"ensure_live made one\");",
+                "            let (resource, temporary) =",
+                "                match resolve_in_job(live, token, generation, access)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
+                "            let result = live",
+                "                .world",
+                "                .ferrocad_geometry_backend()",
+                "                .shape()",
+                f"                .call_{op['rust']}(&mut live.store, resource, {args});",
+                "            if temporary {",
+                "                let _ = resource.resource_drop(&mut live.store);",
+                "            }",
+                "            Ok(result?.map_err(CallError::Guest).map(|bounds| {",
+                "                bounds.map(|WitBounds { min, max }| {",
+                "                    (from_wit_vec3(min), from_wit_vec3(max))",
+                "                })",
+                "            }))",
+                "        })",
+                "        .ok()",
+                "        .flatten()",
+                "    }",
+            ]
+        elif kind == "value_result":
+            lines += [
+                f"    fn {op['rust']}(&self, shape: &Shape{params}) -> Result<{op['trait_ret']}, ferrocad_geom::GeomError> {{",
+                "        let access = shape_access(shape)?;",
+            ]
+            lines += [f"        {line}" for line in op.get("host_prelude", [])]
+            lines += [
+                "        Ok(self.guest(move |inner| {",
+                "            let token = inner.token;",
+                "            let generation = inner.generation;",
+                "            let live = inner.live.as_mut().expect(\"ensure_live made one\");",
+                "            let (resource, temporary) =",
+                "                match resolve_in_job(live, token, generation, access)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
+                "            let result = live",
+                "                .world",
+                "                .ferrocad_geometry_backend()",
+                "                .shape()",
+                f"                .call_{op['rust']}(&mut live.store, resource, {args});"
+                if args
+                else f"                .call_{op['rust']}(&mut live.store, resource);",
+                "            if temporary {",
+                "                let _ = resource.resource_drop(&mut live.store);",
+                "            }",
+                f"            Ok(result?.map_err(CallError::Guest).map({op['host_map']}))",
+                "        })?)",
+                "    }",
+            ]
+        elif kind in ("bool_other", "dist_to_shape", "shape_other"):
+            return_ty = {
+                "bool_other": "bool",
+                "dist_to_shape": "ShapeDistance",
+                "shape_other": "Shape",
+            }[kind]
+            mapping = {
+                "bool_other": "            Ok(result?.map_err(CallError::Guest))",
+                "shape_other": (
+                    "            Ok(result?.map_err(CallError::Guest).map(|resource| "
+                    "keep_shape(live, token, resource, None, drops)))"
+                ),
+                "dist_to_shape": (
+                    "            Ok(result?.map_err(CallError::Guest).map(|distance| ShapeDistance {"
+                ),
+            }[kind]
+            lines += [
+                f"    fn {op['rust']}(&self, shape: &Shape, other: &Shape) -> Result<{return_ty}, ferrocad_geom::GeomError> {{",
+                "        let first = shape_access(shape)?;",
+                "        let second = shape_access(other)?;",
+                "        Ok(self.guest(move |inner| {",
+                "            let token = inner.token;",
+                "            let generation = inner.generation;",
+            ]
+            if kind == "shape_other":
+                lines.append("            let drops = Arc::clone(&inner.drops);")
+            lines += [
+                "            let live = inner.live.as_mut().expect(\"ensure_live made one\");",
+                "            let (a, a_temporary) =",
+                "                match resolve_in_job(live, token, generation, first)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
+                "            let (b, b_temporary) =",
+                "                match resolve_in_job(live, token, generation, second)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
+                "            let result = live",
+                "                .world",
+                "                .ferrocad_geometry_backend()",
+                "                .shape()",
+                f"                .call_{op['rust']}(&mut live.store, a, b);",
+                "            if a_temporary {",
+                "                let _ = a.resource_drop(&mut live.store);",
+                "            }",
+                "            if b_temporary {",
+                "                let _ = b.resource_drop(&mut live.store);",
+                "            }",
+                mapping,
+            ]
+            if kind == "dist_to_shape":
+                lines += [
+                    "                distance: distance.distance,",
+                    "                first: from_wit_vec3(distance.first),",
+                    "                second: from_wit_vec3(distance.second),",
+                    "            }))",
+                ]
+            lines += [
+                "        })?)",
+                "    }",
+            ]
+        else:
+            raise SystemExit(f"unknown op kind {kind!r} for {op['wit']!r}")
         lines.append("")
     while lines and lines[-1] == "":
         lines.pop()
@@ -314,19 +1675,78 @@ def render_host() -> str:
 def render_fixture() -> str:
     lines: list[str] = []
     for op in OPS:
-        if op["kind"] == "option_query":
+        kind = op["kind"]
+        params = _fixture_params(op)
+        if kind == "option_query":
             lines += [
                 f"    fn {op['rust']}(&self) -> Result<Option<{op['guest_ret']}>, Error> {{",
                 "        Ok(None)",
                 "    }",
             ]
-        elif op["kind"] == "option_enum":
+        elif kind == "option_enum":
             enum = ENUMS[op["enum"]]
             lines += [
                 f"    fn {op['rust']}(&self) -> Option<{enum['rust']}> {{",
                 "        None",
                 "    }",
             ]
+        elif kind == "shape_transform":
+            lines += [
+                f"    fn {op['rust']}(&self{params}) -> Result<ShapeHandle, Error> {{",
+                "        Ok(new_shape(0))",
+                "    }",
+            ]
+        elif kind in ("option_shape", "option_op_shape", "option_vec3", "option_bounds"):
+            ret = {
+                "option_shape": "Option<ShapeHandle>",
+                "option_op_shape": "Option<ShapeHandle>",
+                "option_vec3": "Option<Vec3>",
+                "option_bounds": "Option<Bounds>",
+            }[kind]
+            lines += [
+                f"    fn {op['rust']}(&self{params}) -> Result<{ret}, Error> {{",
+                "        Ok(None)",
+                "    }",
+            ]
+        elif kind in ("shape_list", "shape_list_str", "result_shape_list"):
+            lines += [
+                f"    fn {op['rust']}(&self{params}) -> Result<Vec<ShapeHandle>, Error> {{",
+                "        Ok(Vec::new())",
+                "    }",
+            ]
+        elif kind == "value_result":
+            lines += [
+                f"    fn {op['rust']}(&self{params}) -> Result<{op['guest_ret']}, Error> {{",
+                f"        Ok({op['fixture_expr']})",
+                "    }",
+            ]
+        elif kind == "bool_other":
+            lines += [
+                f"    fn {op['rust']}(&self, other: ShapeBorrow<'_>) -> Result<bool, Error> {{",
+                "        let _ = other;",
+                "        Ok(false)",
+                "    }",
+            ]
+        elif kind == "dist_to_shape":
+            lines += [
+                "    fn dist_to_shape(&self, other: ShapeBorrow<'_>) -> Result<ShapeDistance, Error> {",
+                "        let _ = other;",
+                "        Ok(ShapeDistance {",
+                "            distance: 0.0,",
+                "            first: Vec3 { x: 0.0, y: 0.0, z: 0.0 },",
+                "            second: Vec3 { x: 0.0, y: 0.0, z: 0.0 },",
+                "        })",
+                "    }",
+            ]
+        elif kind == "shape_other":
+            lines += [
+                f"    fn {op['rust']}(&self, other: ShapeBorrow<'_>) -> Result<ShapeHandle, Error> {{",
+                "        let _ = other;",
+                "        Ok(new_shape(0))",
+                "    }",
+            ]
+        else:
+            raise SystemExit(f"unknown op kind {kind!r} for {op['wit']!r}")
         lines.append("")
     while lines and lines[-1] == "":
         lines.pop()
@@ -334,7 +1754,7 @@ def render_fixture() -> str:
 
 
 def render_baseline() -> str:
-    return "".join(f'    "{op["check"]}",\n' for op in OPS)
+    return "".join(f'    "{op["check"]}",\n' for op in OPS if op.get("check"))
 
 
 WIT = "crates/ferrocad_geom_wit/wit/geometry.wit"
@@ -356,6 +1776,44 @@ REGIONS = [
 MARKER = "tools/gen_geometry_wit.py"
 
 
+def _generated_names(region: str) -> tuple[str | None, set[str]]:
+    """The item kind and names a region is allowed to contain."""
+    if region in ("guest-shape", "host-shape", "fixture-shape"):
+        return "fn", {op["rust"] for op in OPS}
+    if region == "wit-backend":
+        return "witfunc", {op["wit"] for op in OPS}
+    if region == "wit-types":
+        return "type", set(RECORDS) | set(ENUMS)
+    if region == "wit-baseline":
+        return "string", {op["check"] for op in OPS}
+    if region == "wit-use":
+        return "use", set(BASE_USE) | set(RECORDS) | set(ENUMS)
+    return None, set()
+
+
+def _unexpected(region: str, body: str) -> set[str]:
+    """Names present in an existing region that the generator does not produce.
+
+    A non-empty result means someone else edited the block (or its op table row
+    was hand-written); writing would delete that work, so we refuse unless
+    `--force` is passed.
+    """
+    kind, allowed = _generated_names(region)
+    if kind == "fn":
+        found = set(re.findall(r"\bfn\s+([A-Za-z0-9_]+)\s*\(", body))
+    elif kind == "witfunc":
+        found = set(re.findall(r"^\s*([a-z][a-z0-9-]*)\s*:\s*func", body, re.M))
+    elif kind == "type":
+        found = set(re.findall(r"^\s*(?:record|enum)\s+([a-z][a-z0-9-]*)", body, re.M))
+    elif kind == "string":
+        found = set(re.findall(r'"([A-Za-z0-9_]+)"', body))
+    elif kind == "use":
+        found = set(re.findall(r"^\s*([a-z][a-z0-9-]*),\s*$", body, re.M))
+    else:
+        found = set()
+    return found - allowed
+
+
 def _pattern(region: str) -> re.Pattern[str]:
     tag = re.escape(f" {region} ({MARKER})")
     return re.compile(
@@ -366,11 +1824,41 @@ def _pattern(region: str) -> re.Pattern[str]:
     )
 
 
+def _format(rel_path: str, text: str) -> str:
+    """Run rustfmt over a rendered Rust file so `--check` and `fmt --check` agree.
+
+    The op renderers aim for readable output, not rustfmt's exact line
+    breaking; formatting the whole file once, here, keeps the generator the
+    single source of truth without tuning every renderer. Non-Rust files (WIT)
+    pass through unchanged.
+    """
+    if not rel_path.endswith(".rs"):
+        return text
+    with tempfile.NamedTemporaryFile("w", suffix=".rs", delete=False) as handle:
+        handle.write(text)
+        name = handle.name
+    try:
+        result = subprocess.run(
+            ["rustfmt", "--edition", "2024", name],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            sys.exit(f"rustfmt failed for {rel_path}:\n{result.stderr}")
+        return pathlib.Path(name).read_text()
+    finally:
+        pathlib.Path(name).unlink(missing_ok=True)
+
+
 def main(argv: list[str]) -> int:
     check = "--check" in argv
+    force = "--force" in argv
     root = pathlib.Path(__file__).resolve().parent.parent
 
     stale: list[str] = []
+    drift: list[str] = []
+    pending: dict[str, str] = {}
+
     for rel_path in dict.fromkeys(path for path, _, _ in REGIONS):
         path = root / rel_path
         original = path.read_text()
@@ -382,23 +1870,45 @@ def main(argv: list[str]) -> int:
             match = pattern.search(text)
             if match is None:
                 sys.exit(f"missing BEGIN/END GENERATED block for {region!r} in {rel_path}")
-            text = text[: match.start()] + match.group("begin") + renderer() + match.group("end") + text[match.end() :]
-        if text == original:
-            continue
-        if check:
+            unexpected = _unexpected(region, match.group("body"))
+            if unexpected and not force:
+                drift.append(f"{rel_path} [{region}]: {', '.join(sorted(unexpected))}")
+                continue
+            text = (
+                text[: match.start()]
+                + match.group("begin")
+                + renderer()
+                + match.group("end")
+                + text[match.end() :]
+            )
+        text = _format(rel_path, text)
+        if text != original:
             stale.append(rel_path)
-        else:
-            path.write_text(text)
-            print(f"updated {rel_path}")
+            pending[rel_path] = text
 
-    if not check:
-        return 0
-    if stale:
+    if check:
+        if drift:
+            print("blocks contain items the generator does not produce:")
+            for line in drift:
+                print(f"  {line}")
         for rel_path in stale:
             print(f"stale generated block: {rel_path}")
-        print("run: python3 tools/gen_geometry_wit.py")
+        if drift or stale:
+            print("run: python3 tools/gen_geometry_wit.py  (or reconcile the block first)")
+            return 1
+        print(f"geometry generated blocks are current ({len(OPS)} ops)")
+        return 0
+
+    if drift:
+        print("refusing to overwrite blocks that contain items the generator does not produce:")
+        for line in drift:
+            print(f"  {line}")
+        print("another author likely owns those ops; reconcile first, or pass --force to overwrite")
         return 1
-    print(f"geometry generated blocks are current ({len(OPS)} ops)")
+
+    for rel_path, text in pending.items():
+        (root / rel_path).write_text(text)
+        print(f"updated {rel_path}")
     return 0
 
 

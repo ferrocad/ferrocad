@@ -31,10 +31,11 @@ use self::exports::ferrocad::geometry::backend::{
     Guest, GuestShape, Shape as ShapeHandle, ShapeBorrow,
 };
 use self::exports::ferrocad::geometry::types::{
-    Bounds, CapabilitySet, ElementKind as WitElementKind, Error, InvalidError,
-    InvalidReason as WitInvalidReason, KernelError, MassProperties, Mat4x4, Orientation,
-    Placement as WitPlacement, PrincipalProperties as WitPrincipalProperties, ShapeType,
-    TessellationOptions as WitTessellationOptions, Vec3,
+    Bounds, CapabilitySet, Derivatives, ElementKind as WitElementKind, Error, InvalidError,
+    InvalidReason as WitInvalidReason, KernelError, MassProperties, Mat4x4, MinMax, Orientation,
+    ParameterBounds, ParameterRange, Placement as WitPlacement,
+    PrincipalProperties as WitPrincipalProperties, ShapeDistance, ShapeType, SurfacePeriodicity,
+    TessellationOptions as WitTessellationOptions, ToleranceKind as WitToleranceKind, Uv, Vec3,
 };
 
 struct Component;
@@ -196,6 +197,18 @@ fn from_element_kind(kind: GeomElementKind) -> WitElementKind {
         GeomElementKind::Wire => WitElementKind::Wire,
         GeomElementKind::Edge => WitElementKind::Edge,
         GeomElementKind::Vertex => WitElementKind::Vertex,
+    }
+}
+
+fn to_tolerance_kind(kind: WitToleranceKind) -> ferrocad_geom::ToleranceKind {
+    match kind {
+        WitToleranceKind::All => ferrocad_geom::ToleranceKind::All,
+        WitToleranceKind::Vertex => ferrocad_geom::ToleranceKind::Vertex,
+        WitToleranceKind::Edge => ferrocad_geom::ToleranceKind::Edge,
+        WitToleranceKind::Face => ferrocad_geom::ToleranceKind::Face,
+        WitToleranceKind::Wire => ferrocad_geom::ToleranceKind::Wire,
+        WitToleranceKind::Shell => ferrocad_geom::ToleranceKind::Shell,
+        WitToleranceKind::Solid => ferrocad_geom::ToleranceKind::Solid,
     }
 }
 
@@ -384,25 +397,26 @@ impl GuestShape for ShapeRecord {
     fn static_moments(&self) -> Result<Option<Vec3>, Error> {
         ensure_initialised();
         let shape = arena_get(self.id)?;
-        Ok(backend().static_moments(&shape).map(vec3_from_array))
+        Ok(GeometryBackend::static_moments(&backend(), &shape).map(vec3_from_array))
     }
 
     fn inertia_matrix(&self) -> Result<Option<Mat4x4>, Error> {
         ensure_initialised();
         let shape = arena_get(self.id)?;
-        Ok(backend().inertia_matrix(&shape).map(|matrix| mat4_to_wit(&matrix)))
+        Ok(GeometryBackend::inertia_matrix(&backend(), &shape).map(|matrix| mat4_to_wit(&matrix)))
     }
 
     fn principal_properties(&self) -> Result<Option<WitPrincipalProperties>, Error> {
         ensure_initialised();
         let shape = arena_get(self.id)?;
-        Ok(backend().principal_properties(&shape).map(|properties| principal_to_wit(&properties)))
+        Ok(GeometryBackend::principal_properties(&backend(), &shape)
+            .map(|properties| principal_to_wit(&properties)))
     }
 
     fn shape_type(&self) -> Option<ShapeType> {
         ensure_initialised();
         let shape = arena_get(self.id).ok()?;
-        backend().shape_type(&shape).and_then(|value| {
+        GeometryBackend::shape_type(&backend(), &shape).and_then(|value| {
             Some(match value {
                 "Compound" => ShapeType::Compound,
                 "CompSolid" => ShapeType::CompSolid,
@@ -421,7 +435,7 @@ impl GuestShape for ShapeRecord {
     fn orientation(&self) -> Option<Orientation> {
         ensure_initialised();
         let shape = arena_get(self.id).ok()?;
-        backend().orientation(&shape).and_then(|value| {
+        GeometryBackend::orientation(&backend(), &shape).and_then(|value| {
             Some(match value {
                 "Forward" => Orientation::Forward,
                 "Reversed" => Orientation::Reversed,
@@ -430,6 +444,561 @@ impl GuestShape for ShapeRecord {
                 _ => return None,
             })
         })
+    }
+
+    fn relocate(&self, placement: WitPlacement) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::relocate(&backend(), &shape, &to_placement(placement)?)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn transform(&self, matrix: Mat4x4) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let values: [f64; 16] = matrix
+            .m
+            .try_into()
+            .map_err(|_| invalid(WitInvalidReason::Other, "matrix must have 16 values"))?;
+        let result = GeometryBackend::transform(&backend(), &shape, &Matrix4 { m: values })
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn general_transform(&self, matrix: Mat4x4) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let values: [f64; 16] = matrix
+            .m
+            .try_into()
+            .map_err(|_| invalid(WitInvalidReason::Other, "matrix must have 16 values"))?;
+        let result = GeometryBackend::general_transform(&backend(), &shape, &Matrix4 { m: values })
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn sew(&self, tolerance: f64) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::sew(&backend(), &shape, tolerance).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn reversed(&self) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::reversed(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn edge_first_vertex(&self) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result =
+            GeometryBackend::edge_first_vertex(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn edge_last_vertex(&self) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::edge_last_vertex(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn outer_wire(&self) -> Result<Option<ShapeHandle>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(GeometryBackend::outer_wire(&backend(), &shape).map(arena_insert))
+    }
+
+    fn clean(&self) -> Result<Option<ShapeHandle>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(GeometryBackend::clean(&backend(), &shape).map(arena_insert))
+    }
+
+    fn refine(&self) -> Result<Option<ShapeHandle>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(GeometryBackend::refine(&backend(), &shape).map(|result| arena_insert(result.shape)))
+    }
+
+    fn children(&self) -> Result<Vec<ShapeHandle>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(GeometryBackend::children(&backend(), &shape)
+            .into_iter()
+            .map(arena_insert)
+            .collect())
+    }
+
+    fn sub_shapes_of_type(&self, kind: String) -> Result<Vec<ShapeHandle>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(
+            GeometryBackend::sub_shapes_of_type(&backend(), &shape, &kind)
+                .into_iter()
+                .map(arena_insert)
+                .collect(),
+        )
+    }
+
+    fn vertex_point(&self) -> Result<Option<Vec3>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(GeometryBackend::vertex_point(&backend(), &shape).map(to_vector))
+    }
+
+    fn line_direction(&self) -> Result<Option<Vec3>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(GeometryBackend::line_direction(&backend(), &shape).map(to_vector))
+    }
+
+    fn planar_normal(&self) -> Result<Option<Vec3>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(GeometryBackend::planar_normal(&backend(), &shape).map(to_vector))
+    }
+
+    fn optimal_bounds(
+        &self,
+        use_triangulation: bool,
+        use_tolerance: bool,
+    ) -> Result<Option<Bounds>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(
+            GeometryBackend::optimal_bounds(&backend(), &shape, use_triangulation, use_tolerance)
+                .map(|(min, max)| Bounds {
+                    min: to_vector(min),
+                    max: to_vector(max),
+                }),
+        )
+    }
+
+    fn edge_parameter_range(&self) -> Result<ParameterRange, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::edge_parameter_range(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(ParameterRange {
+            first: value.0,
+            last: value.1,
+        })
+    }
+
+    fn face_parameter_range(&self) -> Result<ParameterBounds, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::face_parameter_range(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(ParameterBounds {
+            u0: value.0,
+            u1: value.1,
+            v0: value.2,
+            v1: value.3,
+        })
+    }
+
+    fn surface_bounds(&self) -> Result<ParameterBounds, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::surface_bounds(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(ParameterBounds {
+            u0: value.0,
+            u1: value.1,
+            v0: value.2,
+            v1: value.3,
+        })
+    }
+
+    fn surface_periodicity(&self) -> Result<SurfacePeriodicity, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::surface_periodicity(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(SurfacePeriodicity {
+            u_periodic: value.0,
+            v_periodic: value.1,
+            u_period: value.2,
+            v_period: value.3,
+        })
+    }
+
+    fn face_is_part_of_domain(&self, u: f64, v: f64) -> Result<bool, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::face_is_part_of_domain(&backend(), &shape, u, v)
+            .map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn edge_value_at(&self, t: f64) -> Result<Vec3, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::edge_value_at(&backend(), &shape, t).map_err(error_to_wit)?;
+        Ok(to_vector(value))
+    }
+
+    fn edge_derivative_at(&self, t: f64, order: i32) -> Result<Vec3, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::edge_derivative_at(&backend(), &shape, t, order)
+            .map_err(error_to_wit)?;
+        Ok(to_vector(value))
+    }
+
+    fn edge_curvature_at(&self, t: f64) -> Result<f64, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::edge_curvature_at(&backend(), &shape, t).map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn edge_parameter_by_length(&self, length: f64, tolerance: f64) -> Result<f64, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::edge_parameter_by_length(&backend(), &shape, length, tolerance)
+                .map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn edge_discretize(
+        &self,
+        mode: i32,
+        value: f64,
+        curvature: f64,
+        minimum: i32,
+        first: f64,
+        last: f64,
+    ) -> Result<Vec<Vec3>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::edge_discretize(
+            &backend(),
+            &shape,
+            mode,
+            value,
+            curvature,
+            minimum,
+            first,
+            last,
+        )
+        .map_err(error_to_wit)?;
+        Ok(value.into_iter().map(to_vector).collect())
+    }
+
+    fn face_value_at(&self, u: f64, v: f64) -> Result<Vec3, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::face_value_at(&backend(), &shape, u, v).map_err(error_to_wit)?;
+        Ok(to_vector(value))
+    }
+
+    fn face_curvature_at(&self, u: f64, v: f64) -> Result<MinMax, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::face_curvature_at(&backend(), &shape, u, v).map_err(error_to_wit)?;
+        Ok(MinMax {
+            min: value.0,
+            max: value.1,
+        })
+    }
+
+    fn face_derivative_at(&self, u: f64, v: f64, order: i32) -> Result<Derivatives, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::face_derivative_at(&backend(), &shape, u, v, order)
+            .map_err(error_to_wit)?;
+        Ok(Derivatives {
+            du: to_vector(value.0),
+            dv: to_vector(value.1),
+        })
+    }
+
+    fn face_uv_nodes(&self) -> Result<Vec<Uv>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::face_uv_nodes(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(value.into_iter().map(|(u, v)| Uv { u, v }).collect())
+    }
+
+    fn surface_normal(&self, u: f64, v: f64) -> Result<Vec3, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::surface_normal(&backend(), &shape, u, v).map_err(error_to_wit)?;
+        Ok(to_vector(value))
+    }
+
+    fn surface_parameter(&self, point: Vec3) -> Result<Uv, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::surface_parameter(&backend(), &shape, to_wit_vec3(point))
+            .map_err(error_to_wit)?;
+        Ok(Uv {
+            u: value.0,
+            v: value.1,
+        })
+    }
+
+    fn surface_curvature(&self, u: f64, v: f64) -> Result<MinMax, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::surface_curvature(&backend(), &shape, u, v).map_err(error_to_wit)?;
+        Ok(MinMax {
+            min: value.0,
+            max: value.1,
+        })
+    }
+
+    fn global_tolerance(&self, mode: i32) -> Result<f64, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::global_tolerance(&backend(), &shape, mode).map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn is_closed(&self) -> Result<bool, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::is_closed(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn is_equal(&self, other: ShapeBorrow<'_>) -> Result<bool, Error> {
+        ensure_initialised();
+        let a = arena_get(self.id)?;
+        let b = arena_get(other.get::<ShapeRecord>().id)?;
+        GeometryBackend::is_equal(&backend(), &a, &b).map_err(error_to_wit)
+    }
+
+    fn is_partner(&self, other: ShapeBorrow<'_>) -> Result<bool, Error> {
+        ensure_initialised();
+        let a = arena_get(self.id)?;
+        let b = arena_get(other.get::<ShapeRecord>().id)?;
+        GeometryBackend::is_partner(&backend(), &a, &b).map_err(error_to_wit)
+    }
+
+    fn dist_to_shape(&self, other: ShapeBorrow<'_>) -> Result<ShapeDistance, Error> {
+        ensure_initialised();
+        let a = arena_get(self.id)?;
+        let b = arena_get(other.get::<ShapeRecord>().id)?;
+        GeometryBackend::dist_to_shape(&backend(), &a, &b)
+            .map_err(error_to_wit)
+            .map(|distance| ShapeDistance {
+                distance: distance.distance,
+                first: to_vector(distance.first),
+                second: to_vector(distance.second),
+            })
+    }
+
+    fn to_nurbs(&self) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::to_nurbs(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn complement(&self) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::complement(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn shell_free_edges(&self) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::shell_free_edges(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn face_validate(&self) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::face_validate(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn fix_shape(
+        &self,
+        precision: f64,
+        min_tolerance: f64,
+        max_tolerance: f64,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result =
+            GeometryBackend::fix_shape(&backend(), &shape, precision, min_tolerance, max_tolerance)
+                .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn connect_edges_to_wires(&self, shared: bool, tolerance: f64) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::connect_edges_to_wires(&backend(), &shape, shared, tolerance)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn split_edge(&self, parameters: Vec<f64>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result =
+            GeometryBackend::split_edge(&backend(), &shape, &parameters).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn with_orientation(&self, orientation: String) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::with_orientation(&backend(), &shape, &orientation)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn section(&self, other: ShapeBorrow<'_>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let a = arena_get(self.id)?;
+        let b = arena_get(other.get::<ShapeRecord>().id)?;
+        let result = GeometryBackend::section(&backend(), &a, &b).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn slice(&self, direction: Vec3, distance: f64) -> Result<Vec<ShapeHandle>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::slice(&backend(), &shape, to_wit_vec3(direction), distance)
+            .map_err(error_to_wit)?;
+        Ok(value.into_iter().map(arena_insert).collect())
+    }
+
+    fn is_seam(&self, other: ShapeBorrow<'_>) -> Result<bool, Error> {
+        ensure_initialised();
+        let a = arena_get(self.id)?;
+        let b = arena_get(other.get::<ShapeRecord>().id)?;
+        GeometryBackend::is_seam(&backend(), &a, &b).map_err(error_to_wit)
+    }
+
+    fn is_inside(&self, point: Vec3, tolerance: f64, check_face: bool) -> Result<bool, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::is_inside(
+            &backend(),
+            &shape,
+            to_wit_vec3(point),
+            tolerance,
+            check_face,
+        )
+        .map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn face_normal_at(&self, u: f64, v: f64) -> Result<Vec3, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::face_normal_at(&backend(), &shape, u, v).map_err(error_to_wit)?;
+        Ok(to_vector(value))
+    }
+
+    fn brep_string(&self) -> Result<String, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::brep_string(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn dump_string(&self) -> Result<String, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::dump_string(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn brep_binary(&self) -> Result<Vec<u8>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::brep_binary(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn step_bytes(&self) -> Result<Vec<u8>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::step_bytes(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn iges_bytes(&self) -> Result<Vec<u8>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::iges_bytes(&backend(), &shape).map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn stl_bytes(&self, deflection: f64) -> Result<Vec<u8>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::stl_bytes(&backend(), &shape, deflection).map_err(error_to_wit)?;
+        Ok(value)
+    }
+
+    fn tolerance_in(
+        &self,
+        minimum: f64,
+        maximum: f64,
+        kind: WitToleranceKind,
+    ) -> Result<Vec<ShapeHandle>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value = GeometryBackend::tolerance_in(
+            &backend(),
+            &shape,
+            minimum,
+            maximum,
+            to_tolerance_kind(kind),
+        )
+        .map_err(error_to_wit)?;
+        Ok(value.into_iter().map(arena_insert).collect())
+    }
+
+    fn tolerance_over(
+        &self,
+        value: f64,
+        kind: WitToleranceKind,
+    ) -> Result<Vec<ShapeHandle>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::tolerance_over(&backend(), &shape, value, to_tolerance_kind(kind))
+                .map_err(error_to_wit)?;
+        Ok(value.into_iter().map(arena_insert).collect())
+    }
+
+    fn child_shapes_of_type(
+        &self,
+        kind: String,
+        avoid: Option<String>,
+    ) -> Result<Vec<ShapeHandle>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let value =
+            GeometryBackend::child_shapes_of_type(&backend(), &shape, &kind, avoid.as_deref())
+                .map_err(error_to_wit)?;
+        Ok(value.into_iter().map(arena_insert).collect())
     }
     // END GENERATED: guest-shape
 

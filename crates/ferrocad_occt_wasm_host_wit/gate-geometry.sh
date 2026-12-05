@@ -7,6 +7,7 @@
 # the inner $main may carry only the component-internal resource intrinsics.
 set -eu
 cd "$(dirname "$0")/../.."
+python3 tools/gen_geometry_wit.py --check
 sh crates/ferrocad_occt_wasm_host_wit/build-geometry.sh
 python3 tools/wasm_imports.py --component-scope target/ferrocad_geometry.component.wasm
 OUT=target/geometry-unbundled

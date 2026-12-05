@@ -119,6 +119,13 @@ jobs:
           python3 tools/wasm_ops.py --check
           python3 tools/test_wasm_ops.py
 
+      - name: WIT geometry plumbing is generated
+        # `tools/gen_geometry_wit.py` renders the per-op WIT signatures, guest
+        # forwards, host forwards, fixture stubs and conformance baseline from one
+        # table, so the five sites cannot drift. Source-only, no kernel needed; it
+        # refuses (rather than deletes) any block holding ops the table lacks.
+        run: python3 tools/gen_geometry_wit.py --check
+
       - name: Shell headless tests (bite-gpui + embedded CPython)
         # The M0 split moved the UI to `ferrocad_shell_core` and the CPython half to
         # `ferrocad_shell_python`; the API crate is pure Rust and fast to test.

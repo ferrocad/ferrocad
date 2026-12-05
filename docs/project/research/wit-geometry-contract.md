@@ -515,6 +515,12 @@ Brotli transfer; Chrome 157, SwiftShader): **17/17 checks pass** on
 Warm single-sample perf logged by the harness (not a benchmark): makeBox ≈1.2 ms,
 tessellate ≈3.8 ms, save ≈7.7 ms.
 
+Feature coverage is measured separately by the shared 129-check
+`ferrocad_occt_conformance` suite: the WIT desktop host reports **23 supported /
+106 unsupported / 0 failed** (the 19 wired checks plus four trait defaults derived
+from wired primitives; see `occt-backend-parity-status.md` §2.1). The browser
+harness above is a geometry smoke test, not that suite.
+
 Proven: the component instantiates and runs in a browser worker; the exnref core
 module transpiles with jco and produces the same geometry the desktop parity
 suite does; the stale-handle rule holds across a worker restart.

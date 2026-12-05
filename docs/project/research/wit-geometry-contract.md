@@ -475,8 +475,9 @@ exnref and jco refuses it otherwise. The output (~30 MB
 `ferrocad_geometry.core.wasm` + 261 KiB glue + `interfaces/*.d.ts`) is
 gitignored under `www/kernel-wit/generated/`: generate it, do not commit it.
 
-`transpile-kernel.sh` also writes `ferrocad_geometry.core.wasm.br` (Brotli q10
-by default: 31,830,098 → 5,319,410 B here, ~40 s; the release kernel uses q11 via
+`transpile-kernel.sh` also writes `ferrocad_geometry.core.wasm.br` (Brotli q9
+by default: 31,830,098 → 5,876,149 B here, ~5 s; `BROTLI_QUALITY=10` gives
+5,319,410 B for ~40 s, and the release kernel uses q11 via
 `tools/package-kernel.sh`). `kernel-wit-serve.py` sends it with
 `Content-Encoding: br` when the client advertises `br`, so the browser decodes it
 before `WebAssembly.compileStreaming` — the same transfer path a production

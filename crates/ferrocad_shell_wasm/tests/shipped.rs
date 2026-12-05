@@ -103,6 +103,10 @@ fn the_shipped_bundle_creates_and_draws_through_the_document_api() {
     let bundle = with_manifest(&source, "read-write");
     let host = host(&bundle.path().join("addon.wasm"));
     assert_eq!(host.capability(), Capability::Write);
+    assert!(
+        host.stage_meshes_is_binary(),
+        "the shipped toy must use the binary hook"
+    );
     assert_eq!(
         host.document_grant(),
         ferrocad_shell_api::DocumentGrant::ReadWrite

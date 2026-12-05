@@ -1,0 +1,41 @@
+# The backend-neutral Wasmtime component host for the geometry seam.
+#
+# Runs any `.wasm` component that exports `ferrocad:geometry@0.1.0` and exposes
+# it as a `ferrocad_geom::GeometryBackend`. Deliberately free of OCCT and of the
+# OCCT wire ABI: the only geometry dependency is the neutral `ferrocad_geom`
+# seam, so an OCCT, Truck, Fornjot or test component is interchangeable.
+#
+# `component-model` is opt-in, like the other Wasmtime host in this workspace,
+# so a default `cargo build` does not pull Wasmtime.
+[package]
+name = "ferrocad_geom_wasm_host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "Backend-neutral Wasmtime component host for FerroCAD's geometry seam"
+keywords = ["cad", "geometry", "wasm", "wasmtime"]
+categories = ["science"]
+documentation = "https://docs.rs/ferrocad_geom_wasm_host"
+publish = false
+
+[features]
+default = []
+component-model = ["dep:wasmtime"]
+
+[dependencies]
+ferrocad_geom.workspace = true
+ferrocad_types.workspace = true
+wasmtime = { version = "=51.0.0", default-features = false, features = [
+    "cranelift",
+    "runtime",
+    "std",
+    "cache",
+    # `wasm_exceptions` is gated behind `gc`; an exnref guest needs it.
+    "gc",
+    "gc-null",
+    "component-model",
+], optional = true }

@@ -16,6 +16,7 @@ members = [
     "crates/ferrocad_core",
     "crates/ferrocad_lineage",
     "crates/ferrocad_geom",
+    "crates/ferrocad_geom_wit",
     "crates/ferrocad_mesh",
     "crates/ferrocad_mesh_py",
     "crates/ferrocad_combined_py",
@@ -23,6 +24,10 @@ members = [
     "crates/ferrocad_occt_wasm",
     "crates/ferrocad_occt_wasm_abi",
     "crates/ferrocad_occt_wasm_host",
+    # The WIT kernel bench host: opt-in, only with `--features component-model`.
+    "crates/ferrocad_occt_wasm_host_wit",
+    # The backend-neutral WIT host: opt-in, only with `--features component-model`.
+    "crates/ferrocad_geom_wasm_host",
     "crates/ferrocad_occt_artifacts",
     "crates/ferrocad_occt_conformance",
     "crates/ferrocad_web_gpui",
@@ -58,6 +63,10 @@ members = [
     "crates/ferrocad_addon",
     "crates/ferrocad_addon_toy",
     "crates/ferrocad_addon_spring",
+    # The WIT addon pilot: opt-in, not a default member (the host only compiles
+    # with `--features component-model`).
+    "crates/ferrocad_addon_component",
+    "crates/ferrocad_addon_component_host",
     "crates/ferrocad_shell_python",
     "crates/ferrocad_parametric",
     "crates/ferrocad_sculpt",
@@ -142,6 +151,8 @@ ferrocad_lineage = { path = "crates/ferrocad_lineage", version = "0.1.5" }
 ferrocad_core = { path = "crates/ferrocad_core", version = "0.1.5" }
 ferrocad_protocol = { path = "crates/ferrocad_protocol", version = "0.1.5" }
 ferrocad_geom = { path = "crates/ferrocad_geom", version = "0.1.5" }
+ferrocad_geom_wit = { path = "crates/ferrocad_geom_wit", version = "0.1.5" }
+ferrocad_geom_wasm_host = { path = "crates/ferrocad_geom_wasm_host" }
 ferrocad_mesh = { path = "crates/ferrocad_mesh", version = "0.1.5" }
 ferrocad_mesh_py = { path = "crates/ferrocad_mesh_py", version = "0.1.5" }
 ferrocad_combined_py = { path = "crates/ferrocad_combined_py", version = "0.1.5" }

@@ -1,0 +1,35 @@
+// The addon WIT pilot world. It is deliberately narrow: the dynamic document
+// verbs stay JSON, and `stage-meshes` is absent (the binary codec already ships
+// on the raw boundary). The `resource shape` is the pilot's deliverable.
+package ferrocad:addon-component@0.1.0;
+
+interface document {
+  /// The document doorway. The verbs stay JSON; WIT types only the transport.
+  call: func(request: string) -> string;
+}
+
+interface api {
+  record command {
+    id: string,
+    label: string,
+    tooltip: string,
+  }
+
+  /// A per-instance handle the host owns. A new instance cannot use it; the
+  /// host's generation check turns that into `StaleShape`.
+  resource shape {
+    constructor(entity: u32);
+    entity: func() -> u32;
+  }
+
+  commands: func() -> list<command>;
+  run: func(id: string) -> bool;
+
+  /// Create a resource. This is the lifecycle surface the pilot tests.
+  make-shape: func(entity: u32) -> shape;
+}
+
+world addon {
+  import document;
+  export api;
+}

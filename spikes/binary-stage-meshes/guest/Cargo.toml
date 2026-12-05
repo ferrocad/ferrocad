@@ -1,0 +1,12 @@
+[package]
+name = "ferrocad-binary-mesh-guest"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mesh_codec = { path = "../codec" }
+serde_json = "1"

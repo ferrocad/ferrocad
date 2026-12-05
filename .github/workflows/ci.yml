@@ -506,9 +506,12 @@ jobs:
           # profile that ships, which is also the path the gate inspects below.
           cargo build --release -p ferrocad_occt_wasm --target wasm32-unknown-unknown --locked --features spike
           python3 tools/test_wasm_imports.py
-          # The kernel must stay freestanding: zero host imports, and the documented
-          # exports present. A new OCCT entry point that pulls in a WASI symbol fails
-          # here until `ferrocad_wasm` stubs it (STEP needed `path_filestat_get`).
+          # The kernel must stay freestanding: no host-facing imports, and the
+          # documented exports present. A new OCCT entry point that pulls in a WASI
+          # symbol fails here until `ferrocad_wasm` stubs it (STEP needed
+          # `path_filestat_get`). A resource-bearing component's inner module is
+          # checked with `--allow-component-internal`; the wrapper with
+          # `--component-scope`.
           python3 tools/wasm_imports.py --check \
             --require-export occt_init \
             --require-export alloc \

@@ -49,6 +49,9 @@ const RING: usize = 12;
 /// this cache the tube would be rebuilt and re-serialised on every frame.
 static LAST: Mutex<Option<(String, String)>> = Mutex::new(None);
 
+/// The binary body, cached separately so a JSON call does not evict it.
+static LAST_BIN: Mutex<Option<(String, Vec<u8>)>> = Mutex::new(None);
+
 /// One entry of the bundle's command list.
 pub struct Command {
     pub id: &'static str,
@@ -96,31 +99,60 @@ pub fn run(id: &str, api: &dyn Fn(&str) -> String) -> Result<bool, String> {
 
 /// The display hook's answer: a JSON array of meshes (`[]` when there is nothing).
 pub fn stage_meshes(have: &[String], api: &dyn Fn(&str) -> String) -> Result<String, String> {
-    if have.iter().any(|name| name == SPRING) {
+    let Some((key, row)) = row_for(have, api)? else {
         return Ok("[]".to_string());
+    };
+    if let Some(json) = cached(&key) {
+        return Ok(json);
+    }
+    let json = serde_json::to_string(&[row])
+        .map_err(|error| format!("the mesh is not JSON: {error}"))?;
+    remember(key, json.clone());
+    Ok(json)
+}
+
+/// The same display hook over the optional binary body.
+pub fn stage_meshes_bin(
+    have: &[String],
+    api: &dyn Fn(&str) -> String,
+) -> Result<Vec<u8>, String> {
+    let Some((key, row)) = row_for(have, api)? else {
+        // A valid empty row list, not a zero-length body: the host always decodes.
+        return Ok(ferrocad_addon::stage_meshes::encode(&[]));
+    };
+    if let Some(body) = cached_bin(&key) {
+        return Ok(body);
+    }
+    let body = ferrocad_addon::stage_meshes::encode(&[row]);
+    remember_bin(key, body.clone());
+    Ok(body)
+}
+
+/// The row both hooks encode, or `None` when this bundle draws nothing.
+fn row_for(
+    have: &[String],
+    api: &dyn Fn(&str) -> String,
+) -> Result<Option<(String, ferrocad_addon::stage_meshes::Row)>, String> {
+    if have.iter().any(|name| name == SPRING) {
+        return Ok(None);
     }
     let document = call(api, json!({ "call": "document" }))?;
     let Some(object) = object_named(&document, SPRING) else {
-        return Ok("[]".to_string());
+        return Ok(None);
     };
     let radius = number_of(object, "Radius").unwrap_or(RADIUS);
     let pitch = number_of(object, "Pitch").unwrap_or(PITCH);
     let turns = number_of(object, "Turns").unwrap_or(TURNS);
     let wire = number_of(object, "Wire").unwrap_or(WIRE);
     let placement = text_of(object, "Placement").unwrap_or_default().to_string();
-
     let key = format!(
         "{}|{}|{radius}|{pitch}|{turns}|{wire}|{placement}",
         object["entity"], object["label"]
     );
-    if let Some(json) = cached(&key) {
-        return Ok(json);
-    }
-
-    let json = serde_json::to_string(&[tube_mesh(object, radius, pitch, turns, wire, &placement)])
-        .map_err(|error| format!("the mesh is not JSON: {error}"))?;
-    remember(key, json.clone());
-    Ok(json)
+    Ok(Some((
+        key,
+        tube_row(object, radius, pitch, turns, wire, &placement),
+    )))
 }
 
 /// Create `Spring` with its declared parameters, unless it is already there.
@@ -254,14 +286,14 @@ fn text_of<'a>(object: &'a Value, name: &str) -> Option<&'a str> {
 /// normal` turn with the curve, so the tube does not twist as it climbs. The object's
 /// `Placement` is applied last, because the shell moves an object by writing that row and
 /// draws whatever the hook answers.
-fn tube_mesh(
+fn tube_row(
     object: &Value,
     radius: f64,
     pitch: f64,
     turns: f64,
     wire: f64,
     placement: &str,
-) -> Value {
+) -> ferrocad_addon::stage_meshes::Row {
     let radius = radius.max(0.1);
     let pitch = pitch.max(0.1);
     let turns = turns.clamp(0.5, 200.0);
@@ -350,16 +382,17 @@ fn tube_mesh(
         *normal = [turned[0] as f32, turned[1] as f32, turned[2] as f32];
     }
 
-    json!({
-        "entity": object["entity"],
-        "object": SPRING,
-        "label": object["label"],
-        "positions": positions,
-        "normals": normals,
-        "triangles": triangles,
-        "color": [0.35, 0.55, 0.85, 1.0],
-        "display": "shaded",
-    })
+    ferrocad_addon::stage_meshes::Row {
+        entity: object["entity"].as_u64().unwrap_or(0) as u32,
+        object: SPRING.to_string(),
+        label: object["label"].as_str().unwrap_or(SPRING).to_string(),
+        positions,
+        normals,
+        triangles,
+        color: Some([0.35, 0.55, 0.85, 1.0]),
+        display: Some("shaded".to_string()),
+        ..ferrocad_addon::stage_meshes::Row::default()
+    }
 }
 
 /// The last mesh, if it was built from `key`.
@@ -372,6 +405,18 @@ fn cached(key: &str) -> Option<String> {
 fn remember(key: String, json: String) {
     if let Ok(mut last) = LAST.lock() {
         *last = Some((key, json));
+    }
+}
+
+fn cached_bin(key: &str) -> Option<Vec<u8>> {
+    let last = LAST_BIN.lock().ok()?;
+    let (cached, body) = last.as_ref()?;
+    (cached.as_str() == key).then(|| body.clone())
+}
+
+fn remember_bin(key: String, body: Vec<u8>) {
+    if let Ok(mut last) = LAST_BIN.lock() {
+        *last = Some((key, body));
     }
 }
 

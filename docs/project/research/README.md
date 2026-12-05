@@ -33,6 +33,15 @@ result becomes a stable design, the decision is written in
 - [occt-8-api-audit.md](occt-8-api-audit.md) — the symbol-level companion: 225 unique
   includes, 156 member and 30 static bindings and 14 mirrored enums checked against
   `V8_0_1`, with the incompatibilities ordered by severity.
+- [wasm-wit-audit.md](wasm-wit-audit.md) — the Wasm/WIT boundary decision record: the
+  kernel boundary is CI-only and the addon boundary is the real third-party surface,
+  why WIT is not indicated at the kernel now, the cross-backend handle bug, the
+  derived-mesh vs mesh-native distinction, and the pilot order.
+- [wit-geometry-contract.md](wit-geometry-contract.md) — the product-shaped WIT
+  contract for `GeometryBackend`, refined against the real trait: the error
+  taxonomy mirrors `FailureKind`, `mesh-view` is not implementable across the
+  component boundary (use the binary FCMB body instead), and the open product
+  decisions before expanding past the proven five-op subset.
 - [web-wasm-host.md](web-wasm-host.md) — the minimal browser host, now implemented as
   `crates/ferrocad_web_gpui` (the probe crate `ferrocad_web` was retired in S2 once
   the shell host took over its checks): `ferrocad_wgpu`'s measured wasm status (it

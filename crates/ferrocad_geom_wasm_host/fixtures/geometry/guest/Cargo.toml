@@ -1,0 +1,18 @@
+# Standalone fast geometry fixture: no OCCT, no workspace membership.
+#
+# It implements the canonical ferrocad:geometry world with fake shapes so the
+# generic host's trait contract and capability masking can be tested in seconds.
+[workspace]
+
+[package]
+name = "ferrocad_geom_echo_guest"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "=0.57.1"
+ferrocad_geom = { path = "../../../../ferrocad_geom" }

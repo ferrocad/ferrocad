@@ -1,0 +1,11 @@
+[package]
+name = "mesh_codec"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "mesh_codec"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

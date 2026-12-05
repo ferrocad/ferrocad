@@ -1,0 +1,37 @@
+// The addon-shaped pilot world: one host import, a handful of JSON-shaped
+// exports. This mirrors the current core-Wasm addon boundary
+// (`ferrocad_addon_toy` + `ferrocad_shell_wasm`), not the OCCT kernel.
+//
+// The import is deliberately the same `document.call(request) -> answer`
+// contract the bundle uses today. The point of the spike is to see where the
+// canonical ABI puts the lowered import, not to design the final world.
+
+package ferrocad:addon-pilot@0.1.0;
+
+interface document {
+  /// The document doorway. The verbs stay JSON; WIT only types the transport.
+  call: func(request: string) -> string;
+}
+
+interface api {
+  record command { id: string, label: string, tooltip: string }
+  record point { x: f64, y: f64, z: f64 }
+  record mesh {
+    positions: list<point>,
+    triangles: list<u32>,
+    parts: list<string>,
+  }
+  record pointer-event { kind: string, x: f64, y: f64, world-point: point }
+  record tool-step { items: list<mesh>, completed: bool }
+
+  commands: func() -> list<command>;
+  run: func(id: string) -> bool;
+  stage-meshes: func(have: list<string>) -> list<mesh>;
+  tool-event: func(event: pointer-event) -> tool-step;
+  apply-interaction: func(request: string) -> string;
+}
+
+world addon {
+  import document;
+  export api;
+}

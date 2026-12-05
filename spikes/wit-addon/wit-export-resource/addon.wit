@@ -1,0 +1,34 @@
+// The representative kernel-shaped world: export-only, but with a resource and
+// the aggregate/string returns a real kernel interface will have.
+//
+// The first export-only world (`wit-export/`) was the easy case: no resources,
+// no list/string in export position. This one forces the canonical ABI to lift
+// a resource and return `list<u8>`, `list<point>`, `list<string>` and `string`
+// from exported functions. That is the case the zero-import question actually
+// depends on.
+
+package ferrocad:addon-pilot@0.1.0;
+
+interface api {
+  resource shape {
+    constructor(label: string);
+    label: func() -> string;
+    mesh: func() -> result<mesh, string>;
+    save: func() -> result<list<u8>, string>;
+  }
+
+  record point { x: f64, y: f64, z: f64 }
+  record mesh {
+    positions: list<point>,
+    triangles: list<u32>,
+    parts: list<string>,
+  }
+  record command { id: string, label: string, tooltip: string }
+
+  make-shape: func() -> result<shape, string>;
+  commands: func() -> list<command>;
+}
+
+world addon {
+  export api;
+}

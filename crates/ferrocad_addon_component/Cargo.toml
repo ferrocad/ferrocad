@@ -1,0 +1,31 @@
+# WIT addon pilot guest: the addon surface typed by WIT, with the dynamic
+# document verbs still JSON. Not a workspace default member; it is built for
+# wasm explicitly (`cargo build -p ferrocad_addon_component --target
+# wasm32-unknown-unknown`) and componentized with `wasm-tools component new`.
+[package]
+name = "ferrocad_addon_component"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "WIT addon pilot guest: commands, run, document.call, and a resource lifecycle surface"
+keywords = ["cad", "freecad", "wasm"]
+categories = ["graphics"]
+documentation = "https://docs.rs/ferrocad_addon_component"
+publish = false
+
+[lib]
+# A wasm component guest, not a host library.
+crate-type = ["cdylib"]
+
+[features]
+default = []
+# The pilot is opt-in on both sides: without this the guest compiles empty.
+component-model = []
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The same version already in the workspace lock via wasmtime's wasip2.
+wit-bindgen = "=0.57.1"

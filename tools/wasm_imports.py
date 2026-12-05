@@ -1,13 +1,24 @@
 #!/usr/bin/env python3
 """Assert a wasm module's import surface and required exports.
 
-The freestanding OCCT kernel must have **zero** host imports: the link-time stubs
-in ``ferrocad_wasm`` resolve every ``wasi_snapshot_preview1.*`` symbol inside the
-module. That claim is the whole basis of the no-WASI-polyfill web host and of the
-Wasmtime linker, so it belongs in CI, not in a comment.
+The freestanding OCCT kernel must have **no host-facing imports**: the link-time
+stubs in ``ferrocad_wasm`` resolve every ``wasi_snapshot_preview1.*`` symbol
+inside the module. That claim is the basis of the no-WASI-polyfill web host and
+of the Wasmtime linker, so it belongs in CI, not in a comment.
 
-This reads the binary directly (sections 2 and 7) so it needs no ``wasm-tools``,
-``wasm-objdump``, or Node — the cross image has none of those.
+A componentized kernel is not literally import-free on its inner core module: a
+exported ``resource`` lowers to component-internal ``[export]…/[resource-new]*``
+and ``[export]…/[resource-drop]*`` imports, satisfied by the component's own
+exports, not by the host. ``--allow-component-internal`` permits that pattern
+and still rejects every other import. The pattern is deliberate — module names
+begin with ``[export]`` and field names begin with ``[resource-new]`` or
+``[resource-drop]`` — so a wasm-tools version bump does not turn a kernel change
+into a gate failure. Component scope must have no imports at all;
+``--component-scope`` checks that on the wrapper.
+
+This reads the binary directly (core sections 2 and 7, component import section
+10) so it needs no ``wasm-tools``, ``wasm-objdump``, or Node — the cross image has
+none of those.
 
 Usage::
 
@@ -15,8 +26,11 @@ Usage::
     python3 tools/wasm_imports.py --check FILE.wasm      # fail on any import
     python3 tools/wasm_imports.py --check \
         --require-export spike_run FILE.wasm             # and require exports
+    python3 tools/wasm_imports.py --check \
+        --allow-component-internal FILE.wasm             # a resource-bearing kernel
+    python3 tools/wasm_imports.py --component-scope component.wasm
 
-``--allow-import module.field`` permits one documented import; the default
+``--allow-import module.field`` permits one documented host import; the default
 allowlist is empty, which is the current kernel contract. A new OCCT entry point
 that pulls in a WASI symbol fails here until ``ferrocad_wasm`` stubs it.
 """
@@ -29,9 +43,21 @@ from pathlib import Path
 
 MAGIC = b"\0asm\x01\0\0\0"
 
-# Section ids this tool reads.
+# A component binary has a different version word after the magic. The component
+# import section is id 10; the inner core module is nested in a core-module
+# section and is checked separately (the pre-wrap artifact).
+COMPONENT_MAGIC = b"\0asm\x0d\0\x01\0"
+COMPONENT_IMPORT_SECTION = 10
+
+# Section ids this tool reads in a core module.
 IMPORT_SECTION = 2
 EXPORT_SECTION = 7
+
+# The component-model resource intrinsics. wasm-tools spells the module name
+# with an `[export]` prefix and the field with the intrinsic name; both are
+# scaffolding, so match the shape, not one package's literal name/version.
+COMPONENT_INTERNAL_MODULE_PREFIX = "[export]"
+RESOURCE_INTRINSIC_PREFIXES = ("[resource-new]", "[resource-drop]")
 
 
 class WasmError(ValueError):
@@ -134,20 +160,82 @@ def parse(data: bytes) -> tuple[list[tuple[str, str]], list[str]]:
     return imports, exports
 
 
+def allow_entry(entry: str) -> tuple[str, str]:
+    """Split a ``module.field`` allowlist entry on the **last** dot.
+
+    A component import module can contain dots in its version
+    (``ferrocad:addon-pilot/document@0.1.0``), so splitting on the first dot
+    would truncate it. WIT field names do not contain dots, so the last dot is
+    the separator.
+    """
+    module, _, field = entry.rpartition(".")
+    if not module or not field:
+        raise ValueError(f"wants module.field, got {entry!r}")
+    return module, field
+
+
+def is_component_internal_import(module: str, field: str) -> bool:
+    """Whether an import is a component-internal resource intrinsic.
+
+    The names are wasm-tools scaffolding: ``[export]<package>/<interface>`` for
+    the module and ``[resource-new]<resource>`` / ``[resource-drop]<resource>``
+    for the field. Match that shape, not a literal package/version.
+    """
+    return module.startswith(COMPONENT_INTERNAL_MODULE_PREFIX) and field.startswith(
+        RESOURCE_INTRINSIC_PREFIXES
+    )
+
+
+def component_import_count(data: bytes) -> int:
+    """The number of imports declared at component scope, or 0.
+
+    Only the count is needed: the kernel wrapper must have none. The inner core
+    module is checked separately (the pre-wrap core artifact), because a
+    component binary nests it in a core-module section.
+    """
+    if not data.startswith(COMPONENT_MAGIC):
+        raise WasmError("not a component (bad magic or version)")
+    i = len(COMPONENT_MAGIC)
+    while i < len(data):
+        section_id = data[i]
+        i += 1
+        size, i = _uleb(data, i)
+        end = i + size
+        if end > len(data):
+            raise WasmError("truncated component section")
+        if section_id == COMPONENT_IMPORT_SECTION:
+            payload = data[i:end]
+            count, _ = _uleb(payload, 0)
+            return count
+        i = end
+    return 0
+
+
 def check(
     imports: list[tuple[str, str]],
     exports: list[str],
     allowed: set[tuple[str, str]],
     required: list[str],
+    *,
+    allow_component_internal: bool = False,
 ) -> list[str]:
-    """Return human-readable problems; empty means the module passed."""
+    """Return human-readable problems; empty means the module passed.
+
+    ``allow_component_internal`` permits the ``[export]…/[resource-new]*`` and
+    ``[resource-drop]*`` intrinsics a resource-bearing component's inner core
+    module carries; every other import is still a host-facing failure.
+    """
     problems: list[str] = []
     for module, field in imports:
-        if (module, field) not in allowed:
-            problems.append(
-                f"undocumented import {module}.{field}"
-                " (stub it in ferrocad_wasm or add --allow-import)"
-            )
+        if (module, field) in allowed:
+            continue
+        if allow_component_internal and is_component_internal_import(module, field):
+            continue
+        problems.append(
+            f"undocumented host-facing import {module}.{field}"
+            " (stub it in ferrocad_wasm, add --allow-import, or use"
+            " --allow-component-internal for a resource intrinsic)"
+        )
     for name in required:
         if name not in exports:
             problems.append(f"missing required export {name} (build with --features spike?)")
@@ -176,18 +264,53 @@ def main(argv: list[str]) -> int:
         metavar="NAME",
         help="require an export; repeatable",
     )
+    parser.add_argument(
+        "--allow-component-internal",
+        action="store_true",
+        help=(
+            "permit [export]…/[resource-new]* and [resource-drop]* imports on a"
+            " resource-bearing core module; every other import still fails"
+        ),
+    )
+    parser.add_argument(
+        "--component-scope",
+        action="store_true",
+        help="treat the file as a component and require zero component-scope imports",
+    )
     args = parser.parse_args(argv)
 
     allowed: set[tuple[str, str]] = set()
     for entry in args.allow_import:
-        module, _, field = entry.partition(".")
-        if not module or not field:
-            parser.error(f"--allow-import wants module.field, got {entry!r}")
-        allowed.add((module, field))
+        try:
+            allowed.add(allow_entry(entry))
+        except ValueError as error:
+            parser.error(f"--allow-import {error}")
 
     try:
-        imports, exports = parse(args.module.read_bytes())
-    except (OSError, WasmError) as error:
+        data = args.module.read_bytes()
+    except OSError as error:
+        print(f"wasm imports: {args.module}: {error}", file=sys.stderr)
+        return 2
+
+    if args.component_scope:
+        try:
+            count = component_import_count(data)
+        except WasmError as error:
+            print(f"wasm imports: {args.module}: {error}", file=sys.stderr)
+            return 2
+        if count:
+            print(
+                f"wasm imports: FAIL {args.module.name}: {count} component-scope"
+                " import(s); the kernel wrapper must have none",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"wasm imports: ok — {args.module.name} has no component-scope imports")
+        return 0
+
+    try:
+        imports, exports = parse(data)
+    except WasmError as error:
         print(f"wasm imports: {args.module}: {error}", file=sys.stderr)
         return 2
 
@@ -199,7 +322,13 @@ def main(argv: list[str]) -> int:
             print(f"  export {name}")
         return 0
 
-    problems = check(imports, exports, allowed, args.require_export)
+    problems = check(
+        imports,
+        exports,
+        allowed,
+        args.require_export,
+        allow_component_internal=args.allow_component_internal,
+    )
     if problems:
         print(f"wasm imports: FAIL {args.module}", file=sys.stderr)
         for problem in problems:

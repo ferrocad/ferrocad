@@ -68,16 +68,39 @@ pub fn run(id: &str, api: &dyn Fn(&str) -> String) -> Result<bool, String> {
 /// `have` names the objects the document already meshed, so the hook does not
 /// re-tessellate a shape the host has.
 pub fn stage_meshes(have: &[String], api: &dyn Fn(&str) -> String) -> Result<String, String> {
-    if have.iter().any(|name| name == TOY) {
+    let Some(row) = row_for(have, api)? else {
         return Ok("[]".to_string());
+    };
+    serde_json::to_string(&[row])
+        .map_err(|error| format!("the mesh is not JSON: {error}"))
+}
+
+/// The same display hook over the optional binary body.
+pub fn stage_meshes_bin(
+    have: &[String],
+    api: &dyn Fn(&str) -> String,
+) -> Result<Vec<u8>, String> {
+    let Some(row) = row_for(have, api)? else {
+        // A valid empty row list, not a zero-length body: the host always decodes.
+        return Ok(ferrocad_addon::stage_meshes::encode(&[]));
+    };
+    Ok(ferrocad_addon::stage_meshes::encode(&[row]))
+}
+
+/// The row both hooks encode, or `None` when this bundle draws nothing.
+fn row_for(
+    have: &[String],
+    api: &dyn Fn(&str) -> String,
+) -> Result<Option<ferrocad_addon::stage_meshes::Row>, String> {
+    if have.iter().any(|name| name == TOY) {
+        return Ok(None);
     }
     let document = call(api, json!({ "call": "document" }))?;
     let Some(object) = object_named(&document, TOY) else {
-        return Ok("[]".to_string());
+        return Ok(None);
     };
     let height = height_of(object).unwrap_or(HEIGHT);
-    serde_json::to_string(&[slab_mesh(object, height)])
-        .map_err(|error| format!("the mesh is not JSON: {error}"))
+    Ok(Some(slab_row(object, height)))
 }
 
 /// Create `Toy` at `height`, or edit the existing one.
@@ -151,7 +174,7 @@ fn height_of(object: &Value) -> Option<f64> {
 /// Six quads with their own vertices and one normal each, so the shading is flat
 /// without a normal-average pass. `entity` is the pick id the api reported, which
 /// is what makes a click resolve to `Toy`.
-fn slab_mesh(object: &Value, height: f64) -> Value {
+fn slab_row(object: &Value, height: f64) -> ferrocad_addon::stage_meshes::Row {
     let half = FOOTPRINT / 2.0;
     let top = height.max(0.1);
     let corners = [
@@ -181,8 +204,13 @@ fn slab_mesh(object: &Value, height: f64) -> Value {
     for (normal, face) in faces {
         let base = positions.len() as u32;
         for corner in face {
-            positions.push(corners[corner]);
-            normals.push(normal);
+            let point = corners[corner];
+            positions.push([point[0] as f32, point[1] as f32, point[2] as f32]);
+            normals.push([
+                normal[0] as f32,
+                normal[1] as f32,
+                normal[2] as f32,
+            ]);
         }
         triangles.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
         // The face's own outline; shared edges are drawn twice, at the same depth.
@@ -198,20 +226,21 @@ fn slab_mesh(object: &Value, height: f64) -> Value {
         ]);
     }
 
-    json!({
-        "entity": object["entity"],
-        "object": TOY,
-        "label": object["label"],
-        "positions": positions,
-        "normals": normals,
-        "triangles": triangles,
-        "triangle_parts": vec![0u32; triangles.len() / 3],
-        "edges": edges,
-        "segment_parts": vec![0u32; edges.len() / 2],
-        "parts": ["Slab"],
-        "color": [0.78, 0.55, 0.30, 1.0],
-        "display": "shaded_edges",
-    })
+    ferrocad_addon::stage_meshes::Row {
+        entity: object["entity"].as_u64().unwrap_or(0) as u32,
+        object: TOY.to_string(),
+        label: object["label"].as_str().unwrap_or(TOY).to_string(),
+        positions,
+        normals,
+        triangles: triangles.clone(),
+        triangle_parts: vec![0u32; triangles.len() / 3],
+        edges: edges.clone(),
+        segment_parts: vec![0u32; edges.len() / 2],
+        parts: vec!["Slab".to_string()],
+        color: Some([0.78, 0.55, 0.30, 1.0]),
+        display: Some("shaded_edges".to_string()),
+        ..ferrocad_addon::stage_meshes::Row::default()
+    }
 }
 
 #[cfg(test)]

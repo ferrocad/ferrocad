@@ -1,0 +1,22 @@
+# The backend-neutral WIT contract for the geometry seam.
+#
+# Zero dependencies: it packages `wit/geometry.wit` and exposes its directory so
+# tests and tooling can locate the contract. Guests and hosts point their
+# bindgen macros at `../ferrocad_geom_wit/wit` directly, because a proc macro
+# cannot evaluate a `const` from another crate at expansion time.
+[package]
+name = "ferrocad_geom_wit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "The backend-neutral WIT contract for FerroCAD's geometry seam"
+keywords = ["cad", "geometry", "wit", "wasm"]
+categories = ["science"]
+documentation = "https://docs.rs/ferrocad_geom_wit"
+
+[lib]
+name = "ferrocad_geom_wit"

@@ -20,6 +20,8 @@ struct FakePage {
     run: Mutex<Result<bool, String>>,
     /// What `stageMeshes` answers.
     stage: Mutex<Result<String, String>>,
+    /// What `stageMeshesBinary` answers (`Ok(None)` is a bundle with no binary export).
+    stage_binary: Mutex<Result<Option<Vec<u8>>, String>>,
     /// The `have` argument of each `stageMeshes` call, as it arrived.
     stage_have: Mutex<Vec<String>>,
     /// The ids `runCommand` was asked to run.
@@ -40,6 +42,7 @@ impl Default for FakePage {
             evaluate: Mutex::new(Ok(String::new())),
             run: Mutex::new(Ok(true)),
             stage: Mutex::new(Err("the page has no stageMeshes hook".to_string())),
+            stage_binary: Mutex::new(Ok(None)),
             stage_have: Mutex::new(Vec::new()),
             ran: Mutex::new(Vec::new()),
             events: Mutex::new(Vec::new()),
@@ -69,6 +72,11 @@ impl Page for FakePage {
     fn stage_meshes(&self, have: &str) -> Result<String, String> {
         self.stage_have.lock().unwrap().push(have.to_string());
         self.stage.lock().unwrap().clone()
+    }
+
+    fn stage_meshes_binary(&self, have: &str) -> Result<Option<Vec<u8>>, String> {
+        self.stage_have.lock().unwrap().push(have.to_string());
+        self.stage_binary.lock().unwrap().clone()
     }
 
     fn on_document_event(&self, id: &str, payload: &str) -> Result<(), String> {
@@ -344,4 +352,83 @@ fn a_document_event_reaches_the_page_as_json() {
         assert!(payload.contains("\"transaction\":\"Move\""), "{payload}");
         assert!(payload.contains("\"Box\""), "{payload}");
     }
+}
+
+#[test]
+fn a_binary_display_body_is_preferred_to_json() {
+    let row = ferrocad_protocol::stage_meshes::Row {
+        entity: 4,
+        object: "Toy".to_string(),
+        label: "Toy".to_string(),
+        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        triangles: vec![0, 1, 2],
+        display: Some("shaded".to_string()),
+        ..Default::default()
+    };
+    let body = ferrocad_protocol::stage_meshes::encode(&[row]);
+    let page = Arc::new(FakePage {
+        stage_binary: Mutex::new(Ok(Some(body))),
+        // If the JSON hook were used it would answer a different row; the binary body
+        // must win.
+        stage: Mutex::new(Ok(r#"[{"entity":99,"object":"Json"}]"#.to_string())),
+        ..FakePage::default()
+    });
+
+    let meshes = host(&page)
+        .stage_meshes(&[])
+        .expect("a display hook")
+        .expect("decoded rows");
+    assert_eq!(meshes.len(), 1);
+    assert_eq!(meshes[0].entity, 4);
+    assert_eq!(meshes[0].object, "Toy");
+    assert_eq!(meshes[0].mesh.triangles, vec![0, 1, 2]);
+}
+
+#[test]
+fn an_empty_binary_body_is_an_empty_result_not_a_json_fallback() {
+    // The codec frames an empty row list (9 bytes). A present hook that stages nothing
+    // must decode to `[]`; falling through to JSON would re-stage on every sync.
+    let body = ferrocad_protocol::stage_meshes::encode(&[]);
+    let page = Arc::new(FakePage {
+        stage_binary: Mutex::new(Ok(Some(body))),
+        // If the JSON hook were used it would answer a row.
+        stage: Mutex::new(Ok(r#"[{"entity":99,"object":"Json"}]"#.to_string())),
+        ..FakePage::default()
+    });
+
+    let meshes = host(&page)
+        .stage_meshes(&[])
+        .expect("a display hook")
+        .expect("decoded rows");
+    assert!(meshes.is_empty(), "an empty binary body is an empty stage");
+}
+
+#[test]
+fn forcing_json_skips_the_binary_body() {
+    // The measurement needs a JSON decode baseline from the same page; `?force-json`
+    // sets this so a binary-capable bundle still answers through `stageMeshes`.
+    let row = ferrocad_protocol::stage_meshes::Row {
+        entity: 4,
+        object: "Toy".to_string(),
+        label: "Toy".to_string(),
+        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        triangles: vec![0, 1, 2],
+        ..Default::default()
+    };
+    let body = ferrocad_protocol::stage_meshes::encode(&[row]);
+    let page = Arc::new(FakePage {
+        stage_binary: Mutex::new(Ok(Some(body))),
+        stage: Mutex::new(Ok(r#"[{"entity":99,"object":"Json"}]"#.to_string())),
+        ..FakePage::default()
+    });
+
+    let mut host = host(&page);
+    host.set_force_json_stage(true);
+    let meshes = host
+        .stage_meshes(&[])
+        .expect("a display hook")
+        .expect("decoded rows");
+    assert_eq!(meshes.len(), 1);
+    assert_eq!(meshes[0].entity, 99, "the JSON baseline was taken");
+    assert_eq!(meshes[0].object, "Json");
 }

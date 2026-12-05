@@ -1,0 +1,25 @@
+// A tiny lifecycle fixture for the WIT kernel host. It mirrors the bench
+// world's `resource shape` but does no geometry, so the host's trap, retire,
+// respawn, stale-handle and cross-host behaviour can be tested in seconds
+// instead of paying the two ~30 MB Cranelift compiles the OCCT bench needs.
+package ferrocad:occt-echo@0.1.0;
+
+interface kernel {
+  /// An opaque handle. Dropping it runs the guest destructor, which decrements
+  /// the live count; the host's `resource_drop` is what makes that observable.
+  resource shape;
+
+  /// Allocate a handle carrying `id`.
+  make-shape: func(id: u32) -> result<shape, string>;
+  /// Read the id back through a borrow.
+  shape-id: func(shape: borrow<shape>) -> u32;
+  /// Live handles in this instance: the guest destructor count. Used to prove
+  /// `resource_drop` actually ran rather than only removing a host map entry.
+  live-count: func() -> u32;
+  /// A deliberate guest trap, for retirement and respawn tests.
+  trap: func();
+}
+
+world echo {
+  export kernel;
+}

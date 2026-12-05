@@ -17,7 +17,7 @@ use std::sync::Arc;
 /// The mesh a [`StageMesh`] carries; re-exported so a consumer of the seam can name the
 /// type of its `mesh` field without depending on the geometry crate directly.
 pub use ferrocad_geom::Tessellation;
-use ferrocad_types::Placement;
+use ferrocad_types::{Placement, Rotation, Vector3};
 use serde::{Deserialize, Deserializer};
 
 /// One tessellated document shape, with the entity id a pick reports.
@@ -26,7 +26,11 @@ use serde::{Deserialize, Deserializer};
 ///
 /// Deserialization goes through [`StageMeshRow`]: a JSON row carries the mesh as flat
 /// arrays, this holds it as a [`Tessellation`].
-#[derive(Debug, Clone)]
+///
+/// `PartialEq` exists so the addon tests can assert that the JSON and binary display
+/// hooks decode to the same row (`ferrocad_shell_wasm/tests/spring.rs`); it is not a
+/// stage identity.
+#[derive(Debug, Clone, PartialEq)]
 pub struct StageMesh {
     /// The picking identity the viewport reports for this shape.
     pub entity: u32,
@@ -85,6 +89,49 @@ impl StageMesh {
     /// The mesh in the seam's vocabulary, shared.
     pub fn tessellation(&self) -> Arc<Tessellation> {
         Arc::clone(&self.mesh)
+    }
+
+    /// Decode the optional binary `ferrocad_stage_meshes_bin` body.
+    ///
+    /// This is the one place the bundle's binary body becomes a [`StageMesh`], shared by
+    /// the desktop host (`ferrocad_shell_wasm`) and the browser page
+    /// (`ferrocad_shell_js`). A malformed body is an error, not an empty set.
+    pub fn from_binary(bytes: &[u8]) -> Result<Vec<StageMesh>, String> {
+        let rows = ferrocad_protocol::stage_meshes::decode(bytes)
+            .map_err(|error| format!("stage_meshes binary: {error}"))?;
+        Ok(rows.into_iter().map(StageMesh::from_wire).collect())
+    }
+
+    /// One decoded wire row as the seam's row.
+    fn from_wire(row: ferrocad_protocol::stage_meshes::Row) -> StageMesh {
+        StageMesh {
+            entity: row.entity,
+            object: row.object,
+            label: row.label,
+            mesh: Arc::new(Tessellation {
+                positions: row.positions,
+                normals: row.normals,
+                triangles: row.triangles,
+                triangle_parts: row.triangle_parts,
+                edges: row.edges,
+                segment_parts: row.segment_parts,
+                vertices: row.vertices,
+                vertex_parts: row.vertex_parts,
+                parts: row.parts,
+            }),
+            origin: row.origin,
+            placement: row.placement.map(|placement| Placement {
+                base: Vector3::new(placement.base[0], placement.base[1], placement.base[2]),
+                rotation: Rotation {
+                    q: placement.q,
+                    raw_axis: placement
+                        .raw_axis
+                        .map(|axis| Vector3::new(axis[0], axis[1], axis[2])),
+                },
+            }),
+            color: row.color,
+            display: row.display,
+        }
     }
 }
 
@@ -215,5 +262,40 @@ mod tests {
             display: None,
         };
         assert!(Arc::ptr_eq(&row.tessellation(), &mesh));
+    }
+
+    /// The binary body decodes to the same row the encoder built, including the
+    /// placement the JSON path cannot carry (`PlacementWire` is not `Placement`'s serde
+    /// form).
+    #[test]
+    fn a_binary_body_decodes_to_its_row() {
+        use ferrocad_protocol::stage_meshes::{PlacementWire, Row};
+
+        let row = Row {
+            entity: 9,
+            object: "Spring".to_string(),
+            label: "Spring".to_string(),
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            triangles: vec![0, 1, 2],
+            parts: vec!["Body".to_string()],
+            placement: Some(PlacementWire {
+                base: [1.0, 2.0, 3.0],
+                q: [0.0, 0.0, 0.0, 1.0],
+                raw_axis: None,
+            }),
+            display: Some("shaded".to_string()),
+            ..Row::default()
+        };
+
+        let meshes = StageMesh::from_binary(&ferrocad_protocol::stage_meshes::encode(&[row]))
+            .expect("a binary body");
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(meshes[0].entity, 9);
+        assert_eq!(meshes[0].object, "Spring");
+        assert_eq!(meshes[0].mesh.triangles, vec![0, 1, 2]);
+        assert_eq!(meshes[0].mesh.parts, vec!["Body".to_string()]);
+        let placement = meshes[0].placement.expect("a placement");
+        assert_eq!(placement.base, Vector3::new(1.0, 2.0, 3.0));
+        assert_eq!(placement.rotation.q, [0.0, 0.0, 0.0, 1.0]);
     }
 }

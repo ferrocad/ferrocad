@@ -149,6 +149,10 @@ fn an_id_the_bundle_did_not_register_is_not_its() {
 #[test]
 fn the_display_hook_answers_the_document() {
     let (host, _) = bundle();
+    assert!(
+        !host.stage_meshes_is_binary(),
+        "the JSON fixture must take the JSON fallback"
+    );
 
     match host.stage_meshes(&["Box"]) {
         Some(Ok(meshes)) => assert!(meshes.is_empty(), "the fixture adds nothing"),

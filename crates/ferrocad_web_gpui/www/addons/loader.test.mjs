@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { WRITE_VERBS, instantiate, isWrite } from "./loader.js";
+import { WRITE_VERBS, WasmBundle, instantiate, isWrite } from "./loader.js";
 
 const WASM =
   process.env.FERROCAD_ADDON ??
@@ -160,4 +160,47 @@ test("the display hook's mesh crosses back intact", async () => {
 
   // The `have` rule: the host says it already meshed the object.
   assert.equal(addon.stageMeshes('["Toy"]'), "[]");
+});
+
+test("a bundle without the binary export answers null, not empty bytes", () => {
+  // The distinction the shell relies on: `null` is "no binary hook, use JSON"; a
+  // present hook that stages nothing still answers its 9-byte empty frame.
+  const addon = new WasmBundle({ exports: {} });
+  assert.equal(addon.stageMeshesBinary("[]"), null);
+});
+
+// The wire header: `FCMB`, one version byte, then a `u32` row count. Named here so a
+// codec version/layout change fails the test for the format reason, not a bare `9`.
+const MAGIC = [0x46, 0x43, 0x4d, 0x42]; // "FCMB"
+const VERSION = 1;
+const HEADER = MAGIC.length + 1 + 4;
+
+const count = (bytes) =>
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(5, true);
+
+test("the binary display hook is probed once and carries the same body", async () => {
+  const addon = await bundle();
+
+  // Nothing to draw: a valid empty frame (magic, version, row count 0), not zero
+  // bytes. `null` is the loader's "this bundle has no binary hook" answer.
+  const empty = addon.stageMeshesBinary("[]");
+  assert.equal(empty.length, HEADER);
+  assert.deepEqual([...empty.slice(0, 4)], MAGIC);
+  assert.equal(empty[4], VERSION);
+  assert.equal(count(empty), 0);
+
+  assert.equal(addon.run("Toy_Slab"), true);
+  const bytes = addon.stageMeshesBinary("[]");
+  assert.ok(bytes instanceof Uint8Array, "bytes, not text");
+  assert.deepEqual([...bytes.slice(0, 4)], MAGIC, "FCMB magic");
+  assert.equal(bytes[4], VERSION);
+  assert.equal(count(bytes), 1);
+
+  // The JSON hook still answers, and both describe the same object.
+  const [mesh] = JSON.parse(addon.stageMeshes("[]"));
+  assert.equal(mesh.object, "Toy");
+  assert.equal(mesh.entity, 1);
+
+  // The `have` rule applies to the binary hook too.
+  assert.equal(count(addon.stageMeshesBinary('["Toy"]')), 0);
 });

@@ -16,7 +16,9 @@ pitch when drawn, so tightening cannot fold the coils through each other.
 move an object by writing that property, and one that has no such row is skipped. The mesh
 is cached against the values it was built from, because the host asks a display hook again
 on every sync — a shapeless object is never in the `have` list — and re-sweeping the tube
-each frame would cost about 61 million sandbox fuel.
+each frame would cost about 21 million sandbox fuel (measured 2026-12-04). The older
+~61 million figure was not reproduced and is **superseded**; its cause is not
+established, so do not cite it.
 
 | command | what it does |
 | --- | --- |

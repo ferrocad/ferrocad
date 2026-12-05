@@ -215,9 +215,22 @@ fn js_host() -> Result<Box<dyn ferrocad_shell_api::ScriptHost>, String> {
         Some(events),
         ferrocad_shell_js::JsScriptHost::recompute_runner(&page),
     ));
-    Ok(Box::new(ferrocad_shell_js::JsScriptHost::with_kernel(
-        page, document,
-    )))
+    let mut host = ferrocad_shell_js::JsScriptHost::with_kernel(page, document);
+    // `?stage-timing` opts into the decode measurement for the browser rule; default
+    // off, so a normal page pays nothing. The sample lands in
+    // `window.__ferrocadStageTiming` and the console.
+    let query = page_search();
+    host.set_stage_timing(
+        parameter(&query, "stage-timing").is_some()
+            || parameter(&query, "stage_timing").is_some(),
+    );
+    // `?force-json` takes the JSON decode baseline on the same page, so condition 2
+    // compares two numbers from one environment rather than against the wasmi decode.
+    host.set_force_json_stage(
+        parameter(&query, "force-json").is_some()
+            || parameter(&query, "force_json").is_some(),
+    );
+    Ok(Box::new(host))
 }
 
 /// A page's ES module only exists in a browser.

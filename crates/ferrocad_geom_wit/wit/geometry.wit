@@ -1,0 +1,136 @@
+package ferrocad:geometry@0.1.0;
+
+interface types {
+    enum invalid-reason {
+        non-positive-value,
+        empty-selection,
+        null-shape,
+        edge-not-on-shape,
+        unresolvable-element,
+        degenerate-profile,
+        other,
+    }
+
+    record invalid-error {
+        reason: invalid-reason,
+        message: string,
+    }
+
+    record kernel-error {
+        operation: string,
+        message: string,
+    }
+
+    /// Mirrors `FailureKind`. Host-lifecycle errors and traps stay host-side.
+    variant error {
+        invalid(invalid-error),
+        not-done(string),
+        unsupported(string),
+        kernel(kernel-error),
+    }
+
+    record vec3 {
+        x: f64,
+        y: f64,
+        z: f64,
+    }
+
+    /// Mirrors `ferrocad_types::Rotation` (quaternion + raw axis).
+    record rotation {
+        q: list<f64>,
+        raw-axis: option<vec3>,
+    }
+
+    /// Mirrors `ferrocad_types::Placement`.
+    record placement {
+        base: vec3,
+        rotation: rotation,
+    }
+
+    /// Mirrors `ferrocad_types::Matrix4` (16 values, row-major).
+    record mat4x4 {
+        m: list<f64>,
+    }
+
+    record bounds {
+        min: vec3,
+        max: vec3,
+    }
+
+    record mass-properties {
+        volume: f64,
+        area: f64,
+        length: f64,
+        center: vec3,
+    }
+
+    enum element-kind {
+        solid,
+        shell,
+        face,
+        wire,
+        edge,
+        vertex,
+    }
+
+    record tessellation-options {
+        linear: option<f64>,
+        angular: f64,
+        relative: bool,
+    }
+
+    record capability-set {
+        supported-ops: list<string>,
+    }
+}
+
+interface backend {
+    use types.{
+        error,
+        placement,
+        mat4x4,
+        bounds,
+        mass-properties,
+        element-kind,
+        tessellation-options,
+        capability-set,
+    };
+
+    resource shape {
+        /// Element names for one kind (Slice 1: no resource fanout).
+        elements: func(kind: element-kind) -> result<list<string>, error>;
+        /// Resolve a positional name (Edge1) to a handle.
+        resolve: func(name: string) -> result<option<shape>, error>;
+        /// Per-edge degeneracy (the trait's `is_degenerate` takes an edge).
+        is-edge-degenerate: func(edge: string) -> result<bool, error>;
+
+        /// Operations return only the new shape (lineage stays host-side).
+        fillet: func(edges: list<string>, radius: f64) -> result<shape, error>;
+        fuse: func(other: borrow<shape>, tolerance: f64) -> result<shape, error>;
+
+        /// Location-only placement vs. baked geometry (drops lineage).
+        place: func(placement: placement) -> result<shape, error>;
+        moved: func(placement: placement) -> result<shape, error>;
+        transform-geometry: func(matrix: mat4x4) -> result<shape, error>;
+
+        /// Queries: unbounded / empty shapes return none, not an error.
+        bounds: func() -> result<option<bounds>, error>;
+        mass-properties: func() -> result<option<mass-properties>, error>;
+        shape-tolerance: func() -> result<f64, error>;
+
+        /// Hot viewport path: shipped FCMB payload with part topology.
+        tessellate-binary: func(options: tessellation-options) -> result<list<u8>, error>;
+
+        /// Fallible native-shape serialization; the bytes are opaque to the contract.
+        save-shape: func() -> result<list<u8>, error>;
+    }
+
+    capabilities: func() -> capability-set;
+    make-box: func(dx: f64, dy: f64, dz: f64) -> result<shape, error>;
+    load-shape: func(data: list<u8>) -> result<shape, error>;
+}
+
+world geometry-kernel {
+    export types;
+    export backend;
+}

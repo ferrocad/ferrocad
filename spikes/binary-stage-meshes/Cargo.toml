@@ -1,0 +1,8 @@
+# Throwaway spike: a binary `stage_meshes` body.
+#
+# Virtual workspace root: `codec` is the shared encoder/decoder; `guest` is a
+# core-wasm bundle exporting both the JSON and the binary hook; `host` drives
+# both through wasmi and measures fuel.
+[workspace]
+members = ["codec", "guest", "host"]
+resolver = "2"

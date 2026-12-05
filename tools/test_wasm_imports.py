@@ -18,6 +18,7 @@ sys.path.insert(0, TOOLS)
 import wasm_imports  # noqa: E402
 
 HEADER = b"\0asm\x01\0\0\0"
+COMPONENT_HEADER = b"\0asm\x0d\0\x01\0"
 
 
 def uleb(value):
@@ -43,6 +44,14 @@ def section(section_id, payload):
 
 def module(*sections):
     return HEADER + b"".join(sections)
+
+
+def component(*sections):
+    return COMPONENT_HEADER + b"".join(sections)
+
+
+def component_import_section(count):
+    return section(wasm_imports.COMPONENT_IMPORT_SECTION, uleb(count))
 
 
 def func_import(module_name, field):
@@ -76,6 +85,21 @@ class TestParse(unittest.TestCase):
             wasm_imports.parse(b"not wasm")
 
 
+class TestAllowEntry(unittest.TestCase):
+    def test_splits_a_plain_module(self):
+        self.assertEqual(wasm_imports.allow_entry("env.abort"), ("env", "abort"))
+
+    def test_splits_on_the_last_dot_for_a_versioned_module(self):
+        self.assertEqual(
+            wasm_imports.allow_entry("ferrocad:addon-pilot/document@0.1.0.call"),
+            ("ferrocad:addon-pilot/document@0.1.0", "call"),
+        )
+
+    def test_rejects_a_missing_field(self):
+        with self.assertRaises(ValueError):
+            wasm_imports.allow_entry("env")
+
+
 class TestCheck(unittest.TestCase):
     def test_zero_imports_passes(self):
         self.assertEqual(wasm_imports.check([], ["spike_run"], set(), ["spike_run"]), [])
@@ -100,6 +124,67 @@ class TestCheck(unittest.TestCase):
         problems = wasm_imports.check([], [], set(), ["spike_run"])
         self.assertEqual(len(problems), 1)
         self.assertIn("spike_run", problems[0])
+
+    def test_component_internal_resource_intrinsics_pass(self):
+        imports = [
+            ("[export]acme:thing/api@1.2.3", "[resource-new]shape"),
+            ("[export]acme:thing/api@1.2.3", "[resource-drop]shape"),
+        ]
+        self.assertEqual(
+            wasm_imports.check(
+                imports, [], set(), [], allow_component_internal=True
+            ),
+            [],
+        )
+
+    def test_component_internal_does_not_allow_a_normal_export_import(self):
+        problems = wasm_imports.check(
+            [("[export]acme:thing/api@1.2.3", "call")],
+            [],
+            set(),
+            [],
+            allow_component_internal=True,
+        )
+        self.assertEqual(len(problems), 1)
+        self.assertIn("host-facing", problems[0])
+
+    def test_component_internal_requires_the_export_prefix(self):
+        problems = wasm_imports.check(
+            [("env", "[resource-new]shape")],
+            [],
+            set(),
+            [],
+            allow_component_internal=True,
+        )
+        self.assertEqual(len(problems), 1)
+
+    def test_component_internal_is_off_by_default(self):
+        problems = wasm_imports.check(
+            [("[export]acme:thing/api@1.2.3", "[resource-new]shape")],
+            [],
+            set(),
+            [],
+        )
+        self.assertEqual(len(problems), 1)
+
+
+class TestComponent(unittest.TestCase):
+    def test_component_scope_is_empty(self):
+        self.assertEqual(
+            wasm_imports.component_import_count(component(component_import_section(0))), 0
+        )
+
+    def test_component_scope_counts_imports(self):
+        self.assertEqual(
+            wasm_imports.component_import_count(component(component_import_section(1))), 1
+        )
+
+    def test_missing_component_import_section_is_zero(self):
+        self.assertEqual(wasm_imports.component_import_count(component()), 0)
+
+    def test_a_core_module_is_not_a_component(self):
+        with self.assertRaises(wasm_imports.WasmError):
+            wasm_imports.component_import_count(module())
 
 
 if __name__ == "__main__":

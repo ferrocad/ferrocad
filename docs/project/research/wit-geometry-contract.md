@@ -1,0 +1,306 @@
+# Geometry WIT contract (Slice 1, locked 2026-12-04)
+
+Status: **locked and implemented (Slice 1, 2026-12-04)**. Grounded in the real trait
+(`crates/ferrocad_geom/src/lib.rs`, `trait GeometryBackend`), its error
+classification (`FailureKind` / `InvalidReason`), and its DTOs (`Tessellation`,
+`Placement`, `Matrix4`). The bench world
+(`crates/ferrocad_occt_wasm/wit/bench.wit`) is the proven five-op subset; this
+is the product-shaped contract to implement next.
+
+Measured result that motivates the shape of the contract: WIT vs raw is a wash
+(`WIT − raw` within ±4 %), so this is about correctness, topology and
+ergonomics, not speed.
+
+## 1. Locked decisions
+
+| # | Decision | Choice |
+| --- | --- | --- |
+| 1 | Mesh topology | `tessellate-binary` (`list<u8>` `FCMB`) only; no typed `mesh` in Slice 1 |
+| 2 | History / lineage | Host-side only; ops return `shape`; element lookup via `elements`/`resolve` |
+| 3 | Placement vs baking | Expose `place`, `moved` (location-only) and `transform-geometry` (baked) |
+| 4 | Boolean tolerance | Expose `tolerance: f64` (`0` default, `>0` fuzzy, `<0` `AUTO_FUZZY`) |
+| 5 | Sub-shape fanout | `list<string>` names (`Edge1`), no `list<borrow<shape>>` in Slice 1 |
+
+## 2. Trait facts that fix the parameter types
+
+- `place(&Shape, &Placement)` and `moved(&Shape, &Placement)`;
+  `Placement { base: Vector3, rotation: Rotation }`,
+  `Rotation { q: [f64; 4], raw_axis: Option<Vector3> }`. So `place`/`moved` take
+  a **placement record**, not a matrix.
+- `transform_geometry(&Shape, &Matrix4, copy: bool)`; `Matrix4 { m: [f64; 16] }`.
+  So the baked path takes a **4×4 (16-value) matrix**, not 3×4. The guest passes
+  `copy = true` (the boundary is immutable/versioned, so it never mutates the
+  input), and the flag is not exposed.
+- `elements(&Shape, ElementKind) -> Vec<ElementRef>` where
+  `ElementRef { shape, name }`; `ElementKind` is the enum, not a string.
+  Slice 1 returns the names; `resolve(&Shape, &str) -> Option<Shape>` gets a
+  handle back.
+- `bounds -> Option<(Vector3, Vector3)>` and `mass_properties -> Option<MassProperties>`;
+  `None` is not an error.
+- `is_degenerate(&edge: &Shape) -> Result<bool>` is **per-edge**, hence
+  `is-edge-degenerate(edge: name)`.
+- `save_shape -> Vec<u8>` is infallible (empty on failure); the contract uses a
+  fallible `save-shape`.
+
+## 3. Errors mirror `FailureKind`
+
+- `FailureKind::Invalid { reason: InvalidReason, message }` —
+  `NonPositiveValue`, `EmptySelection`, `NullShape`, `EdgeNotOnShape`,
+  `UnresolvableElement`, `DegenerateProfile`, `Other`.
+- `FailureKind::Kernel { operation, message }`, `UnsupportedOperation`,
+  `OcctError::NotDone { operation }`.
+
+Host-lifecycle errors (`StaleShape`, `WrongHost`, `Closed`) and wasm traps are
+**not** in the WIT error; the host enforces them before/around the call.
+
+## 4. `mesh-view` is dropped
+
+A record of `u32` pointers into guest memory cannot work across a component
+boundary: the host has no pointer into the guest (canonical ABI copies lists),
+guest memory can grow/realloc between calls, and "valid until the next call" is
+not expressible. The hot path is the shipped `FCMB` binary body
+(`tessellate-binary`), measured at 0.4 ms vs 12.8 ms JSON on the spring.
+
+## 5. Locked Slice 1 WIT
+
+```wit
+package ferrocad:geometry@0.1.0;
+
+interface types {
+    enum invalid-reason {
+        non-positive-value,
+        empty-selection,
+        null-shape,
+        edge-not-on-shape,
+        unresolvable-element,
+        degenerate-profile,
+        other,
+    }
+
+    record invalid-error {
+        reason: invalid-reason,
+        message: string,
+    }
+
+    record kernel-error {
+        operation: string,
+        message: string,
+    }
+
+    /// Mirrors `FailureKind`. Host-lifecycle errors and traps stay host-side.
+    variant error {
+        invalid(invalid-error),
+        not-done(string),
+        unsupported(string),
+        kernel(kernel-error),
+    }
+
+    record vec3 {
+        x: f64,
+        y: f64,
+        z: f64,
+    }
+
+    /// Mirrors `ferrocad_types::Rotation` (quaternion + raw axis).
+    record rotation {
+        q: list<f64>,
+        raw-axis: option<vec3>,
+    }
+
+    /// Mirrors `ferrocad_types::Placement`.
+    record placement {
+        base: vec3,
+        rotation: rotation,
+    }
+
+    /// Mirrors `ferrocad_types::Matrix4` (16 values, row-major).
+    record mat4x4 {
+        m: list<f64>,
+    }
+
+    record bounds {
+        min: vec3,
+        max: vec3,
+    }
+
+    record mass-properties {
+        volume: f64,
+        area: f64,
+        length: f64,
+        center: vec3,
+    }
+
+    enum element-kind {
+        solid,
+        shell,
+        face,
+        wire,
+        edge,
+        vertex,
+    }
+
+    record tessellation-options {
+        linear: option<f64>,
+        angular: f64,
+        relative: bool,
+    }
+
+    record capability-set {
+        supported-ops: list<string>,
+    }
+}
+
+interface backend {
+    use types.{
+        error,
+        placement,
+        mat4x4,
+        bounds,
+        mass-properties,
+        element-kind,
+        tessellation-options,
+        capability-set,
+    };
+
+    resource shape {
+        /// Element names for one kind (Slice 1: no resource fanout).
+        elements: func(kind: element-kind) -> result<list<string>, error>;
+        /// Resolve a positional name (Edge1) to a handle.
+        resolve: func(name: string) -> result<option<shape>, error>;
+        /// Per-edge degeneracy (the trait's `is_degenerate` takes an edge).
+        is-edge-degenerate: func(edge: string) -> result<bool, error>;
+
+        /// Operations return only the new shape (lineage stays host-side).
+        fillet: func(edges: list<string>, radius: f64) -> result<shape, error>;
+        fuse: func(other: borrow<shape>, tolerance: f64) -> result<shape, error>;
+
+        /// Location-only placement vs. baked geometry (drops lineage).
+        place: func(placement: placement) -> result<shape, error>;
+        moved: func(placement: placement) -> result<shape, error>;
+        transform-geometry: func(matrix: mat4x4) -> result<shape, error>;
+
+        /// Queries: unbounded / empty shapes return none, not an error.
+        bounds: func() -> result<option<bounds>, error>;
+        mass-properties: func() -> result<option<mass-properties>, error>;
+        shape-tolerance: func() -> result<f64, error>;
+
+        /// Hot viewport path: shipped FCMB payload with part topology.
+        tessellate-binary: func(options: tessellation-options) -> result<list<u8>, error>;
+
+        /// Fallible native-shape serialization; the bytes are opaque to the contract.
+        save-shape: func() -> result<list<u8>, error>;
+    }
+
+    capabilities: func() -> capability-set;
+    make-box: func(dx: f64, dy: f64, dz: f64) -> result<shape, error>;
+    load-shape: func(data: list<u8>) -> result<shape, error>;
+}
+
+world geometry-kernel {
+    export types;
+    export backend;
+}
+```
+
+## 6. Implementation handoff
+
+1. **This doc and the index** are the record; the WIT above parses with
+   `wasm-tools component wit`.
+2. **Wire Slice 1 over the existing `dispatch` arms**: `make-box`,
+   `load-shape`, `save-shape`, `fillet`, `fuse`, `place`, `moved`,
+   `transform-geometry`, `bounds`, `mass-properties`, `shape-tolerance`,
+   `is-edge-degenerate`, `tessellate-binary` (`FCMB`), `elements`, `resolve`,
+   `capabilities`. Map `FailureKind`/`InvalidReason` onto the `error` variant in
+   one place.
+3. **Port `EchoHost`'s lifecycle guards into the kernel host**: token,
+   generation, `StaleShape`/`WrongHost`/`Closed`, trap retirement.
+4. **Parity before expanding**: byte-identical `FCMB` and BRep against the raw
+   backend on the same inputs, plus `FailureKind` mapping parity on invalid
+   inputs (`NonPositiveValue`, `EdgeNotOnShape`, `NotDone`).
+
+## 7. Slice 1 result (2026-12-04; host moved 2026-12-05)
+
+Implemented in `crates/ferrocad_occt_wasm/src/geometry_wit.rs` (guest, feature
+`geometry-wit`). The guest calls the typed `OcctBackend` directly, not
+`dispatch`, so `FailureKind`/`InvalidReason` reach the WIT `error` variant; the
+wire ABI's error frame is a bare string and cannot carry the classification.
+
+On 2026-12-05 the parallel host
+`crates/ferrocad_occt_wasm_host_wit/src/geometry.rs` (`GeometryHost`) was
+deleted; the parity suite in `tests/geometry.rs` now drives
+`ferrocad_geom_wasm_host::WasmGeometryHost` through `GeometryBackend` (see §9).
+
+`tests/geometry.rs` (opt-in via `FERROCAD_GEOMETRY_WASM=1`; one raw compile and
+one component compile, shared across tests) passed 3/3 on 2026-12-05:
+
+- `geometry_parity_with_raw`: byte-identical `encode_tessellation` and BRep;
+  matching bounds, mass properties, tolerance, element names, resolve presence,
+  edge degeneracy, and `fillet`/`fuse`/`place`/`moved`/`transform-geometry`
+  BRep output; `load-shape` round-trips.
+- `failure_kind_mapping`: `EdgeNotOnShape` (unknown edge), `NonPositiveValue`
+  (negative fillet radius), `EmptySelection` (no edges). `UnresolvableElement`
+  and the invalid-BRep variant stay guest-internal because the trait's
+  `is_degenerate` takes a resolved handle and `load_shape` is `Option`-shaped.
+- `lifecycle_guards`: `WrongHost` across two hosts via
+  `WasmGeometryHost::validate`; the host still serves afterwards. `StaleShape`
+  after a trap is covered by the fast fixture in §9.
+
+`tessellate-binary` returns the kernel `encode_tessellation` body (part topology
+included), not the addon `stage_meshes` `FCMB` `Row` codec: stage rows are a
+host display structure, not kernel geometry.
+
+## 8. Neutrality follow-up (2026-12-05)
+
+Three changes make the contract backend-agnostic, so a non-OCCT guest and a
+generic host can implement it without depending on an OCCT crate:
+
+- **`save-shape` / `load-shape` replace `save-brep` / `load-brep`.** The bytes
+  are opaque, backend-native serialization, matching
+  `GeometryBackend::save_shape` / `load_shape`; the interface no longer names
+  OCCT's BRep format. For the OCCT guest the payload is still BRep, which the
+  OCCT-specific host and tests say explicitly.
+- **The tessellation codec moved to `ferrocad_geom`.** `encode_tessellation`,
+  `decode_tessellation` and `TessellationError` now live in
+  `crates/ferrocad_geom/src/tessellation_wire.rs`; `ferrocad_occt_wasm_abi`
+  re-exports them (its `decode_tessellation` maps `TessellationError` onto the
+  wire `WireError`), so the raw host and `Mesh` are unchanged. The codec already
+  serialized the neutral `Tessellation`, so the move removes the last reason a
+  guest would need an OCCT-named crate to return a mesh. The hardened reader
+  (length checks before allocation, trailing-byte rejection) moved with it, and
+  the two hostile-input tests moved to the codec's module.
+- **The contract moved to `ferrocad_geom_wit`.** `geometry.wit` now lives in
+  `crates/ferrocad_geom_wit/wit/`. The crate is dependency-free and exposes
+  `WIT_DIR` for tests and tooling; because a proc macro cannot evaluate a
+  `const` from another crate, the guest and host bindgen macros point at
+  `../ferrocad_geom_wit/wit` instead.
+
+Re-validated after the change: the guest rebuilds, the gate is unchanged
+(wrapper 0 imports, inner `$main` 2 resource intrinsics), and the parity suite
+passed 3/3 with byte-identical `encode_tessellation` and BRep (2026-12-05).
+
+## 9. Generic host (2026-12-05)
+
+`crates/ferrocad_geom_wasm_host` implements `GeometryBackend` over any
+`ferrocad:geometry@0.1.0` component, with no OCCT and no OCCT-ABI dependency. It
+wires the Slice 1 surface above; every other trait method keeps its
+`UnsupportedOperation` default (`cut` is explicit, because the trait gives it no
+default).
+
+- **Capabilities are intersected, not forwarded.** `FILLET`, `TESSELLATION` and
+  `TOPOLOGY` survive; `BOOLEANS` is masked because the bit covers difference and
+  `cut` is not wired, and `CHAMFER` has no WIT op. A caller never sees a
+  capability whose operation would answer `UnsupportedOperation`.
+- **Drops are deferred and generation-guarded.** A `Shape` clone shares an
+  `Arc<LeaseHandle>`; the last clone queues its lease without taking the store
+  lock, and the host drains the queue at the next call. A lease from an earlier
+  generation is skipped, so an id reused after a respawn is not released by a
+  stale handle.
+- **`elements` returns sub-shape views** (parent lease + name), not resolved
+  resources; `is_degenerate` understands the view, and owned-resource ops reject
+  it. Resource fanout is the Slice 2 replacement.
+
+The fast fixture (`crates/ferrocad_geom_wasm_host/fixtures/geometry`, fake
+shapes) runs the trait contract in ~0.02 s. The OCCT parity suite
+(`ferrocad_occt_wasm_host_wit/tests/geometry.rs`) runs this host through
+`GeometryBackend` against the raw ABI, sharing one compiled component across the
+tests.

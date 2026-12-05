@@ -1,0 +1,19 @@
+# Throwaway spike: the representative export-only guest.
+#
+# It uses `wit-export-resource/addon.wit`: no imports, but a `resource shape`
+# and `list<u8>`/`list<point>`/`list<string>`/`string` return values. This is
+# the shape the zero-import-gate decision actually depends on; `wit-export/`
+# was the resource-free easy case.
+[package]
+name = "ferrocad-wit-addon-resource-pilot"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+
+[dependencies]
+wit-bindgen = "=0.57.1"

@@ -1,0 +1,34 @@
+# The Wasmtime component host for the WIT addon pilot.
+#
+# This is deliberately separate from `ferrocad_shell_wasm`: that host runs the
+# shipped core-wasm bundles on `wasmi`, which has no component API. The pilot is
+# opt-in (`--features component-model`) and pulls Wasmtime's component model
+# rather than making the shipped host pay for it.
+[package]
+name = "ferrocad_addon_component_host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "Desktop Wasmtime component host for the WIT addon pilot"
+keywords = ["cad", "freecad", "wasm"]
+categories = ["graphics"]
+documentation = "https://docs.rs/ferrocad_addon_component_host"
+publish = false
+
+[features]
+default = []
+# The pilot is opt-in. Without this feature the crate compiles empty and no
+# Wasmtime component-model dependency is built.
+component-model = ["dep:wasmtime"]
+
+[dependencies]
+wasmtime = { version = "=51.0.0", default-features = false, features = [
+    "cranelift",
+    "runtime",
+    "std",
+    "component-model",
+], optional = true }

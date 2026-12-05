@@ -36,6 +36,19 @@ use opencascade_sys::top_abs::TopAbs_ShapeEnum;
 
 mod kernel_abi;
 
+// The WIT bench guest. Off by default: the shipped kernel and every native
+// build are unchanged; only the component bench enables this, on wasm32.
+#[cfg(all(target_arch = "wasm32", feature = "guest-wit"))]
+mod guest_wit;
+
+// The product geometry world. Exactly one WIT world may be embedded in a
+// build, so `guest-wit` (bench) and `geometry-wit` (product) are exclusive.
+#[cfg(all(target_arch = "wasm32", feature = "geometry-wit"))]
+mod geometry_wit;
+
+#[cfg(all(feature = "guest-wit", feature = "geometry-wit"))]
+compile_error!("enable only one of `guest-wit` (bench) and `geometry-wit` (product)");
+
 unsafe extern "C" {
     /// Emitted by wasm-ld: runs the module's static constructors. OCCT's C++
     /// initialisers must run before any kernel call.

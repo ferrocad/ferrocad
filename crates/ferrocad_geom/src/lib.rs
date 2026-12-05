@@ -45,6 +45,9 @@
 //! ```
 
 pub mod lineage_store;
+mod tessellation_wire;
+
+pub use tessellation_wire::{TessellationError, decode_tessellation, encode_tessellation};
 
 use std::any::Any;
 use std::collections::BTreeMap;

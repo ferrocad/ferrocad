@@ -1,0 +1,216 @@
+//! The `GeometryBackend` contract, over the fast geometry fixture.
+//!
+//! The fixture is a few KB and implements `ferrocad:geometry` with fake shapes,
+//! so this is the routine check that the generic host wires the Slice 1 WIT
+//! surface, masks capabilities, leaves unwired ops on `UnsupportedOperation`,
+//! retires on a trap, and defers drops without deadlocking or crossing a
+//! generation.
+#![cfg(feature = "component-model")]
+
+use ferrocad_geom::{
+    Capabilities, ElementKind, GeometryBackend, Shape, TessellationOptions, UnsupportedOperation,
+};
+use ferrocad_geom_wasm_host::{Error as HostError, WasmGeometryHost};
+use ferrocad_types::{Matrix4, Placement, Vector3};
+
+/// Checked in by `fixtures/geometry/build.sh`; a missing file is a compile error.
+const GEOMETRY: &[u8] = include_bytes!("../fixtures/geometry/geometry.component.wasm");
+
+fn host() -> WasmGeometryHost {
+    WasmGeometryHost::from_bytes(GEOMETRY).expect("load the geometry fixture")
+}
+
+fn unsupported_name(error: &ferrocad_geom::GeomError) -> Option<&'static str> {
+    error
+        .downcast_ref::<UnsupportedOperation>()
+        .map(|error| error.0)
+}
+
+/// The fixture's save body is `[1, 2, 3, live_count]`. Returns the live count.
+fn assert_saved(host: &WasmGeometryHost, shape: &Shape) -> u8 {
+    let saved = host.save_shape(shape);
+    assert_eq!(
+        saved.len(),
+        4,
+        "expected the fixture save body, got {saved:?}"
+    );
+    assert_eq!(&saved[..3], &[1, 2, 3]);
+    saved[3]
+}
+
+#[test]
+fn capabilities_are_intersected_with_the_wired_surface() {
+    let host = host();
+    let capabilities = host.capabilities();
+
+    // The fixture advertises all five; the host keeps only what the WIT wires.
+    assert!(capabilities.contains(Capabilities::FILLET));
+    assert!(capabilities.contains(Capabilities::TESSELLATION));
+    assert!(capabilities.contains(Capabilities::TOPOLOGY));
+    // `cut` is not in the world, so the BOOLEANS bit (union + difference) goes.
+    assert!(!capabilities.contains(Capabilities::BOOLEANS));
+    // No WIT op exposes chamfering.
+    assert!(!capabilities.contains(Capabilities::CHAMFER));
+}
+
+#[test]
+fn unwired_ops_answer_unsupported() {
+    let host = host();
+    let a = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+    let b = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+
+    let error = host.cut(&a, &b, 0.0).expect_err("cut is not wired");
+    assert_eq!(unsupported_name(&error), Some("cut"));
+
+    let error = host
+        .make_cylinder(
+            1.0,
+            1.0,
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        )
+        .expect_err("make_cylinder is not wired");
+    assert_eq!(unsupported_name(&error), Some("make_cylinder"));
+
+    let error = host
+        .extrude(&a, Vector3::new(0.0, 0.0, 1.0))
+        .expect_err("no extrude");
+    assert_eq!(unsupported_name(&error), Some("extrude"));
+}
+
+#[test]
+fn wired_ops_round_trip_through_the_trait() {
+    let host = host();
+    let a = host.make_box(2.0, 3.0, 4.0).expect("make_box");
+    let b = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+
+    assert!(host.bounds(&a).is_some(), "bounds");
+    assert_eq!(host.mass_properties(&a).expect("mass").volume, 24.0);
+    assert_eq!(host.shape_tolerance(&a).expect("tolerance"), 1.0e-7);
+
+    let fused = host.fuse(&a, &b, 0.0).expect("fuse");
+    assert_eq!(assert_saved(&host, &fused.shape), 3);
+
+    let edges = host.elements(&a, ElementKind::Edge);
+    assert_eq!(edges.len(), 1, "one Edge");
+    assert_eq!(edges[0].name, "Edge1");
+    assert!(!host.is_degenerate(&edges[0].shape).expect("degeneracy"));
+
+    let filleted = host.fillet(&a, &edges, 0.5).expect("fillet");
+    assert_saved(&host, &filleted.shape);
+
+    let placed = host.place(&a, &Placement::identity()).expect("place");
+    assert_saved(&host, &placed);
+    let moved = host.moved(&a, &Placement::identity()).expect("moved");
+    assert_saved(&host, &moved);
+    let transformed = host
+        .transform_geometry(&a, &Matrix4::identity(), true)
+        .expect("transform_geometry");
+    assert_saved(&host, &transformed);
+
+    let resolved = host.resolve(&a, "Edge1").expect("resolve Edge1");
+    assert!(!host.is_degenerate(&resolved).expect("resolved degeneracy"));
+    assert!(host.resolve(&a, "Nope").is_none());
+
+    let mesh = host
+        .tessellate(&a, &TessellationOptions::default())
+        .expect("tessellate");
+    assert_eq!(mesh.triangle_count(), 1);
+
+    assert_saved(&host, &a);
+    let loaded = host.load_shape(&[1, 2, 3]).expect("load_shape");
+    assert_saved(&host, &loaded);
+    assert!(
+        host.load_shape(&[9, 9]).is_none(),
+        "guest rejects bad bytes"
+    );
+}
+
+#[test]
+fn a_trap_retires_and_stale_handles_are_refused() {
+    let host = host();
+    let generation = host.generation();
+    assert_eq!(generation, 1);
+    let shape = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+
+    // The fixture traps on this sentinel, so `load_shape` swallows a trap.
+    assert!(host.load_shape(&[0xff]).is_none());
+    assert_eq!(
+        host.generation(),
+        generation + 1,
+        "a trap bumps the generation"
+    );
+
+    // The pre-trap handle is rejected before it reaches the new store.
+    assert!(matches!(host.validate(&shape), Err(HostError::StaleShape)));
+    assert!(host.save_shape(&shape).is_empty());
+
+    // The next call respawns and serves, and the new handle is usable.
+    let fresh = host.make_box(1.0, 1.0, 1.0).expect("respawned make_box");
+    assert_eq!(assert_saved(&host, &fresh), 1);
+}
+
+#[test]
+fn a_handle_from_another_host_is_refused() {
+    let first = host();
+    let second = host();
+    let shape = first.make_box(1.0, 1.0, 1.0).expect("make_box");
+
+    // Same generation, different token: WrongHost, not StaleShape.
+    assert!(matches!(second.validate(&shape), Err(HostError::WrongHost)));
+    assert!(second.bounds(&shape).is_none());
+    // The owning host still accepts it.
+    assert!(first.validate(&shape).is_ok());
+    assert!(first.bounds(&shape).is_some());
+}
+
+#[test]
+fn a_dropped_shape_is_released_at_the_next_call() {
+    let host = host();
+    let a = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+    let b = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+    let c = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+    assert_eq!(assert_saved(&host, &a), 3, "three live guest shapes");
+
+    // The drops only queue leases; they do not touch the store.
+    drop(a);
+    drop(b);
+    drop(c);
+
+    // The next call drains the queue and runs the guest destructors.
+    let d = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+    assert_eq!(assert_saved(&host, &d), 1, "three released, one created");
+}
+
+#[test]
+fn clones_keep_the_resource_alive() {
+    let host = host();
+    let a = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+    let clone = a.clone();
+    drop(a);
+
+    // One clone still owns the lease; the resource must not be released.
+    assert_eq!(assert_saved(&host, &clone), 1);
+
+    drop(clone);
+    let b = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+    assert_eq!(assert_saved(&host, &b), 1, "the last clone released it");
+}
+
+#[test]
+fn a_stale_drop_does_not_release_a_new_instances_resource() {
+    let host = host();
+    let stale = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+
+    // Retire generation 1, then create a resource in generation 2. The new
+    // instance reuses id 1, which is exactly the collision the guard covers.
+    assert!(host.load_shape(&[0xff]).is_none());
+    let fresh = host.make_box(1.0, 1.0, 1.0).expect("respawned make_box");
+
+    // Queue the pre-retire lease, then drain it with a call that creates nothing.
+    drop(stale);
+    let _ = host.capabilities();
+
+    // Without the generation guard the drain would have released `fresh` (id 1).
+    assert_eq!(assert_saved(&host, &fresh), 1);
+}

@@ -39,6 +39,21 @@ pub unsafe extern "C" fn ferrocad_run(ptr: *const u8, len: usize) -> u32 {
     }
 }
 
+/// The optional binary display hook: `have` as JSON in, `stage_meshes` body out.
+///
+/// # Safety
+///
+/// `ptr..ptr + len` must be a valid buffer in this module's memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ferrocad_stage_meshes_bin(ptr: *const u8, len: usize) -> u64 {
+    // SAFETY: the loader wrote `len` bytes at `ptr` for this call.
+    let have = unsafe { ferrocad_addon::read(ptr, len) };
+    let have = ferrocad_addon::have(&have);
+    ferrocad_addon::stage_meshes::respond_bytes(
+        crate::toy::stage_meshes_bin(&have, &ferrocad_addon::document_api).unwrap_or_default(),
+    )
+}
+
 /// The display hook: `have` as JSON in, mesh JSON out.
 ///
 /// # Safety

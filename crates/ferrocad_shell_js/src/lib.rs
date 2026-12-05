@@ -10,8 +10,9 @@
 //! ```
 //!
 //! The page owns the module. `www/js-demo.js` installs `window.__ferrocadJs` with
-//! `active`, `commands`, `evaluate`, `runCommand`, `stageMeshes`, the event callbacks
-//! and the two dialog callbacks; the [`Page`] trait is that contract, and this crate
+//! `active`, `commands`, `evaluate`, `runCommand`, `stageMeshes`/`stageMeshesBinary`,
+//! the event callbacks and the two dialog callbacks; the [`Page`] trait is that
+//! contract, and this crate
 //! maps its answers onto the seam's types. Nothing here knows GPUI or the document: a
 //! command reaches the palette because [`ScriptHost::commands`] is merged into the
 //! backend's list, and it runs because [`ScriptHost::run_command`] reaches the page.
@@ -269,6 +270,16 @@ pub trait Page: Send + Sync {
         Err("the page has no stageMeshes hook".to_string())
     }
 
+    /// The display hook's optional binary body (`ferrocad_stage_meshes_bin`).
+    ///
+    /// `Ok(None)` means the page (or its bundle) has no binary hook and the caller
+    /// uses [`stage_meshes`](Self::stage_meshes). The bytes are **undecoded**: the
+    /// seam decodes them once with `StageMesh::from_binary`, the same decoder the
+    /// desktop host uses.
+    fn stage_meshes_binary(&self, _have: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(None)
+    }
+
     /// The page's manipulable elements on one object, as a JSON array of the
     /// declarative-handle wire form (`ferrocad_shell_core::workbench::manipulators`).
     ///
@@ -445,6 +456,13 @@ pub struct JsScriptHost {
     installed: OnceLock<()>,
     /// The presentation channels' queues, shared with the kernel's closures.
     session: Arc<Session>,
+    /// Whether to time the display decode, from the browser's `?stage-timing` flag.
+    /// Off by default and never set natively.
+    stage_timing: bool,
+    /// Whether to skip the binary body and take the JSON path anyway, from the
+    /// browser's `?force-json` flag. It exists so the JSON decode baseline can be
+    /// measured on the same page; it is off by default.
+    force_json_stage: bool,
 }
 
 impl JsScriptHost {
@@ -456,7 +474,24 @@ impl JsScriptHost {
             commands: OnceLock::new(),
             installed: OnceLock::new(),
             session: Arc::new(Session::default()),
+            stage_timing: false,
+            force_json_stage: false,
         }
+    }
+
+    /// Time the display decode and publish the sample (see
+    /// [`stage_clock`]/[`report_stage_timing`]). The browser sets this from
+    /// `?stage-timing`; it defaults off and is a no-op on a native build.
+    pub fn set_stage_timing(&mut self, enabled: bool) {
+        self.stage_timing = enabled;
+    }
+
+    /// Force the JSON display path even when the bundle exports a binary body.
+    ///
+    /// The browser sets this from `?force-json` so the JSON decode baseline is taken
+    /// on the same page; it defaults off.
+    pub fn set_force_json_stage(&mut self, enabled: bool) {
+        self.force_json_stage = enabled;
     }
 
     /// A JS half that hands the page the document and the presentation channels.
@@ -510,6 +545,8 @@ impl JsScriptHost {
             commands: OnceLock::new(),
             installed: OnceLock::new(),
             session,
+            stage_timing: false,
+            force_json_stage: false,
         }
     }
 
@@ -659,10 +696,42 @@ impl ScriptHost for JsScriptHost {
     /// reports and a missing one stays quiet.
     fn stage_meshes(&self, have: &[&str]) -> Option<Result<Vec<StageMesh>, String>> {
         let have = serde_json::to_string(have).ok()?;
+        // Prefer the bundle's binary body when it exports one: the same rows with a
+        // smaller transfer. A page without the hook answers `None`, so a JS-only page
+        // and an old bundle keep the JSON path unchanged. `force_json_stage` is the
+        // measurement's JSON baseline: it skips the binary body on the same page.
+        if !self.force_json_stage {
+            match self.page.stage_meshes_binary(&have) {
+                Ok(Some(bytes)) => {
+                    let _ = self.installed.set(());
+                    // Time only the decode, not the transport: condition 2 of the browser
+                    // rule is about `StageMesh::from_binary`, and folding the `#takeBytes`
+                    // copy into it would fold the 0.514× body win into the decode number.
+                    // Off by default, so a normal page pays no clock call.
+                    let started = self.stage_timing.then(stage_clock);
+                    let decoded = StageMesh::from_binary(&bytes);
+                    if let Some(started) = started {
+                        let rows = decoded.as_ref().map(|rows| rows.len()).unwrap_or(0);
+                        report_stage_timing(stage_clock() - started, rows, bytes.len(), "binary");
+                    }
+                    return Some(decoded);
+                }
+                Ok(None) => {}
+                Err(error) => log::debug!("ferrocad js: no binary stageMeshes hook: {error}"),
+            }
+        }
         match self.page.stage_meshes(&have) {
             Ok(json) => {
                 let _ = self.installed.set(());
-                Some(StageMesh::from_json_array(&json))
+                // The JSON baseline: same page, same mesh, same run as a forced
+                // `?force-json`; timed around the parse, not the string transfer.
+                let started = self.stage_timing.then(stage_clock);
+                let decoded = StageMesh::from_json_array(&json);
+                if let Some(started) = started {
+                    let rows = decoded.as_ref().map(|rows| rows.len()).unwrap_or(0);
+                    report_stage_timing(stage_clock() - started, rows, json.len(), "json");
+                }
+                Some(decoded)
             }
             Err(error) => {
                 if self.installed.get().is_none() {
@@ -1122,6 +1191,13 @@ mod web {
 
         #[wasm_bindgen(
             js_namespace = ["window", "__ferrocadJs"],
+            js_name = stageMeshesBinary,
+            catch
+        )]
+        fn js_stage_meshes_binary(have: &str) -> Result<JsValue, JsValue>;
+
+        #[wasm_bindgen(
+            js_namespace = ["window", "__ferrocadJs"],
             js_name = manipulatorSpecs,
             catch
         )]
@@ -1359,6 +1435,24 @@ mod web {
             js_stage_meshes(have).map_err(js_error)
         }
 
+        fn stage_meshes_binary(&self, have: &str) -> Result<Option<Vec<u8>>, String> {
+            let value = match js_stage_meshes_binary(have) {
+                Ok(value) => value,
+                // A JS-only page has no `stageMeshesBinary`; the JSON path handles it.
+                Err(error) => {
+                    log::debug!("ferrocad js: stageMeshesBinary: {error:?}");
+                    return Ok(None);
+                }
+            };
+            // `null` is "no binary hook". A present hook that stages nothing answers the
+            // codec's empty frame (9 bytes), which decodes to `[]` — not a JSON fallback.
+            if value.is_null() || value.is_undefined() {
+                return Ok(None);
+            }
+            let bytes: js_sys::Uint8Array = value.unchecked_into();
+            Ok(Some(bytes.to_vec()))
+        }
+
         fn manipulator_specs(&self, request: &str) -> Result<String, String> {
             js_manipulator_specs(request).map_err(js_error)
         }
@@ -1464,6 +1558,87 @@ mod web {
         }
     }
 }
+
+/// `performance.now()` in the browser; `0.0` on a native build.
+///
+/// The timing is opt-in (the browser's `?stage-timing` flag) and is the measurement for
+/// condition 2 of the browser rule, so it must bracket the decode only.
+#[cfg(target_family = "wasm")]
+fn stage_clock() -> f64 {
+    use wasm_bindgen::{JsCast, JsValue};
+
+    let global = js_sys::global();
+    let performance = js_sys::Reflect::get(&global, &JsValue::from_str("performance"));
+    performance
+        .ok()
+        .and_then(|performance| {
+            let now =
+                js_sys::Reflect::get(&performance, &JsValue::from_str("now")).ok()?;
+            let now = now.dyn_into::<js_sys::Function>().ok()?;
+            now.call0(&performance).ok()?.as_f64()
+        })
+        .unwrap_or(0.0)
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn stage_clock() -> f64 {
+    0.0
+}
+
+/// Publish one decode sample to `window.__ferrocadStageTiming` and the console.
+///
+/// The slot is an **array** of `{ ms, rows, bytes, format }`: a harness loads the page
+/// once with the binary path and once with `?force-json`, and reads both formats from
+/// the same page. A human reads the console line.
+#[cfg(target_family = "wasm")]
+fn report_stage_timing(ms: f64, rows: usize, bytes: usize, format: &str) {
+    use wasm_bindgen::{JsCast, JsValue};
+
+    let global = js_sys::global();
+    let timing = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&timing, &JsValue::from_str("ms"), &JsValue::from_f64(ms));
+    let _ = js_sys::Reflect::set(
+        &timing,
+        &JsValue::from_str("rows"),
+        &JsValue::from_f64(rows as f64),
+    );
+    let _ = js_sys::Reflect::set(
+        &timing,
+        &JsValue::from_str("bytes"),
+        &JsValue::from_f64(bytes as f64),
+    );
+    let _ = js_sys::Reflect::set(
+        &timing,
+        &JsValue::from_str("format"),
+        &JsValue::from_str(format),
+    );
+
+    let key = JsValue::from_str("__ferrocadStageTiming");
+    let log = match js_sys::Reflect::get(&global, &key) {
+        Ok(value) if value.is_array() => value,
+        _ => {
+            let array = js_sys::Array::new();
+            let _ = js_sys::Reflect::set(&global, &key, &array);
+            JsValue::from(array)
+        }
+    };
+    let log: js_sys::Array = log.unchecked_into();
+    log.push(&JsValue::from(timing));
+
+    if let Ok(console) = js_sys::Reflect::get(&global, &JsValue::from_str("console")) {
+        if let Ok(log) = js_sys::Reflect::get(&console, &JsValue::from_str("log")) {
+            if let Ok(log) = log.dyn_into::<js_sys::Function>() {
+                let message = format!(
+                    "ferrocad stage_meshes decode: {ms:.3} ms ({rows} rows, {bytes} B, {format})"
+                );
+                let _ = log.call1(&console, &JsValue::from_str(&message));
+            }
+        }
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn report_stage_timing(_ms: f64, _rows: usize, _bytes: usize, _format: &str) {}
 
 #[cfg(target_family = "wasm")]
 pub use web::WebPage;

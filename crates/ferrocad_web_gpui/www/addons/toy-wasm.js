@@ -55,6 +55,11 @@ export async function install() {
       return ran || (page.runCommand ? page.runCommand(id) : false);
     },
     stageMeshes: (have) => (bundle ? bundle.stageMeshes(have) : "[]"),
+    // The optional binary body. `null` means "no binary hook", so the shell falls back
+    // to `stageMeshes`; a bundle that exports it is decoded by the shell through the
+    // same `StageMesh::from_binary` the desktop host uses.
+    stageMeshesBinary: (have) =>
+      bundle ? bundle.stageMeshesBinary(have) : null,
     onEvent: page.onEvent ?? (() => {}),
     // The interactive surface, when the bundle exports it. A bundle that does not is a
     // command-only workbench, so the page's own hook (if any) keeps the name; an empty

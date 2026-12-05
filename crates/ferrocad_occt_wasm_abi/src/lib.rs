@@ -37,7 +37,9 @@
 //! * `save_shape` / `load_shape` / `step_bytes` / `from_step_bytes` pass raw
 //!   bytes through untouched ([`RawBytes`]).
 //!
-//! The `Reader` is hardened for a corrupt or hostile peer: list lengths are
+//! The tessellation codec lives in [`ferrocad_geom`] because it serialises the
+//! kernel-neutral [`Tessellation`] and nothing else; this crate re-exports it.
+//! Its reader is hardened for a corrupt or hostile peer: list lengths are
 //! checked against the remaining buffer before any allocation, and decoders
 //! reject trailing bytes.
 //!
@@ -2584,10 +2586,11 @@ impl WireEncode for Version {
 
 impl WireDecode for Version {
     fn decode(bytes: &[u8]) -> Result<Self, WireError> {
-        let mut reader = Reader::new(bytes);
-        let version = reader.u8()?;
-        reader.finish()?;
-        Ok(Version(version))
+        match bytes {
+            [version] => Ok(Version(*version)),
+            [] => Err(WireError("truncated request")),
+            _ => Err(WireError("trailing bytes")),
+        }
     }
 }
 
@@ -2654,211 +2657,18 @@ impl fmt::Display for WireError {
 
 impl std::error::Error for WireError {}
 
-/// Builds an op request or an op response body.
-///
-/// Only the tessellation raw codec still uses this; standard ops go through
-/// `postcard` via [`WireCodec`].
-#[derive(Default)]
-pub(crate) struct Writer {
-    bytes: Vec<u8>,
-}
-
-impl Writer {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn u32(&mut self, value: u32) -> &mut Self {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
-        self
-    }
-
-    pub fn f32(&mut self, value: f32) -> &mut Self {
-        self.bytes.extend_from_slice(&value.to_le_bytes());
-        self
-    }
-
-    pub fn string(&mut self, value: &str) -> &mut Self {
-        self.u32(value.len() as u32);
-        self.bytes.extend_from_slice(value.as_bytes());
-        self
-    }
-
-    pub fn u32_list(&mut self, values: &[u32]) -> &mut Self {
-        self.u32(values.len() as u32);
-        for value in values {
-            self.u32(*value);
-        }
-        self
-    }
-
-    pub fn f32x3_list(&mut self, values: &[[f32; 3]]) -> &mut Self {
-        self.u32(values.len() as u32);
-        for value in values {
-            self.f32(value[0]).f32(value[1]).f32(value[2]);
-        }
-        self
-    }
-
-    pub fn finish(self) -> Vec<u8> {
-        self.bytes
-    }
-}
-
-/// Reads an op request or an op response body.
-///
-/// Hardened against a corrupt or hostile guest: every length prefix is checked
-/// against the remaining bytes before any allocation, and [`Reader::finish`]
-/// rejects trailing bytes.
-pub(crate) struct Reader<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    pub fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, pos: 0 }
-    }
-
-    /// Bytes not yet consumed.
-    pub fn remaining(&self) -> usize {
-        self.bytes.len() - self.pos
-    }
-
-    /// Reject trailing bytes: the body must have been consumed exactly.
-    pub fn finish(self) -> Result<(), WireError> {
-        if self.pos == self.bytes.len() {
-            Ok(())
-        } else {
-            Err(WireError("trailing bytes"))
-        }
-    }
-
-    fn take(&mut self, len: usize) -> Result<&'a [u8], WireError> {
-        let end = self
-            .pos
-            .checked_add(len)
-            .filter(|end| *end <= self.bytes.len())
-            .ok_or(WireError("truncated request"))?;
-        let slice = &self.bytes[self.pos..end];
-        self.pos = end;
-        Ok(slice)
-    }
-
-    /// Reject a claimed element count that cannot fit in the remaining bytes.
-    fn check_len(&self, len: usize, element_size: usize) -> Result<(), WireError> {
-        if len > self.remaining() / element_size {
-            return Err(WireError("length exceeds buffer"));
-        }
-        Ok(())
-    }
-
-    pub fn u8(&mut self) -> Result<u8, WireError> {
-        Ok(self.take(1)?[0])
-    }
-
-    pub fn u32(&mut self) -> Result<u32, WireError> {
-        let bytes = self.take(4)?;
-        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    }
-
-    pub fn f32(&mut self) -> Result<f32, WireError> {
-        let bytes = self.take(4)?;
-        Ok(f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    }
-
-    pub fn string(&mut self) -> Result<String, WireError> {
-        let len = self.u32()? as usize;
-        let bytes = self.take(len)?;
-        String::from_utf8(bytes.to_vec()).map_err(|_| WireError("invalid UTF-8 string"))
-    }
-
-    pub fn u32_list(&mut self) -> Result<Vec<u32>, WireError> {
-        let len = self.u32()? as usize;
-        self.check_len(len, 4)?;
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            values.push(self.u32()?);
-        }
-        Ok(values)
-    }
-
-    pub fn f32x3_list(&mut self) -> Result<Vec<[f32; 3]>, WireError> {
-        let len = self.u32()? as usize;
-        self.check_len(len, 12)?;
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            values.push([self.f32()?, self.f32()?, self.f32()?]);
-        }
-        Ok(values)
-    }
-}
-
 /// Encode a tessellation for [`Mesh`] using the raw, length-prefixed codec.
 ///
-/// The body is destructured so adding a field to [`Tessellation`] is a compile
-/// error here rather than a silently dropped value on the wire.
-pub fn encode_tessellation(tessellation: &Tessellation) -> Vec<u8> {
-    let Tessellation {
-        positions,
-        normals,
-        triangles,
-        triangle_parts,
-        edges,
-        segment_parts,
-        vertices,
-        vertex_parts,
-        parts,
-    } = tessellation;
-    let mut writer = Writer::new();
-    writer
-        .f32x3_list(positions)
-        .f32x3_list(normals)
-        .u32_list(triangles)
-        .u32_list(triangle_parts)
-        .u32_list(edges)
-        .u32_list(segment_parts)
-        .u32_list(vertices)
-        .u32_list(vertex_parts);
-    writer.u32(parts.len() as u32);
-    for part in parts {
-        writer.string(part);
-    }
-    writer.finish()
-}
+/// Re-exported from [`ferrocad_geom`], which owns the kernel-neutral codec.
+pub use ferrocad_geom::encode_tessellation;
 
 /// Decode the body [`encode_tessellation`] produced.
 ///
-/// Every list length is validated against the remaining buffer, and trailing
-/// bytes are rejected.
+/// Wraps [`ferrocad_geom::decode_tessellation`], mapping its error onto this
+/// crate's [`WireError`]. Every list length is validated against the remaining
+/// buffer, and trailing bytes are rejected.
 pub fn decode_tessellation(bytes: &[u8]) -> Result<Tessellation, WireError> {
-    let mut reader = Reader::new(bytes);
-    let positions = reader.f32x3_list()?;
-    let normals = reader.f32x3_list()?;
-    let triangles = reader.u32_list()?;
-    let triangle_parts = reader.u32_list()?;
-    let edges = reader.u32_list()?;
-    let segment_parts = reader.u32_list()?;
-    let vertices = reader.u32_list()?;
-    let vertex_parts = reader.u32_list()?;
-    let part_count = reader.u32()? as usize;
-    reader.check_len(part_count, 4)?;
-    let mut parts = Vec::with_capacity(part_count);
-    for _ in 0..part_count {
-        parts.push(reader.string()?);
-    }
-    reader.finish()?;
-    Ok(Tessellation {
-        positions,
-        normals,
-        triangles,
-        triangle_parts,
-        edges,
-        segment_parts,
-        vertices,
-        vertex_parts,
-        parts,
-    })
+    ferrocad_geom::decode_tessellation(bytes).map_err(|error| WireError(error.0))
 }
 
 #[cfg(test)]
@@ -2942,20 +2752,6 @@ mod tests {
         assert_eq!(decoded.base, placement.base);
         assert_eq!(decoded.rotation.q, placement.rotation.q);
         assert_eq!(decoded.rotation.raw_axis, placement.rotation.raw_axis);
-    }
-
-    #[test]
-    fn rejects_a_truncated_request() {
-        let mut reader = Reader::new(&[1, 2]);
-        assert_eq!(reader.u32(), Err(WireError("truncated request")));
-    }
-
-    #[test]
-    fn rejects_a_list_length_that_exceeds_the_buffer() {
-        // A fabricated element count must not drive an allocation.
-        let bytes = u32::MAX.to_le_bytes();
-        let mut reader = Reader::new(&bytes);
-        assert_eq!(reader.u32_list(), Err(WireError("length exceeds buffer")));
     }
 
     #[test]

@@ -69,6 +69,10 @@ fn the_spring_bundle_creates_its_parameters_and_draws_the_helix() {
     let temp = with_manifest(&source);
     let host = host(&temp.path().join("addon.wasm"));
     assert_eq!(host.capability(), Capability::Write);
+    assert!(
+        host.stage_meshes_is_binary(),
+        "the shipped spring must use the binary hook"
+    );
 
     let ids: Vec<String> = host.commands().into_iter().map(|row| row.id).collect();
     assert!(ids.iter().any(|id| id == "Spring_Insert"), "{ids:?}");
@@ -77,7 +81,8 @@ fn the_spring_bundle_creates_its_parameters_and_draws_the_helix() {
     // Nothing to draw before the object exists.
     match host.stage_meshes(&[]) {
         Some(Ok(meshes)) => assert!(meshes.is_empty(), "no spring yet"),
-        _ => panic!("the fixture has a display hook"),
+        Some(Err(error)) => panic!("the display hook failed: {error}"),
+        None => panic!("the fixture has a display hook"),
     }
 
     let created = host
@@ -85,10 +90,32 @@ fn the_spring_bundle_creates_its_parameters_and_draws_the_helix() {
         .expect("the bundle's own command");
     assert!(created.ok, "{:?}", created.error);
 
+    // Measure the JSON and binary hooks on the same first post-insert sync. The
+    // JSON call is forced so the comparison is cold/cold; the binary call is the
+    // host's normal preference. Neither cache has this object yet.
+    let json = host
+        .stage_meshes_json(&[])
+        .expect("the fixture has a display hook")
+        .expect("the JSON hook draws the spring");
+    assert_eq!(json.len(), 1, "one spring from JSON");
+    let json_fuel = host.last_stage_fuel();
+    let json_body = host.last_stage_bytes();
+
     // The hook draws what the document cannot: the object is parameters only.
-    match host.stage_meshes(&[]) {
+    let bin = host.stage_meshes(&[]);
+    let bin_fuel = host.last_stage_fuel();
+    let bin_body = host.last_stage_bytes();
+    eprintln!("spring stage_meshes fuel: json={json_fuel} bin={bin_fuel}");
+    // Not graded here: the body-size rule is evaluated in a separate step.
+    eprintln!("spring stage_meshes body: json={json_body} bin={bin_body}");
+    assert!(
+        bin_fuel <= json_fuel,
+        "the binary hook ({bin_fuel}) must not cost more than JSON ({json_fuel})"
+    );
+    match bin {
         Some(Ok(meshes)) => {
             assert_eq!(meshes.len(), 1, "one spring");
+            assert_eq!(json[0], meshes[0], "JSON and binary rows agree");
             let mesh = &meshes[0];
             assert_eq!(mesh.object, "Spring");
             assert!(!mesh.mesh.positions.is_empty(), "the tube has points");

@@ -15,7 +15,14 @@
 //! export  memory, ferrocad_alloc/ferrocad_dealloc,
 //!         ferrocad_commands() -> i64, ferrocad_run(ptr, len) -> i32,
 //!         ferrocad_stage_meshes(ptr, len) -> i64
+//! optional: ferrocad_stage_meshes_bin(ptr, len) -> i64
 //! ```
+//!
+//! `ferrocad_stage_meshes_bin` is the optional binary body from
+//! `ferrocad_protocol::stage_meshes` (re-exported by `ferrocad_addon`). Both hosts
+//! probe the export table **once** at load
+//! and prefer it; a bundle without it keeps the JSON path. An old bundle and a JS-only
+//! page keep working, so this is not a flag day.
 //!
 //! A bundle may also own the same interactive surface the JS page has, through optional
 //! `(ptr, len)` entry points (all JSON in and out):
@@ -39,8 +46,9 @@
 //! inside the doorway's scripted-recompute loop, bounded at 64 passes like every other
 //! runtime.
 //!
-//! Only text crosses, in either direction, and every buffer is `(ptr, len)` in the
-//! bundle's own memory, packed as `len << 32 | ptr` on the way out.
+//! Every buffer is `(ptr, len)` in the bundle's own memory, packed as `len << 32 | ptr`
+//! on the way out; the entry points are UTF-8 JSON except the optional binary display
+//! body.
 //!
 //! **The sandbox.** Three properties are enforced rather than promised: the import list
 //! is exactly the document API ([`Linker`] gets nothing else), the interpreter is `wasmi`
@@ -80,10 +88,11 @@ pub const FUEL: u64 = 50_000_000;
 
 /// The fuel one `stage_meshes` call may burn.
 ///
-/// Measured, not guessed: the shipped spring's tube is ~4 600 triangles and spends about
-/// 61 million fuel (nearly all of it formatting the JSON), so the old 50 million budget
-/// refused a legitimate mesh. This is the same bound expressed in triangles — roughly
-/// 15 000, or a few seconds at interpreter speed if a bundle really does loop.
+/// Measured, not guessed: the shipped spring's tube is 4,632 triangles; its JSON hook
+/// measured ~20.8 million fuel and its binary hook ~7.1 million on the same first sync
+/// (2026-12-04). The older ~61 million observation was not reproduced. 200 million keeps
+/// a wide margin for a slower interpreter or a larger document mesh — roughly 15,000
+/// triangles, or a few seconds at interpreter speed if a bundle really does loop.
 pub const MESH_FUEL: u64 = 200_000_000;
 
 /// What a bundle may do to the document.
@@ -270,6 +279,14 @@ struct Handles {
     commands: TypedFunc<(), i64>,
     run: TypedFunc<(i32, i32), i32>,
     stage_meshes: TypedFunc<(i32, i32), i64>,
+    /// The optional binary hook, probed once at load. `None` keeps the JSON path.
+    stage_meshes_bin: Option<TypedFunc<(i32, i32), i64>>,
+}
+
+/// The display hook's answer, in whichever body the bundle exports.
+enum StageBody {
+    Json(String),
+    Binary(Vec<u8>),
 }
 
 struct Bundle {
@@ -280,6 +297,11 @@ struct Bundle {
     instance: wasmi::Instance,
     /// What [`Bundle::arm`] restores before each entry call.
     fuel: u64,
+    /// Fuel the last `stage_meshes` call consumed, for diagnostics and tests.
+    last_stage_fuel: u64,
+    /// The last `stage_meshes` body's byte length (JSON or binary), for the
+    /// browser-slice body-size measurement. Diagnostic/test seam.
+    last_stage_bytes: usize,
 }
 
 impl WasmAddonHost {
@@ -312,6 +334,53 @@ impl WasmAddonHost {
     /// What this bundle may do to the document.
     pub fn capability(&self) -> Capability {
         self.capability
+    }
+
+    /// Whether the one-time probe selected the binary display hook.
+    pub fn stage_meshes_is_binary(&self) -> bool {
+        self.bundle
+            .lock()
+            .map(|bundle| bundle.handles.stage_meshes_bin.is_some())
+            .unwrap_or(false)
+    }
+
+    /// Fuel the last `stage_meshes` call consumed. Diagnostic/test seam.
+    pub fn last_stage_fuel(&self) -> u64 {
+        self.bundle
+            .lock()
+            .map(|bundle| bundle.last_stage_fuel)
+            .unwrap_or(0)
+    }
+
+    /// The last `stage_meshes` body's byte length, whatever the chosen format.
+    /// Diagnostic/test seam for the browser-slice body-size measurement.
+    pub fn last_stage_bytes(&self) -> usize {
+        self.bundle
+            .lock()
+            .map(|bundle| bundle.last_stage_bytes)
+            .unwrap_or(0)
+    }
+
+    /// The display hook forced onto the JSON body, for compatibility tests.
+    pub fn stage_meshes_json(
+        &self,
+        have: &[&str],
+    ) -> Option<Result<Vec<StageMesh>, String>> {
+        self.stage_meshes_impl(have, true)
+    }
+
+    fn stage_meshes_impl(
+        &self,
+        have: &[&str],
+        force_json: bool,
+    ) -> Option<Result<Vec<StageMesh>, String>> {
+        let have = serde_json::to_string(have).ok()?;
+        let mut bundle = self.bundle.lock().ok()?;
+        match bundle.stage_meshes(&have, force_json) {
+            Ok(StageBody::Json(json)) => Some(StageMesh::from_json_array(&json)),
+            Ok(StageBody::Binary(body)) => Some(StageMesh::from_binary(&body)),
+            Err(error) => Some(Err(error)),
+        }
     }
 
     fn build(
@@ -373,6 +442,18 @@ impl WasmAddonHost {
             stage_meshes: instance
                 .get_typed_func::<(i32, i32), i64>(&store, "ferrocad_stage_meshes")
                 .map_err(|error| format!("the bundle exports no `ferrocad_stage_meshes`: {error}"))?,
+            stage_meshes_bin: instance
+                .get_export(&store, "ferrocad_stage_meshes_bin")
+                .map(|_| {
+                    instance.get_typed_func::<(i32, i32), i64>(
+                        &store,
+                        "ferrocad_stage_meshes_bin",
+                    )
+                })
+                .transpose()
+                .map_err(|error| {
+                    format!("the bundle's `ferrocad_stage_meshes_bin` has the wrong signature: {error}")
+                })?,
         };
         store.data_mut().handles = Some(handles);
 
@@ -382,6 +463,8 @@ impl WasmAddonHost {
                 handles,
                 instance,
                 fuel,
+                last_stage_fuel: 0,
+                last_stage_bytes: 0,
             })),
             capability,
         })
@@ -483,17 +566,42 @@ impl Bundle {
             .map_err(|error| format!("ferrocad_run: {error}"))
     }
 
-    fn stage_meshes(&mut self, have: &str) -> Result<String, String> {
+    fn stage_meshes(&mut self, have: &str, force_json: bool) -> Result<StageBody, String> {
         // The display hook is where a bundle does real work, so it gets the larger
         // budget; a bundle given a bigger one explicitly keeps it.
-        self.arm_with(self.fuel.max(MESH_FUEL))?;
+        let budget = self.fuel.max(MESH_FUEL);
+        self.arm_with(budget)?;
+
+        // The export table is static, so the binary/JSON choice was made once at
+        // load; `force_json` exists for compatibility tests and diagnostics.
+        let (function, binary) = match self.handles.stage_meshes_bin {
+            Some(function) if !force_json => (function, true),
+            _ => (self.handles.stage_meshes, false),
+        };
+
         let (ptr, len) = self.give(have.as_bytes())?;
-        let packed = self.handles.stage_meshes.call(&mut self.store, (ptr, len as i32));
+        let packed = function.call(&mut self.store, (ptr, len as i32));
         let freed = self.handles.dealloc.call(&mut self.store, (ptr, len as i32));
         if let Err(error) = freed {
             log::warn!("wasm addon: ferrocad_dealloc: {error}");
         }
-        self.take(packed.map_err(|error| format!("ferrocad_stage_meshes: {error}"))?)
+        let body = self.take_bytes(
+            packed.map_err(|error| format!("ferrocad_stage_meshes: {error}"))?,
+        )?;
+        let remaining = self
+            .store
+            .get_fuel()
+            .map_err(|error| format!("wasm fuel: {error}"))?;
+        self.last_stage_fuel = budget.saturating_sub(remaining);
+        self.last_stage_bytes = body.len();
+
+        if binary {
+            Ok(StageBody::Binary(body))
+        } else {
+            Ok(StageBody::Json(
+                String::from_utf8_lossy(&body).into_owned(),
+            ))
+        }
     }
 
     /// Copy `bytes` into the bundle's memory with its own allocator.
@@ -520,22 +628,26 @@ impl Bundle {
 
     /// Copy a packed `(len << 32 | ptr)` answer out, then free it.
     fn take(&mut self, packed: i64) -> Result<String, String> {
+        Ok(String::from_utf8_lossy(&self.take_bytes(packed)?).into_owned())
+    }
+
+    /// The byte form of [`take`](Self::take).
+    fn take_bytes(&mut self, packed: i64) -> Result<Vec<u8>, String> {
         let (ptr, len) = unpack(packed);
         if len <= 0 {
-            return Ok(String::new());
+            return Ok(Vec::new());
         }
         let start = ptr as usize;
         let end = start
             .checked_add(len as usize)
             .ok_or("the answer overflows the address space")?;
-        let text = String::from_utf8_lossy(
-            self.handles
-                .memory
-                .data(&self.store)
-                .get(start..end)
-                .ok_or("the answer is outside the bundle's memory")?,
-        )
-        .into_owned();
+        let bytes = self
+            .handles
+            .memory
+            .data(&self.store)
+            .get(start..end)
+            .ok_or("the answer is outside the bundle's memory")?
+            .to_vec();
         if let Err(error) = self
             .handles
             .dealloc
@@ -543,7 +655,7 @@ impl Bundle {
         {
             log::warn!("wasm addon: ferrocad_dealloc: {error}");
         }
-        Ok(text)
+        Ok(bytes)
     }
 
     /// One **optional** JSON entry point: `None` when the bundle does not export it.
@@ -672,6 +784,8 @@ fn unpack(packed: i64) -> (i32, usize) {
     let len = ((packed as u64 >> 32) & 0xffff_ffff) as usize;
     (ptr, len)
 }
+
+
 
 /// One entry of a bundle's command list — the same JSON the page's addons answer with.
 #[derive(Deserialize)]
@@ -862,12 +976,7 @@ impl ScriptHost for WasmAddonHost {
     }
 
     fn stage_meshes(&self, have: &[&str]) -> Option<Result<Vec<StageMesh>, String>> {
-        let have = serde_json::to_string(have).ok()?;
-        let mut bundle = self.bundle.lock().ok()?;
-        match bundle.stage_meshes(&have) {
-            Ok(json) => Some(StageMesh::from_json_array(&json)),
-            Err(error) => Some(Err(error)),
-        }
+        self.stage_meshes_impl(have, false)
     }
 
     fn commands(&self) -> Vec<CommandInfo> {

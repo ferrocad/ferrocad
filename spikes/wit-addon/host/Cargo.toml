@@ -1,0 +1,22 @@
+# Throwaway spike: the Wasmtime component host for the addon WIT pilot.
+#
+# Standalone workspace root, like the guest. It enables `component-model` only
+# for the spike; the production host deliberately does not (see
+# `crates/ferrocad_occt_wasm_host/Cargo.toml:20-30`).
+[package]
+name = "ferrocad-wit-addon-host"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+wasmtime = { version = "=51.0.0", default-features = false, features = [
+    "cranelift",
+    "runtime",
+    "std",
+    "component-model",
+] }

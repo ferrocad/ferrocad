@@ -7,7 +7,7 @@ readme.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
-description = "FerroCAD script protocol vocabulary: the document API trait and the document events"
+description = "FerroCAD script protocol vocabulary: the document API trait, the document events, and the binary display body"
 keywords = ["cad", "freecad", "scripting", "protocol"]
 categories = ["science"]
 documentation = "https://docs.rs/ferrocad_protocol"
@@ -16,5 +16,7 @@ documentation = "https://docs.rs/ferrocad_protocol"
 name = "ferrocad_protocol"
 
 [dependencies]
-# The envelope and the event payloads. No host, no kernel, no shell.
+# The envelope and the event payloads, and the binary display body's derives. No host,
+# no kernel, no shell.
+serde.workspace = true
 serde_json.workspace = true

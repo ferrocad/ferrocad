@@ -23,10 +23,35 @@
 //! the same `(ptr, len)` convention: `ferrocad_manipulator_specs`,
 //! `ferrocad_apply_interaction`, `ferrocad_manipulator_probe`, `ferrocad_tool`,
 //! `ferrocad_tool_event`, `ferrocad_tool_key`, `ferrocad_tool_command`,
-//! `ferrocad_on_recompute` and `ferrocad_on_event`. A bundle that exports none is a
-//! command-only workbench, which is the default and costs nothing.
+//! `ferrocad_on_recompute` and `ferrocad_on_event`. The display hook also has an
+//! optional binary form, `ferrocad_stage_meshes_bin`, using [`stage_meshes`]; the
+//! JSON `ferrocad_stage_meshes` stays for bundles and hosts that do not opt in. A
+//! bundle that exports none of the interactive names is a command-only workbench,
+//! which is the default and costs nothing.
 
 use std::alloc::{self, Layout};
+
+/// The binary display body: the protocol codec plus this crate's packed-buffer helper.
+///
+/// The codec lives in `ferrocad_protocol` so a published host can decode it without
+/// depending on this unpublished bundle crate; a bundle reaches it through here.
+pub mod stage_meshes {
+    pub use ferrocad_protocol::stage_meshes::*;
+
+    /// Allocate `bytes` in the bundle and return the packed `len << 32 | ptr`.
+    ///
+    /// The host reads it and calls `ferrocad_dealloc` with the same length.
+    pub fn respond_bytes(bytes: Vec<u8>) -> u64 {
+        let length = bytes.len();
+        let ptr = crate::alloc(length);
+        if ptr.is_null() {
+            return 0;
+        }
+        // SAFETY: `ptr` is `length` freshly allocated bytes; the source is `length` bytes.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, length) };
+        ((length as u64) << 32) | (ptr as u32 as u64)
+    }
+}
 
 #[cfg(target_family = "wasm")]
 #[link(wasm_import_module = "ferrocad")]

@@ -1,0 +1,49 @@
+# The WIT kernel host for the OCCT bench.
+#
+# Deliberately separate from `ferrocad_occt_wasm_host`: that host runs the
+# shipped core-wasm kernel on `wasmi`, which has no component API. This crate
+# runs a *componentized* kernel on Wasmtime's component model, behind
+# `component-model`, and provides the raw core-module column from the same
+# build for an apples-to-apples per-op comparison.
+[package]
+name = "ferrocad_occt_wasm_host_wit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+description = "Wasmtime component bench and parity harness for the OCCT geometry WIT"
+keywords = ["cad", "freecad", "wasm"]
+categories = ["graphics"]
+documentation = "https://docs.rs/ferrocad_occt_wasm_host_wit"
+publish = false
+
+[features]
+default = []
+# Opt-in: without this the crate compiles empty and no Wasmtime is built.
+# The parity suite runs the generic host, so its feature comes along.
+component-model = ["dep:wasmtime", "ferrocad_geom_wasm_host/component-model"]
+# The three-way bench's native lane; links the native OCCT backend.
+native-bench = ["dep:ferrocad_occt"]
+
+[dependencies]
+ferrocad_occt_wasm_abi.workspace = true
+ferrocad_geom.workspace = true
+# The generic host the parity suite drives through `GeometryBackend`.
+ferrocad_geom_wasm_host = { workspace = true, optional = true }
+ferrocad_occt = { workspace = true, optional = true }
+wasmtime = { version = "=51.0.0", default-features = false, features = [
+    "cranelift",
+    "runtime",
+    "std",
+    "cache",
+    # `wasm_exceptions` is gated behind the `gc` feature; the kernel is exnref.
+    "gc",
+    "gc-null",
+    "component-model",
+], optional = true }
+
+[dev-dependencies]
+ferrocad_types.workspace = true

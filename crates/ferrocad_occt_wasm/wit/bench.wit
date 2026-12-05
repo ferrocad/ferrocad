@@ -1,0 +1,35 @@
+// The kernel bench world. It is deliberately narrow: only the ops the bench
+// exercises, plus `tessellate` as the geometry-dominated control.
+//
+// `tessellate` is in the world here even though the audit's product verdict
+// keeps the real mesh payload on the raw boundary. A component's exports are
+// only the world's exports, so a component instance cannot reach the inner
+// core module's raw `invoke`; the bench therefore measures `tessellate`
+// through both interfaces and treats cross-column agreement (same triangle
+// count, timings within noise) as the proof that the OCCT work is identical.
+package ferrocad:occt-bench@0.1.0;
+
+interface kernel {
+  /// An opaque kernel arena handle. Dropping it releases the arena slot; this
+  /// is the kernel's real `drop_shape` semantics, not the addon pilot's
+  /// instance-lifetime retention.
+  resource shape;
+
+  make-box: func(length: f64, width: f64, height: f64) -> result<shape, string>;
+  fillet: func(shape: borrow<shape>, edges: list<string>, radius: f64) -> result<shape, string>;
+  fuse: func(a: borrow<shape>, b: borrow<shape>, tolerance: f64) -> result<shape, string>;
+  /// The encoded `abi::Mesh` body, returned as bytes so both columns transport
+  /// the same payload and only the interface differs.
+  tessellate: func(
+    shape: borrow<shape>,
+    linear: f64,
+    angular: f64,
+    relative: bool,
+  ) -> result<list<u8>, string>;
+  /// The raw BRep bytes (`abi::RawBytes`).
+  save-shape: func(shape: borrow<shape>) -> result<list<u8>, string>;
+}
+
+world bench {
+  export kernel;
+}

@@ -20,6 +20,12 @@ crate-type = ["cdylib"]
 # STEP round-trip) stay out of the default module; the import/export gate builds
 # with `--features spike` and `tools/wasm_imports.py` requires them.
 spike = []
+# The WIT bench guest. Off by default so the shipped kernel is unchanged;
+# only the bench's component build enables it, and only for wasm32.
+guest-wit = ["dep:wit-bindgen"]
+# The product-shaped geometry world (Slice 1). Mutually exclusive with
+# `guest-wit`: both embed a component-type section, so only one build each.
+geometry-wit = ["dep:wit-bindgen"]
 
 [dependencies]
 # `CurveWire` converts to `EdgeCurve`, which `make_edge` takes.
@@ -31,3 +37,6 @@ ferrocad_occt_wasm_abi.workspace = true
 ferrocad_types.workspace = true
 ferrocad_wasm.workspace = true
 cxx = "1"
+# Guest-side WIT bindings, only for the bench guest (`guest-wit`). An
+# optional dependency does not enter the shipped build.
+wit-bindgen = { version = "=0.57.1", optional = true }

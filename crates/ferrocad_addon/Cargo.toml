@@ -14,6 +14,10 @@ documentation = "https://docs.rs/ferrocad_addon"
 publish = false
 
 [dependencies]
+# The binary display body lives in the published protocol leaf and is re-exported here;
+# a host can use it without depending on an unpublished bundle crate.
+ferrocad_protocol.workspace = true
 # The display hook's `have` argument is a JSON array. Pure Rust, so a bundle builds for
 # wasm with no C toolchain.
+serde.workspace = true
 serde_json.workspace = true

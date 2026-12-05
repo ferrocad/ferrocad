@@ -13,8 +13,11 @@ categories = ["graphics"]
 documentation = "https://docs.rs/ferrocad_shell_wasm"
 
 [dependencies]
-# The scripting half's contract, and the types its answers are made of.
+# The scripting half's contract, and the types its answers are made of. Its
+# `StageMesh::from_binary` is the shared decoder for the optional binary body.
 ferrocad_shell_api.workspace = true
+# `StageMesh.mesh` is a `ferrocad_geom::Tessellation`; the display path names it.
+ferrocad_geom.workspace = true
 # The vocabulary a `ScriptHost` hands back: the scene, the event listener, the tool.
 ferrocad_inventor.workspace = true
 ferrocad_stage.workspace = true

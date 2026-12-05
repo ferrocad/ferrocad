@@ -91,6 +91,10 @@ impl EchoHost {
             return Ok(());
         }
         let mut store = Store::new(&self.engine, ());
+        // The shared engine enables epoch interruption for the geometry host;
+        // the echo fixture never cancels, so give it an effectively infinite
+        // deadline (a 0 deadline traps immediately).
+        store.set_epoch_deadline(u64::MAX / 2);
         let world = Echo::instantiate(&mut store, &self.component, &self.linker).map_err(load)?;
         self.live = Some(Live {
             store,

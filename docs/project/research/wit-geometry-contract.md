@@ -365,3 +365,67 @@ The OCCT parity suite (`slice2_queries_match_the_raw_abi`) pins `is_valid`,
 `element_kind`, `count_sub_shapes`, the `elements`/`sub-shapes` counts, and a
 nonzero stable `shape_hash` against the raw ABI. `shape_hash` is TShape identity,
 so raw and WIT values are not compared across lanes.
+
+## 11. Worker ownership and epoch cancellation (2026-12-05)
+
+`WasmGeometryHost` now owns its `Store` on a dedicated `ferrocad-geom-wasm`
+thread. Every `GeometryBackend` call is a job on an `mpsc` channel with a
+per-call reply channel; the caller blocks for the reply. `cancel()` sets a
+per-call flag and calls `Engine::increment_epoch`; the in-flight guest traps at
+its next epoch check, the worker retires the store, bumps the generation and
+the next call respawns.
+
+The guards that keep cancellation from leaking:
+
+- `in_flight` is set only for the duration of a guest call, so `cancel()` while
+  the worker is idle is a no-op.
+- Each call re-arms `Store::set_epoch_deadline(1)` relative to the engine's
+  *current* epoch, so an increment that arrives after a call finished cannot
+  kill the next one.
+- A trap becomes `Error::Cancelled` only when the flag was set for that
+  invocation; `finish()` clears it. The store is retired either way, and a
+  pre-cancel handle is `StaleShape` afterwards.
+- Dropping the host cancels a spinning call first, closes the channel and joins
+  the worker (a spinning guest would otherwise hang the join).
+
+### Handoff (release, median)
+
+```text
+ping (channel only)      6.53 us
+shape-hash (+ WIT call)  7.07 us   (guest work ~0.54 us)
+make-box (+ WIT call)    7.07 us   (guest work ~0.54 us)
+```
+
+The `ping` row is the per-call cost the worker adds over the in-process host
+from §10.
+
+### Fanout after the worker
+
+Same machine, medians of 30/20; each call includes the handoff.
+
+```text
+fast fixture   N   elements us  sub-shapes us  drain us  lifecycle us
+              12        17.31          14.01     14.33         32.99
+              64        30.05          20.72     14.04         42.00
+             256        70.15          56.52     51.34        124.32
+            1024       383.18         305.19    197.18        576.27
+
+OCCT  solid  kind    N  elements us  sub-shapes us  delta us  drain us  lifecycle us
+      box    Face    6        16.72          15.13     -1.58     13.05         27.75
+      box    Edge   12        20.11          20.58      0.47     12.05         32.78
+      fillet Face    7        14.52          14.46     -0.06      9.41         25.80
+      fillet Edge   15        21.66          22.41      0.75     12.98         43.38
+      fused  Face   14        26.20          24.58     -1.62     11.52         35.97
+      fused  Edge   31        82.56          85.04      2.48     16.67         58.33
+```
+
+The two fanout tables are not a row-for-row speedup comparison: the worker adds
+the handoff and the per-handle work dominates at large N. At OCCT cardinalities
+the `sub-shapes - elements` delta stays within ±3 µs and the lifecycle stays
+under 60 µs (0.36 % of a 16.67 ms frame).
+
+### Validation
+
+Fast suite: 11/11 contract tests (including cancel-in-flight and
+cancel-while-idle) and 3/3 echo lifecycle. OCCT parity: 4/4 through the worker.
+```

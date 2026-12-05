@@ -7,6 +7,9 @@
 //! generation.
 #![cfg(feature = "component-model")]
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use ferrocad_geom::{
     Capabilities, ElementKind, GeometryBackend, Shape, TessellationOptions, UnsupportedOperation,
 };
@@ -173,6 +176,56 @@ fn cheap_queries_and_fanout_map_through_the_trait() {
     for child in &children {
         assert!(host.validate(child).is_ok(), "owned child handle");
     }
+}
+
+#[test]
+fn cancel_interrupts_an_in_flight_call_and_respawns() {
+    let host = Arc::new(host());
+    let generation = host.generation();
+    let handle = host.make_box(1.0, 1.0, 1.0).expect("make_box");
+
+    std::thread::scope(|scope| {
+        let call = scope.spawn(|| host.make_box(999.0, 1.0, 1.0));
+        let mut cancelled = false;
+        for _ in 0..400 {
+            if host.cancel() {
+                cancelled = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(cancelled, "the worker never entered the spinning call");
+
+        let error = call.join().expect("call thread").expect_err("cancelled");
+        assert!(
+            matches!(
+                error.downcast_ref::<HostError>(),
+                Some(HostError::Cancelled)
+            ),
+            "expected Cancelled, got {error:?}"
+        );
+    });
+
+    assert_eq!(host.generation(), generation + 1);
+    assert!(matches!(host.validate(&handle), Err(HostError::StaleShape)));
+
+    let fresh = host.make_box(1.0, 1.0, 1.0).expect("respawned make_box");
+    assert_eq!(assert_saved(&host, &fresh), 1);
+}
+
+#[test]
+fn cancel_while_idle_does_not_kill_the_next_call() {
+    let host = host();
+    assert!(!host.cancel(), "idle cancel is a no-op");
+
+    let shape = host.make_box(1.0, 1.0, 1.0).expect("next call succeeds");
+    assert!(host.validate(&shape).is_ok());
+
+    // Cancel again once the call has finished; the following call must be
+    // unaffected (the epoch deadline is re-armed per call).
+    assert!(!host.cancel());
+    let again = host.make_box(1.0, 1.0, 1.0).expect("still succeeds");
+    assert!(host.validate(&again).is_ok());
 }
 
 #[test]

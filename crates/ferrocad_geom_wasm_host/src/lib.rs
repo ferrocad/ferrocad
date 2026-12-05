@@ -10,15 +10,19 @@
 //! previous generation is [`Error::StaleShape`] and a handle from another host
 //! is [`Error::WrongHost`], both rejected before the store is touched.
 //!
-//! Two details make the host safe to hand out as a `Send + Sync` backend:
+//! Three details make the host safe to hand out as a `Send + Sync` backend:
 //!
-//! - **Drops never touch the store lock.** A [`ferrocad_geom::Shape`] can be
-//!   cloned and dropped on any thread, including while a call holds the host.
-//!   Dropping one only pushes its lease onto a small pending queue; the host
-//!   drains that queue at the start of its next call.
-//! - **Deferred drops are generation-guarded.** A lease dropped after a respawn
-//!   is skipped, so it cannot release a resource that now belongs to the new
-//!   instance (ids restart at 1 after a retire).
+//! - **The store lives on a worker thread.** Calls are jobs on a channel; a
+//!   `Shape` handle is just a lease, so it can still be dropped anywhere.
+//! - **Drops never touch the store.** Dropping a [`ferrocad_geom::Shape`] only
+//!   pushes its lease onto a small pending queue; the worker drains that queue
+//!   at the start of its next call. A lease dropped after a respawn is skipped,
+//!   so it cannot release a resource that now belongs to the new instance (ids
+//!   restart at 1 after a retire).
+//! - **Cancellation is epoch-based.** [`WasmGeometryHost::cancel`] interrupts
+//!   the in-flight guest at its next epoch check; an idle cancel is a no-op.
+//!   Cancellation is best effort: an operation that never reaches another
+//!   epoch check runs to completion.
 //!
 //! `component-model` is opt-in: without it the crate compiles empty and no
 //! Wasmtime is built.
@@ -44,6 +48,8 @@ pub enum Error {
     Kernel(String),
     /// The geometry guest reported a kernel/user error.
     Guest(geometry::GuestError),
+    /// The call was interrupted by [`WasmGeometryHost::cancel`].
+    Cancelled,
     /// The instance is gone and no replacement was made.
     Closed,
     /// The handle predates the current instance.
@@ -63,6 +69,7 @@ impl std::fmt::Display for Error {
             Self::Trap(message) => write!(formatter, "trap: {message}"),
             Self::Kernel(message) => write!(formatter, "kernel: {message}"),
             Self::Guest(error) => write!(formatter, "guest: {error:?}"),
+            Self::Cancelled => formatter.write_str("the call was cancelled"),
             Self::Closed => formatter.write_str("the component instance is not running"),
             Self::StaleShape => formatter.write_str("the handle belongs to a previous instance"),
             Self::WrongHost => formatter.write_str("the handle came from another host"),
@@ -92,6 +99,8 @@ pub(crate) fn engine() -> Result<wasmtime::Engine, Error> {
     config.wasm_simd(true);
     config.wasm_exceptions(true);
     config.wasm_component_model(true);
+    // `WasmGeometryHost::cancel` interrupts an in-flight call through epochs.
+    config.epoch_interruption(true);
     match wasmtime::Cache::from_file(None) {
         Ok(cache) => {
             config.cache(Some(cache));

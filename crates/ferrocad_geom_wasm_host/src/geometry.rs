@@ -26,8 +26,10 @@
 //! reject it with [`Error::SubShape`].
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 
 use wasmtime::component::{Component, Linker, ResourceAny};
 use wasmtime::{Engine, Store};
@@ -158,18 +160,70 @@ struct Inner {
     live: Option<Live>,
     generation: u64,
     drops: Arc<DropQueue>,
+    cancel: Arc<CallState>,
+    /// Read by the host without a channel round trip.
+    generation_mirror: Arc<AtomicU64>,
+    live_mirror: Arc<AtomicBool>,
 }
 
+/// The cancellation state for the one in-flight call.
+#[derive(Default)]
+struct CallState {
+    in_flight: AtomicBool,
+    cancelled: AtomicBool,
+}
+
+impl CallState {
+    /// Arm the epoch deadline and mark a call in flight. The deadline is reset
+    /// relative to the engine's *current* epoch, so an earlier cancel cannot
+    /// leak into this call.
+    fn begin(&self, live: &mut Live) {
+        self.cancelled.store(false, Ordering::SeqCst);
+        live.store.set_epoch_deadline(1);
+        self.in_flight.store(true, Ordering::SeqCst);
+    }
+
+    /// Mark the call finished and return whether a cancel targeted it.
+    fn finish(&self) -> bool {
+        self.in_flight.store(false, Ordering::SeqCst);
+        self.cancelled.swap(false, Ordering::SeqCst)
+    }
+
+    /// Interrupt the in-flight call, if any. An idle cancel is a no-op and
+    /// cannot affect the next call.
+    fn cancel(&self, engine: &Engine) -> bool {
+        if !self.in_flight.load(Ordering::SeqCst) {
+            return false;
+        }
+        self.cancelled.store(true, Ordering::SeqCst);
+        engine.increment_epoch();
+        true
+    }
+}
+
+/// One worker job; the reply travels through a per-call channel the closure owns.
+type Job = Box<dyn FnOnce(&mut Inner) + Send>;
+
 /// A `GeometryBackend` over any `ferrocad:geometry@0.1.0` component.
+///
+/// The store lives on a dedicated worker thread: every call is a job on a
+/// channel, and `cancel()` interrupts the in-flight guest through Wasmtime's
+/// epoch mechanism. Dropping the host closes the channel (and interrupts a
+/// spinning call) before joining the worker.
 pub struct WasmGeometryHost {
-    inner: Mutex<Inner>,
+    sender: Mutex<Option<Sender<Job>>>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+    engine: Engine,
+    cancel: Arc<CallState>,
+    generation: Arc<AtomicU64>,
+    live: Arc<AtomicBool>,
 }
 
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 
 /// An error raised inside a call closure: either the guest's WIT `error` or a
 /// host-side lease failure. A `wasmtime::Error` from the call itself is a trap
-/// and retires the store.
+/// and retires the store (unless it is an epoch cancellation).
 enum CallError {
     Guest(GuestError),
     Host(Error),
@@ -186,10 +240,26 @@ macro_rules! lookup_or_return {
     };
 }
 
+/// Move `inner` onto a dedicated thread and return its job channel + handle.
+fn spawn_worker(mut inner: Inner) -> (Sender<Job>, JoinHandle<()>) {
+    let (sender, receiver) = mpsc::channel::<Job>();
+    let worker = std::thread::Builder::new()
+        .name("ferrocad-geom-wasm".to_string())
+        .spawn(move || {
+            while let Ok(job) = receiver.recv() {
+                job(&mut inner);
+            }
+        })
+        .expect("spawn the geometry worker thread");
+    (sender, worker)
+}
+
 impl WasmGeometryHost {
     /// The engine configuration shared by every host in this crate.
     ///
     /// Use it with [`Component::from_binary`] to compile once for many hosts.
+    /// Epoch interruption must be enabled at compile time for `cancel()` to
+    /// work, so a component compiled with a different engine is not cancellable.
     pub fn engine() -> Result<Engine, Error> {
         crate::engine()
     }
@@ -200,17 +270,29 @@ impl WasmGeometryHost {
     /// instantiates several hosts (tests, workers) can compile once and clone
     /// the `Component` and `Engine`, which are cheap to clone.
     pub fn from_component(engine: Engine, component: Component) -> Self {
-        let linker: Linker<()> = Linker::new(&engine);
+        let generation = Arc::new(AtomicU64::new(1));
+        let live = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(CallState::default());
+        let inner = Inner {
+            token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
+            engine: engine.clone(),
+            component,
+            linker: Linker::new(&engine),
+            live: None,
+            generation: 1,
+            drops: Arc::new(DropQueue::default()),
+            cancel: Arc::clone(&cancel),
+            generation_mirror: Arc::clone(&generation),
+            live_mirror: Arc::clone(&live),
+        };
+        let (sender, worker) = spawn_worker(inner);
         Self {
-            inner: Mutex::new(Inner {
-                token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
-                engine,
-                component,
-                linker,
-                live: None,
-                generation: 1,
-                drops: Arc::new(DropQueue::default()),
-            }),
+            sender: Mutex::new(Some(sender)),
+            worker: Mutex::new(Some(worker)),
+            engine,
+            cancel,
+            generation,
+            live,
         }
     }
 
@@ -228,19 +310,7 @@ impl WasmGeometryHost {
     /// tests.
     pub fn validate(&self, shape: &Shape) -> Result<(), Error> {
         let lease = owned(shape)?;
-        let inner = self.lock();
-        if lease.token != inner.token {
-            return Err(Error::WrongHost);
-        }
-        if lease.generation != inner.generation {
-            return Err(Error::StaleShape);
-        }
-        let live = inner.live.as_ref().ok_or(Error::Closed)?;
-        if live.shapes.contains_key(&lease.id) {
-            Ok(())
-        } else {
-            Err(Error::StaleShape)
-        }
+        self.submit(move |inner| inner.validate(lease))?
     }
 
     /// Owned handles for the elements of `kind` (the WIT `sub-shapes` fanout).
@@ -251,7 +321,7 @@ impl WasmGeometryHost {
     pub fn sub_shapes(&self, shape: &Shape, kind: ElementKind) -> Result<Vec<Shape>, Error> {
         let lease = owned(shape)?;
         let kind = to_wit_element_kind(kind);
-        self.guest(|inner| {
+        self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
@@ -273,44 +343,82 @@ impl WasmGeometryHost {
 
     /// The current instance generation. Increments when a trap retires it.
     pub fn generation(&self) -> u64 {
-        self.lock().generation
+        self.generation.load(Ordering::SeqCst)
     }
 
     /// Whether an instance is currently running.
     pub fn is_live(&self) -> bool {
-        self.lock().live.is_some()
+        self.live.load(Ordering::SeqCst)
     }
 
-    fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Interrupt the in-flight guest call through Wasmtime's epoch mechanism.
+    ///
+    /// Returns whether a call was in flight. A cancel while the worker is idle
+    /// is a no-op, so it cannot kill the next call.
+    pub fn cancel(&self) -> bool {
+        self.cancel.cancel(&self.engine)
     }
 
-    /// Run `run` against a live instance, draining deferred drops first. A
-    /// `wasmtime::Error` traps the instance: the store is retired and the next
-    /// call respawns one.
-    fn call<T>(&self, run: impl FnOnce(&mut Inner) -> wasmtime::Result<T>) -> Result<T, Error> {
-        let mut inner = self.lock();
-        inner.drain_drops();
-        inner.ensure_live()?;
-        match run(&mut inner) {
-            Ok(value) => Ok(value),
-            Err(error) => {
-                inner.retire();
-                Err(crate::trap(error))
-            }
+    /// Round-trip the worker channel without touching the guest. Used by the
+    /// handoff benchmark to isolate the mpsc + reply cost.
+    pub fn ping(&self) -> Result<(), Error> {
+        self.submit(|_| ())
+    }
+
+    /// Send one job to the worker and block for its reply.
+    fn submit<T: Send + 'static>(
+        &self,
+        run: impl FnOnce(&mut Inner) -> T + Send + 'static,
+    ) -> Result<T, Error> {
+        let (reply, wait) = mpsc::sync_channel(1);
+        let job: Job = Box::new(move |inner| {
+            let _ = reply.send(run(inner));
+        });
+        {
+            let sender = self.sender.lock().unwrap_or_else(PoisonError::into_inner);
+            sender
+                .as_ref()
+                .ok_or(Error::Closed)?
+                .send(job)
+                .map_err(|_| Error::Closed)?;
         }
+        wait.recv().map_err(|_| Error::Closed)
+    }
+
+    /// Run `run` against a live instance on the worker thread.
+    fn call<T: Send + 'static>(
+        &self,
+        run: impl FnOnce(&mut Inner) -> wasmtime::Result<T> + Send + 'static,
+    ) -> Result<T, Error> {
+        self.submit(move |inner| inner.call(run))?
     }
 
     /// Run a call whose WIT result is itself fallible, mapping the guest's
     /// `error` variant onto [`Error::Guest`].
-    fn guest<T>(
+    fn guest<T: Send + 'static>(
         &self,
-        run: impl FnOnce(&mut Inner) -> wasmtime::Result<Result<T, CallError>>,
+        run: impl FnOnce(&mut Inner) -> wasmtime::Result<Result<T, CallError>> + Send + 'static,
     ) -> Result<T, Error> {
-        match self.call(run)? {
-            Ok(value) => Ok(value),
-            Err(CallError::Guest(error)) => Err(Error::Guest(error)),
-            Err(CallError::Host(error)) => Err(error),
+        self.submit(move |inner| inner.guest(run))?
+    }
+}
+
+impl Drop for WasmGeometryHost {
+    fn drop(&mut self) {
+        // A spinning guest would make the join hang; interrupt it first.
+        let _ = self.cancel.cancel(&self.engine);
+        let sender = {
+            let mut guard = self.sender.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.take()
+        };
+        drop(sender);
+        if let Some(worker) = self
+            .worker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _ = worker.join();
         }
     }
 }
@@ -321,6 +429,9 @@ impl Inner {
             return Ok(());
         }
         let mut store = Store::new(&self.engine, ());
+        // Epochs are on: arm a deadline before any guest code (including
+        // instantiation) runs.
+        store.set_epoch_deadline(1);
         let world =
             GeometryKernel::instantiate(&mut store, &self.component, &self.linker).map_err(load)?;
         self.live = Some(Live {
@@ -330,12 +441,69 @@ impl Inner {
             next: 1,
             shapes: HashMap::new(),
         });
+        self.live_mirror.store(true, Ordering::SeqCst);
         Ok(())
     }
 
     fn retire(&mut self) {
         self.live = None;
         self.generation = self.generation.wrapping_add(1);
+        self.generation_mirror
+            .store(self.generation, Ordering::SeqCst);
+        self.live_mirror.store(false, Ordering::SeqCst);
+    }
+
+    /// Run `run` against a live instance, draining deferred drops first. A
+    /// `wasmtime::Error` traps the instance: the store is retired and the next
+    /// call respawns one. An epoch trap while a cancel was requested becomes
+    /// [`Error::Cancelled`].
+    fn call<T>(&mut self, run: impl FnOnce(&mut Inner) -> wasmtime::Result<T>) -> Result<T, Error> {
+        self.drain_drops();
+        self.ensure_live()?;
+        let cancel = Arc::clone(&self.cancel);
+        {
+            let live = self.live.as_mut().expect("ensure_live made one");
+            cancel.begin(live);
+        }
+        let outcome = run(self);
+        let cancelled = cancel.finish();
+        match outcome {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                self.retire();
+                if cancelled {
+                    Err(Error::Cancelled)
+                } else {
+                    Err(crate::trap(error))
+                }
+            }
+        }
+    }
+
+    fn guest<T>(
+        &mut self,
+        run: impl FnOnce(&mut Inner) -> wasmtime::Result<Result<T, CallError>>,
+    ) -> Result<T, Error> {
+        match self.call(run)? {
+            Ok(value) => Ok(value),
+            Err(CallError::Guest(error)) => Err(Error::Guest(error)),
+            Err(CallError::Host(error)) => Err(error),
+        }
+    }
+
+    fn validate(&self, lease: ShapeLease) -> Result<(), Error> {
+        if lease.token != self.token {
+            return Err(Error::WrongHost);
+        }
+        if lease.generation != self.generation {
+            return Err(Error::StaleShape);
+        }
+        let live = self.live.as_ref().ok_or(Error::Closed)?;
+        if live.shapes.contains_key(&lease.id) {
+            Ok(())
+        } else {
+            Err(Error::StaleShape)
+        }
     }
 
     /// Drain leases queued by dropped `Shape` values. A lease from another host
@@ -507,7 +675,7 @@ impl GeometryBackend for WasmGeometryHost {
         width: f64,
         height: f64,
     ) -> Result<Shape, ferrocad_geom::GeomError> {
-        Ok(self.guest(|inner| {
+        Ok(self.guest(move |inner| {
             let token = inner.token;
             let drops = Arc::clone(&inner.drops);
             let live = inner.live.as_mut().expect("ensure_live made one");
@@ -531,7 +699,7 @@ impl GeometryBackend for WasmGeometryHost {
     ) -> Result<OpResult, ferrocad_geom::GeomError> {
         let a = owned(a)?;
         let b = owned(b)?;
-        let shape = self.guest(|inner| {
+        let shape = self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
@@ -568,7 +736,7 @@ impl GeometryBackend for WasmGeometryHost {
     ) -> Result<OpResult, ferrocad_geom::GeomError> {
         let lease = owned(shape)?;
         let names: Vec<String> = edges.iter().map(|edge| edge.name.clone()).collect();
-        let shape = self.guest(|inner| {
+        let shape = self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
@@ -594,7 +762,7 @@ impl GeometryBackend for WasmGeometryHost {
     ) -> Result<Shape, ferrocad_geom::GeomError> {
         let lease = owned(shape)?;
         let placement = to_wit_placement(placement);
-        Ok(self.guest(|inner| {
+        Ok(self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
@@ -618,7 +786,7 @@ impl GeometryBackend for WasmGeometryHost {
     ) -> Result<Shape, ferrocad_geom::GeomError> {
         let lease = owned(shape)?;
         let placement = to_wit_placement(placement);
-        Ok(self.guest(|inner| {
+        Ok(self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
@@ -645,7 +813,7 @@ impl GeometryBackend for WasmGeometryHost {
         let matrix = WitMat4x4 {
             m: matrix.m.to_vec(),
         };
-        Ok(self.guest(|inner| {
+        Ok(self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
@@ -664,7 +832,7 @@ impl GeometryBackend for WasmGeometryHost {
 
     fn bounds(&self, shape: &Shape) -> Option<(Vector3, Vector3)> {
         let lease = owned(shape).ok()?;
-        self.guest(|inner| {
+        self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
@@ -684,7 +852,7 @@ impl GeometryBackend for WasmGeometryHost {
 
     fn mass_properties(&self, shape: &Shape) -> Option<MassProperties> {
         let lease = owned(shape).ok()?;
-        self.guest(|inner| {
+        self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
@@ -716,7 +884,7 @@ impl GeometryBackend for WasmGeometryHost {
 
     fn shape_tolerance(&self, shape: &Shape) -> Result<f64, ferrocad_geom::GeomError> {
         let lease = owned(shape)?;
-        Ok(self.guest(|inner| {
+        Ok(self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
@@ -732,7 +900,7 @@ impl GeometryBackend for WasmGeometryHost {
 
     fn shape_hash(&self, shape: &Shape) -> Result<u64, ferrocad_geom::GeomError> {
         let lease = owned(shape)?;
-        Ok(self.guest(|inner| {
+        Ok(self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
@@ -750,7 +918,7 @@ impl GeometryBackend for WasmGeometryHost {
         let Ok(lease) = owned(shape) else {
             return false;
         };
-        let result: Result<Option<bool>, Error> = self.call(|inner| {
+        let result: Result<Option<bool>, Error> = self.call(move |inner| {
             let live = inner.live.as_mut().expect("ensure_live made one");
             let token = inner.token;
             let generation = inner.generation;
@@ -770,7 +938,7 @@ impl GeometryBackend for WasmGeometryHost {
 
     fn element_kind(&self, shape: &Shape) -> Option<ElementKind> {
         let lease = owned(shape).ok()?;
-        let result: Result<Option<WitElementKind>, Error> = self.call(|inner| {
+        let result: Result<Option<WitElementKind>, Error> = self.call(move |inner| {
             let live = inner.live.as_mut().expect("ensure_live made one");
             let token = inner.token;
             let generation = inner.generation;
@@ -793,7 +961,8 @@ impl GeometryBackend for WasmGeometryHost {
         kind: &str,
     ) -> Result<usize, ferrocad_geom::GeomError> {
         let lease = owned(shape)?;
-        let count = self.guest(|inner| {
+        let kind = kind.to_string();
+        let count = self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
@@ -802,7 +971,7 @@ impl GeometryBackend for WasmGeometryHost {
                 .world
                 .ferrocad_geometry_backend()
                 .shape()
-                .call_count_sub_shapes(&mut live.store, resource, kind)?;
+                .call_count_sub_shapes(&mut live.store, resource, &kind)?;
             Ok(result.map_err(CallError::Guest))
         })?;
         Ok(count as usize)
@@ -819,7 +988,7 @@ impl GeometryBackend for WasmGeometryHost {
             angular: options.angular_deflection,
             relative: options.relative,
         };
-        let bytes = self.guest(|inner| {
+        let bytes = self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
@@ -839,7 +1008,7 @@ impl GeometryBackend for WasmGeometryHost {
             return Vec::new();
         };
         let kind = to_wit_element_kind(kind);
-        self.guest(|inner| {
+        self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
@@ -864,7 +1033,8 @@ impl GeometryBackend for WasmGeometryHost {
 
     fn resolve(&self, shape: &Shape, name: &str) -> Option<Shape> {
         let lease = owned(shape).ok()?;
-        self.guest(|inner| {
+        let name = name.to_string();
+        self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
@@ -874,12 +1044,12 @@ impl GeometryBackend for WasmGeometryHost {
                 .world
                 .ferrocad_geometry_backend()
                 .shape()
-                .call_resolve(&mut live.store, resource, name)?;
+                .call_resolve(&mut live.store, resource, &name)?;
             Ok(result.map_err(CallError::Guest).map(|resolved| {
                 resolved.map(|resource| {
                     let origin = Origin {
                         parent: lease,
-                        name: name.to_string(),
+                        name: name.clone(),
                     };
                     keep_shape(live, token, resource, Some(origin), drops)
                 })
@@ -893,7 +1063,7 @@ impl GeometryBackend for WasmGeometryHost {
         let Ok(lease) = owned(shape) else {
             return Vec::new();
         };
-        self.guest(|inner| {
+        self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
@@ -909,14 +1079,15 @@ impl GeometryBackend for WasmGeometryHost {
     }
 
     fn load_shape(&self, bytes: &[u8]) -> Option<Shape> {
-        self.guest(|inner| {
+        let bytes = bytes.to_vec();
+        self.guest(move |inner| {
             let token = inner.token;
             let drops = Arc::clone(&inner.drops);
             let live = inner.live.as_mut().expect("ensure_live made one");
             let result = live
                 .world
                 .ferrocad_geometry_backend()
-                .call_load_shape(&mut live.store, bytes)?;
+                .call_load_shape(&mut live.store, &bytes)?;
             Ok(result
                 .map_err(CallError::Guest)
                 .map(|resource| keep_shape(live, token, resource, None, drops)))
@@ -928,7 +1099,7 @@ impl GeometryBackend for WasmGeometryHost {
         let Some(origin) = origin(edge) else {
             return Err(unsupported("is_degenerate"));
         };
-        Ok(self.guest(|inner| {
+        Ok(self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
@@ -943,7 +1114,7 @@ impl GeometryBackend for WasmGeometryHost {
     }
 
     fn capabilities(&self) -> Capabilities {
-        match self.call(|inner| {
+        match self.call(move |inner| {
             let live = inner.live.as_mut().expect("ensure_live made one");
             live.world
                 .ferrocad_geometry_backend()

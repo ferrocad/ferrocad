@@ -69,6 +69,16 @@ impl Guest for Component {
     type Shape = FakeShape;
 
     fn make_box(dx: f64, _dy: f64, _dz: f64) -> Result<ShapeHandle, Error> {
+        if dx == 999.0 {
+            // A bounded spin for the cancel test: long enough for the host's
+            // epoch deadline to interrupt it, short enough that a broken cancel
+            // fails the assertion instead of hanging.
+            let mut spin = 0u64;
+            for _ in 0..5_000_000_000u64 {
+                spin = std::hint::black_box(spin.wrapping_add(1));
+            }
+            let _ = spin;
+        }
         Ok(new_shape(dx.max(0.0) as u32))
     }
 

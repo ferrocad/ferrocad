@@ -53,7 +53,31 @@ carries handles (as views) and the cheap-name path should stay cheap. Slice 2's
 `elements -> list<string>` and `sub-shapes -> list<shape>` therefore coexist for
 a side-by-side grade.
 
+## Worker and cancellation
+
+The `Store` lives on a dedicated `ferrocad-geom-wasm` thread; every
+`GeometryBackend` call is a job on a channel and blocks for a reply. `cancel()`
+sets a per-call flag and increments the engine epoch; the in-flight guest traps
+at its next epoch check, the worker retires the store and bumps the generation,
+and the next call respawns. An idle cancel is a no-op (`in_flight` is false),
+and each call re-arms `set_epoch_deadline(1)` relative to the current epoch, so
+a past cancel cannot kill the next call. Dropping the host interrupts a spinning
+call, closes the channel and joins the worker. Cancellation is best effort: it
+takes effect at the guest's next epoch check (function entry or loop backedge),
+which covers the kernel's wasm-compiled loops; an op that never reaches another
+check runs to completion.
+
+Measured handoff (release, median): `ping` (channel only) **6.53 µs**,
+`shape_hash` **7.07 µs**, `make_box` **7.07 µs** (guest work ~0.54 µs).
+`examples/bench_handoff.rs` prints this table.
+
+Tests: cancel-in-flight (`Cancelled`, generation bump, pre-cancel handle is
+`StaleShape`, respawn serves) and cancel-while-idle (the next call is
+unaffected).
+
 ## Cheap queries and fanout (Slice 2, 2026-12-05)
+
+### In-process baseline (commit `89200d35`)
 
 Release builds, this machine; medians. The fast fixture is synthetic
 (`make_box(dx, …)` reads `dx` as the face count), so it isolates WIT + host
@@ -91,6 +115,31 @@ cap them rather than fan out in one call.
 Absolute timings are machine- and OCCT-version-specific; only same-run
 comparisons transfer.
 
+### After the worker (current)
+
+Same machine, medians of 30/20. Each call now includes the ~6.5 µs handoff.
+
+```text
+fast fixture   N   elements us  sub-shapes us  drain us  lifecycle us
+              12        17.31          14.01     14.33         32.99
+              64        30.05          20.72     14.04         42.00
+             256        70.15          56.52     51.34        124.32
+            1024       383.18         305.19    197.18        576.27
+
+OCCT  solid  kind    N  elements us  sub-shapes us  delta us  drain us  lifecycle us
+      box    Face    6        16.72          15.13     -1.58     13.05         27.75
+      box    Edge   12        20.11          20.58      0.47     12.05         32.78
+      fillet Face    7        14.52          14.46     -0.06      9.41         25.80
+      fillet Edge   15        21.66          22.41      0.75     12.98         43.38
+      fused  Face   14        26.20          24.58     -1.62     11.52         35.97
+      fused  Edge   31        82.56          85.04      2.48     16.67         58.33
+```
+
+The two tables are not a row-for-row speedup comparison: the worker adds the
+handoff and the per-handle work dominates at large N. At OCCT cardinalities the
+`sub-shapes - elements` delta stays within ±3 µs and the lifecycle stays under
+60 µs (0.36 % of a 16.67 ms frame).
+
 ## Tests
 
 ```sh
@@ -102,11 +151,13 @@ sh crates/ferrocad_geom_wasm_host/fixtures/geometry/build.sh
 sh crates/ferrocad_geom_wasm_host/fixtures/echo/build.sh
 ```
 
-- `tests/geometry_contract.rs` (9): capability intersection, unwired ops,
+- `tests/geometry_contract.rs` (11): capability intersection, unwired ops,
   wired round trip, trap retirement, cross-host rejection, cheap queries and
-  fanout, deferred drop, clone retention, and the stale-drop generation guard.
+  fanout, deferred drop, clone retention, the stale-drop generation guard,
+  cancel-in-flight and cancel-while-idle.
 - `tests/lifecycle.rs` (3): the echo fixture's resource/trap/host-identity model.
-- `examples/bench_fanout.rs`: the N ∈ {12, 64, 256, 1024} table above.
+- `examples/bench_fanout.rs`: the N ∈ {12, 64, 256, 1024} tables above.
+- `examples/bench_handoff.rs`: the worker channel/handoff table above.
 
 Both components are checked in, so the tests need no wasm toolchain; the suite
 runs in ~0.02 s after the one-time build.
@@ -114,9 +165,10 @@ runs in ~0.02 s after the one-time build.
 ## Proven / not
 
 **Proven:** the generic host drives the Slice 1 and Slice 2 worlds through the
-trait, masks unwired capabilities, defers drops safely across a respawn, and
-keeps resource fanout within noise at realistic CAD cardinalities.
+trait, masks unwired capabilities, defers drops safely across a respawn, keeps
+resource fanout within noise at realistic CAD cardinalities, and runs the store
+on a worker thread whose `cancel()` interrupts an in-flight call.
 
-**Not:** a worker thread, the browser component path, and grading this host
-against the OCCT component's per-op cost. The OCCT parity and bench suite stays
-in `ferrocad_occt_wasm_host_wit`.
+**Not:** the browser component path, shell wiring / product grading, and the
+OCCT per-op cost comparison. The OCCT parity and bench suite stays in
+`ferrocad_occt_wasm_host_wit`.

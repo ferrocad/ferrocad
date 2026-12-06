@@ -92,6 +92,27 @@ impl Camera {
         self.projection_matrix().mul(&self.view)
     }
 
+    /// Project a world point to device pixels (**bottom-left** origin).
+    ///
+    /// This is the inverse of [`ray_through`](crate::pick::Camera::ray_through). `None`
+    /// when the point is on or behind the camera's `w = 0` plane, where a perspective
+    /// projection would mirror it to a bogus screen position. A host that speaks
+    /// top-left window pixels converts with [`Viewport::to_logical`].
+    pub fn project(&self, point: Vector3) -> Option<[f64; 2]> {
+        let m = self.view_projection().m;
+        let w = m[12] * point.x + m[13] * point.y + m[14] * point.z + m[15];
+        if w <= 1e-9 {
+            return None;
+        }
+        let ndc_x = (m[0] * point.x + m[1] * point.y + m[2] * point.z + m[3]) / w;
+        let ndc_y = (m[4] * point.x + m[5] * point.y + m[6] * point.z + m[7]) / w;
+        let [width, height] = self.viewport.device_size();
+        Some([
+            (ndc_x * 0.5 + 0.5) * f64::from(width.max(1)),
+            (ndc_y * 0.5 + 0.5) * f64::from(height.max(1)),
+        ])
+    }
+
     /// The distance from the eye to the pivot (the world origin).
     ///
     /// The camera orbits the origin, so the world point the view maps to the view-space

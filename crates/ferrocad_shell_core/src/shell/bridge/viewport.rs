@@ -1308,6 +1308,65 @@ impl Shell {
         Ok(handle)
     }
 
+    /// The programmatic UI snapshot: the frame, chrome rectangles and projected handles.
+    ///
+    /// Coordinates are window logical pixels, top-left origin — the space gpui's pointer
+    /// events and Chrome's `Input.dispatchMouseEvent` use. A capture tool, an MCP server or
+    /// a DevTools-style inspector reads this instead of guessing from a screenshot.
+    pub fn inspect_report(&self, cx: &gpui::App) -> serde_json::Value {
+        let chrome = crate::inspect::snapshot();
+        let (frame, anchors) = match self.viewport.as_ref() {
+            Some(viewport) => {
+                let viewport = viewport.read(cx);
+                (viewport.inspect_frame(), viewport.inspect_anchors())
+            }
+            None => ([0.0; 4], Vec::new()),
+        };
+        let mut chrome_json = serde_json::Map::new();
+        for (selector, [x, y, width, height]) in chrome {
+            chrome_json.insert(
+                selector,
+                serde_json::json!({"x": x, "y": y, "width": width, "height": height}),
+            );
+        }
+        let handles: Vec<serde_json::Value> = anchors
+            .iter()
+            .map(|anchor| {
+                serde_json::json!({
+                    "id": &anchor.id,
+                    "entity": anchor.entity,
+                    "origin": anchor.origin,
+                    "rect": anchor.rect,
+                    "points": &anchor.points,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "frame": {
+                "x": frame[0],
+                "y": frame[1],
+                "width": frame[2],
+                "height": frame[3],
+            },
+            "chrome": chrome_json,
+            "handles": handles,
+        })
+    }
+
+    /// Write [`inspect_report`](Self::inspect_report) to `FERROCAD_INSPECT_OUT` when it
+    /// changes. A capture tool sets the variable and reads the file; nothing is written
+    /// when it is unset.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn publish_inspect(&self, cx: &gpui::App) {
+        let Some(path) = std::env::var_os("FERROCAD_INSPECT_OUT") else {
+            return;
+        };
+        let json = self.inspect_report(cx).to_string();
+        if crate::inspect::publish_changed(&json) {
+            let _ = std::fs::write(path, json);
+        }
+    }
+
     /// Refresh the model panes and the stage after the document changed.
     pub(in crate::shell) fn after_document_edit(&mut self, cx: &mut Context<Self>) {
         // A document edit is a new state of the world. A commit held before it names

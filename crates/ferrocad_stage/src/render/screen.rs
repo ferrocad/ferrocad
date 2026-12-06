@@ -42,11 +42,7 @@ pub fn camera_up(camera: &Camera) -> Vector3 {
 /// `None` when the point is on (or behind) the camera's `w = 0` plane: a point behind a
 /// perspective eye would otherwise project to a mirrored screen position.
 pub fn project_device(camera: &Camera, point: Vector3) -> Option<[f64; 2]> {
-    project_device_with(
-        &camera.view_projection(),
-        camera.viewport.device_size(),
-        point,
-    )
+    camera.project(point)
 }
 
 /// Project a world point to device pixels through an explicit world → clip matrix and

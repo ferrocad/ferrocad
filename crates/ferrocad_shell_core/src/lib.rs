@@ -35,6 +35,7 @@
 pub mod app;
 pub mod files;
 pub mod fonts;
+pub mod inspect;
 pub mod model;
 pub mod runtime;
 pub mod shell;

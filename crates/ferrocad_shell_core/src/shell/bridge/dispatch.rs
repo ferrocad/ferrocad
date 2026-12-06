@@ -301,6 +301,21 @@ impl Shell {
             cx.notify();
             return;
         }
+        // The programmatic UI snapshot (chrome rectangles + projected handles) for a
+        // capture tool, an MCP server or a DevTools-style inspector. The JSON goes to
+        // the log (the browser's console) and, when `FERROCAD_INSPECT_OUT` is set, to
+        // that file. It is a read-only verb: no document or view state changes.
+        if id == crate::inspect::DUMP_COMMAND {
+            let json = self.inspect_report(cx).to_string();
+            #[cfg(not(target_family = "wasm"))]
+            if let Some(path) = std::env::var_os("FERROCAD_INSPECT_OUT") {
+                let _ = std::fs::write(path, &json);
+            }
+            log::info!("ferrocad inspect: {json}");
+            self.console_line("inspect: dumped".to_string(), cx);
+            cx.notify();
+            return;
+        }
         // Open and Save are **file** verbs: the host owns the picker and the
         // filesystem, the backend only moves bytes. The shell owns both ids on every
         // platform and asks the installed `FilePicker`; a browser's picker delegates,

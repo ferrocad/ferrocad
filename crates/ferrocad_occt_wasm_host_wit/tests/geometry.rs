@@ -578,6 +578,9 @@ const WIT_BASELINE: &[&str] = &[
     "shape_hash",
     "transform_geometry",
     "copy_shape",
+    // Hand-wired DTO ops (not in the generator's op table).
+    "make_edge",
+    "curve_of",
 ];
 
 #[test]

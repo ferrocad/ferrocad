@@ -55,9 +55,13 @@ wasmtime::component::bindgen!({
 });
 
 pub use self::exports::ferrocad::geometry::types::{
-    Bounds as WitBounds, CapabilitySet, Continuity as WitContinuity, ElementKind as WitElementKind,
-    Error as GuestError, InvalidError, InvalidReason, MassProperties as WitMassProperties,
-    Mat4x4 as WitMat4x4, Orientation, Placement as WitPlacement,
+    Arc as WitArc, ArcOfHyperbola as WitArcOfHyperbola, ArcOfParabola as WitArcOfParabola,
+    BezierCurve as WitBezierCurve, Bounds as WitBounds, BsplineCurve as WitBsplineCurve,
+    CapabilitySet, Circle as WitCircle, Continuity as WitContinuity, EdgeCurve as WitEdgeCurve,
+    ElementKind as WitElementKind, Ellipse as WitEllipse, EllipticalArc as WitEllipticalArc,
+    Error as GuestError, Hyperbola as WitHyperbola, InvalidError, InvalidReason, Line as WitLine,
+    LineSegment as WitLineSegment, MassProperties as WitMassProperties, Mat4x4 as WitMat4x4,
+    Orientation, Parabola as WitParabola, Placement as WitPlacement,
     PrincipalProperties as WitPrincipalProperties, Rotation as WitRotation, ShapeType,
     TessellationOptions as WitTessellationOptions, ToleranceKind as WitToleranceKind,
     Vec3 as WitVec3,
@@ -792,7 +796,270 @@ fn mask_capabilities(reported: &CapabilitySet) -> Capabilities {
     wired
 }
 
+fn curve_error(error: ferrocad_curves::CurveError) -> ferrocad_geom::GeomError {
+    format!("invalid curve: {error:?}").into()
+}
+
+fn wit_circle(circle: &ferrocad_curves::Circle) -> WitCircle {
+    WitCircle {
+        center: to_wit_vec3(circle.center()),
+        normal: to_wit_vec3(circle.normal()),
+        x_axis: to_wit_vec3(circle.x_axis()),
+        radius: circle.radius(),
+    }
+}
+
+fn wit_ellipse(ellipse: &ferrocad_curves::Ellipse) -> WitEllipse {
+    WitEllipse {
+        center: to_wit_vec3(ellipse.center()),
+        normal: to_wit_vec3(ellipse.normal()),
+        x_axis: to_wit_vec3(ellipse.x_axis()),
+        major_radius: ellipse.major_radius(),
+        minor_radius: ellipse.minor_radius(),
+    }
+}
+
+fn wit_hyperbola(hyperbola: &ferrocad_curves::Hyperbola) -> WitHyperbola {
+    WitHyperbola {
+        center: to_wit_vec3(hyperbola.center()),
+        normal: to_wit_vec3(hyperbola.normal()),
+        x_axis: to_wit_vec3(hyperbola.x_axis()),
+        major_radius: hyperbola.major_radius(),
+        minor_radius: hyperbola.minor_radius(),
+    }
+}
+
+fn wit_parabola(parabola: &ferrocad_curves::Parabola) -> WitParabola {
+    WitParabola {
+        vertex: to_wit_vec3(parabola.vertex()),
+        normal: to_wit_vec3(parabola.normal()),
+        x_axis: to_wit_vec3(parabola.x_axis()),
+        focal: parabola.focal(),
+    }
+}
+
+fn circle_from_wit(
+    circle: &WitCircle,
+) -> Result<ferrocad_curves::Circle, ferrocad_geom::GeomError> {
+    ferrocad_curves::Circle::with_axis(
+        from_wit_vec3(circle.center),
+        from_wit_vec3(circle.normal),
+        from_wit_vec3(circle.x_axis),
+        circle.radius,
+    )
+    .map_err(curve_error)
+}
+
+fn ellipse_from_wit(
+    ellipse: &WitEllipse,
+) -> Result<ferrocad_curves::Ellipse, ferrocad_geom::GeomError> {
+    ferrocad_curves::Ellipse::with_axis(
+        from_wit_vec3(ellipse.center),
+        from_wit_vec3(ellipse.normal),
+        from_wit_vec3(ellipse.x_axis),
+        ellipse.major_radius,
+        ellipse.minor_radius,
+    )
+    .map_err(curve_error)
+}
+
+fn hyperbola_from_wit(
+    hyperbola: &WitHyperbola,
+) -> Result<ferrocad_curves::Hyperbola, ferrocad_geom::GeomError> {
+    ferrocad_curves::Hyperbola::with_axis(
+        from_wit_vec3(hyperbola.center),
+        from_wit_vec3(hyperbola.normal),
+        from_wit_vec3(hyperbola.x_axis),
+        hyperbola.major_radius,
+        hyperbola.minor_radius,
+    )
+    .map_err(curve_error)
+}
+
+fn parabola_from_wit(
+    parabola: &WitParabola,
+) -> Result<ferrocad_curves::Parabola, ferrocad_geom::GeomError> {
+    ferrocad_curves::Parabola::with_axis(
+        from_wit_vec3(parabola.vertex),
+        from_wit_vec3(parabola.normal),
+        from_wit_vec3(parabola.x_axis),
+        parabola.focal,
+    )
+    .map_err(curve_error)
+}
+
+fn edge_curve_to_wit(
+    curve: &ferrocad_curves::EdgeCurve,
+) -> Result<WitEdgeCurve, ferrocad_geom::GeomError> {
+    use ferrocad_curves::EdgeCurve as R;
+    Ok(match curve {
+        R::Line(line) => WitEdgeCurve::Line(WitLine {
+            origin: to_wit_vec3(line.origin()),
+            direction: to_wit_vec3(line.direction()),
+        }),
+        R::LineSegment(segment) => WitEdgeCurve::LineSegment(WitLineSegment {
+            start: to_wit_vec3(segment.start()),
+            end: to_wit_vec3(segment.end()),
+        }),
+        R::Circle(circle) => WitEdgeCurve::Circle(wit_circle(circle)),
+        R::Arc(arc) => WitEdgeCurve::Arc(WitArc {
+            circle: wit_circle(&arc.circle()),
+            first: arc.first(),
+            last: arc.last(),
+        }),
+        R::Ellipse(ellipse) => WitEdgeCurve::Ellipse(wit_ellipse(ellipse)),
+        R::EllipticalArc(arc) => WitEdgeCurve::EllipticalArc(WitEllipticalArc {
+            ellipse: wit_ellipse(&arc.ellipse()),
+            first: arc.first(),
+            last: arc.last(),
+        }),
+        R::Hyperbola(hyperbola) => WitEdgeCurve::Hyperbola(wit_hyperbola(hyperbola)),
+        R::ArcOfHyperbola(arc) => WitEdgeCurve::ArcOfHyperbola(WitArcOfHyperbola {
+            hyperbola: wit_hyperbola(&arc.hyperbola()),
+            first: arc.first(),
+            last: arc.last(),
+        }),
+        R::Parabola(parabola) => WitEdgeCurve::Parabola(wit_parabola(parabola)),
+        R::ArcOfParabola(arc) => WitEdgeCurve::ArcOfParabola(WitArcOfParabola {
+            parabola: wit_parabola(&arc.parabola()),
+            first: arc.first(),
+            last: arc.last(),
+        }),
+        R::BezierCurve(bezier) => WitEdgeCurve::Bezier(WitBezierCurve {
+            poles: bezier
+                .poles()
+                .iter()
+                .map(|pole| to_wit_vec3(*pole))
+                .collect(),
+            weights: bezier.weights().to_vec(),
+            first: bezier.first(),
+            last: bezier.last(),
+        }),
+        R::BSplineCurve(nurbs) => WitEdgeCurve::Bspline(WitBsplineCurve {
+            degree: nurbs.degree(),
+            knots: nurbs.knots().to_vec(),
+            mults: nurbs.mults().to_vec(),
+            poles: nurbs
+                .poles()
+                .iter()
+                .map(|pole| to_wit_vec3(*pole))
+                .collect(),
+            weights: nurbs.weights().to_vec(),
+            periodic: nurbs.is_periodic(),
+        }),
+        R::OffsetCurve(_) => return Err(unsupported("offset curve")),
+    })
+}
+
+fn edge_curve_from_wit(
+    curve: WitEdgeCurve,
+) -> Result<ferrocad_curves::EdgeCurve, ferrocad_geom::GeomError> {
+    use ferrocad_curves::{
+        Arc, ArcOfHyperbola, ArcOfParabola, BezierCurve, EdgeCurve, EllipticalArc, Line,
+        LineSegment, NurbsCurve,
+    };
+    Ok(match curve {
+        WitEdgeCurve::Line(line) => EdgeCurve::Line(
+            Line::new(from_wit_vec3(line.origin), from_wit_vec3(line.direction))
+                .map_err(curve_error)?,
+        ),
+        WitEdgeCurve::LineSegment(segment) => EdgeCurve::LineSegment(
+            LineSegment::new(from_wit_vec3(segment.start), from_wit_vec3(segment.end))
+                .map_err(curve_error)?,
+        ),
+        WitEdgeCurve::Circle(circle) => EdgeCurve::Circle(circle_from_wit(&circle)?),
+        WitEdgeCurve::Arc(arc) => EdgeCurve::Arc(
+            Arc::new(circle_from_wit(&arc.circle)?, arc.first, arc.last).map_err(curve_error)?,
+        ),
+        WitEdgeCurve::Ellipse(ellipse) => EdgeCurve::Ellipse(ellipse_from_wit(&ellipse)?),
+        WitEdgeCurve::EllipticalArc(arc) => EdgeCurve::EllipticalArc(
+            EllipticalArc::new(ellipse_from_wit(&arc.ellipse)?, arc.first, arc.last)
+                .map_err(curve_error)?,
+        ),
+        WitEdgeCurve::Hyperbola(hyperbola) => EdgeCurve::Hyperbola(hyperbola_from_wit(&hyperbola)?),
+        WitEdgeCurve::ArcOfHyperbola(arc) => EdgeCurve::ArcOfHyperbola(
+            ArcOfHyperbola::new(hyperbola_from_wit(&arc.hyperbola)?, arc.first, arc.last)
+                .map_err(curve_error)?,
+        ),
+        WitEdgeCurve::Parabola(parabola) => EdgeCurve::Parabola(parabola_from_wit(&parabola)?),
+        WitEdgeCurve::ArcOfParabola(arc) => EdgeCurve::ArcOfParabola(
+            ArcOfParabola::new(parabola_from_wit(&arc.parabola)?, arc.first, arc.last)
+                .map_err(curve_error)?,
+        ),
+        WitEdgeCurve::Bezier(curve) => EdgeCurve::BezierCurve(
+            BezierCurve::with_range(
+                curve.poles.into_iter().map(from_wit_vec3).collect(),
+                curve.weights,
+                curve.first,
+                curve.last,
+            )
+            .map_err(curve_error)?,
+        ),
+        WitEdgeCurve::Bspline(curve) => {
+            let poles = curve.poles.into_iter().map(from_wit_vec3).collect();
+            let nurbs = if curve.periodic {
+                NurbsCurve::new_periodic(
+                    curve.degree,
+                    curve.knots,
+                    curve.mults,
+                    poles,
+                    curve.weights,
+                )
+            } else {
+                NurbsCurve::new(curve.degree, curve.knots, curve.mults, poles, curve.weights)
+            }
+            .map_err(curve_error)?;
+            EdgeCurve::BSplineCurve(nurbs)
+        }
+    })
+}
+
 impl GeometryBackend for WasmGeometryHost {
+    fn make_edge(
+        &self,
+        curve: &ferrocad_curves::EdgeCurve,
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        let curve = edge_curve_to_wit(curve)?;
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .call_make_edge(&mut live.store, &curve)?;
+            Ok(result
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn curve_of(
+        &self,
+        shape: &Shape,
+    ) -> Result<ferrocad_curves::EdgeCurve, ferrocad_geom::GeomError> {
+        let access = shape_access(shape)?;
+        let wit = self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_curve_of(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest))
+        })?;
+        edge_curve_from_wit(wit)
+    }
+
     fn make_box(
         &self,
         length: f64,

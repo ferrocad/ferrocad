@@ -23,7 +23,7 @@ There are **five** geometry doorways: native, the raw `alloc`/`invoke` wasm host
 browser's linked-OCCT build, and the two component-model `ferrocad:geometry` doorways
 (WIT desktop and WIT web). Native and the raw wasm host measure 129/129 on the shared
 suite; the browser's linked build runs the same `OcctBackend` code, and the two WIT
-doorways expose the 100-check subset (below). **WIT is now the default on both the
+doorways expose the 102-check subset (below). **WIT is now the default on both the
 desktop and the browser**; the raw and linked kernels are the full-surface fallback.
 
 | Doorway | Host | Kernel | Transport |
@@ -82,29 +82,34 @@ native exactly: no conformance check is left on the default implementation.
 
 The component-model doorways run the same 129 checks through
 `ferrocad_geom_wasm_host::WasmGeometryHost`. Over the current
-`ferrocad_geometry.component.wasm` the **WIT desktop doorway reports 100
-supported, 29 unsupported, 0 failed** (re-measured 2026-12-06, after the
-generator-driven read/query/transform, DTO-free modeling/I/O, and primitive
-constructor waves):
+`ferrocad_geometry.component.wasm` the **WIT desktop doorway reports 102
+supported, 27 unsupported, 0 failed** (re-measured 2026-12-06, after the
+generator-driven read/query/transform, DTO-free modeling/I-O, primitive
+constructor, and `EdgeCurve` waves):
 
-- The 100 are the 96 wire-backed checks plus four trait defaults that derive
+- The 102 are the 98 wire-backed checks plus four trait defaults that derive
 from wired primitives — `center_of_mass` (`mass_properties`), `same_shape`
 (`shape_hash`), `is_infinite` (bounds), and `copy_shape` (handle clone).
 `moved`, `capabilities`, `sub_shapes_of_type`, and `shell_free_edges` are wired
 but are not suite checks (the last is gate-blocked by `make_shell`).
-- The 29 `unsupported` entries are the parametric/DTO backlog: the `make_*`
-builders (edge/wire/face/shell/solid/loft/pipe/helix/thread/ruled
+- `make_edge` and `curve_of` now cross the wire carrying the `edge-curve`
+record union (`line`, `line-segment`, `circle`, `arc`, `ellipse`,
+`elliptical-arc`, `hyperbola`, `arc-of-hyperbola`, `parabola`,
+`arc-of-parabola`, `bezier-curve`, `bspline-curve`); the recursive offset
+variant is deliberately absent and reports `unsupported`.
+- The 27 `unsupported` entries are the remaining parametric/DTO backlog: the
+`make_*` builders (wire/face/shell/solid/loft/pipe/helix/thread/ruled
 surface/filled face/face-on-surface/band), `extrude`, `fillet_variable`, the
 B-spline builders/editing,
-`surface_type`/`surface_data`/`curve_of`/`face_curve_on_surface`,
+`surface_type`/`surface_data`/`face_curve_on_surface`,
 `make_shape_from_mesh`, `remove_internal_wires`, `reflect_lines`, and
 `shell_free_edges` (gate-blocked by `make_shell`). The suite prints them by
 name. `WIT_BASELINE` in
-`crates/ferrocad_occt_wasm_host_wit/tests/geometry.rs` pins the 100 and may only
+`crates/ferrocad_occt_wasm_host_wit/tests/geometry.rs` pins the 102 and may only
 grow.
 
 So the WIT doorways are close to ABI parity but not there yet: the *component*
-exposes a product-shaped subset (79 WIT ops), while the raw ABI doorways expose
+exposes a product-shaped subset (81 WIT ops), while the raw ABI doorways expose
 all 150 ops.
 
 The WIT web doorway is the same component through jco, and the browser shell now

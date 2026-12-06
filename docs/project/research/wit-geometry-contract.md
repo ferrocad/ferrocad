@@ -526,8 +526,8 @@ Warm single-sample perf logged by the harness (not a benchmark): makeBox ≈1.2 
 tessellate ≈3.8 ms, save ≈7.7 ms.
 
 Feature coverage is measured separately by the shared 129-check
-`ferrocad_occt_conformance` suite: the WIT desktop host reports **100 supported /
-29 unsupported / 0 failed** (the 96 wire-backed checks plus four trait defaults derived
+`ferrocad_occt_conformance` suite: the WIT desktop host reports **102 supported /
+27 unsupported / 0 failed** (the 98 wire-backed checks plus four trait defaults derived
 from wired primitives; see `occt-backend-parity-status.md` §2.1). The browser
 harness above is a geometry smoke test, not that suite.
 

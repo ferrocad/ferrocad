@@ -22,10 +22,11 @@ use self::exports::ferrocad::geometry::backend::{
     Guest, GuestShape, Shape as ShapeHandle, ShapeBorrow,
 };
 use self::exports::ferrocad::geometry::types::{
-    Bounds, CapabilitySet, Continuity, Derivatives, ElementKind, Error, InvalidError,
-    InvalidReason, MassProperties, Mat4x4, MinMax, Orientation, ParameterBounds, ParameterRange,
-    Placement, PrincipalProperties as WitPrincipalProperties, ShapeDistance, ShapeType,
-    SurfacePeriodicity, TessellationOptions, ToleranceKind as WitToleranceKind, Uv, Vec3,
+    Bounds, CapabilitySet, Continuity, Derivatives, EdgeCurve, ElementKind, Error, InvalidError,
+    InvalidReason, Line, MassProperties, Mat4x4, MinMax, Orientation, ParameterBounds,
+    ParameterRange, Placement, PrincipalProperties as WitPrincipalProperties, ShapeDistance,
+    ShapeType, SurfacePeriodicity, TessellationOptions, ToleranceKind as WitToleranceKind, Uv,
+    Vec3,
 };
 
 struct Component;
@@ -144,6 +145,10 @@ impl Guest for Component {
     }
     // END GENERATED: fixture-component
 
+    fn make_edge(_curve: EdgeCurve) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
     fn capabilities() -> CapabilitySet {
         CapabilitySet {
             supported_ops: ["booleans", "fillet", "chamfer", "tessellation", "topology"]
@@ -155,6 +160,21 @@ impl Guest for Component {
 }
 
 impl GuestShape for FakeShape {
+    fn curve_of(&self) -> Result<EdgeCurve, Error> {
+        Ok(EdgeCurve::Line(Line {
+            origin: Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            direction: Vec3 {
+                x: 1.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        }))
+    }
+
     fn elements(&self, kind: ElementKind) -> Result<Vec<String>, Error> {
         Ok(match kind {
             ElementKind::Edge => vec!["Edge1".to_string()],

@@ -27,6 +27,7 @@ default = []
 component-model = ["dep:wasmtime"]
 
 [dependencies]
+ferrocad_curves.workspace = true
 ferrocad_geom.workspace = true
 ferrocad_types.workspace = true
 wasmtime = { version = "=51.0.0", default-features = false, features = [

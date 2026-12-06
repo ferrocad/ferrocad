@@ -1193,6 +1193,9 @@ BASE_USE = [
     "element-kind",
     "tessellation-options",
     "capability-set",
+    # Hand-written in `types` (a variant, which the record/enum renderer does
+    # not emit), but the backend's `make-edge`/`curve-of` use it.
+    "edge-curve",
 ]
 
 # Ops that are functions on the `backend` interface itself (a shape list, raw

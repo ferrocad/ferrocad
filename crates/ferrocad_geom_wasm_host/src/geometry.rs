@@ -3127,6 +3127,87 @@ impl GeometryBackend for WasmGeometryHost {
             .ok()?;
         value.map(from_wit_continuity)
     }
+
+    fn make_sphere(&self, radius: f64, center: Vector3) -> Result<Shape, ferrocad_geom::GeomError> {
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let result = live.world.ferrocad_geometry_backend().call_make_sphere(
+                &mut live.store,
+                radius,
+                to_wit_vec3(center),
+            )?;
+            Ok(result
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn make_cylinder(
+        &self,
+        radius: f64,
+        height: f64,
+        base: Vector3,
+        direction: Vector3,
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let result = live.world.ferrocad_geometry_backend().call_make_cylinder(
+                &mut live.store,
+                radius,
+                height,
+                to_wit_vec3(base),
+                to_wit_vec3(direction),
+            )?;
+            Ok(result
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn make_cone(
+        &self,
+        radius1: f64,
+        radius2: f64,
+        height: f64,
+        base: Vector3,
+        direction: Vector3,
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let result = live.world.ferrocad_geometry_backend().call_make_cone(
+                &mut live.store,
+                radius1,
+                radius2,
+                height,
+                to_wit_vec3(base),
+                to_wit_vec3(direction),
+            )?;
+            Ok(result
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn make_vertex(&self, point: Vector3) -> Result<Shape, ferrocad_geom::GeomError> {
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .call_make_vertex(&mut live.store, to_wit_vec3(point))?;
+            Ok(result
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
     // END GENERATED: host-shape
 
     fn shape_tolerance(&self, shape: &Shape) -> Result<f64, ferrocad_geom::GeomError> {

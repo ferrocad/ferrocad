@@ -16,9 +16,11 @@ must exist on disk before `wit-bindgen::generate!` and
 `wasmtime::component::bindgen!` expand.
 
 Scope: this pass covers the **mechanical** shape-level read/query/transform
-forwards, plus the DTO-free modeling/I-O group (`common`, `chamfer`,
+forwards, the DTO-free modeling/I-O group (`common`, `chamfer`,
 `revolve`, `general_fuse`, `make_compound`, the BREP/STEP readers, `ancestors`
-and `continuity`). The parametric builders (`make_loft`, `make_pipe`,
+and `continuity`), and the primitive constructors (`make_sphere`,
+`make_cylinder`, `make_cone`, `make_vertex`). The parametric builders
+(`make_loft`, `make_pipe`,
 `bspline_*`, …) take DTOs that need real WIT records and are intentionally left
 out until their doorway demand is clear, as are the ops whose wire shape is
 still a design decision (see the module notes below each excluded trait method).
@@ -57,6 +59,9 @@ import tempfile
 #   shape_list_input trait `fn(&[Shape], …) -> Result<Shape>` / `Result<(Shape, …)>`
 #                    (a `backend`-interface function, not a shape method)
 #   top_level_loader trait `fn(&[u8] | &str) -> Result<Shape>` (a `backend` function)
+#   constructor      trait `fn(&self, scalars, Vector3) -> Result<Shape>` (a
+#                    primitive builder: same wire shape as a loader, no input
+#                    shape, so it renders through the loader path)
 #
 # `params` entries are
 #   (wit_name, wit_type, guest_name, guest_type, host_name, host_type)
@@ -1012,6 +1017,61 @@ OPS = [
             ("b", "string", "b", "String", "b", "&ElementRef"),
         ],
     ),
+    # --- primitive constructors (no shape input, no DTO) -------------------
+    dict(
+        wit="make-sphere",
+        rust="make_sphere",
+        check="make_sphere",
+        kind="constructor",
+        doc="A sphere of `radius` centred at `center`.",
+        params=[
+            ("radius", "f64", "radius", "f64", "radius", "f64"),
+            ("center", "vec3", "center", "Vec3", "center", "Vector3"),
+        ],
+        guest_call="radius, to_wit_vec3(center)",
+        host_call="radius, to_wit_vec3(center)",
+    ),
+    dict(
+        wit="make-cylinder",
+        rust="make_cylinder",
+        check="make_cylinder",
+        kind="constructor",
+        doc="A cylinder of `radius` and `height`, growing from `base` along `direction`.",
+        params=[
+            ("radius", "f64", "radius", "f64", "radius", "f64"),
+            ("height", "f64", "height", "f64", "height", "f64"),
+            ("base", "vec3", "base", "Vec3", "base", "Vector3"),
+            ("direction", "vec3", "direction", "Vec3", "direction", "Vector3"),
+        ],
+        guest_call="radius, height, to_wit_vec3(base), to_wit_vec3(direction)",
+        host_call="radius, height, to_wit_vec3(base), to_wit_vec3(direction)",
+    ),
+    dict(
+        wit="make-cone",
+        rust="make_cone",
+        check="make_cone",
+        kind="constructor",
+        doc="A (truncated) cone: `radius1` at `base`, `radius2` at `base + height * direction`.",
+        params=[
+            ("radius1", "f64", "radius1", "f64", "radius1", "f64"),
+            ("radius2", "f64", "radius2", "f64", "radius2", "f64"),
+            ("height", "f64", "height", "f64", "height", "f64"),
+            ("base", "vec3", "base", "Vec3", "base", "Vector3"),
+            ("direction", "vec3", "direction", "Vec3", "direction", "Vector3"),
+        ],
+        guest_call="radius1, radius2, height, to_wit_vec3(base), to_wit_vec3(direction)",
+        host_call="radius1, radius2, height, to_wit_vec3(base), to_wit_vec3(direction)",
+    ),
+    dict(
+        wit="make-vertex",
+        rust="make_vertex",
+        check="make_vertex",
+        kind="constructor",
+        doc="A vertex at `point`.",
+        params=[("point", "vec3", "point", "Vec3", "point", "Vector3")],
+        guest_call="to_wit_vec3(point)",
+        host_call="to_wit_vec3(point)",
+    ),
 ]
 
 # Closed `&'static str` sets become WIT enums so a spelling/variant drift is a
@@ -1135,10 +1195,12 @@ BASE_USE = [
     "capability-set",
 ]
 
-# Ops that are functions on the `backend` interface itself (a shape list or raw
-# bytes in), not methods on a `shape` resource. They are rendered into the
-# `*-component` regions instead of the `*-shape` regions.
-TOP_LEVEL_KINDS = {"shape_list_input", "top_level_loader"}
+# Ops that are functions on the `backend` interface itself (a shape list, raw
+# bytes or primitive scalars in), not methods on a `shape` resource. They are
+# rendered into the `*-component` regions instead of the `*-shape` regions.
+# `constructor` shares the loader rendering: both call a backend-interface
+# function that builds a shape from non-shape arguments.
+TOP_LEVEL_KINDS = {"shape_list_input", "top_level_loader", "constructor"}
 
 
 def _resource_ops() -> list[dict]:
@@ -1252,6 +1314,7 @@ _WIT_RETURNS = {
     "continuity_query": "option<continuity>",
     "shape_list_input": "result<shape, error>",
     "top_level_loader": "result<shape, error>",
+    "constructor": "result<shape, error>",
 }
 
 
@@ -1531,7 +1594,7 @@ def render_guest_component() -> str:
     lines: list[str] = []
     for op in _top_ops():
         kind = op["kind"]
-        if kind == "top_level_loader":
+        if kind in ("top_level_loader", "constructor"):
             params = _guest_params(op).lstrip(", ")
             args = _guest_call(op)
             lines += [
@@ -1572,7 +1635,7 @@ def render_host() -> str:
         kind = op["kind"]
         params = _host_params(op)
         args = _host_call(op)
-        if kind == "top_level_loader":
+        if kind in ("top_level_loader", "constructor"):
             lines += [
                 f"    fn {op['rust']}(&self{params}) -> Result<Shape, ferrocad_geom::GeomError> {{",
             ]
@@ -2297,7 +2360,7 @@ def render_fixture_component() -> str:
     lines: list[str] = []
     for op in _top_ops():
         kind = op["kind"]
-        if kind == "top_level_loader":
+        if kind in ("top_level_loader", "constructor"):
             params = _fixture_params(op).lstrip(", ")
             lines += [
                 f"    fn {op['rust']}({params}) -> Result<ShapeHandle, Error> {{",

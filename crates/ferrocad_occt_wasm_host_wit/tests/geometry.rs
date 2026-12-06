@@ -563,6 +563,10 @@ const WIT_BASELINE: &[&str] = &[
     "from_brep_binary",
     "ancestors",
     "continuity",
+    "make_sphere",
+    "make_cylinder",
+    "make_cone",
+    "make_vertex",
     // END GENERATED: wit-baseline
     "element_kind",
     "count_sub_shapes",

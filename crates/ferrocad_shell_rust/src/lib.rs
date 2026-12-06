@@ -27,15 +27,11 @@
 //! default. It loads `ferrocad_geometry.component.wasm` from
 //! `FERROCAD_GEOMETRY_COMPONENT`, `FERROCAD_KERNEL_DIR`, `target/`, or beside the
 //! executable; when that is absent — or the build turned `wit-kernel` off — it falls
-//! back to the raw sandbox (`ferrocad_occt_wasm.wasm`, the full surface), then to
-//! native OCCT. `--geometry-backend=wasm` (`FERROCAD_GEOMETRY_BACKEND`) selects the
-//! raw surface; `--geometry-backend=native` forces the linked kernel.
+//! back to native OCCT. `--geometry-backend=native` forces the linked kernel.
 //!
-//! `--geometry-backend=wit` (`FERROCAD_KERNEL_BACKEND=wit`) selects the
-//! product-shaped WIT component instead: `ferrocad_geometry.component.wasm` from
-//! `FERROCAD_GEOMETRY_COMPONENT`, `FERROCAD_KERNEL_DIR`, `target/`, or beside the
-//! executable. It runs the same OCCT code through `WasmGeometryHost` and falls back
-//! to native with a log line when the artifact or the `wit-kernel` feature is absent.
+//! The raw `alloc`/`invoke` sandbox (Door 2) is retired as a runtime and survives
+//! only in the conformance/bench harness. `--geometry-backend=wasm` is still parsed
+//! for compatibility but selects the WIT component with a log line.
 //!
 //! # What is real, and what is not
 //!
@@ -68,17 +64,17 @@ static KERNEL: OnceLock<Arc<dyn GeometryBackend>> = OnceLock::new();
 /// Build (once) the geometry kernel this process registers.
 ///
 /// [`GeometryKernel::Wit`] — the default — loads the geometry component
-/// (`ferrocad_geometry.component.wasm`, see [`locate_component`]). Its boundary
-/// wires a subset of the trait, so an op outside that surface keeps its
-/// `UnsupportedOperation` default; the raw sandbox (`ferrocad_occt_wasm.wasm`) and
-/// then native OCCT are the fallbacks when the component is absent or fails to
-/// load. A selection can therefore never leave the document half without a kernel,
-/// and the fallback is logged rather than silent.
+/// (`ferrocad_geometry.component.wasm`, see [`locate_component`]). Native OCCT is
+/// the fallback when the component is absent or fails to load, so a selection can
+/// never leave the document half without a kernel and the fallback is logged
+/// rather than silent. The raw `alloc`/`invoke` sandbox (Door 2) is retired as a
+/// runtime: it survives only in the conformance/bench harness.
 ///
 /// `choice` is what `--geometry-backend=` asked for. `None` consults
-/// `FERROCAD_GEOMETRY_BACKEND`, then defaults to the WIT component.
+/// `FERROCAD_GEOMETRY_BACKEND`, then defaults to the WIT component. A `wasm`
+/// request is accepted for compatibility but selects the WIT component too.
 ///
-/// Whether the wasm kernel can be found is a property of *this run*, not of the
+/// Whether the WIT component can be found is a property of *this run*, not of the
 /// target: a wasm build has the kernel linked and always answers from it.
 /// Pre-seed the process-wide kernel before [`resolve_kernel`] builds one.
 ///
@@ -94,45 +90,24 @@ pub fn resolve_kernel(choice: Option<GeometryKernel>) -> Arc<dyn GeometryBackend
     Arc::clone(KERNEL.get_or_init(|| build_kernel(choice)))
 }
 
-/// Where the host looks for a packaged kernel, most specific first.
-///
-/// Set `FERROCAD_KERNEL_DIR` (a directory), `FERROCAD_KERNEL_WASM` (the module, with
-/// its manifest inferred beside it) or `FERROCAD_KERNEL_MANIFEST` to name the artifact;
-/// `--geometry-backend=native` opts out of the sandbox entirely.
-#[cfg(all(feature = "wasm-kernel", not(target_family = "wasm")))]
-pub use ferrocad_occt_wasm_host::{KERNEL_MANIFEST, KERNEL_WASM, search_dirs};
-
 fn build_kernel(choice: Option<GeometryKernel>) -> Arc<dyn GeometryBackend> {
     let preference = choice
         .or_else(|| GeometryKernel::from_env().unwrap_or(None))
         .unwrap_or_default();
+    // Door 2 (the raw `alloc`/`invoke` sandbox) is retired as a runtime; it
+    // survives only in the conformance/bench harness. A request for it selects
+    // the WIT component, which runs the same OCCT build behind the product
+    // boundary, rather than failing.
+    let preference = if matches!(preference, GeometryKernel::Wasm) {
+        eprintln!(
+            "ferrocad: geometry kernel: the raw wasm sandbox is retired; \
+             using the WIT component"
+        );
+        GeometryKernel::Wit
+    } else {
+        preference
+    };
     match preference {
-        GeometryKernel::Wasm => {
-            #[cfg(all(feature = "wasm-kernel", not(target_family = "wasm")))]
-            match wasm_kernel() {
-                Ok(Some(kernel)) => {
-                    eprintln!("ferrocad: geometry kernel: OCCT in the wasm sandbox");
-                    return kernel;
-                }
-                Ok(None) => eprintln!(
-                    "ferrocad: geometry kernel: native OCCT (no packaged wasm kernel; set \
-                     FERROCAD_KERNEL_DIR or run tools/package-kernel.sh)"
-                ),
-                Err(error) => eprintln!(
-                    "ferrocad: geometry kernel: native OCCT (the packaged wasm kernel did not \
-                     load: {error})"
-                ),
-            }
-            #[cfg(not(all(feature = "wasm-kernel", not(target_family = "wasm"))))]
-            eprintln!(
-                "ferrocad: geometry kernel: {}",
-                if cfg!(target_family = "wasm") {
-                    "no linked kernel; using the null backend"
-                } else {
-                    "OCCT linked into the module"
-                }
-            );
-        }
         GeometryKernel::Wit => {
             #[cfg(all(feature = "wit-kernel", not(target_family = "wasm")))]
             match wit_kernel() {
@@ -141,33 +116,16 @@ fn build_kernel(choice: Option<GeometryKernel>) -> Arc<dyn GeometryBackend> {
                     return kernel;
                 }
                 Ok(None) => eprintln!(
-                    "ferrocad: geometry kernel: no geometry component; falling back to the \
-                     wasm sandbox (set FERROCAD_GEOMETRY_COMPONENT or build \
+                    "ferrocad: geometry kernel: no geometry component; using native OCCT \
+                     (set FERROCAD_GEOMETRY_COMPONENT or build \
                      target/ferrocad_geometry.component.wasm)"
                 ),
                 Err(error) => eprintln!(
                     "ferrocad: geometry kernel: the geometry component did not load: \
-                     {error}; falling back to the wasm sandbox"
+                     {error}; using native OCCT"
                 ),
             }
-            // The full-surface fallback before native OCCT: if the component is
-            // missing, the raw ABI kernel still serves every op.
-            #[cfg(all(feature = "wasm-kernel", not(target_family = "wasm")))]
-            match wasm_kernel() {
-                Ok(Some(kernel)) => {
-                    eprintln!("ferrocad: geometry kernel: OCCT in the wasm sandbox (WIT fallback)");
-                    return kernel;
-                }
-                Ok(None) => eprintln!(
-                    "ferrocad: geometry kernel: native OCCT (no packaged wasm kernel; set \
-                     FERROCAD_KERNEL_DIR or run tools/package-kernel.sh)"
-                ),
-                Err(error) => eprintln!(
-                    "ferrocad: geometry kernel: native OCCT (the packaged wasm kernel did not \
-                     load: {error})"
-                ),
-            }
-            #[cfg(not(all(feature = "wasm-kernel", not(target_family = "wasm"))))]
+            #[cfg(not(all(feature = "wit-kernel", not(target_family = "wasm"))))]
             eprintln!(
                 "ferrocad: geometry kernel: {}",
                 if cfg!(target_family = "wasm") {
@@ -180,20 +138,9 @@ fn build_kernel(choice: Option<GeometryKernel>) -> Arc<dyn GeometryBackend> {
         GeometryKernel::Native => {
             eprintln!("ferrocad: geometry kernel: native OCCT (--geometry-backend=native)");
         }
+        GeometryKernel::Wasm => unreachable!("remapped to the WIT component above"),
     }
     native_kernel()
-}
-
-/// The sandboxed kernel, when a packaged artifact was found and verified.
-///
-/// The caller reports which of the three answers it got, so the boot prints exactly
-/// one line about the kernel.
-#[cfg(all(feature = "wasm-kernel", not(target_family = "wasm")))]
-fn wasm_kernel() -> ferrocad_occt_wasm_host::HostResult<Option<Arc<dyn GeometryBackend>>> {
-    use ferrocad_occt_wasm_host::OcctWasmBackend;
-
-    OcctWasmBackend::from_located()
-        .map(|kernel| kernel.map(|backend| Arc::new(backend) as Arc<dyn GeometryBackend>))
 }
 
 /// The WIT component kernel, when an artifact was found and loaded.
@@ -216,16 +163,14 @@ const COMPONENT_NAME: &str = "ferrocad_geometry.component.wasm";
 /// Where the WIT component is looked for, most specific first.
 ///
 /// 1. `FERROCAD_GEOMETRY_COMPONENT` — the component file itself.
-/// 2. `FERROCAD_KERNEL_DIR` — the directory that also holds the raw pair, which
-///    is where an edition stages the kernel.
-/// 3. The checkout's `target/` (see `build-geometry.sh`), then the directories
-///    `search_dirs` names for the raw pair: `target/kernel`, then the
-///    executable-relative layouts including `<exe>/lib/ferrocad/kernel`.
+/// 2. `FERROCAD_KERNEL_DIR` — the directory an edition stages the kernel in.
+/// 3. The checkout's `target/` (see `build-geometry.sh`), then the packaged
+///    layouts from [`component_search_dirs`]: `target/kernel`, then the
+///    executable-relative forms including `<exe>/lib/ferrocad/kernel`.
 /// 4. The working directory.
 ///
-/// The component rides beside the raw pair under `lib/ferrocad/kernel`, so the
-/// packaged layouts are the same as `search_dirs`'s. Unlike the raw module it
-/// has no manifest, so only the filename has to match.
+/// The component rides beside the raw pair under `lib/ferrocad/kernel`. Unlike
+/// the raw module it has no manifest, so only the filename has to match.
 #[cfg(all(feature = "wit-kernel", not(target_family = "wasm")))]
 fn locate_component() -> Option<std::path::PathBuf> {
     use std::path::PathBuf;
@@ -243,7 +188,7 @@ fn locate_component() -> Option<std::path::PathBuf> {
         }
     }
     // A checkout: `build-geometry.sh` writes the component to the workspace
-    // target directory, which `search_dirs` does not name.
+    // target directory, which the packaged-layout search does not name.
     let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target")
         .join(COMPONENT_NAME);
@@ -259,40 +204,31 @@ fn locate_component() -> Option<std::path::PathBuf> {
 /// The directories a packaged component can live in, most specific first.
 #[cfg(all(feature = "wit-kernel", not(target_family = "wasm")))]
 fn component_search_dirs() -> Vec<std::path::PathBuf> {
-    #[cfg(feature = "wasm-kernel")]
-    {
-        // The raw-kernel lookup already names every packaged layout, including
-        // `$FERROCAD_KERNEL_DIR` and `<exe>/lib/ferrocad/kernel`, and the
-        // component is staged beside the raw pair, so the directories match.
-        crate::search_dirs()
+    // The packaged layouts: `$FERROCAD_KERNEL_DIR`, the checkout's
+    // `target/kernel`, then the executable-relative forms (an edition stages the
+    // component under `lib/ferrocad/kernel`).
+    let mut dirs = Vec::new();
+    if let Some(dir) = std::env::var_os("FERROCAD_KERNEL_DIR") {
+        dirs.push(std::path::PathBuf::from(dir));
     }
-    #[cfg(not(feature = "wasm-kernel"))]
+    dirs.push(std::path::PathBuf::from("target/kernel"));
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(bin) = exe.parent()
     {
-        // `wit-kernel` without `wasm-kernel`: replicate `search_dirs`'s list so
-        // a component-only build still finds an edition's staged kernel.
-        let mut dirs = Vec::new();
-        if let Some(dir) = std::env::var_os("FERROCAD_KERNEL_DIR") {
-            dirs.push(std::path::PathBuf::from(dir));
+        dirs.push(bin.join("kernel"));
+        dirs.push(bin.join("lib").join("ferrocad").join("kernel"));
+        if let Some(prefix) = bin.parent() {
+            dirs.push(prefix.join("lib").join("ferrocad").join("kernel"));
         }
-        dirs.push(std::path::PathBuf::from("target/kernel"));
-        if let Ok(exe) = std::env::current_exe()
-            && let Some(bin) = exe.parent()
-        {
-            dirs.push(bin.join("kernel"));
-            dirs.push(bin.join("lib").join("ferrocad").join("kernel"));
-            if let Some(prefix) = bin.parent() {
-                dirs.push(prefix.join("lib").join("ferrocad").join("kernel"));
-            }
-            dirs.push(bin.to_path_buf());
-            let mut up = bin.parent();
-            for _ in 0..2 {
-                let Some(dir) = up else { break };
-                dirs.push(dir.join("kernel"));
-                up = dir.parent();
-            }
+        dirs.push(bin.to_path_buf());
+        let mut up = bin.parent();
+        for _ in 0..2 {
+            let Some(dir) = up else { break };
+            dirs.push(dir.join("kernel"));
+            up = dir.parent();
         }
-        dirs
     }
+    dirs
 }
 
 /// The first directory in `dirs` that holds the component.

@@ -3,12 +3,15 @@
 //! Unlike the bench guest (`guest_wit.rs`), this calls `OcctBackend` directly
 //! rather than `dispatch`. A product WIT boundary should not re-encode requests
 //! through the internal wire codec, and it needs the real `GeomError` so it can
-//! map `FailureKind`/`InvalidReason` onto the WIT `error` variant. The arena
-//! helpers (`insert`, `get`, `drop_shape`) are shared with `kernel_abi`.
+//! map `FailureKind`/`InvalidReason` onto the WIT `error` variant. The shape arena
+//! is [`crate::arena`], not the raw ABI's, so the product component does not
+//! compile the `alloc`/`invoke` transport or `ferrocad_occt_wasm_abi`.
 //!
 //! `tessellate-binary` returns the kernel's `encode_tessellation` body (with
 //! part topology), not the addon `stage_meshes` FCMB `Row` codec: stage rows are
-//! a host display structure, not kernel geometry.
+//! a host display structure, not kernel geometry. The codec is
+//! [`ferrocad_geom::encode_tessellation`], the same body the native and raw
+//! doorways return, so no wire crate is involved.
 
 use std::sync::Once;
 
@@ -18,8 +21,6 @@ use ferrocad_geom::{
     UnsupportedOperation,
 };
 use ferrocad_occt::{OcctBackend, OcctError};
-use ferrocad_occt_wasm_abi as abi;
-use ferrocad_occt_wasm_abi::WireEncode;
 use ferrocad_types::{Matrix4, Placement, Rotation, Vector3};
 
 wit_bindgen::generate!({
@@ -54,7 +55,7 @@ struct ShapeRecord {
 
 impl Drop for ShapeRecord {
     fn drop(&mut self) {
-        crate::kernel_abi::drop_shape(self.id);
+        crate::arena::drop_shape(self.id);
     }
 }
 
@@ -69,7 +70,7 @@ fn backend() -> OcctBackend {
 }
 
 fn arena_get(id: u32) -> Result<ferrocad_geom::Shape, Error> {
-    crate::kernel_abi::get(id).map_err(|_| {
+    crate::arena::get(id).ok_or_else(|| {
         Error::Invalid(InvalidError {
             reason: WitInvalidReason::UnresolvableElement,
             message: "unknown shape handle".to_string(),
@@ -79,7 +80,7 @@ fn arena_get(id: u32) -> Result<ferrocad_geom::Shape, Error> {
 
 fn arena_insert(shape: ferrocad_geom::Shape) -> ShapeHandle {
     ShapeHandle::new(ShapeRecord {
-        id: crate::kernel_abi::insert(shape),
+        id: crate::arena::insert(shape),
     })
 }
 
@@ -2150,7 +2151,7 @@ impl GuestShape for ShapeRecord {
         let mesh = backend()
             .tessellate(&shape, &options)
             .map_err(error_to_wit)?;
-        Ok(abi::Mesh(mesh).encode())
+        Ok(ferrocad_geom::encode_tessellation(&mesh))
     }
 
     fn save_shape(&self) -> Result<Vec<u8>, Error> {

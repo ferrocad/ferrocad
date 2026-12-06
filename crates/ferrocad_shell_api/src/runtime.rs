@@ -149,14 +149,16 @@ impl Runtime {
 /// [`GeometryKernel::Wit`] is the default: the same OCCT in the
 /// `ferrocad:geometry` component, behind the product-shaped WIT boundary. That
 /// boundary wires a subset of the trait today, so an op it does not expose keeps
-/// its `UnsupportedOperation` default; the raw sandbox remains the full-surface
-/// choice (`--geometry-backend=wasm`). A run with no component falls back to the
-/// raw sandbox when it is packaged, then to [`GeometryKernel::Native`], rather
-/// than booting without a kernel.
+/// its `UnsupportedOperation` default. A run with no component falls back to
+/// [`GeometryKernel::Native`] rather than booting without a kernel.
+///
+/// The raw `alloc`/`invoke` sandbox (Door 2) is retired as a runtime and survives
+/// only in the conformance/bench harness. [`GeometryKernel::Wasm`] is still
+/// parsed for compatibility, but selecting it installs the WIT component.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum GeometryKernel {
-    /// OCCT in the sandboxed wasm guest (`ferrocad_occt_wasm_host`, Wasmtime),
-    /// behind the full `alloc`/`invoke` ABI. The full-surface fallback.
+    /// The retired raw sandbox. Accepted for compatibility; selecting it installs
+    /// the WIT component (the same OCCT behind the product boundary).
     Wasm,
     /// OCCT linked into this process (the pre-sandbox path).
     Native,

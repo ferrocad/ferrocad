@@ -102,9 +102,10 @@ pub struct HostConfig {
     /// Which geometry kernel to install (`--geometry-backend=`, `FERROCAD_GEOMETRY_BACKEND`).
     ///
     /// `None` lets the host decide: the environment variable wins when set, then the
-    /// sandboxed wasm kernel ([`GeometryKernel::Wasm`]) when this build linked the host
-    /// and one was packaged, then linked OCCT. The choice only applies to a build with
-    /// the `part` feature; every other build has no kernel to place.
+    /// WIT component ([`GeometryKernel::Wit`]) when one was packaged, then linked OCCT.
+    /// The retired raw sandbox ([`GeometryKernel::Wasm`]) is accepted but selects the
+    /// WIT component. The choice only applies to a build with the `part` feature; every
+    /// other build has no kernel to place.
     pub geometry: Option<ferrocad_shell_api::GeometryKernel>,
     /// Which script halves to install (`--script-host=`, `FERROCAD_SCRIPT_HOST`).
     ///

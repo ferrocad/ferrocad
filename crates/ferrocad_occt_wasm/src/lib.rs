@@ -34,7 +34,16 @@ use opencascade_sys as ffi;
 #[cfg(feature = "spike")]
 use opencascade_sys::top_abs::TopAbs_ShapeEnum;
 
+// The raw `alloc`/`invoke` transport (Door 2). Retired as a runtime; it survives
+// for the conformance/bench harness, so the product WIT component builds with
+// `--no-default-features` and does not compile it (or its wire crate).
+#[cfg(feature = "raw-abi")]
 mod kernel_abi;
+
+// The product WIT guest's arena. It is separate from `kernel_abi` so the
+// component does not pull in the raw ABI.
+#[cfg(all(target_arch = "wasm32", feature = "geometry-wit"))]
+mod arena;
 
 // The WIT bench guest. Off by default: the shipped kernel and every native
 // build are unchanged; only the component bench enables this, on wasm32.

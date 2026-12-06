@@ -9,7 +9,8 @@
 //!
 //! Only the ops the WIT world wires are overridden; every other method keeps the
 //! trait's `UnsupportedOperation` default, exactly as the desktop
-//! `WasmGeometryHost` does (the same 96/129 conformance floor).
+//! `WasmGeometryHost` does. The wired surface is the whole 129-check shared
+//! suite, so the browser and desktop WIT doorways now agree on coverage.
 #![cfg(target_family = "wasm")]
 
 use std::sync::Arc;
@@ -367,6 +368,109 @@ extern "C" {
 
     #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = fromBrepBinary, catch)]
     fn js_from_brep_binary(bytes: js_sys::Uint8Array) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeWire, catch)]
+    fn js_make_wire(shapes: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeFace, catch)]
+    fn js_make_face(shapes: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeShell, catch)]
+    fn js_make_shell(shapes: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeFilledFace, catch)]
+    fn js_make_filled_face(shapes: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeSolid, catch)]
+    fn js_make_solid(shell: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeLoft, catch)]
+    fn js_make_loft(wires: &str, solid: bool) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeRuledSurface, catch)]
+    fn js_make_ruled_surface(first: i32, second: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makePipe, catch)]
+    fn js_make_pipe(spine: i32, profile: i32, tolerance: f64) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeBsplineEdge, catch)]
+    fn js_make_bspline_edge(points: &str, periodic: bool) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeBsplinePoles, catch)]
+    fn js_make_bspline_poles(poles: &str, degree: i32, periodic: bool) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = bsplineSurfaceFace, catch)]
+    fn js_bspline_surface_face(rows: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeShapeFromMesh, catch)]
+    fn js_make_shape_from_mesh(
+        points: &str,
+        facets: &str,
+        tolerance: f64,
+        sew: bool,
+    ) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeHelix, catch)]
+    fn js_make_helix(
+        pitch: f64,
+        height: f64,
+        radius: f64,
+        angle: f64,
+        left: bool,
+    ) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeThread, catch)]
+    fn js_make_thread(pitch: f64, depth: f64, height: f64, radius: f64) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeEdge, catch)]
+    fn js_make_edge(curve: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeFaceOnSurface, catch)]
+    fn js_make_face_on_surface(surface: &str, wires: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeFaceOnBand, catch)]
+    fn js_make_face_on_band(surface: &str, u1: f64, u2: f64, v1: f64, v2: f64) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = bsplineSurfaceInterpolate, catch)]
+    fn js_bspline_surface_interpolate(rows: &str) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = bsplineEditCurve, catch)]
+    fn js_bspline_edit_curve(curve: &str, edit: &str) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeWires, catch)]
+    fn js_make_wires(id: i32, op: &str, tolerance: f64) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = removeInternalWires, catch)]
+    fn js_remove_internal_wires(id: i32, minimum_area: f64) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = reflectLines, catch)]
+    fn js_reflect_lines(
+        id: i32,
+        view: &str,
+        position: &str,
+        up: &str,
+        edge_type: &str,
+        visible: bool,
+        on_shape: bool,
+    ) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = filletVariable, catch)]
+    fn js_fillet_variable(id: i32, edges: &str, starts: &str, ends: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = extrude, catch)]
+    fn js_extrude(id: i32, vector: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = curveOf, catch)]
+    fn js_curve_of(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = surfaceType, catch)]
+    fn js_surface_type(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = surfaceData, catch)]
+    fn js_surface_data(id: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = faceCurveOnSurface, catch)]
+    fn js_face_curve_on_surface(id: i32, edge: i32) -> Result<String, JsValue>;
 }
 
 /// The browser's WIT kernel, behind the shared `GeometryBackend` seam.
@@ -489,6 +593,531 @@ fn options_json(options: &TessellationOptions) -> String {
 
 fn floats(value: &serde_json::Value) -> Option<Vec<f64>> {
     Some(value.as_array()?.iter().filter_map(|v| v.as_f64()).collect())
+}
+
+static JSON_NULL: serde_json::Value = serde_json::Value::Null;
+
+fn field<'a>(value: &'a serde_json::Value, key: &str) -> &'a serde_json::Value {
+    value.get(key).unwrap_or(&JSON_NULL)
+}
+
+fn int_of(value: &serde_json::Value, key: &str) -> i32 {
+    value.get(key).and_then(|v| v.as_i64()).unwrap_or(0) as i32
+}
+
+fn bool_of(value: &serde_json::Value, key: &str) -> bool {
+    value.get(key).and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+fn ints(value: &serde_json::Value) -> Option<Vec<i32>> {
+    Some(
+        value
+            .as_array()?
+            .iter()
+            .map(|v| v.as_i64().unwrap_or(0) as i32)
+            .collect(),
+    )
+}
+
+fn vec3s(value: &serde_json::Value) -> Vec<Vector3> {
+    value
+        .as_array()
+        .map(|values| values.iter().map(vec3).collect())
+        .unwrap_or_default()
+}
+
+fn vec3_value(value: Vector3) -> serde_json::Value {
+    serde_json::json!({ "x": value.x, "y": value.y, "z": value.z })
+}
+
+fn vec3_values(values: &[Vector3]) -> serde_json::Value {
+    serde_json::Value::Array(values.iter().map(|value| vec3_value(*value)).collect())
+}
+
+fn ids_json(ids: &[i32]) -> String {
+    serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_string())
+}
+
+fn points_json(points: &[Vector3]) -> String {
+    vec3_values(points).to_string()
+}
+
+fn rows_json(rows: &[Vec<Vector3>]) -> String {
+    let rows: Vec<serde_json::Value> = rows.iter().map(|row| vec3_values(row)).collect();
+    serde_json::Value::Array(rows).to_string()
+}
+
+fn facets_json(facets: &[[usize; 3]]) -> String {
+    let facets: Vec<serde_json::Value> = facets
+        .iter()
+        .map(|[a, b, c]| serde_json::json!({ "a": *a as u32, "b": *b as u32, "c": *c as u32 }))
+        .collect();
+    serde_json::Value::Array(facets).to_string()
+}
+
+fn floats_json(values: &[f64]) -> String {
+    serde_json::to_string(values).unwrap_or_else(|_| "[]".to_string())
+}
+
+fn curve_bridge(error: ferrocad_curves::CurveError) -> GeomError {
+    fail(format!("invalid curve: {error:?}"))
+}
+
+fn circle_value(circle: &ferrocad_curves::Circle) -> serde_json::Value {
+    serde_json::json!({
+        "center": vec3_value(circle.center()),
+        "normal": vec3_value(circle.normal()),
+        "xAxis": vec3_value(circle.x_axis()),
+        "radius": circle.radius(),
+    })
+}
+
+fn ellipse_value(ellipse: &ferrocad_curves::Ellipse) -> serde_json::Value {
+    serde_json::json!({
+        "center": vec3_value(ellipse.center()),
+        "normal": vec3_value(ellipse.normal()),
+        "xAxis": vec3_value(ellipse.x_axis()),
+        "majorRadius": ellipse.major_radius(),
+        "minorRadius": ellipse.minor_radius(),
+    })
+}
+
+fn hyperbola_value(hyperbola: &ferrocad_curves::Hyperbola) -> serde_json::Value {
+    serde_json::json!({
+        "center": vec3_value(hyperbola.center()),
+        "normal": vec3_value(hyperbola.normal()),
+        "xAxis": vec3_value(hyperbola.x_axis()),
+        "majorRadius": hyperbola.major_radius(),
+        "minorRadius": hyperbola.minor_radius(),
+    })
+}
+
+fn parabola_value(parabola: &ferrocad_curves::Parabola) -> serde_json::Value {
+    serde_json::json!({
+        "vertex": vec3_value(parabola.vertex()),
+        "normal": vec3_value(parabola.normal()),
+        "xAxis": vec3_value(parabola.x_axis()),
+        "focal": parabola.focal(),
+    })
+}
+
+fn nurbs_value(curve: &ferrocad_curves::NurbsCurve) -> serde_json::Value {
+    serde_json::json!({
+        "degree": curve.degree(),
+        "knots": curve.knots(),
+        "mults": curve.mults(),
+        "poles": vec3_values(curve.poles()),
+        "weights": curve.weights(),
+        "periodic": curve.is_periodic(),
+    })
+}
+
+fn edge_curve_to_json(curve: &ferrocad_curves::EdgeCurve) -> Result<String, GeomError> {
+    use ferrocad_curves::EdgeCurve as R;
+    let value = match curve {
+        R::Line(line) => serde_json::json!({
+            "tag": "line",
+            "val": { "origin": vec3_value(line.origin()), "direction": vec3_value(line.direction()) },
+        }),
+        R::LineSegment(segment) => serde_json::json!({
+            "tag": "line-segment",
+            "val": { "start": vec3_value(segment.start()), "end": vec3_value(segment.end()) },
+        }),
+        R::Circle(circle) => {
+            serde_json::json!({ "tag": "circle", "val": circle_value(circle) })
+        }
+        R::Arc(arc) => serde_json::json!({
+            "tag": "arc",
+            "val": { "circle": circle_value(&arc.circle()), "first": arc.first(), "last": arc.last() },
+        }),
+        R::Ellipse(ellipse) => {
+            serde_json::json!({ "tag": "ellipse", "val": ellipse_value(ellipse) })
+        }
+        R::EllipticalArc(arc) => serde_json::json!({
+            "tag": "elliptical-arc",
+            "val": { "ellipse": ellipse_value(&arc.ellipse()), "first": arc.first(), "last": arc.last() },
+        }),
+        R::Hyperbola(hyperbola) => {
+            serde_json::json!({ "tag": "hyperbola", "val": hyperbola_value(hyperbola) })
+        }
+        R::ArcOfHyperbola(arc) => serde_json::json!({
+            "tag": "arc-of-hyperbola",
+            "val": { "hyperbola": hyperbola_value(&arc.hyperbola()), "first": arc.first(), "last": arc.last() },
+        }),
+        R::Parabola(parabola) => {
+            serde_json::json!({ "tag": "parabola", "val": parabola_value(parabola) })
+        }
+        R::ArcOfParabola(arc) => serde_json::json!({
+            "tag": "arc-of-parabola",
+            "val": { "parabola": parabola_value(&arc.parabola()), "first": arc.first(), "last": arc.last() },
+        }),
+        R::BezierCurve(bezier) => serde_json::json!({
+            "tag": "bezier",
+            "val": {
+                "poles": vec3_values(bezier.poles()),
+                "weights": bezier.weights(),
+                "first": bezier.first(),
+                "last": bezier.last(),
+            },
+        }),
+        R::BSplineCurve(nurbs) => {
+            serde_json::json!({ "tag": "bspline", "val": nurbs_value(nurbs) })
+        }
+        R::OffsetCurve(_) => return Err(fail("offset curve is not bridged")),
+    };
+    Ok(value.to_string())
+}
+
+fn nurbs_from_json(value: &serde_json::Value) -> Result<ferrocad_curves::NurbsCurve, GeomError> {
+    let knots = floats(field(value, "knots")).unwrap_or_default();
+    let mults = ints(field(value, "mults")).unwrap_or_default();
+    let poles = vec3s(field(value, "poles"));
+    let weights = floats(field(value, "weights")).unwrap_or_default();
+    let degree = int_of(value, "degree");
+    if bool_of(value, "periodic") {
+        ferrocad_curves::NurbsCurve::new_periodic(degree, knots, mults, poles, weights)
+            .map_err(curve_bridge)
+    } else {
+        ferrocad_curves::NurbsCurve::new(degree, knots, mults, poles, weights).map_err(curve_bridge)
+    }
+}
+
+fn circle_from_json(value: &serde_json::Value) -> Result<ferrocad_curves::Circle, GeomError> {
+    ferrocad_curves::Circle::with_axis(
+        vec3(field(value, "center")),
+        vec3(field(value, "normal")),
+        vec3(field(value, "xAxis")),
+        num(value, "radius"),
+    )
+    .map_err(curve_bridge)
+}
+
+fn ellipse_from_json(value: &serde_json::Value) -> Result<ferrocad_curves::Ellipse, GeomError> {
+    ferrocad_curves::Ellipse::with_axis(
+        vec3(field(value, "center")),
+        vec3(field(value, "normal")),
+        vec3(field(value, "xAxis")),
+        num(value, "majorRadius"),
+        num(value, "minorRadius"),
+    )
+    .map_err(curve_bridge)
+}
+
+fn hyperbola_from_json(value: &serde_json::Value) -> Result<ferrocad_curves::Hyperbola, GeomError> {
+    ferrocad_curves::Hyperbola::with_axis(
+        vec3(field(value, "center")),
+        vec3(field(value, "normal")),
+        vec3(field(value, "xAxis")),
+        num(value, "majorRadius"),
+        num(value, "minorRadius"),
+    )
+    .map_err(curve_bridge)
+}
+
+fn parabola_from_json(value: &serde_json::Value) -> Result<ferrocad_curves::Parabola, GeomError> {
+    ferrocad_curves::Parabola::with_axis(
+        vec3(field(value, "vertex")),
+        vec3(field(value, "normal")),
+        vec3(field(value, "xAxis")),
+        num(value, "focal"),
+    )
+    .map_err(curve_bridge)
+}
+
+fn edge_curve_from_json(json: &str) -> Result<ferrocad_curves::EdgeCurve, GeomError> {
+    use ferrocad_curves::{
+        Arc, ArcOfHyperbola, ArcOfParabola, BezierCurve, EdgeCurve, EllipticalArc, Line,
+        LineSegment,
+    };
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| fail(e.to_string()))?;
+    let tag = value.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+    let val = field(&value, "val");
+    let curve = match tag {
+        "line" => EdgeCurve::Line(
+            Line::new(vec3(field(val, "origin")), vec3(field(val, "direction")))
+                .map_err(curve_bridge)?,
+        ),
+        "line-segment" => EdgeCurve::LineSegment(
+            LineSegment::new(vec3(field(val, "start")), vec3(field(val, "end")))
+                .map_err(curve_bridge)?,
+        ),
+        "circle" => EdgeCurve::Circle(circle_from_json(val)?),
+        "arc" => EdgeCurve::Arc(
+            Arc::new(
+                circle_from_json(field(val, "circle"))?,
+                num(val, "first"),
+                num(val, "last"),
+            )
+            .map_err(curve_bridge)?,
+        ),
+        "ellipse" => EdgeCurve::Ellipse(ellipse_from_json(val)?),
+        "elliptical-arc" => EdgeCurve::EllipticalArc(
+            EllipticalArc::new(
+                ellipse_from_json(field(val, "ellipse"))?,
+                num(val, "first"),
+                num(val, "last"),
+            )
+            .map_err(curve_bridge)?,
+        ),
+        "hyperbola" => EdgeCurve::Hyperbola(hyperbola_from_json(val)?),
+        "arc-of-hyperbola" => EdgeCurve::ArcOfHyperbola(
+            ArcOfHyperbola::new(
+                hyperbola_from_json(field(val, "hyperbola"))?,
+                num(val, "first"),
+                num(val, "last"),
+            )
+            .map_err(curve_bridge)?,
+        ),
+        "parabola" => EdgeCurve::Parabola(parabola_from_json(val)?),
+        "arc-of-parabola" => EdgeCurve::ArcOfParabola(
+            ArcOfParabola::new(
+                parabola_from_json(field(val, "parabola"))?,
+                num(val, "first"),
+                num(val, "last"),
+            )
+            .map_err(curve_bridge)?,
+        ),
+        "bezier" => {
+            let poles = vec3s(field(val, "poles"));
+            let weights = floats(field(val, "weights")).unwrap_or_default();
+            EdgeCurve::BezierCurve(
+                BezierCurve::with_range(poles, weights, num(val, "first"), num(val, "last"))
+                    .map_err(curve_bridge)?,
+            )
+        }
+        "bspline" => EdgeCurve::BSplineCurve(nurbs_from_json(val)?),
+        other => return Err(fail(format!("unknown edge-curve tag {other}"))),
+    };
+    Ok(curve)
+}
+
+fn surface_spec_to_json(spec: &ferrocad_geom::SurfaceSpec) -> String {
+    use ferrocad_geom::SurfaceSpec as R;
+    let value = match spec {
+        R::Plane {
+            origin,
+            normal,
+            x_dir,
+            direct,
+        } => serde_json::json!({
+            "tag": "plane",
+            "val": { "origin": vec3_value(*origin), "normal": vec3_value(*normal), "xDir": vec3_value(*x_dir), "direct": *direct },
+        }),
+        R::Cylinder {
+            origin,
+            axis,
+            x_dir,
+            radius,
+            direct,
+        } => serde_json::json!({
+            "tag": "cylinder",
+            "val": { "origin": vec3_value(*origin), "axis": vec3_value(*axis), "xDir": vec3_value(*x_dir), "radius": *radius, "direct": *direct },
+        }),
+        R::Cone {
+            origin,
+            axis,
+            x_dir,
+            radius,
+            semi_angle,
+            direct,
+        } => serde_json::json!({
+            "tag": "cone",
+            "val": { "origin": vec3_value(*origin), "axis": vec3_value(*axis), "xDir": vec3_value(*x_dir), "radius": *radius, "semiAngle": *semi_angle, "direct": *direct },
+        }),
+        R::Sphere {
+            center,
+            axis,
+            x_dir,
+            radius,
+            direct,
+        } => serde_json::json!({
+            "tag": "sphere",
+            "val": { "center": vec3_value(*center), "axis": vec3_value(*axis), "xDir": vec3_value(*x_dir), "radius": *radius, "direct": *direct },
+        }),
+        R::Torus {
+            center,
+            axis,
+            x_dir,
+            major_radius,
+            minor_radius,
+            direct,
+        } => serde_json::json!({
+            "tag": "torus",
+            "val": { "center": vec3_value(*center), "axis": vec3_value(*axis), "xDir": vec3_value(*x_dir), "majorRadius": *major_radius, "minorRadius": *minor_radius, "direct": *direct },
+        }),
+    };
+    value.to_string()
+}
+
+fn surface_data_from_json(json: &str) -> Result<ferrocad_geom::SurfaceData, GeomError> {
+    use ferrocad_geom::SurfaceData as R;
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| fail(e.to_string()))?;
+    let tag = value.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+    let val = field(&value, "val");
+    let data = match tag {
+        "plane" => R::Plane {
+            origin: vec3(field(val, "origin")),
+            x_dir: vec3(field(val, "xDir")),
+            y_dir: vec3(field(val, "yDir")),
+            normal: vec3(field(val, "normal")),
+        },
+        "cylinder" => R::Cylinder {
+            origin: vec3(field(val, "origin")),
+            axis: vec3(field(val, "axis")),
+            x_dir: vec3(field(val, "xDir")),
+            radius: num(val, "radius"),
+            direct: bool_of(val, "direct"),
+        },
+        "sphere" => R::Sphere {
+            center: vec3(field(val, "center")),
+            axis: vec3(field(val, "axis")),
+            x_dir: vec3(field(val, "xDir")),
+            radius: num(val, "radius"),
+            direct: bool_of(val, "direct"),
+        },
+        "cone" => R::Cone {
+            origin: vec3(field(val, "origin")),
+            axis: vec3(field(val, "axis")),
+            x_dir: vec3(field(val, "xDir")),
+            radius: num(val, "radius"),
+            semi_angle: num(val, "semiAngle"),
+            direct: bool_of(val, "direct"),
+        },
+        "torus" => R::Torus {
+            center: vec3(field(val, "center")),
+            axis: vec3(field(val, "axis")),
+            x_dir: vec3(field(val, "xDir")),
+            major_radius: num(val, "majorRadius"),
+            minor_radius: num(val, "minorRadius"),
+            direct: bool_of(val, "direct"),
+        },
+        "other" => R::Other {
+            type_id: val
+                .get("typeId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+        },
+        other => return Err(fail(format!("unknown surface-data tag {other}"))),
+    };
+    Ok(data)
+}
+
+fn pcurve_from_json(json: &str) -> Result<ferrocad_geom::Bspline2dData, GeomError> {
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| fail(e.to_string()))?;
+    let poles = value
+        .get("poles")
+        .and_then(|v| v.as_array())
+        .map(|poles| {
+            poles
+                .iter()
+                .map(|pole| (num(pole, "u"), num(pole, "v")))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(ferrocad_geom::Bspline2dData {
+        degree: int_of(&value, "degree"),
+        periodic: bool_of(&value, "periodic"),
+        rational: bool_of(&value, "rational"),
+        poles,
+        weights: floats(field(&value, "weights")).unwrap_or_default(),
+        knots: floats(field(&value, "knots")).unwrap_or_default(),
+        multiplicities: ints(field(&value, "multiplicities")).unwrap_or_default(),
+        first_parameter: num(&value, "firstParameter"),
+        last_parameter: num(&value, "lastParameter"),
+    })
+}
+
+fn bspline_surface_data_from_json(
+    json: &str,
+) -> Result<ferrocad_geom::BsplineSurfaceData, GeomError> {
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| fail(e.to_string()))?;
+    Ok(ferrocad_geom::BsplineSurfaceData {
+        u_knots: floats(field(&value, "uKnots")).unwrap_or_default(),
+        v_knots: floats(field(&value, "vKnots")).unwrap_or_default(),
+        u_bounds: (
+            num(field(&value, "uBounds"), "first"),
+            num(field(&value, "uBounds"), "last"),
+        ),
+        v_bounds: (
+            num(field(&value, "vBounds"), "first"),
+            num(field(&value, "vBounds"), "last"),
+        ),
+    })
+}
+
+fn nurbs_curve_to_json(curve: &ferrocad_curves::NurbsCurve) -> String {
+    nurbs_value(curve).to_string()
+}
+
+fn nurbs_curve_from_json(json: &str) -> Result<ferrocad_curves::NurbsCurve, GeomError> {
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| fail(e.to_string()))?;
+    nurbs_from_json(&value)
+}
+
+fn bspline_edit_to_json(edit: &ferrocad_geom::BsplineEdit) -> String {
+    use ferrocad_geom::BsplineEdit as R;
+    let value = match edit {
+        R::IncreaseDegree { degree } => {
+            serde_json::json!({ "tag": "increase-degree", "val": { "degree": *degree } })
+        }
+        R::IncreaseMultiplicity {
+            index,
+            multiplicity,
+        } => serde_json::json!({
+            "tag": "increase-multiplicity",
+            "val": { "index": *index, "multiplicity": *multiplicity },
+        }),
+        R::IncreaseMultiplicityRange {
+            from_index,
+            to_index,
+            multiplicity,
+        } => serde_json::json!({
+            "tag": "increase-multiplicity-range",
+            "val": { "fromIndex": *from_index, "toIndex": *to_index, "multiplicity": *multiplicity },
+        }),
+        R::IncrementMultiplicity {
+            from_index,
+            to_index,
+            increment,
+        } => serde_json::json!({
+            "tag": "increment-multiplicity",
+            "val": { "fromIndex": *from_index, "toIndex": *to_index, "increment": *increment },
+        }),
+        R::InsertKnots {
+            knots,
+            multiplicities,
+            tolerance,
+            add,
+        } => serde_json::json!({
+            "tag": "insert-knots",
+            "val": { "knots": knots, "multiplicities": multiplicities, "tolerance": *tolerance, "add": *add },
+        }),
+        R::SetKnot {
+            index,
+            value: knot,
+            multiplicity,
+        } => serde_json::json!({
+            "tag": "set-knot",
+            "val": { "index": *index, "value": *knot, "multiplicity": *multiplicity },
+        }),
+        R::Segment { u1, u2 } => {
+            serde_json::json!({ "tag": "segment", "val": { "u1": *u1, "u2": *u2 } })
+        }
+        R::RemoveKnot {
+            index,
+            multiplicity,
+            tolerance,
+        } => serde_json::json!({
+            "tag": "remove-knot",
+            "val": { "index": *index, "multiplicity": *multiplicity, "tolerance": *tolerance },
+        }),
+        R::SetPeriodicity { periodic } => serde_json::json!({
+            "tag": "set-periodicity",
+            "val": { "periodic": *periodic },
+        }),
+    };
+    value.to_string()
 }
 
 fn shape_from_id(id: i32) -> Option<Shape> {
@@ -1399,6 +2028,276 @@ impl GeometryBackend for WitBridgeBackend {
         js_from_brep_binary(js_sys::Uint8Array::from(bytes))
             .map(make_shape)
             .map_err(bridge)
+    }
+
+    fn make_wire(&self, edges: &[Shape]) -> Result<Shape, GeomError> {
+        let ids: Vec<i32> = edges.iter().map(shape_id).collect::<Result<_, _>>()?;
+        js_make_wire(&ids_json(&ids))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_face(&self, wires: &[Shape]) -> Result<Shape, GeomError> {
+        let ids: Vec<i32> = wires.iter().map(shape_id).collect::<Result<_, _>>()?;
+        js_make_face(&ids_json(&ids))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_shell(&self, faces: &[Shape]) -> Result<Shape, GeomError> {
+        let ids: Vec<i32> = faces.iter().map(shape_id).collect::<Result<_, _>>()?;
+        js_make_shell(&ids_json(&ids))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_filled_face(&self, edges: &[Shape]) -> Result<Shape, GeomError> {
+        let ids: Vec<i32> = edges.iter().map(shape_id).collect::<Result<_, _>>()?;
+        js_make_filled_face(&ids_json(&ids))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_solid(&self, shell: &Shape) -> Result<Shape, GeomError> {
+        js_make_solid(shape_id(shell)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_loft(&self, wires: &[Shape], solid: bool) -> Result<Shape, GeomError> {
+        let ids: Vec<i32> = wires.iter().map(shape_id).collect::<Result<_, _>>()?;
+        js_make_loft(&ids_json(&ids), solid)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_ruled_surface(&self, first: &Shape, second: &Shape) -> Result<Shape, GeomError> {
+        js_make_ruled_surface(shape_id(first)?, shape_id(second)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_pipe(
+        &self,
+        spine: &Shape,
+        profile: &Shape,
+        tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        js_make_pipe(shape_id(spine)?, shape_id(profile)?, tolerance)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_bspline_edge(
+        &self,
+        points: &[Vector3],
+        periodic: bool,
+    ) -> Result<Shape, GeomError> {
+        js_make_bspline_edge(&points_json(points), periodic)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_bspline_poles(
+        &self,
+        poles: &[Vector3],
+        degree: i32,
+        periodic: bool,
+    ) -> Result<Shape, GeomError> {
+        js_make_bspline_poles(&points_json(poles), degree, periodic)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn bspline_surface_face(&self, rows: &[Vec<Vector3>]) -> Result<Shape, GeomError> {
+        js_bspline_surface_face(&rows_json(rows))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_shape_from_mesh(
+        &self,
+        points: &[Vector3],
+        facets: &[[usize; 3]],
+        tolerance: f64,
+        sew: bool,
+    ) -> Result<Shape, GeomError> {
+        js_make_shape_from_mesh(
+            &points_json(points),
+            &facets_json(facets),
+            tolerance,
+            sew,
+        )
+        .map(make_shape)
+        .map_err(bridge)
+    }
+
+    fn make_helix(
+        &self,
+        pitch: f64,
+        height: f64,
+        radius: f64,
+        angle: f64,
+        left: bool,
+    ) -> Result<Shape, GeomError> {
+        js_make_helix(pitch, height, radius, angle, left)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_thread(
+        &self,
+        pitch: f64,
+        depth: f64,
+        height: f64,
+        radius: f64,
+    ) -> Result<Shape, GeomError> {
+        js_make_thread(pitch, depth, height, radius)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_edge(&self, curve: &ferrocad_curves::EdgeCurve) -> Result<Shape, GeomError> {
+        let json = edge_curve_to_json(curve)?;
+        js_make_edge(&json).map(make_shape).map_err(bridge)
+    }
+
+    fn make_face_on_surface(
+        &self,
+        surface: &ferrocad_geom::SurfaceSpec,
+        wires: &[Shape],
+    ) -> Result<Shape, GeomError> {
+        let surface = surface_spec_to_json(surface);
+        let ids: Vec<i32> = wires.iter().map(shape_id).collect::<Result<_, _>>()?;
+        js_make_face_on_surface(&surface, &ids_json(&ids))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_face_on_band(
+        &self,
+        surface: &ferrocad_geom::SurfaceSpec,
+        u1: f64,
+        u2: f64,
+        v1: f64,
+        v2: f64,
+    ) -> Result<Shape, GeomError> {
+        let surface = surface_spec_to_json(surface);
+        js_make_face_on_band(&surface, u1, u2, v1, v2)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn bspline_surface_interpolate(
+        &self,
+        rows: &[Vec<Vector3>],
+    ) -> Result<ferrocad_geom::BsplineSurfaceData, GeomError> {
+        let json = js_bspline_surface_interpolate(&rows_json(rows)).map_err(bridge)?;
+        bspline_surface_data_from_json(&json)
+    }
+
+    fn bspline_edit(
+        &self,
+        curve: &ferrocad_curves::NurbsCurve,
+        edit: &ferrocad_geom::BsplineEdit,
+    ) -> Result<ferrocad_curves::NurbsCurve, GeomError> {
+        let json = js_bspline_edit_curve(&nurbs_curve_to_json(curve), &bspline_edit_to_json(edit))
+            .map_err(bridge)?;
+        nurbs_curve_from_json(&json)
+    }
+
+    fn make_wires(&self, shape: &Shape, op: &str, tolerance: f64) -> Result<Shape, GeomError> {
+        js_make_wires(shape_id(shape)?, op, tolerance)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn remove_internal_wires(
+        &self,
+        shape: &Shape,
+        minimum_area: f64,
+    ) -> Result<(Shape, bool), GeomError> {
+        let id = js_remove_internal_wires(shape_id(shape)?, minimum_area).map_err(bridge)?;
+        Ok((make_shape(id), true))
+    }
+
+    fn reflect_lines(
+        &self,
+        shape: &Shape,
+        view: Vector3,
+        position: Vector3,
+        up: Vector3,
+        edge_type: &str,
+        visible: bool,
+        on_shape: bool,
+    ) -> Result<Shape, GeomError> {
+        js_reflect_lines(
+            shape_id(shape)?,
+            &vec3_json(view),
+            &vec3_json(position),
+            &vec3_json(up),
+            edge_type,
+            visible,
+            on_shape,
+        )
+        .map(make_shape)
+        .map_err(bridge)
+    }
+
+    fn fillet_variable(
+        &self,
+        shape: &Shape,
+        edges: &[Shape],
+        start_radii: &[f64],
+        end_radii: &[f64],
+    ) -> Result<Shape, GeomError> {
+        let ids: Vec<i32> = edges.iter().map(shape_id).collect::<Result<_, _>>()?;
+        js_fillet_variable(
+            shape_id(shape)?,
+            &ids_json(&ids),
+            &floats_json(start_radii),
+            &floats_json(end_radii),
+        )
+        .map(make_shape)
+        .map_err(bridge)
+    }
+
+    fn extrude(&self, shape: &Shape, vector: Vector3) -> Result<Shape, GeomError> {
+        js_extrude(shape_id(shape)?, &vec3_json(vector))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn curve_of(&self, shape: &Shape) -> Result<ferrocad_curves::EdgeCurve, GeomError> {
+        let json = js_curve_of(shape_id(shape)?).map_err(bridge)?;
+        edge_curve_from_json(&json)
+    }
+
+    fn surface_type(&self, shape: &Shape) -> Option<String> {
+        let name = js_surface_type(shape_id(shape).ok()?).ok()?;
+        if name.is_empty() { None } else { Some(name) }
+    }
+
+    fn surface_data(&self, shape: &Shape) -> Option<ferrocad_geom::SurfaceData> {
+        let json = js_surface_data(shape_id(shape).ok()?).ok()?;
+        if json.is_empty() {
+            None
+        } else {
+            surface_data_from_json(&json).ok()
+        }
+    }
+
+    fn face_curve_on_surface(
+        &self,
+        face: &Shape,
+        edge: &Shape,
+    ) -> Result<Option<ferrocad_geom::Bspline2dData>, GeomError> {
+        let json = js_face_curve_on_surface(shape_id(face)?, shape_id(edge)?).map_err(bridge)?;
+        if json.is_empty() {
+            Ok(None)
+        } else {
+            pcurve_from_json(&json).map(Some)
+        }
     }
 
     fn capabilities(&self) -> Capabilities {

@@ -557,3 +557,302 @@ export function fromBrepString(brep) {
 export function fromBrepBinary(bytes) {
   return register(backend.fromBrepBinary(bytes));
 }
+
+// --- curve/surface DTOs and the parametric builders ----------------------
+
+// jco returns typed arrays and `{tag, val}` variants; the Rust half reads JSON
+// with plain arrays, so flatten one level of typed arrays on the way out.
+function plain(value) {
+  if (value === undefined || value === null) return value;
+  if (ArrayBuffer.isView(value)) return Array.from(value);
+  if (Array.isArray(value)) return value.map(plain);
+  if (typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value)) out[key] = plain(value[key]);
+    return out;
+  }
+  return value;
+}
+
+function floats(values) {
+  return new Float64Array(values);
+}
+
+function ints(values) {
+  return new Int32Array(values);
+}
+
+function vec3s(values) {
+  return values.map((value) => vec3(value));
+}
+
+function shapesFrom(json) {
+  return JSON.parse(json).map((id) => entry(id).shape);
+}
+
+function toCircle(value) {
+  return { center: value.center, normal: value.normal, xAxis: value.xAxis, radius: value.radius };
+}
+
+function toEllipse(value) {
+  return {
+    center: value.center,
+    normal: value.normal,
+    xAxis: value.xAxis,
+    majorRadius: value.majorRadius,
+    minorRadius: value.minorRadius,
+  };
+}
+
+function toHyperbola(value) {
+  return toEllipse(value);
+}
+
+function toParabola(value) {
+  return { vertex: value.vertex, normal: value.normal, xAxis: value.xAxis, focal: value.focal };
+}
+
+function toNurbsCurve(value) {
+  return {
+    degree: value.degree,
+    knots: floats(value.knots),
+    mults: ints(value.mults),
+    poles: vec3s(value.poles),
+    weights: floats(value.weights),
+    periodic: value.periodic,
+  };
+}
+
+function toEdgeCurve(value) {
+  const val = value.val;
+  switch (value.tag) {
+    case 'line':
+      return { tag: 'line', val: { origin: val.origin, direction: val.direction } };
+    case 'line-segment':
+      return { tag: 'line-segment', val: { start: val.start, end: val.end } };
+    case 'circle':
+      return { tag: 'circle', val: toCircle(val) };
+    case 'arc':
+      return { tag: 'arc', val: { circle: toCircle(val.circle), first: val.first, last: val.last } };
+    case 'ellipse':
+      return { tag: 'ellipse', val: toEllipse(val) };
+    case 'elliptical-arc':
+      return { tag: 'elliptical-arc', val: { ellipse: toEllipse(val.ellipse), first: val.first, last: val.last } };
+    case 'hyperbola':
+      return { tag: 'hyperbola', val: toHyperbola(val) };
+    case 'arc-of-hyperbola':
+      return { tag: 'arc-of-hyperbola', val: { hyperbola: toHyperbola(val.hyperbola), first: val.first, last: val.last } };
+    case 'parabola':
+      return { tag: 'parabola', val: toParabola(val) };
+    case 'arc-of-parabola':
+      return { tag: 'arc-of-parabola', val: { parabola: toParabola(val.parabola), first: val.first, last: val.last } };
+    case 'bezier':
+      return { tag: 'bezier', val: { poles: vec3s(val.poles), weights: floats(val.weights), first: val.first, last: val.last } };
+    case 'bspline':
+      return { tag: 'bspline', val: toNurbsCurve(val) };
+    default:
+      throw new Error(`ferrocad WIT bridge: unknown edge-curve tag ${value.tag}`);
+  }
+}
+
+function toSurfaceData(value) {
+  const val = value.val;
+  switch (value.tag) {
+    case 'plane':
+      return { tag: 'plane', val: { origin: val.origin, xDir: val.xDir, yDir: val.yDir, normal: val.normal } };
+    case 'cylinder':
+      return { tag: 'cylinder', val: { origin: val.origin, axis: val.axis, xDir: val.xDir, radius: val.radius, direct: val.direct } };
+    case 'sphere':
+      return { tag: 'sphere', val: { center: val.center, axis: val.axis, xDir: val.xDir, radius: val.radius, direct: val.direct } };
+    case 'cone':
+      return { tag: 'cone', val: { origin: val.origin, axis: val.axis, xDir: val.xDir, radius: val.radius, semiAngle: val.semiAngle, direct: val.direct } };
+    case 'torus':
+      return { tag: 'torus', val: { center: val.center, axis: val.axis, xDir: val.xDir, majorRadius: val.majorRadius, minorRadius: val.minorRadius, direct: val.direct } };
+    case 'other':
+      return { tag: 'other', val: { typeId: val.typeId } };
+    default:
+      throw new Error(`ferrocad WIT bridge: unknown surface-data tag ${value.tag}`);
+  }
+}
+
+function toSurfaceSpec(value) {
+  const val = value.val;
+  switch (value.tag) {
+    case 'plane':
+      return { tag: 'plane', val: { origin: val.origin, normal: val.normal, xDir: val.xDir, direct: val.direct } };
+    case 'cylinder':
+      return { tag: 'cylinder', val: { origin: val.origin, axis: val.axis, xDir: val.xDir, radius: val.radius, direct: val.direct } };
+    case 'cone':
+      return { tag: 'cone', val: { origin: val.origin, axis: val.axis, xDir: val.xDir, radius: val.radius, semiAngle: val.semiAngle, direct: val.direct } };
+    case 'sphere':
+      return { tag: 'sphere', val: { center: val.center, axis: val.axis, xDir: val.xDir, radius: val.radius, direct: val.direct } };
+    case 'torus':
+      return { tag: 'torus', val: { center: val.center, axis: val.axis, xDir: val.xDir, majorRadius: val.majorRadius, minorRadius: val.minorRadius, direct: val.direct } };
+    default:
+      throw new Error(`ferrocad WIT bridge: unknown surface-spec tag ${value.tag}`);
+  }
+}
+
+function toBsplineEdit(value) {
+  const val = value.val;
+  switch (value.tag) {
+    case 'increase-degree':
+      return { tag: 'increase-degree', val: { degree: val.degree } };
+    case 'increase-multiplicity':
+      return { tag: 'increase-multiplicity', val: { index: val.index, multiplicity: val.multiplicity } };
+    case 'increase-multiplicity-range':
+      return { tag: 'increase-multiplicity-range', val: { fromIndex: val.fromIndex, toIndex: val.toIndex, multiplicity: val.multiplicity } };
+    case 'increment-multiplicity':
+      return { tag: 'increment-multiplicity', val: { fromIndex: val.fromIndex, toIndex: val.toIndex, increment: val.increment } };
+    case 'insert-knots':
+      return { tag: 'insert-knots', val: { knots: floats(val.knots), multiplicities: ints(val.multiplicities), tolerance: val.tolerance, add: val.add } };
+    case 'set-knot':
+      return { tag: 'set-knot', val: { index: val.index, value: val.value, multiplicity: val.multiplicity ?? undefined } };
+    case 'segment':
+      return { tag: 'segment', val: { u1: val.u1, u2: val.u2 } };
+    case 'remove-knot':
+      return { tag: 'remove-knot', val: { index: val.index, multiplicity: val.multiplicity, tolerance: val.tolerance } };
+    case 'set-periodicity':
+      return { tag: 'set-periodicity', val: { periodic: val.periodic } };
+    default:
+      throw new Error(`ferrocad WIT bridge: unknown bspline-edit tag ${value.tag}`);
+  }
+}
+
+export function makeWire(edgesJson) {
+  return register(backend.makeWire(shapesFrom(edgesJson)));
+}
+
+export function makeFace(wiresJson) {
+  return register(backend.makeFace(shapesFrom(wiresJson)));
+}
+
+export function makeShell(facesJson) {
+  return register(backend.makeShell(shapesFrom(facesJson)));
+}
+
+export function makeFilledFace(edgesJson) {
+  return register(backend.makeFilledFace(shapesFrom(edgesJson)));
+}
+
+export function makeSolid(shell) {
+  return register(backend.makeSolid(entry(shell).shape));
+}
+
+export function makeLoft(wiresJson, solid) {
+  return register(backend.makeLoft(shapesFrom(wiresJson), solid));
+}
+
+export function makeRuledSurface(first, second) {
+  return register(backend.makeRuledSurface(entry(first).shape, entry(second).shape));
+}
+
+export function makePipe(spine, profile, tolerance) {
+  return register(backend.makePipe(entry(spine).shape, entry(profile).shape, tolerance));
+}
+
+export function makeBsplineEdge(pointsJson, periodic) {
+  return register(backend.makeBsplineEdge(vec3s(JSON.parse(pointsJson)), periodic));
+}
+
+export function makeBsplinePoles(polesJson, degree, periodic) {
+  return register(backend.makeBsplinePoles(vec3s(JSON.parse(polesJson)), degree, periodic));
+}
+
+export function bsplineSurfaceFace(rowsJson) {
+  return register(backend.bsplineSurfaceFace(JSON.parse(rowsJson).map((row) => vec3s(row))));
+}
+
+export function makeShapeFromMesh(pointsJson, facetsJson, tolerance, sew) {
+  return register(
+    backend.makeShapeFromMesh(
+      vec3s(JSON.parse(pointsJson)),
+      JSON.parse(facetsJson).map((facet) => ({ a: facet.a, b: facet.b, c: facet.c })),
+      tolerance,
+      sew,
+    ),
+  );
+}
+
+export function makeHelix(pitch, height, radius, angle, left) {
+  return register(backend.makeHelix(pitch, height, radius, angle, left));
+}
+
+export function makeThread(pitch, depth, height, radius) {
+  return register(backend.makeThread(pitch, depth, height, radius));
+}
+
+export function makeEdge(curveJson) {
+  return register(backend.makeEdge(toEdgeCurve(JSON.parse(curveJson))));
+}
+
+export function makeFaceOnSurface(surfaceJson, wiresJson) {
+  return register(backend.makeFaceOnSurface(toSurfaceSpec(JSON.parse(surfaceJson)), shapesFrom(wiresJson)));
+}
+
+export function makeFaceOnBand(surfaceJson, u1, u2, v1, v2) {
+  return register(backend.makeFaceOnBand(toSurfaceSpec(JSON.parse(surfaceJson)), u1, u2, v1, v2));
+}
+
+export function bsplineSurfaceInterpolate(rowsJson) {
+  const value = backend.bsplineSurfaceInterpolate(JSON.parse(rowsJson).map((row) => vec3s(row)));
+  return JSON.stringify(plain(value));
+}
+
+export function bsplineEditCurve(curveJson, editJson) {
+  const value = backend.bsplineEditCurve(toNurbsCurve(JSON.parse(curveJson)), toBsplineEdit(JSON.parse(editJson)));
+  return JSON.stringify(plain(value));
+}
+
+export function makeWires(id, op, tolerance) {
+  return register(entry(id).shape.makeWires(op, tolerance));
+}
+
+export function removeInternalWires(id, minimumArea) {
+  return register(entry(id).shape.removeInternalWires(minimumArea));
+}
+
+export function reflectLines(id, viewJson, positionJson, upJson, edgeType, visible, onShape) {
+  return register(
+    entry(id).shape.reflectLines(
+      vec3(JSON.parse(viewJson)),
+      vec3(JSON.parse(positionJson)),
+      vec3(JSON.parse(upJson)),
+      edgeType,
+      visible,
+      onShape,
+    ),
+  );
+}
+
+export function filletVariable(id, edgesJson, startsJson, endsJson) {
+  return register(
+    entry(id).shape.filletVariable(
+      shapesFrom(edgesJson),
+      floats(JSON.parse(startsJson)),
+      floats(JSON.parse(endsJson)),
+    ),
+  );
+}
+
+export function extrude(id, vectorJson) {
+  return register(entry(id).shape.extrude(vec3(JSON.parse(vectorJson))));
+}
+
+export function curveOf(id) {
+  return JSON.stringify(plain(entry(id).shape.curveOf()));
+}
+
+export function surfaceType(id) {
+  return entry(id).shape.surfaceType() ?? '';
+}
+
+export function surfaceData(id) {
+  const value = entry(id).shape.surfaceData();
+  return value ? JSON.stringify(plain(value)) : '';
+}
+
+export function faceCurveOnSurface(id, edge) {
+  const value = entry(id).shape.faceCurveOnSurface(entry(edge).shape);
+  return value ? JSON.stringify(plain(value)) : '';
+}

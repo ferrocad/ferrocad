@@ -26,8 +26,8 @@ use self::exports::ferrocad::geometry::types::{
     ElementKind, Error, InvalidError, InvalidReason, Line, MassProperties, Mat4x4, MinMax,
     NurbsCurve, Orientation, ParameterBounds, ParameterRange, PcurveData, Placement, PlaneData,
     PrincipalProperties as WitPrincipalProperties, ShapeDistance, ShapeType, SurfaceData,
-    SurfacePeriodicity, SurfaceSpec, TessellationOptions, ToleranceKind as WitToleranceKind, Uv,
-    Vec3,
+    SurfacePeriodicity, SurfaceSpec, TessellationOptions, ToleranceKind as WitToleranceKind,
+    Triangle, Uv, Vec3,
 };
 
 struct Component;
@@ -186,6 +186,89 @@ impl Guest for Component {
         Ok(curve)
     }
 
+    fn make_wire(_edges: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_face(_wires: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_shell(_faces: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_filled_face(_edges: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_solid(_shell: ShapeBorrow<'_>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_loft(_wires: Vec<ShapeBorrow<'_>>, _solid: bool) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_ruled_surface(
+        _first: ShapeBorrow<'_>,
+        _second: ShapeBorrow<'_>,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_pipe(
+        _spine: ShapeBorrow<'_>,
+        _profile: ShapeBorrow<'_>,
+        _tolerance: f64,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_bspline_edge(_points: Vec<Vec3>, _periodic: bool) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_bspline_poles(
+        _poles: Vec<Vec3>,
+        _degree: i32,
+        _periodic: bool,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn bspline_surface_face(_rows: Vec<Vec<Vec3>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_shape_from_mesh(
+        _points: Vec<Vec3>,
+        _facets: Vec<Triangle>,
+        _tolerance: f64,
+        _sew: bool,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_helix(
+        _pitch: f64,
+        _height: f64,
+        _radius: f64,
+        _angle: f64,
+        _left: bool,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_thread(
+        _pitch: f64,
+        _depth: f64,
+        _height: f64,
+        _radius: f64,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
     fn capabilities() -> CapabilitySet {
         CapabilitySet {
             supported_ops: ["booleans", "fillet", "chamfer", "tessellation", "topology"]
@@ -243,6 +326,39 @@ impl GuestShape for FakeShape {
 
     fn face_curve_on_surface(&self, _edge: ShapeBorrow<'_>) -> Result<Option<PcurveData>, Error> {
         Ok(None)
+    }
+
+    fn make_wires(&self, _op: String, _tolerance: f64) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn remove_internal_wires(&self, _minimum_area: f64) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn reflect_lines(
+        &self,
+        _view: Vec3,
+        _position: Vec3,
+        _up: Vec3,
+        _edge_type: String,
+        _visible: bool,
+        _on_shape: bool,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn fillet_variable(
+        &self,
+        _edges: Vec<ShapeBorrow<'_>>,
+        _start_radii: Vec<f64>,
+        _end_radii: Vec<f64>,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn extrude(&self, _vector: Vec3) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
     }
 
     fn elements(&self, kind: ElementKind) -> Result<Vec<String>, Error> {

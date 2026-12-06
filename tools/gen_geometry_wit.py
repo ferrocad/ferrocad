@@ -1193,9 +1193,15 @@ BASE_USE = [
     "element-kind",
     "tessellation-options",
     "capability-set",
-    # Hand-written in `types` (a variant, which the record/enum renderer does
-    # not emit), but the backend's `make-edge`/`curve-of` use it.
+    # Hand-written in `types` (variants, which the record/enum renderer does not
+    # emit), but the backend's DTO ops use them.
     "edge-curve",
+    "surface-data",
+    "surface-spec",
+    "pcurve-data",
+    "bspline-surface-data",
+    "nurbs-curve",
+    "bspline-edit",
 ]
 
 # Ops that are functions on the `backend` interface itself (a shape list, raw

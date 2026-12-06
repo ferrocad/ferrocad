@@ -581,6 +581,13 @@ const WIT_BASELINE: &[&str] = &[
     // Hand-wired DTO ops (not in the generator's op table).
     "make_edge",
     "curve_of",
+    "surface_type",
+    "surface_data",
+    "make_face_on_surface",
+    "make_face_on_band",
+    "face_curve_on_surface",
+    "bspline_surface_interpolate",
+    "bspline_edit",
 ];
 
 #[test]

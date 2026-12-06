@@ -15,7 +15,7 @@ doorways. The `geometry` CI job requires **all** of them on native; the `wasm`
 job requires the checked-in baseline and fails on any wrong answer. Tier 1 has
 no remaining demand backlog: every per-verb check passes on the wasm doorway.
 Tier 2 (the end-to-end B-rep benchmark) is pinned to a measured floor on wasm;
-its eight open cases are recorded in §2.2.
+its seven open cases are recorded in §2.2.
 
 ## 1. The doorways at a glance
 
@@ -23,7 +23,7 @@ There are **five** geometry doorways: native, the raw `alloc`/`invoke` wasm host
 browser's linked-OCCT build, and the two component-model `ferrocad:geometry` doorways
 (WIT desktop and WIT web). Native and the raw wasm host measure 129/129 on the shared
 suite; the browser's linked build runs the same `OcctBackend` code, and the two WIT
-doorways expose the 102-check subset (below). **WIT is now the default on both the
+doorways expose the 109-check subset (below). **WIT is now the default on both the
 desktop and the browser**; the raw and linked kernels are the full-surface fallback.
 
 | Doorway | Host | Kernel | Transport |
@@ -52,7 +52,7 @@ module, not on the backend value.
 The system map (hosts, Layer 4, the seam, both doorways and the sandbox) is in
 [`../developer/architecture.md`](../developer/architecture.md) §0.
 
-## 2. The measurement (2026-12-05)
+## 2. The measurement (2026-12-06)
 
 These counts cover the native and ABI (`alloc`/`invoke`) doorways; the two WIT component
 doorways (§1) are measured separately and expose a masked subset.
@@ -60,9 +60,9 @@ doorways (§1) are measured separately and expose a masked subset.
 | Measure | Value |
 | --- | --- |
 | `GeometryBackend` trait methods | **155** |
-| ABI `Op` variants | **150** (148 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
-| guest `dispatch` | covers all **150** ops (a pair or two share an arm, e.g. `fuse`/`cut`) |
-| host proxy methods | **148** (every `Trait` op; `capabilities` is host-local, not an op) |
+| ABI `Op` variants | **151** (149 `Trait`, 2 `Internal`: `ping`, `drop_shape`) |
+| guest `dispatch` | covers all **151** ops (a pair or two share an arm, e.g. `fuse`/`cut`) |
+| host proxy methods | **149** (every `Trait` op; `capabilities` is host-local, not an op) |
 | op registry | one `op_registry!` macro in `ferrocad_occt_wasm_abi` |
 | wire ABI version | **2** (typed `postcard` bodies; opcodes are name hashes, not hand numbers) |
 | op gate | `tools/wasm_ops.py --check` (ABI ↔ guest ↔ host ↔ baseline) |
@@ -72,45 +72,50 @@ doorways (§1) are measured separately and expose a masked subset.
 | native doorway | **129 / 129 supported**, 0 failed |
 | wasm doorway | **129 supported, 0 unsupported, 0 failed** |
 
-The wasm "129 supported" is the whole suite; the checked-in baseline pins 127 of
-them, and the two beyond it are the trait defaults `copy_shape` (clones the
-handle, the blessed behaviour for an immutable-handle backend) and
-`center_of_mass` (derives from `mass_properties`). The wasm doorway matches
-native exactly: no conformance check is left on the default implementation.
+The wasm "129 supported" is the whole suite; the checked-in baseline pins 128 of
+them, and the one beyond it is the trait default `copy_shape` (clones the
+handle, the blessed behaviour for an immutable-handle backend).
+`center_of_mass` is now a regular op: the old default used `mass_properties`,
+whose volume regime puts a planar face's centre at the origin. The wasm doorway
+matches native exactly: no conformance check is left on a default that changes
+an answer.
 
 ### 2.1 The WIT doorway (2026-12-05)
 
 The component-model doorways run the same 129 checks through
 `ferrocad_geom_wasm_host::WasmGeometryHost`. Over the current
 `ferrocad_geometry.component.wasm` the **WIT desktop doorway reports 102
-supported, 27 unsupported, 0 failed** (re-measured 2026-12-06, after the
-generator-driven read/query/transform, DTO-free modeling/I-O, primitive
-constructor, and `EdgeCurve` waves):
+supported, 27 unsupported, 0 failed** on the last full local run (2026-12-06).
+Seven further ops are now wired and pinned in `WIT_BASELINE` —
+`surface_type`, `surface_data`, `make_face_on_surface`, `make_face_on_band`,
+`face_curve_on_surface`, `bspline_surface_interpolate`, `bspline_edit` —
+moving the wired total to an expected **109 supported / 20 unsupported**. The
+`geometry` CI job re-measures the batch; it is the measurement of record.
 
 - The 102 are the 98 wire-backed checks plus four trait defaults that derive
 from wired primitives — `center_of_mass` (`mass_properties`), `same_shape`
 (`shape_hash`), `is_infinite` (bounds), and `copy_shape` (handle clone).
 `moved`, `capabilities`, `sub_shapes_of_type`, and `shell_free_edges` are wired
 but are not suite checks (the last is gate-blocked by `make_shell`).
-- `make_edge` and `curve_of` now cross the wire carrying the `edge-curve`
-record union (`line`, `line-segment`, `circle`, `arc`, `ellipse`,
-`elliptical-arc`, `hyperbola`, `arc-of-hyperbola`, `parabola`,
-`arc-of-parabola`, `bezier-curve`, `bspline-curve`); the recursive offset
+- The curve/surface DTO ops now cross the wire as typed records: `edge-curve`
+(`line`, `line-segment`, `circle`, `arc`, `ellipse`, `elliptical-arc`,
+`hyperbola`, `arc-of-hyperbola`, `parabola`, `arc-of-parabola`,
+`bezier-curve`, `bspline-curve`), `surface-data`, `surface-spec`, `pcurve-data`,
+`bspline-surface-data`, `nurbs-curve` and `bspline-edit`. The recursive offset
 variant is deliberately absent and reports `unsupported`.
-- The 27 `unsupported` entries are the remaining parametric/DTO backlog: the
+- The ~20 remaining `unsupported` entries are the parametric builders: the
 `make_*` builders (wire/face/shell/solid/loft/pipe/helix/thread/ruled
-surface/filled face/face-on-surface/band), `extrude`, `fillet_variable`, the
-B-spline builders/editing,
-`surface_type`/`surface_data`/`face_curve_on_surface`,
+surface/filled face), `extrude`, `fillet_variable`, the B-spline builders,
 `make_shape_from_mesh`, `remove_internal_wires`, `reflect_lines`, and
 `shell_free_edges` (gate-blocked by `make_shell`). The suite prints them by
 name. `WIT_BASELINE` in
-`crates/ferrocad_occt_wasm_host_wit/tests/geometry.rs` pins the 102 and may only
-grow.
+`crates/ferrocad_occt_wasm_host_wit/tests/geometry.rs` pins the wired set and
+may only grow.
 
 So the WIT doorways are close to ABI parity but not there yet: the *component*
-exposes a product-shaped subset (81 WIT ops), while the raw ABI doorways expose
-all 150 ops.
+exposes a product-shaped subset (the generator's 79 mechanical ops plus the
+hand-wired curve/surface DTO ops), while the raw ABI doorways expose all 150
+ops.
 
 The WIT web doorway is the same component through jco, and the browser shell now
 installs it **by default** (`ferrocad_shell_web::install_wit_kernel`).
@@ -147,23 +152,24 @@ contract is in
 | --- | --- |
 | Tier-2 cases | **18** |
 | Native (OCCT 8.0.1) | **18 / 18** |
-| Wasm host (OCCT 8.0.2) | **10 / 18**, pinned as a floor in `tests/kernel.rs::BENCH_BASELINE` |
-| Wasm passing | `B-01`…`B-06`, `F-01`, `S-02`, `N-01`, `N-03` |
+| Wasm host (OCCT 8.0.2) | **11 / 18**, pinned as a floor in `tests/kernel.rs::BENCH_BASELINE` |
+| Wasm passing | `B-01`…`B-06`, `F-01`, `S-02`, `N-01`, `N-03`, `N-04` |
 
-The eight wasm cases are not eight geometry failures:
+The seven open wasm cases are not seven geometry failures:
 
-- **Seven are the raw ABI's error channel.** F-02…F-05, S-03 and N-02 make the
-  same refusal native makes, and S-01 takes the new curvature pre-check, but
+- **All seven are the raw ABI's error channel.** F-02…F-05, S-03 and N-02 make
+  the same refusal native makes, and S-01 takes the new curvature pre-check, but
   the guest sends only `STATUS_ERROR` plus a display string. The host maps that
   to `HostError::Kernel` and `OcctWasmBackend::classify` reports
   `Kernel { operation: "wasm" }`; the benchmark can no longer see that the
   operation was `fillet`, `make_thickness` or `make_loft`, so a `MayRefuse`
   case records `FAIL` instead of `Refused`. The fix belongs in the transport (a
   structured guest error carrying kind and operation), not in the benchmark.
-- **N-04 is a real divergence.** After the three-edge variable fillet, the
-  top-face selector finds no face on 8.0.2, so the chain stops before the
-  shell. This needs a look at the 8.0.2 fillet result (orientation or face
-  count), not at the harness.
+- **N-04 is fixed.** It was never an 8.0.2 geometry difference: the host had no
+  `center_of_mass` override, so the trait default used the volume regime and
+  reported `(0, 0, 0)` for planar faces. `CenterOfMass` is now an ABI op and the
+  full rebuild chain passes, including the captured-face name and the volume
+  drift.
 
 The wasm run reports no `Aborted` case: the rebuilt artifact refuses S-01
 before OCCT and S-03 with a typed `NotDone`, rather than returning the invalid
@@ -262,7 +268,7 @@ guest-side destruction follow-up, not a verdict.
 
 The conformance suite passes end to end on the wasm doorway (129 / 129), the same
 as native; nothing is left on a trait default. Tier 2 is the exception: it is
-18 / 18 on native and 10 / 18 on wasm, with the pinned floor and the eight open
+18 / 18 on native and 11 / 18 on wasm, with the pinned floor and the seven open
 cases explained in §2.2. Two methods are deliberately outside the shared suite:
 
 - `split_shape`: wired and gate-checked, but the `(tool, face)` pairing is awkward

@@ -289,6 +289,75 @@ fn clones_keep_the_resource_alive() {
 }
 
 #[test]
+fn dto_ops_round_trip_through_the_trait() {
+    let host = host();
+    let a = host.make_box(2.0, 3.0, 4.0).expect("make_box");
+
+    assert_eq!(host.surface_type(&a).as_deref(), Some("Part::GeomPlane"));
+    match host.surface_data(&a) {
+        Some(ferrocad_geom::SurfaceData::Plane { .. }) => {}
+        other => panic!("expected a plane surface, got {other:?}"),
+    }
+
+    let spec = ferrocad_geom::SurfaceSpec::Plane {
+        origin: Vector3::zero(),
+        normal: Vector3::new(0.0, 0.0, 1.0),
+        x_dir: Vector3::new(1.0, 0.0, 0.0),
+        direct: true,
+    };
+    let band = host
+        .make_face_on_band(&spec, 0.0, 10.0, 0.0, 10.0)
+        .expect("make_face_on_band");
+    assert_saved(&host, &band);
+    let face = host
+        .make_face_on_surface(&spec, &[])
+        .expect("make_face_on_surface");
+    assert_saved(&host, &face);
+
+    let grid = vec![
+        vec![Vector3::zero(), Vector3::new(1.0, 0.0, 0.0)],
+        vec![Vector3::new(0.0, 1.0, 0.0), Vector3::new(1.0, 1.0, 0.0)],
+    ];
+    let surface = host
+        .bspline_surface_interpolate(&grid)
+        .expect("bspline_surface_interpolate");
+    assert!(!surface.u_knots.is_empty());
+
+    let edges = host.elements(&a, ElementKind::Edge);
+    assert!(
+        host.face_curve_on_surface(&a, &edges[0].shape)
+            .expect("face_curve_on_surface")
+            .is_none()
+    );
+
+    // The analytic curve doorway over the fixture: segment in, line out.
+    let segment = ferrocad_curves::EdgeCurve::LineSegment(
+        ferrocad_curves::LineSegment::new(Vector3::zero(), Vector3::new(1.0, 0.0, 0.0))
+            .expect("segment"),
+    );
+    let edge = host.make_edge(&segment).expect("make_edge");
+    assert!(matches!(
+        host.curve_of(&edge).expect("curve_of"),
+        ferrocad_curves::EdgeCurve::Line(_)
+    ));
+
+    // The fixture echoes the curve, so an edit returns it unchanged; the point
+    // is that the `nurbs-curve`/`bspline-edit` records cross the wire.
+    let poles = vec![
+        Vector3::zero(),
+        Vector3::new(1.0, 0.0, 0.0),
+        Vector3::new(2.0, 0.0, 0.0),
+        Vector3::new(3.0, 0.0, 0.0),
+    ];
+    let nurbs = ferrocad_curves::NurbsCurve::new(3, vec![0.0, 1.0], vec![4, 4], poles, vec![1.0; 4])
+        .expect("nurbs");
+    let edited = host
+        .bspline_edit(&nurbs, &ferrocad_geom::BsplineEdit::IncreaseDegree { degree: 4 })
+        .expect("bspline_edit");
+    assert_eq!(edited.degree(), nurbs.degree());
+}
+
+#[test]
 fn a_stale_drop_does_not_release_a_new_instances_resource() {
     let host = host();
     let stale = host.make_box(1.0, 1.0, 1.0).expect("make_box");

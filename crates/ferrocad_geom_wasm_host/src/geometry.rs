@@ -67,6 +67,10 @@ pub use self::exports::ferrocad::geometry::types::{
     Vec3 as WitVec3,
 };
 
+// The DTO conversions below name the generated types through this alias so the
+// surface/curve record families stay one import.
+use self::exports::ferrocad::geometry::types as wit;
+
 /// A host-side handle to a guest resource.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeLease {
@@ -1014,6 +1018,262 @@ fn edge_curve_from_wit(
     })
 }
 
+fn surface_data_from_wit(data: wit::SurfaceData) -> ferrocad_geom::SurfaceData {
+    use ferrocad_geom::SurfaceData as R;
+    match data {
+        wit::SurfaceData::Plane(plane) => R::Plane {
+            origin: from_wit_vec3(plane.origin),
+            x_dir: from_wit_vec3(plane.x_dir),
+            y_dir: from_wit_vec3(plane.y_dir),
+            normal: from_wit_vec3(plane.normal),
+        },
+        wit::SurfaceData::Cylinder(c) => R::Cylinder {
+            origin: from_wit_vec3(c.origin),
+            axis: from_wit_vec3(c.axis),
+            x_dir: from_wit_vec3(c.x_dir),
+            radius: c.radius,
+            direct: c.direct,
+        },
+        wit::SurfaceData::Sphere(s) => R::Sphere {
+            center: from_wit_vec3(s.center),
+            axis: from_wit_vec3(s.axis),
+            x_dir: from_wit_vec3(s.x_dir),
+            radius: s.radius,
+            direct: s.direct,
+        },
+        wit::SurfaceData::Cone(c) => R::Cone {
+            origin: from_wit_vec3(c.origin),
+            axis: from_wit_vec3(c.axis),
+            x_dir: from_wit_vec3(c.x_dir),
+            radius: c.radius,
+            semi_angle: c.semi_angle,
+            direct: c.direct,
+        },
+        wit::SurfaceData::Torus(t) => R::Torus {
+            center: from_wit_vec3(t.center),
+            axis: from_wit_vec3(t.axis),
+            x_dir: from_wit_vec3(t.x_dir),
+            major_radius: t.major_radius,
+            minor_radius: t.minor_radius,
+            direct: t.direct,
+        },
+        wit::SurfaceData::Other(other) => R::Other {
+            type_id: other.type_id,
+        },
+    }
+}
+
+fn surface_spec_to_wit(spec: &ferrocad_geom::SurfaceSpec) -> wit::SurfaceSpec {
+    use ferrocad_geom::SurfaceSpec as R;
+    match spec {
+        R::Plane {
+            origin,
+            normal,
+            x_dir,
+            direct,
+        } => wit::SurfaceSpec::Plane(wit::PlaneSpec {
+            origin: to_wit_vec3(*origin),
+            normal: to_wit_vec3(*normal),
+            x_dir: to_wit_vec3(*x_dir),
+            direct: *direct,
+        }),
+        R::Cylinder {
+            origin,
+            axis,
+            x_dir,
+            radius,
+            direct,
+        } => wit::SurfaceSpec::Cylinder(wit::CylinderSpec {
+            origin: to_wit_vec3(*origin),
+            axis: to_wit_vec3(*axis),
+            x_dir: to_wit_vec3(*x_dir),
+            radius: *radius,
+            direct: *direct,
+        }),
+        R::Cone {
+            origin,
+            axis,
+            x_dir,
+            radius,
+            semi_angle,
+            direct,
+        } => wit::SurfaceSpec::Cone(wit::ConeSpec {
+            origin: to_wit_vec3(*origin),
+            axis: to_wit_vec3(*axis),
+            x_dir: to_wit_vec3(*x_dir),
+            radius: *radius,
+            semi_angle: *semi_angle,
+            direct: *direct,
+        }),
+        R::Sphere {
+            center,
+            axis,
+            x_dir,
+            radius,
+            direct,
+        } => wit::SurfaceSpec::Sphere(wit::SphereSpec {
+            center: to_wit_vec3(*center),
+            axis: to_wit_vec3(*axis),
+            x_dir: to_wit_vec3(*x_dir),
+            radius: *radius,
+            direct: *direct,
+        }),
+        R::Torus {
+            center,
+            axis,
+            x_dir,
+            major_radius,
+            minor_radius,
+            direct,
+        } => wit::SurfaceSpec::Torus(wit::TorusSpec {
+            center: to_wit_vec3(*center),
+            axis: to_wit_vec3(*axis),
+            x_dir: to_wit_vec3(*x_dir),
+            major_radius: *major_radius,
+            minor_radius: *minor_radius,
+            direct: *direct,
+        }),
+    }
+}
+
+fn pcurve_from_wit(data: wit::PcurveData) -> ferrocad_geom::Bspline2dData {
+    ferrocad_geom::Bspline2dData {
+        degree: data.degree,
+        periodic: data.periodic,
+        rational: data.rational,
+        poles: data.poles.into_iter().map(|uv| (uv.u, uv.v)).collect(),
+        weights: data.weights,
+        knots: data.knots,
+        multiplicities: data.multiplicities,
+        first_parameter: data.first_parameter,
+        last_parameter: data.last_parameter,
+    }
+}
+
+fn bspline_surface_data_from_wit(
+    data: wit::BsplineSurfaceData,
+) -> ferrocad_geom::BsplineSurfaceData {
+    ferrocad_geom::BsplineSurfaceData {
+        u_knots: data.u_knots,
+        v_knots: data.v_knots,
+        u_bounds: (data.u_bounds.first, data.u_bounds.last),
+        v_bounds: (data.v_bounds.first, data.v_bounds.last),
+    }
+}
+
+fn nurbs_curve_to_wit(curve: &ferrocad_curves::NurbsCurve) -> wit::NurbsCurve {
+    wit::NurbsCurve {
+        degree: curve.degree(),
+        knots: curve.knots().to_vec(),
+        mults: curve.mults().to_vec(),
+        poles: curve
+            .poles()
+            .iter()
+            .map(|pole| to_wit_vec3(*pole))
+            .collect(),
+        weights: curve.weights().to_vec(),
+        periodic: curve.is_periodic(),
+    }
+}
+
+fn nurbs_curve_from_wit(
+    curve: wit::NurbsCurve,
+) -> Result<ferrocad_curves::NurbsCurve, ferrocad_geom::GeomError> {
+    let poles = curve.poles.into_iter().map(from_wit_vec3).collect();
+    if curve.periodic {
+        ferrocad_curves::NurbsCurve::new_periodic(
+            curve.degree,
+            curve.knots,
+            curve.mults,
+            poles,
+            curve.weights,
+        )
+        .map_err(curve_error)
+    } else {
+        ferrocad_curves::NurbsCurve::new(
+            curve.degree,
+            curve.knots,
+            curve.mults,
+            poles,
+            curve.weights,
+        )
+        .map_err(curve_error)
+    }
+}
+
+fn bspline_edit_to_wit(edit: &ferrocad_geom::BsplineEdit) -> wit::BsplineEdit {
+    use ferrocad_geom::BsplineEdit as R;
+    match edit {
+        R::IncreaseDegree { degree } => {
+            wit::BsplineEdit::IncreaseDegree(wit::BsplineEditIncreaseDegree { degree: *degree })
+        }
+        R::IncreaseMultiplicity {
+            index,
+            multiplicity,
+        } => wit::BsplineEdit::IncreaseMultiplicity(wit::BsplineEditIncreaseMultiplicity {
+            index: *index,
+            multiplicity: *multiplicity,
+        }),
+        R::IncreaseMultiplicityRange {
+            from_index,
+            to_index,
+            multiplicity,
+        } => {
+            wit::BsplineEdit::IncreaseMultiplicityRange(wit::BsplineEditIncreaseMultiplicityRange {
+                from_index: *from_index,
+                to_index: *to_index,
+                multiplicity: *multiplicity,
+            })
+        }
+        R::IncrementMultiplicity {
+            from_index,
+            to_index,
+            increment,
+        } => wit::BsplineEdit::IncrementMultiplicity(wit::BsplineEditIncrementMultiplicity {
+            from_index: *from_index,
+            to_index: *to_index,
+            increment: *increment,
+        }),
+        R::InsertKnots {
+            knots,
+            multiplicities,
+            tolerance,
+            add,
+        } => wit::BsplineEdit::InsertKnots(wit::BsplineEditInsertKnots {
+            knots: knots.clone(),
+            multiplicities: multiplicities.clone(),
+            tolerance: *tolerance,
+            add: *add,
+        }),
+        R::SetKnot {
+            index,
+            value,
+            multiplicity,
+        } => wit::BsplineEdit::SetKnot(wit::BsplineEditSetKnot {
+            index: *index,
+            value: *value,
+            multiplicity: *multiplicity,
+        }),
+        R::Segment { u1, u2 } => {
+            wit::BsplineEdit::Segment(wit::BsplineEditSegment { u1: *u1, u2: *u2 })
+        }
+        R::RemoveKnot {
+            index,
+            multiplicity,
+            tolerance,
+        } => wit::BsplineEdit::RemoveKnot(wit::BsplineEditRemoveKnot {
+            index: *index,
+            multiplicity: *multiplicity,
+            tolerance: *tolerance,
+        }),
+        R::SetPeriodicity { periodic } => {
+            wit::BsplineEdit::SetPeriodicity(wit::BsplineEditSetPeriodicity {
+                periodic: *periodic,
+            })
+        }
+    }
+}
+
 impl GeometryBackend for WasmGeometryHost {
     fn make_edge(
         &self,
@@ -1058,6 +1318,181 @@ impl GeometryBackend for WasmGeometryHost {
             Ok(result?.map_err(CallError::Guest))
         })?;
         edge_curve_from_wit(wit)
+    }
+
+    fn surface_type(&self, shape: &Shape) -> Option<String> {
+        let access = shape_access(shape).ok()?;
+        self.call(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(_) => return Ok(None),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_surface_type(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            result
+        })
+        .ok()?
+    }
+
+    fn surface_data(&self, shape: &Shape) -> Option<ferrocad_geom::SurfaceData> {
+        let access = shape_access(shape).ok()?;
+        let value: Option<wit::SurfaceData> = self
+            .call(move |inner| {
+                let token = inner.token;
+                let generation = inner.generation;
+                let live = inner.live.as_mut().expect("ensure_live made one");
+                let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                    Ok(pair) => pair,
+                    Err(_) => return Ok(None),
+                };
+                let result = live
+                    .world
+                    .ferrocad_geometry_backend()
+                    .shape()
+                    .call_surface_data(&mut live.store, resource);
+                if temporary {
+                    let _ = resource.resource_drop(&mut live.store);
+                }
+                result
+            })
+            .ok()?;
+        value.map(surface_data_from_wit)
+    }
+
+    fn make_face_on_surface(
+        &self,
+        surface: &ferrocad_geom::SurfaceSpec,
+        wires: &[Shape],
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        let surface = surface_spec_to_wit(surface);
+        let mut leases = Vec::with_capacity(wires.len());
+        for wire in wires {
+            leases.push(owned(wire)?);
+        }
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let mut resources = Vec::with_capacity(leases.len());
+            for lease in &leases {
+                resources.push(lookup_or_return!(live, token, generation, *lease));
+            }
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .call_make_face_on_surface(&mut live.store, surface, &resources)?;
+            Ok(result
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn make_face_on_band(
+        &self,
+        surface: &ferrocad_geom::SurfaceSpec,
+        u1: f64,
+        u2: f64,
+        v1: f64,
+        v2: f64,
+    ) -> Result<Shape, ferrocad_geom::GeomError> {
+        let surface = surface_spec_to_wit(surface);
+        Ok(self.guest(move |inner| {
+            let token = inner.token;
+            let drops = Arc::clone(&inner.drops);
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .call_make_face_on_band(&mut live.store, surface, u1, u2, v1, v2)?;
+            Ok(result
+                .map_err(CallError::Guest)
+                .map(|resource| keep_shape(live, token, resource, None, drops)))
+        })?)
+    }
+
+    fn face_curve_on_surface(
+        &self,
+        face: &Shape,
+        edge: &Shape,
+    ) -> Result<Option<ferrocad_geom::Bspline2dData>, ferrocad_geom::GeomError> {
+        let face_access = shape_access(face)?;
+        let edge_access = shape_access(edge)?;
+        let wit = self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (face, face_temporary) = match resolve_in_job(live, token, generation, face_access)?
+            {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let (edge, edge_temporary) = match resolve_in_job(live, token, generation, edge_access)?
+            {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_face_curve_on_surface(&mut live.store, face, edge);
+            if face_temporary {
+                let _ = face.resource_drop(&mut live.store);
+            }
+            if edge_temporary {
+                let _ = edge.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest))
+        })?;
+        Ok(wit.map(pcurve_from_wit))
+    }
+
+    fn bspline_surface_interpolate(
+        &self,
+        rows: &[Vec<Vector3>],
+    ) -> Result<ferrocad_geom::BsplineSurfaceData, ferrocad_geom::GeomError> {
+        let rows: Vec<Vec<WitVec3>> = rows
+            .iter()
+            .map(|row| row.iter().map(|point| to_wit_vec3(*point)).collect())
+            .collect();
+        Ok(self.guest(move |inner| {
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .call_bspline_surface_interpolate(&mut live.store, &rows)?;
+            Ok(result
+                .map_err(CallError::Guest)
+                .map(bspline_surface_data_from_wit))
+        })?)
+    }
+
+    fn bspline_edit(
+        &self,
+        curve: &ferrocad_curves::NurbsCurve,
+        edit: &ferrocad_geom::BsplineEdit,
+    ) -> Result<ferrocad_curves::NurbsCurve, ferrocad_geom::GeomError> {
+        let curve = nurbs_curve_to_wit(curve);
+        let edit = bspline_edit_to_wit(edit);
+        let wit = self.guest(move |inner| {
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .call_bspline_edit_curve(&mut live.store, &curve, &edit)?;
+            Ok(result.map_err(CallError::Guest))
+        })?;
+        nurbs_curve_from_wit(wit)
     }
 
     fn make_box(

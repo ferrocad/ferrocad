@@ -22,10 +22,11 @@ use self::exports::ferrocad::geometry::backend::{
     Guest, GuestShape, Shape as ShapeHandle, ShapeBorrow,
 };
 use self::exports::ferrocad::geometry::types::{
-    Bounds, CapabilitySet, Continuity, Derivatives, EdgeCurve, ElementKind, Error, InvalidError,
-    InvalidReason, Line, MassProperties, Mat4x4, MinMax, Orientation, ParameterBounds,
-    ParameterRange, Placement, PrincipalProperties as WitPrincipalProperties, ShapeDistance,
-    ShapeType, SurfacePeriodicity, TessellationOptions, ToleranceKind as WitToleranceKind, Uv,
+    Bounds, BsplineEdit, BsplineSurfaceData, CapabilitySet, Continuity, Derivatives, EdgeCurve,
+    ElementKind, Error, InvalidError, InvalidReason, Line, MassProperties, Mat4x4, MinMax,
+    NurbsCurve, Orientation, ParameterBounds, ParameterRange, PcurveData, Placement, PlaneData,
+    PrincipalProperties as WitPrincipalProperties, ShapeDistance, ShapeType, SurfaceData,
+    SurfacePeriodicity, SurfaceSpec, TessellationOptions, ToleranceKind as WitToleranceKind, Uv,
     Vec3,
 };
 
@@ -149,6 +150,42 @@ impl Guest for Component {
         Ok(new_shape(0))
     }
 
+    fn make_face_on_surface(
+        _surface: SurfaceSpec,
+        _wires: Vec<ShapeBorrow<'_>>,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_face_on_band(
+        _surface: SurfaceSpec,
+        _u1: f64,
+        _u2: f64,
+        _v1: f64,
+        _v2: f64,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn bspline_surface_interpolate(_rows: Vec<Vec<Vec3>>) -> Result<BsplineSurfaceData, Error> {
+        Ok(BsplineSurfaceData {
+            u_knots: vec![0.0, 1.0],
+            v_knots: vec![0.0, 1.0],
+            u_bounds: ParameterRange {
+                first: 0.0,
+                last: 1.0,
+            },
+            v_bounds: ParameterRange {
+                first: 0.0,
+                last: 1.0,
+            },
+        })
+    }
+
+    fn bspline_edit_curve(curve: NurbsCurve, _edit: BsplineEdit) -> Result<NurbsCurve, Error> {
+        Ok(curve)
+    }
+
     fn capabilities() -> CapabilitySet {
         CapabilitySet {
             supported_ops: ["booleans", "fillet", "chamfer", "tessellation", "topology"]
@@ -173,6 +210,39 @@ impl GuestShape for FakeShape {
                 z: 0.0,
             },
         }))
+    }
+
+    fn surface_type(&self) -> Option<String> {
+        Some("Part::GeomPlane".to_string())
+    }
+
+    fn surface_data(&self) -> Option<SurfaceData> {
+        Some(SurfaceData::Plane(PlaneData {
+            origin: Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            x_dir: Vec3 {
+                x: 1.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            y_dir: Vec3 {
+                x: 0.0,
+                y: 1.0,
+                z: 0.0,
+            },
+            normal: Vec3 {
+                x: 0.0,
+                y: 0.0,
+                z: 1.0,
+            },
+        }))
+    }
+
+    fn face_curve_on_surface(&self, _edge: ShapeBorrow<'_>) -> Result<Option<PcurveData>, Error> {
+        Ok(None)
     }
 
     fn elements(&self, kind: ElementKind) -> Result<Vec<String>, Error> {

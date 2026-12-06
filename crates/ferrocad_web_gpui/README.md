@@ -455,7 +455,7 @@ sh crates/ferrocad_web_gpui/kernel-wit-harness.sh         # 17-check geometry gr
 
 `generated/` is ignored (the core wasm is ~30 MB; it is also written
 Brotli-compressed and `kernel-wit-serve.py` serves it with `Content-Encoding: br`,
-35.6 MB → 6.4 MB at q9). The WIT world wires 102 of the shared suite's 129 checks;
+35.6 MB → 6.4 MB at q9). The WIT world wires 109 of the shared suite's 129 checks;
 an op outside it returns `UnsupportedOperation` until it lands. See
 [`docs/project/research/wit-geometry-contract.md`](../../docs/project/research/wit-geometry-contract.md) §13
 and [`docs/project/occt-backend-parity-status.md`](../../docs/project/occt-backend-parity-status.md) §2.1.

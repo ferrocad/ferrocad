@@ -279,6 +279,154 @@ interface types {
         bspline(bspline-curve),
     }
 
+    /// A plane's analytic frame (`SurfaceData::Plane`).
+    record plane-data {
+        origin: vec3,
+        x-dir: vec3,
+        y-dir: vec3,
+        normal: vec3,
+    }
+    record cylinder-data {
+        origin: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        direct: bool,
+    }
+    record sphere-data {
+        center: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        direct: bool,
+    }
+    record cone-data {
+        origin: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        semi-angle: f64,
+        direct: bool,
+    }
+    record torus-data {
+        center: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        major-radius: f64,
+        minor-radius: f64,
+        direct: bool,
+    }
+    record other-surface {
+        type-id: string,
+    }
+    /// The elementary description of a face's backing surface (`Face.Surface`).
+    variant surface-data {
+        plane(plane-data),
+        cylinder(cylinder-data),
+        sphere(sphere-data),
+        cone(cone-data),
+        torus(torus-data),
+        other(other-surface),
+    }
+
+    /// An elementary surface to build a face on (`Part.Face(surface, wires)`).
+    record plane-spec {
+        origin: vec3,
+        normal: vec3,
+        x-dir: vec3,
+        direct: bool,
+    }
+    record cylinder-spec {
+        origin: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        direct: bool,
+    }
+    record cone-spec {
+        origin: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        semi-angle: f64,
+        direct: bool,
+    }
+    record sphere-spec {
+        center: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        direct: bool,
+    }
+    record torus-spec {
+        center: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        major-radius: f64,
+        minor-radius: f64,
+        direct: bool,
+    }
+    variant surface-spec {
+        plane(plane-spec),
+        cylinder(cylinder-spec),
+        cone(cone-spec),
+        sphere(sphere-spec),
+        torus(torus-spec),
+    }
+
+    /// A face edge's 2-D curve, a pcurve (`ferrocad_geom::Bspline2dData`).
+    record pcurve-data {
+        degree: s32,
+        periodic: bool,
+        rational: bool,
+        poles: list<uv>,
+        weights: list<f64>,
+        knots: list<f64>,
+        multiplicities: list<s32>,
+        first-parameter: f64,
+        last-parameter: f64,
+    }
+
+    /// An interpolating B-spline surface's knots and bounds (`BsplineSurfaceData`).
+    record bspline-surface-data {
+        u-knots: list<f64>,
+        v-knots: list<f64>,
+        u-bounds: parameter-range,
+        v-bounds: parameter-range,
+    }
+
+    /// A rational B-spline curve (`ferrocad_curves::NurbsCurve`).
+    record nurbs-curve {
+        degree: s32,
+        knots: list<f64>,
+        mults: list<s32>,
+        poles: list<vec3>,
+        weights: list<f64>,
+        periodic: bool,
+    }
+
+    /// One mutating edit on a B-spline curve (`ferrocad_geom::BsplineEdit`).
+    record bspline-edit-increase-degree { degree: s32 }
+    record bspline-edit-increase-multiplicity { index: s32, multiplicity: s32 }
+    record bspline-edit-increase-multiplicity-range { from-index: s32, to-index: s32, multiplicity: s32 }
+    record bspline-edit-increment-multiplicity { from-index: s32, to-index: s32, increment: s32 }
+    record bspline-edit-insert-knots { knots: list<f64>, multiplicities: list<s32>, tolerance: f64, add: bool }
+    record bspline-edit-set-knot { index: s32, value: f64, multiplicity: option<s32> }
+    record bspline-edit-segment { u1: f64, u2: f64 }
+    record bspline-edit-remove-knot { index: s32, multiplicity: s32, tolerance: f64 }
+    record bspline-edit-set-periodicity { periodic: bool }
+    variant bspline-edit {
+        increase-degree(bspline-edit-increase-degree),
+        increase-multiplicity(bspline-edit-increase-multiplicity),
+        increase-multiplicity-range(bspline-edit-increase-multiplicity-range),
+        increment-multiplicity(bspline-edit-increment-multiplicity),
+        insert-knots(bspline-edit-insert-knots),
+        set-knot(bspline-edit-set-knot),
+        segment(bspline-edit-segment),
+        remove-knot(bspline-edit-remove-knot),
+        set-periodicity(bspline-edit-set-periodicity),
+    }
+
     enum element-kind {
         solid,
         shell,
@@ -312,6 +460,12 @@ interface backend {
         tessellation-options,
         capability-set,
         edge-curve,
+        surface-data,
+        surface-spec,
+        pcurve-data,
+        bspline-surface-data,
+        nurbs-curve,
+        bspline-edit,
         principal-properties,
         parameter-range,
         parameter-bounds,
@@ -498,6 +652,12 @@ interface backend {
 
         /// The analytic curve behind an edge (`edge.Curve`), as a basis curve.
         curve-of: func() -> result<edge-curve, error>;
+        /// The kernel's FreeCAD surface type id for a face (`Face.Surface.TypeId`).
+        surface-type: func() -> option<string>;
+        /// The elementary description of a face's backing surface.
+        surface-data: func() -> option<surface-data>;
+        /// The 2-D curve an edge follows in this face's `(u, v)` space.
+        face-curve-on-surface: func(edge: borrow<shape>) -> result<option<pcurve-data>, error>;
 
         /// Cheap queries.
         shape-hash: func() -> result<u64, error>;
@@ -536,6 +696,10 @@ interface backend {
     capabilities: func() -> capability-set;
     make-box: func(dx: f64, dy: f64, dz: f64) -> result<shape, error>;
     make-edge: func(curve: edge-curve) -> result<shape, error>;
+    make-face-on-surface: func(surface: surface-spec, wires: list<borrow<shape>>) -> result<shape, error>;
+    make-face-on-band: func(surface: surface-spec, u1: f64, u2: f64, v1: f64, v2: f64) -> result<shape, error>;
+    bspline-surface-interpolate: func(rows: list<list<vec3>>) -> result<bspline-surface-data, error>;
+    bspline-edit-curve: func(curve: nurbs-curve, edit: bspline-edit) -> result<nurbs-curve, error>;
     load-shape: func(data: list<u8>) -> result<shape, error>;
 }
 

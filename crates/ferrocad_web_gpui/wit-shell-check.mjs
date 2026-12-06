@@ -159,12 +159,45 @@ try {
   }
 
   const bridge = await evaluate('typeof globalThis.__ferrocadWit');
+
+  // Exercise the DTO/parametric doorways through the page bridge, so a schema
+  // drift between `wit-bridge.js` and the component is caught here, not later.
+  const ops = await evaluate(`(() => {
+    const wit = globalThis.__ferrocadWit;
+    try {
+      const box = wit.makeBox(10, 10, 10);
+      const edge0 = JSON.parse(wit.elements(box, 'edge'))[0].id;
+      const face0 = JSON.parse(wit.elements(box, 'face'))[0].id;
+      const curve = JSON.parse(wit.curveOf(edge0));
+      const surface = JSON.parse(wit.surfaceData(face0));
+      const surfaceType = wit.surfaceType(face0);
+      const edge = wit.makeEdge(JSON.stringify({ tag: 'line-segment', val: { start: { x: 0, y: 0, z: 0 }, end: { x: 10, y: 0, z: 0 } } }));
+      const extruded = wit.extrude(face0, JSON.stringify({ x: 0, y: 0, z: 5 }));
+      const wire = wit.makeWire(JSON.stringify([edge]));
+      for (const id of [box, edge, extruded, wire]) { if (id >= 0) wit.drop(id); }
+      return JSON.stringify({ curveTag: curve.tag, surfaceTag: surface.tag, surfaceType, edge, extruded, wire });
+    } catch (error) {
+      return 'ERR: ' + error.message;
+    }
+  })()`);
+
   socket.close();
 
   const failures = [];
   if (!kernel) failures.push(`missing boot line: ${KERNEL}`);
   if (!draws) failures.push(`missing draw line: ${DRAWS}`);
   if (bridge !== 'object') failures.push(`globalThis.__ferrocadWit is ${bridge}`);
+  if (typeof ops !== 'string' || ops.startsWith('ERR')) {
+    failures.push(`bridge op check failed: ${ops}`);
+  } else {
+    const result = JSON.parse(ops);
+    if (result.curveTag !== 'line') failures.push(`curveOf tag is ${result.curveTag}`);
+    if (result.surfaceTag !== 'plane') failures.push(`surfaceData tag is ${result.surfaceTag}`);
+    if (!String(result.surfaceType).includes('Plane')) failures.push(`surfaceType is ${result.surfaceType}`);
+    if (!(result.edge >= 0)) failures.push(`makeEdge returned ${result.edge}`);
+    if (!(result.extruded >= 0)) failures.push(`extrude returned ${result.extruded}`);
+    if (!(result.wire >= 0)) failures.push(`makeWire returned ${result.wire}`);
+  }
   for (const pattern of FORBIDDEN) {
     if (lines.some((line) => line.includes(pattern))) failures.push(`forbidden: ${pattern}`);
   }

@@ -2304,6 +2304,10 @@ fn gpu_notice_banner(note: String, cx: &mut Context<Shell>) -> AnyElement {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let timing = timing::start();
+        // A capture tool or inspector reads the selector rectangles and projected handles
+        // from a file; no-op unless `FERROCAD_INSPECT_OUT` is set.
+        #[cfg(not(target_family = "wasm"))]
+        self.publish_inspect(cx);
         // A status change anywhere in the shell bumps the model's revision; this is the
         // one place that turns it into the transient pill (and schedules its fade).
         self.sync_toast(cx);

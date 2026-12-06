@@ -1031,7 +1031,13 @@ pub(crate) fn loadout_bar(
     tools_open: bool,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
+    let dress_up = loadout.dress_up();
+    let selectors: Vec<String> = Slot::ALL
+        .iter()
+        .map(|slot| format!("loadout-{}", slot.key()))
+        .collect();
     let mut panel = div()
+        .on_children_prepainted(crate::inspect::record_children(selectors))
         .id("loadout-bar")
         .debug_selector(|| "loadout-bar".to_string())
         .occlude()
@@ -1047,7 +1053,6 @@ pub(crate) fn loadout_bar(
         .border_color(rgba(DOCK_BORDER))
         .text_xs()
         .when(blocked, |el| el.opacity(0.45));
-    let dress_up = loadout.dress_up();
 
     for slot in Slot::ALL {
         // The bar lights the hand it holds **only while that hand owns the canvas**: with
@@ -2056,7 +2061,11 @@ pub(crate) fn create_dock(
     if pills.is_empty() {
         return None;
     }
+    let selectors: Vec<String> = (0..pills.len())
+        .map(|index| format!("creation-pill-{index}"))
+        .collect();
     let mut row = div()
+        .on_children_prepainted(crate::inspect::record_children(selectors))
         .id("create-dock")
         .debug_selector(|| "create-dock".to_string())
         .occlude()

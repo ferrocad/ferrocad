@@ -201,6 +201,9 @@ pub fn main() {
                 // After the viewport: `?gesture=` arms a manipulator and needs one to
                 // arm it on.
                 probe_gesture(shell, cx);
+                // `?inspect=` publishes the chrome rectangles and projected handles to
+                // `window.__ferrocadInspect` for a CDP/MCP client.
+                probe_inspect(shell, cx);
             });
             // The console lives in the side panel, so the main window focuses its
             // root: `Esc` and the command shortcuts bubble from there.
@@ -532,6 +535,43 @@ fn probe_gesture(
             element.unwrap_or("-")
         ),
     }
+}
+
+/// `?inspect=1` — publish the UI report to `window.__ferrocadInspect`.
+///
+/// The chrome rectangles are recorded during prepaint and the page harness applies its
+/// query steps after boot, so the report is republished on a short interval; a CDP or MCP
+/// client reads the settled value instead of the boot-time one. The same report is what
+/// the `Inspect_Dump` command logs and what `FERROCAD_INSPECT_OUT` writes on the desktop.
+fn probe_inspect(
+    _shell: &mut ferrocad_shell_core::Shell,
+    cx: &mut gpui::Context<ferrocad_shell_core::Shell>,
+) {
+    let query = ferrocad_shell_web::page_query();
+    if ferrocad_shell_web::parameter(&query, "inspect").is_none() {
+        return;
+    }
+    cx.spawn(async move |shell, cx| {
+        for _ in 0..20 {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(500))
+                .await;
+            let published = shell.update(cx, |shell, cx| {
+                let json = shell.inspect_report(cx).to_string();
+                log::info!("ferrocad inspect: {json}");
+                let global = js_sys::global();
+                let _ = js_sys::Reflect::set(
+                    &global,
+                    &js_sys::JsString::from("__ferrocadInspect"),
+                    &js_sys::JsString::from(json),
+                );
+            });
+            if published.is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
 }
 
 /// The browser window's options.

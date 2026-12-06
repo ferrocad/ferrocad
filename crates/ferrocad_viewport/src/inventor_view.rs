@@ -188,6 +188,27 @@ struct PreviewHome {
     manipulators: Vec<Option<Vector3>>,
 }
 
+/// One projected handle, for a remote controller (a capture tool, MCP or a DevTools
+/// inspector).
+///
+/// `rect`/`points`/`origin` are **window logical pixels, top-left origin** — the same
+/// space gpui's pointer events and Chrome's `Input.dispatchMouseEvent` use. `points` is
+/// only populated for line-like items (the handle's wire edges), so a stem or an arc
+/// can be followed exactly; a filled arrow reports its bounding `rect` and `origin`.
+#[derive(Clone, Debug)]
+pub struct ScreenAnchor {
+    /// `gizmo:<gizmo index>:<item index>` or `manipulator:<id>:<item index>`.
+    pub id: String,
+    /// The item's entity id (`0` for an overlay item that names no document object).
+    pub entity: u32,
+    /// The projected point the handle radiates from: a gizmo's origin, a stem's base.
+    pub origin: Option<[f32; 2]>,
+    /// The projected screen box `[x, y, width, height]` of the item's vertices.
+    pub rect: Option<[f32; 4]>,
+    /// Projected edge segments (pairs of points) for line-like items.
+    pub points: Vec<[f32; 2]>,
+}
+
 /// A state change the viewport reports to its host on gpui's event channel.
 ///
 /// The viewport itself never applies a selection or writes a document; it reports what
@@ -2736,6 +2757,130 @@ impl<V: InventorView> InventorViewport<V> {
             }
         }
         None
+    }
+
+    /// The viewport's frame in window logical pixels: `[x, y, width, height]`.
+    ///
+    /// A remote controller uses this to turn the `rect`/`points` of
+    /// [`inspect_anchors`](Self::inspect_anchors) into clicks without knowing the layout.
+    pub fn inspect_frame(&self) -> [f32; 4] {
+        let [width, height] = self.camera.viewport.device_size();
+        let ratio = f64::from(self.camera.viewport.device_pixel_ratio()).max(1e-6);
+        let [x, y] = self.inspect_origin();
+        [
+            x,
+            y,
+            width as f32 / ratio as f32,
+            height as f32 / ratio as f32,
+        ]
+    }
+
+    /// Project the current gizmo and manipulator handles to window logical pixels.
+    ///
+    /// The handles are the ones the last draw built, so a caller queries after the
+    /// viewport has settled (a capture, a `?inspect=` probe, an inspector step). Every
+    /// item is one `ScreenAnchor`; the `gizmo` indices follow the hosted set's order and
+    /// the `manipulator` id is the registered workbench id.
+    pub fn inspect_anchors(&self) -> Vec<ScreenAnchor> {
+        let mut out = Vec::new();
+        for (gizmo_index, gizmo) in self.gizmos.gizmos().iter().enumerate() {
+            let origin = gizmo
+                .origin_anchor(&self.camera)
+                .and_then(|device| self.device_to_window(device));
+            for (item_index, item) in gizmo.items().iter().enumerate() {
+                out.push(self.inspect_item(
+                    format!("gizmo:{gizmo_index}:{item_index}"),
+                    item,
+                    origin,
+                ));
+            }
+        }
+        for manipulator in self.manipulators.iter() {
+            let origin = manipulator
+                .anchor_device(&self.camera)
+                .and_then(|device| self.device_to_window(device));
+            let id = manipulator.id().to_string();
+            for (item_index, item) in manipulator.items().iter().enumerate() {
+                out.push(self.inspect_item(
+                    format!("manipulator:{id}:{item_index}"),
+                    item,
+                    origin,
+                ));
+            }
+        }
+        out
+    }
+
+    fn inspect_origin(&self) -> [f32; 2] {
+        self.last_bounds
+            .map(|bounds| [bounds.origin.x.0, bounds.origin.y.0])
+            .unwrap_or([0.0, 0.0])
+    }
+
+    fn device_to_window(&self, device: [f64; 2]) -> Option<[f32; 2]> {
+        let logical = self
+            .camera
+            .viewport
+            .to_logical([device[0].round() as i32, device[1].round() as i32]);
+        let [x, y] = self.inspect_origin();
+        Some([x + logical[0], y + logical[1]])
+    }
+
+    fn inspect_item(&self, id: String, item: &ShapeItem, origin: Option<[f32; 2]>) -> ScreenAnchor {
+        let world = item.world_matrix();
+        let positions = item.positions();
+        let [offset_x, offset_y] = self.inspect_origin();
+        let project = |position: &[f32; 3]| -> Option<[f32; 2]> {
+            let world = world.transform(&Vector3::new(
+                f64::from(position[0]),
+                f64::from(position[1]),
+                f64::from(position[2]),
+            ));
+            let device = self.camera.project(world)?;
+            let logical = self
+                .camera
+                .viewport
+                .to_logical([device[0].round() as i32, device[1].round() as i32]);
+            Some([offset_x + logical[0], offset_y + logical[1]])
+        };
+        let mut min = [f32::INFINITY; 2];
+        let mut max = [f32::NEG_INFINITY; 2];
+        for position in positions {
+            if let Some(screen) = project(position) {
+                min[0] = min[0].min(screen[0]);
+                min[1] = min[1].min(screen[1]);
+                max[0] = max[0].max(screen[0]);
+                max[1] = max[1].max(screen[1]);
+            }
+        }
+        let rect = min[0]
+            .is_finite()
+            .then(|| [min[0], min[1], (max[0] - min[0]).max(0.0), (max[1] - min[1]).max(0.0)]);
+        let mut points = Vec::new();
+        let edges = item.edges();
+        // A filled handle can carry thousands of wire edges; only the line-like items
+        // (a stem, an arc) are worth following point by point.
+        if !edges.is_empty() && edges.len() <= 512 {
+            for pair in edges.chunks(2) {
+                if let [start, end] = *pair {
+                    if let (Some(start), Some(end)) =
+                        (positions.get(start as usize), positions.get(end as usize))
+                    {
+                        if let (Some(start), Some(end)) = (project(start), project(end)) {
+                            points.push(start);
+                            points.push(end);
+                        }
+                    }
+                }
+            }
+        }
+        ScreenAnchor {
+            id,
+            entity: item.entity_id(),
+            origin,
+            rect,
+            points,
+        }
     }
 
     /// Drive one armed manipulator's gesture with no pointer: press on the stroke, pull

@@ -53,6 +53,7 @@ use std::sync::{Arc, OnceLock};
 
 use ferrocad_core::{Document, DocumentObject, ObjectId, Placement, Property, Quantity, Unit};
 use ferrocad_geom::{GeometryBackend, Tessellation, TessellationOptions};
+#[cfg(not(target_family = "wasm"))]
 use ferrocad_occt::OcctBackend;
 use ferrocad_part::{
     CHAMFER_TYPE, CUT_TYPE, EXTRUSION_TYPE, FILLET_TYPE, FUSE_TYPE, backend, shape_of,
@@ -123,7 +124,14 @@ fn build_kernel(choice: Option<GeometryKernel>) -> Arc<dyn GeometryBackend> {
                 ),
             }
             #[cfg(not(all(feature = "wasm-kernel", not(target_family = "wasm"))))]
-            eprintln!("ferrocad: geometry kernel: OCCT linked into the module");
+            eprintln!(
+                "ferrocad: geometry kernel: {}",
+                if cfg!(target_family = "wasm") {
+                    "no linked kernel; using the null backend"
+                } else {
+                    "OCCT linked into the module"
+                }
+            );
         }
         GeometryKernel::Wit => {
             #[cfg(all(feature = "wit-kernel", not(target_family = "wasm")))]
@@ -160,7 +168,14 @@ fn build_kernel(choice: Option<GeometryKernel>) -> Arc<dyn GeometryBackend> {
                 ),
             }
             #[cfg(not(all(feature = "wasm-kernel", not(target_family = "wasm"))))]
-            eprintln!("ferrocad: geometry kernel: OCCT linked into the module");
+            eprintln!(
+                "ferrocad: geometry kernel: {}",
+                if cfg!(target_family = "wasm") {
+                    "no linked kernel; using the null backend"
+                } else {
+                    "OCCT linked into the module"
+                }
+            );
         }
         GeometryKernel::Native => {
             eprintln!("ferrocad: geometry kernel: native OCCT (--geometry-backend=native)");
@@ -288,8 +303,20 @@ fn locate_component_in(dirs: &[std::path::PathBuf]) -> Option<std::path::PathBuf
         .find(|path| path.is_file())
 }
 
+/// The linked kernel, on a target that has one.
+///
+/// A wasm build has no linked OCCT (its Door 3 is the WIT component), so it
+/// answers with [`ferrocad_geom::NullBackend`]; the browser installs the real
+/// kernel via `ferrocad_shell_web::install_wit_kernel` before this is reached.
 fn native_kernel() -> Arc<dyn GeometryBackend> {
-    Arc::new(OcctBackend::new())
+    #[cfg(not(target_family = "wasm"))]
+    {
+        Arc::new(OcctBackend::new())
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        Arc::new(ferrocad_geom::NullBackend)
+    }
 }
 
 #[cfg(all(test, feature = "wit-kernel", not(target_family = "wasm")))]

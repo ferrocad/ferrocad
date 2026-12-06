@@ -59,12 +59,18 @@ mod wit_bridge;
 /// The page installs `globalThis.__ferrocadWit` before the wasm module starts
 /// (`www/index.html` → `www/kernel-wit/wit-bridge.js`); this attaches it to
 /// `ferrocad_shell_rust`'s kernel slot so the document half uses the
-/// `ferrocad:geometry` component instead of building the linked-OCCT fallback.
-/// A missing bridge returns `false` and the host boots on linked OCCT.
+/// `ferrocad:geometry` component instead of building a fallback. A missing bridge
+/// returns `false` and the host boots on the null backend (there is no linked OCCT
+/// in the browser module).
+///
+/// The resolved kernel is registered with `ferrocad_part` **here**, before the
+/// script and document halves boot: `ferrocad_part` keeps the first backend it is
+/// given, and the pywasm boot registers a placeholder when none is present — so
+/// seeding the slot alone would let that placeholder win.
 pub fn install_wit_kernel() -> bool {
     #[cfg(target_family = "wasm")]
     {
-        match wit_bridge::WitBridgeBackend::new() {
+        let installed = match wit_bridge::WitBridgeBackend::new() {
             Ok(backend) => {
                 let installed = ferrocad_shell_rust::install_backend(std::sync::Arc::new(backend));
                 if installed {
@@ -77,11 +83,15 @@ pub fn install_wit_kernel() -> bool {
             Err(error) => {
                 log::warn!(
                     "ferrocad: geometry kernel: the WIT component did not load: {error}; \
-                     using linked OCCT"
+                     using the null backend"
                 );
                 false
             }
-        }
+        };
+        // Resolves the seeded slot (the WIT bridge) or, when it failed to load, the
+        // null backend, and pins it before the pywasm/document boot can.
+        ferrocad_shell_rust::install_kernel(None);
+        installed
     }
     #[cfg(not(target_family = "wasm"))]
     {

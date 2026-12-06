@@ -261,12 +261,16 @@ impl Default for EditionArgs {
 /// Parse `--render`, `--size`, `--script` and `--open` from the process arguments.
 ///
 /// Unknown arguments are left to the caller's normal handling; this parser only
-/// consumes the flags it owns.
+/// consumes the flags it owns. `-h`/`--help` prints the usage and exits.
 pub fn edition_args() -> Result<EditionArgs, String> {
     let mut parsed = EditionArgs::default();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "-h" | "--help" => {
+                print!("{}", edition_usage());
+                std::process::exit(0);
+            }
             "--render" => {
                 let path = args
                     .next()
@@ -337,6 +341,40 @@ pub fn edition_args() -> Result<EditionArgs, String> {
     // command line has been read rather than per occurrence.
     Runtime::validate_list(&parsed.script_hosts)?;
     Ok(parsed)
+}
+
+/// The usage text `-h`/`--help` prints. The program name is the basename of
+/// `argv[0]`, so every edition names itself.
+pub fn edition_usage() -> String {
+    let program = std::env::args()
+        .next()
+        .map(|path| {
+            std::path::Path::new(&path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_string)
+                .unwrap_or(path)
+        })
+        .unwrap_or_else(|| "ferrocad".to_string());
+    format!(
+        "\
+{program}: FerroCAD
+
+Usage: {program} [options]
+
+Options:
+  --open <file>              Open a saved document at boot
+  --addons <path>            Load only these mods (repeatable; all load when absent)
+  --script-host <names>      Script halves: plain, cpython, pywasm, js (comma-separated)
+  --geometry-backend <name>  Kernel: wit (default), wasm or native
+  --script <py>              Build the model before rendering/exporting
+  --render <png>             Render headlessly to a PNG
+  --size <WxH>               Framebuffer size for --render (default 800x600)
+  --stl <path>               Export the tessellated stage as binary STL
+  --check-init               Verify the packaged layout and exit
+  -h, --help                 Print this help and exit
+"
+    )
 }
 
 /// `800x600` → `[800, 600]`.

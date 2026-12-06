@@ -82,20 +82,22 @@ GIFS = {
         "steps": [
             {"caption": "Inspect · Body", "key": "0", "wait": 0.4, "duration": 0.4},
             {"click": (900, 450), "wait": 0.7, "duration": 1.1},
-            {"caption": "Inspect · Face", "click": (85, 912), "wait": 0.4, "duration": 0.5},
+            {"caption": "Inspect · Face", "click": (405, 57), "wait": 0.5, "duration": 0.7},
+            {"click": (520, 148), "wait": 0.5, "duration": 0.5},
             {"click": (1080, 400), "wait": 0.7, "duration": 1.1},
-            {"caption": "Inspect · Edge", "click": (118, 912), "wait": 0.4, "duration": 0.5},
+            {"caption": "Inspect · Edge", "click": (405, 57), "wait": 0.5, "duration": 0.7},
+            {"click": (520, 174), "wait": 0.5, "duration": 0.5},
             {"click": (960, 340), "wait": 0.7, "duration": 1.1},
         ],
     },
 
     "create": {
-        "crop": (0, 840, 1100, 160),
-        "scale": 0.7,
+        "crop": (0, 0, 1600, 1000),
+        "scale": 0.5,
         "fps": 4,
         "steps": [
-            {"caption": "Create Box adds a box", "click": (810, 943), "wait": 1.0, "duration": 1.2},
-            {"caption": "Box001 is in the document", "wait": 1.0, "duration": 1.5},
+            {"caption": "Click the ⊕ Box pill", "click": (660, 968), "wait": 0.8, "duration": 1.2},
+            {"caption": "Box001 is in the document", "key": "Return", "wait": 0.9, "duration": 1.5},
         ],
     },
     "pending": {
@@ -104,10 +106,10 @@ GIFS = {
         "fps": 5,
         "steps": [
             {"caption": "Move · drag an arrow", "click": (900, 450), "wait": 0.7, "duration": 0.9},
-            {"caption": "Grab the X arrow", "move": (830, 515), "wait": 0.3, "duration": 0.5},
-            {"press": (830, 515), "duration": 0.4},
-            {"drag": [(845, 524), (860, 533), (875, 542)]},
-            {"caption": "Pending: ✓ commits, Esc rolls back", "release": (875, 542), "wait": 0.7, "duration": 1.2},
+            {"caption": "Grab the X arrow", "move": (874, 548), "wait": 0.3, "duration": 0.5},
+            {"press": (874, 548), "duration": 0.4},
+            {"drag": [(890, 556), (906, 564), (922, 572)]},
+            {"caption": "Pending: ✓ commits, Esc rolls back", "release": (922, 572), "wait": 0.7, "duration": 1.2},
             {"caption": "Esc rolls back", "key": "Escape", "wait": 0.7, "duration": 1.4},
         ],
     },
@@ -117,12 +119,12 @@ GIFS = {
         "fps": 6,
         "steps": [
             {"caption": "Move · select the filleted body", "click": (900, 450), "wait": 0.7, "duration": 0.9},
-            {"caption": "Grab the X arrow", "move": (830, 515), "wait": 0.3, "duration": 0.5},
-            {"press": (830, 515), "duration": 0.3},
-            {"drag": [(845, 524), (860, 533), (875, 542)]},
-            {"caption": "Release leaves it pending", "release": (875, 542), "wait": 0.7, "duration": 1.0},
-            {"move": (822, 557), "wait": 0.3, "duration": 0.4},
-            {"caption": "Click ✓ to accept", "click": (822, 557), "wait": 0.8, "duration": 1.4},
+            {"caption": "Grab the X arrow", "move": (874, 548), "wait": 0.3, "duration": 0.5},
+            {"press": (874, 548), "duration": 0.3},
+            {"drag": [(890, 556), (906, 564), (922, 572)]},
+            {"caption": "Release leaves it pending", "release": (922, 572), "wait": 0.7, "duration": 1.0},
+            {"move": (823, 561), "wait": 0.3, "duration": 0.4},
+            {"caption": "Click ✓ to accept", "click": (823, 561), "wait": 0.8, "duration": 1.4},
         ],
     },
     "move-web": {
@@ -383,9 +385,22 @@ def capture_web(section: str, spec: dict, args, settings: Path) -> Path:
     stills._wait_for_port(port)
 
     debug = stills._free_port()
-    profile = tempfile.TemporaryDirectory(prefix="ferrocad-gif-chrome-")
-    query = spec.get("query", "runtime=pywasm,js").lstrip("?")
-    url = f"http://127.0.0.1:{port}/?{query}&settings_file={served.name}"
+    profile = tempfile.TemporaryDirectory(
+        prefix="ferrocad-gif-chrome-", ignore_cleanup_errors=True
+    )
+    # The doc figures (and this GIF's gesture coordinates) are authored against
+    # the open inspector column, which the browser shell closes by default; and
+    # the `settings_file` seed keeps the grid and gizmo values in step with the
+    # stills. Both mirror `ui_shots._capture_web`.
+    parts = [
+        part
+        for part in spec.get("query", "runtime=pywasm,js").lstrip("?").split("&")
+        if part
+    ]
+    if not any(part.startswith("panels=") for part in parts):
+        parts.append("panels=1")
+    parts.append(f"settings_file={served.name}")
+    url = f"http://127.0.0.1:{port}/?{'&'.join(parts)}"
     chrome_proc = subprocess.Popen(
         [
             chrome,
@@ -426,10 +441,31 @@ def capture_web(section: str, spec: dict, args, settings: Path) -> Path:
             target["webSocketDebuggerUrl"], timeout=30, suppress_origin=True
         )
         sequence = 0
+        lines: list[str] = []
+
+        def absorb(message: dict) -> None:
+            method = message.get("method")
+            params = message.get("params", {})
+            if method == "Runtime.consoleAPICalled":
+                parts = []
+                for arg in params.get("args", []):
+                    value = arg.get("value")
+                    if isinstance(value, str):
+                        parts.append(value)
+                    elif value is not None:
+                        parts.append(str(value))
+                    elif arg.get("description"):
+                        parts.append(arg["description"])
+                lines.append(" ".join(parts))
+            elif method == "Log.entryAdded":
+                lines.append(params.get("entry", {}).get("text", ""))
 
         def cdp(method: str, **params):
             nonlocal sequence
             sequence += 1
+            # A screenshot or navigation can take longer than the readiness
+            # poll's short timeout.
+            ws.settimeout(30)
             ws.send(json.dumps({"id": sequence, "method": method, "params": params}))
             while True:
                 message = json.loads(ws.recv())
@@ -437,6 +473,7 @@ def capture_web(section: str, spec: dict, args, settings: Path) -> Path:
                     if "error" in message:
                         raise RuntimeError(message["error"])
                     return message.get("result", {})
+                absorb(message)
 
         def evaluate(expression: str):
             answer = cdp(
@@ -449,15 +486,39 @@ def capture_web(section: str, spec: dict, args, settings: Path) -> Path:
 
         cdp("Page.enable")
         cdp("Runtime.enable")
+        cdp("Log.enable")
+        # Without an explicit metrics override the page can lay out at Chrome's
+        # default viewport while `Page.captureScreenshot` uses another, which is
+        # what produced the black band and the upward shift in the old GIF.
+        width, height = spec.get("window", stills.DEFAULT_WINDOW)
+        cdp(
+            "Emulation.setDeviceMetricsOverride",
+            width=width,
+            height=height,
+            deviceScaleFactor=1,
+            mobile=False,
+        )
         cdp("Page.navigate", url=url)
-        deadline = time.monotonic() + 90
+
+        # Wait for the shell's own readiness lines (the document drawn and the
+        # query harness finished), exactly as the still capture does. The old
+        # fixed 2 s sleep could fire while GPUI was still laying out, capturing
+        # a short canvas and the black band below it.
+        deadline = time.monotonic() + max(args.wait, 60.0)
+        ws.settimeout(0.5)
         while time.monotonic() < deadline:
-            if evaluate("!!document.querySelector('canvas')"):
+            drew = any("ferrocad: stage draws" in line for line in lines)
+            settled = any("ferrocad harness: settled" in line for line in lines)
+            if drew and settled:
                 break
-            time.sleep(0.5)
+            try:
+                absorb(json.loads(ws.recv()))
+            except websocket.WebSocketTimeoutException:
+                pass
         else:
-            raise RuntimeError("the Web shell never drew its canvas")
-        time.sleep(2.0)
+            tail = "\n".join(lines[-20:])
+            raise RuntimeError(f"the Web shell never settled for {url}\n{tail}")
+        ws.settimeout(30)
 
         frames: list = []
         durations: list[int] = []

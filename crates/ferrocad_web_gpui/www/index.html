@@ -565,7 +565,7 @@
     // object, run an accelerated command, type a value into a field, commit with
     // Enter. GPUI's web backend takes keyboard input through a hidden IME mirror
     // (`body > textarea`), which is where these events go.
-    if (params.has("select") || params.has("keys") || params.has("type") || params.has("save") || params.has("reopen") || params.has("probe")) {
+    if (params.has("select") || params.has("keys") || params.has("type") || params.has("save") || params.has("reopen") || params.has("probe") || params.has("panels")) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       const canvas = document.querySelector("canvas");
       const mirror = document.querySelector("body > textarea");
@@ -631,6 +631,13 @@
             }),
           );
         };
+        // `?panels=1` opens the in-window inspector column. The browser shell
+        // closes it by default (`Dev_ToggleTools`, Ctrl+Shift+D), but the
+        // documentation captures are authored against the open layout.
+        if (params.has("panels")) {
+          key("ctrl-shift-d");
+          await new Promise((resolve) => setTimeout(resolve, 800));
+        }
         if (params.has("select")) {
           const [x, y] = params.get("select").split(",").map(Number);
           press(x, y, 1);
@@ -865,6 +872,9 @@
         }
       }
     }
+    // A capture driver waits for this line after the query harness has applied its
+    // steps, so it never has to guess with a virtual-time budget.
+    console.log("ferrocad harness: settled");
   </script>
 </body>
 </html>

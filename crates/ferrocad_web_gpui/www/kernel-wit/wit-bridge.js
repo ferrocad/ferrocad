@@ -62,6 +62,37 @@ export function makeBox(dx, dy, dz) {
   return register(backend.makeBox(dx, dy, dz));
 }
 
+export function makeSphere(radius, centerJson) {
+  return register(backend.makeSphere(radius, vec3(JSON.parse(centerJson))));
+}
+
+export function makeCylinder(radius, height, baseJson, directionJson) {
+  return register(
+    backend.makeCylinder(
+      radius,
+      height,
+      vec3(JSON.parse(baseJson)),
+      vec3(JSON.parse(directionJson)),
+    ),
+  );
+}
+
+export function makeCone(radius1, radius2, height, baseJson, directionJson) {
+  return register(
+    backend.makeCone(
+      radius1,
+      radius2,
+      height,
+      vec3(JSON.parse(baseJson)),
+      vec3(JSON.parse(directionJson)),
+    ),
+  );
+}
+
+export function makeVertex(pointJson) {
+  return register(backend.makeVertex(vec3(JSON.parse(pointJson))));
+}
+
 export function loadShape(bytes) {
   return register(backend.loadShape(bytes));
 }

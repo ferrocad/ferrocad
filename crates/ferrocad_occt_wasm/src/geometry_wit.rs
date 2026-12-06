@@ -278,6 +278,58 @@ impl Guest for Component {
         let shape = GeometryBackend::from_brep_binary(&backend(), &bytes).map_err(error_to_wit)?;
         Ok(arena_insert(shape))
     }
+
+    fn make_sphere(radius: f64, center: Vec3) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = GeometryBackend::make_sphere(&backend(), radius, to_wit_vec3(center))
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_cylinder(
+        radius: f64,
+        height: f64,
+        base: Vec3,
+        direction: Vec3,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = GeometryBackend::make_cylinder(
+            &backend(),
+            radius,
+            height,
+            to_wit_vec3(base),
+            to_wit_vec3(direction),
+        )
+        .map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_cone(
+        radius1: f64,
+        radius2: f64,
+        height: f64,
+        base: Vec3,
+        direction: Vec3,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = GeometryBackend::make_cone(
+            &backend(),
+            radius1,
+            radius2,
+            height,
+            to_wit_vec3(base),
+            to_wit_vec3(direction),
+        )
+        .map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_vertex(point: Vec3) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape =
+            GeometryBackend::make_vertex(&backend(), to_wit_vec3(point)).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
     // END GENERATED: guest-component
 
     fn capabilities() -> CapabilitySet {

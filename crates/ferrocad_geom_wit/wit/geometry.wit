@@ -407,6 +407,14 @@ interface backend {
     from-brep-string: func(brep: string) -> result<shape, error>;
     /// Read a shape from binary BREP bytes.
     from-brep-binary: func(bytes: list<u8>) -> result<shape, error>;
+    /// A sphere of `radius` centred at `center`.
+    make-sphere: func(radius: f64, center: vec3) -> result<shape, error>;
+    /// A cylinder of `radius` and `height`, growing from `base` along `direction`.
+    make-cylinder: func(radius: f64, height: f64, base: vec3, direction: vec3) -> result<shape, error>;
+    /// A (truncated) cone: `radius1` at `base`, `radius2` at `base + height * direction`.
+    make-cone: func(radius1: f64, radius2: f64, height: f64, base: vec3, direction: vec3) -> result<shape, error>;
+    /// A vertex at `point`.
+    make-vertex: func(point: vec3) -> result<shape, error>;
     // END GENERATED: wit-backend-top
 
     capabilities: func() -> capability-set;

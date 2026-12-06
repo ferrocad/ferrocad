@@ -115,6 +115,33 @@ impl Guest for Component {
     fn from_brep_binary(_bytes: Vec<u8>) -> Result<ShapeHandle, Error> {
         Ok(new_shape(0))
     }
+
+    fn make_sphere(_radius: f64, _center: Vec3) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_cylinder(
+        _radius: f64,
+        _height: f64,
+        _base: Vec3,
+        _direction: Vec3,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_cone(
+        _radius1: f64,
+        _radius2: f64,
+        _height: f64,
+        _base: Vec3,
+        _direction: Vec3,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_vertex(_point: Vec3) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
     // END GENERATED: fixture-component
 
     fn capabilities() -> CapabilitySet {

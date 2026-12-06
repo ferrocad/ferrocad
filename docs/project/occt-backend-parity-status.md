@@ -1,6 +1,6 @@
 # Backend parity status: the OCCT kernel doorways
 
-Status: reference (measured 2026-12-05). Companion to
+Status: reference (measured 2026-12-06). Companion to
 [`backend-parity-status.md`](backend-parity-status.md) (the scripting runtimes) and
 [`occt-roadmap.md`](https://github.com/ferrocad/ferrocad_occt_cxx/blob/main/docs/occt-roadmap.md).
 
@@ -12,8 +12,10 @@ What *can* drift is doorway coverage, and that is what this page measures.
 
 The shared suite `ferrocad_occt_conformance` runs the same checks against both
 doorways. The `geometry` CI job requires **all** of them on native; the `wasm`
-job requires the checked-in baseline and fails on any wrong answer. There is no
-remaining demand backlog: every check now passes on the wasm doorway too.
+job requires the checked-in baseline and fails on any wrong answer. Tier 1 has
+no remaining demand backlog: every per-verb check passes on the wasm doorway.
+Tier 2 (the end-to-end B-rep benchmark) is pinned to a measured floor on wasm;
+its eight open cases are recorded in §2.2.
 
 ## 1. The doorways at a glance
 
@@ -21,7 +23,7 @@ There are **five** geometry doorways: native, the raw `alloc`/`invoke` wasm host
 browser's linked-OCCT build, and the two component-model `ferrocad:geometry` doorways
 (WIT desktop and WIT web). Native and the raw wasm host measure 129/129 on the shared
 suite; the browser's linked build runs the same `OcctBackend` code, and the two WIT
-doorways expose the 96-check subset (below). **WIT is now the default on both the
+doorways expose the 100-check subset (below). **WIT is now the default on both the
 desktop and the browser**; the raw and linked kernels are the full-surface fallback.
 
 | Doorway | Host | Kernel | Transport |
@@ -80,28 +82,29 @@ native exactly: no conformance check is left on the default implementation.
 
 The component-model doorways run the same 129 checks through
 `ferrocad_geom_wasm_host::WasmGeometryHost`. Over the current
-`ferrocad_geometry.component.wasm` the **WIT desktop doorway reports 96
-supported, 33 unsupported, 0 failed** (re-measured 2026-12-05, after the
-generator-driven read/query/transform and DTO-free modeling/I/O waves):
+`ferrocad_geometry.component.wasm` the **WIT desktop doorway reports 100
+supported, 29 unsupported, 0 failed** (re-measured 2026-12-06, after the
+generator-driven read/query/transform, DTO-free modeling/I/O, and primitive
+constructor waves):
 
-- The 96 are the 92 wire-backed checks plus four trait defaults that derive
+- The 100 are the 96 wire-backed checks plus four trait defaults that derive
 from wired primitives — `center_of_mass` (`mass_properties`), `same_shape`
 (`shape_hash`), `is_infinite` (bounds), and `copy_shape` (handle clone).
 `moved`, `capabilities`, `sub_shapes_of_type`, and `shell_free_edges` are wired
 but are not suite checks (the last is gate-blocked by `make_shell`).
-- The 33 `unsupported` entries are the parametric/DTO backlog: the `make_*`
+- The 29 `unsupported` entries are the parametric/DTO backlog: the `make_*`
 builders (edge/wire/face/shell/solid/loft/pipe/helix/thread/ruled
-surface/filled face/face-on-surface/band, sphere/cylinder/cone/vertex),
-`extrude`, `fillet_variable`, the B-spline builders/editing,
+surface/filled face/face-on-surface/band), `extrude`, `fillet_variable`, the
+B-spline builders/editing,
 `surface_type`/`surface_data`/`curve_of`/`face_curve_on_surface`,
 `make_shape_from_mesh`, `remove_internal_wires`, `reflect_lines`, and
 `shell_free_edges` (gate-blocked by `make_shell`). The suite prints them by
 name. `WIT_BASELINE` in
-`crates/ferrocad_occt_wasm_host_wit/tests/geometry.rs` pins the 96 and may only
+`crates/ferrocad_occt_wasm_host_wit/tests/geometry.rs` pins the 100 and may only
 grow.
 
 So the WIT doorways are close to ABI parity but not there yet: the *component*
-exposes a product-shaped subset (75 WIT ops), while the raw ABI doorways expose
+exposes a product-shaped subset (79 WIT ops), while the raw ABI doorways expose
 all 150 ops.
 
 The WIT web doorway is the same component through jco, and the browser shell now
@@ -126,6 +129,42 @@ Steady-state cost of the doorway (release, measured on one machine; a 10 mm box)
 Kernel start is ~0.40 s warm (AOT cache) and tens of seconds cold. The per-op
 tax is fixed marshal/copy overhead, largest on small ops and byte round-trips;
 compute-heavy booleans are close to native.
+
+### 2.2 Tier 2: the end-to-end B-rep benchmark (2026-12-06)
+
+`ferrocad_occt_conformance::bench::run_bench` adds 18 black-box modelling
+chains (booleans, fillets, shells, lofts) with four stages each: build,
+analytic invariants, a downstream edit, and a STEP round-trip. The full
+contract is in
+[`brep-kernel-benchmark.md`](../project/tasks/brep-kernel-benchmark.md).
+
+| Measure | Value |
+| --- | --- |
+| Tier-2 cases | **18** |
+| Native (OCCT 8.0.1) | **18 / 18** |
+| Wasm host (OCCT 8.0.2) | **10 / 18**, pinned as a floor in `tests/kernel.rs::BENCH_BASELINE` |
+| Wasm passing | `B-01`…`B-06`, `F-01`, `S-02`, `N-01`, `N-03` |
+
+The eight wasm cases are not eight geometry failures:
+
+- **Seven are the raw ABI's error channel.** F-02…F-05, S-03 and N-02 make the
+  same refusal native makes, and S-01 takes the new curvature pre-check, but
+  the guest sends only `STATUS_ERROR` plus a display string. The host maps that
+  to `HostError::Kernel` and `OcctWasmBackend::classify` reports
+  `Kernel { operation: "wasm" }`; the benchmark can no longer see that the
+  operation was `fillet`, `make_thickness` or `make_loft`, so a `MayRefuse`
+  case records `FAIL` instead of `Refused`. The fix belongs in the transport (a
+  structured guest error carrying kind and operation), not in the benchmark.
+- **N-04 is a real divergence.** After the three-edge variable fillet, the
+  top-face selector finds no face on 8.0.2, so the chain stops before the
+  shell. This needs a look at the 8.0.2 fillet result (orientation or face
+  count), not at the harness.
+
+The wasm run reports no `Aborted` case: the rebuilt artifact refuses S-01
+before OCCT and S-03 with a typed `NotDone`, rather than returning the invalid
+body seen with the 2026-12-05 artifact. A `DropShape` trap can be printed when
+the backend is dropped (tier 1 too); it happens after the report and is a
+guest-side destruction follow-up, not a verdict.
 
 ## 3. Capability matrix
 
@@ -217,8 +256,9 @@ compute-heavy booleans are close to native.
 ## 5. Coverage notes (what the suite does not assert)
 
 The conformance suite passes end to end on the wasm doorway (129 / 129), the same
-as native; nothing is left on a trait default. Two methods are deliberately
-outside the shared suite:
+as native; nothing is left on a trait default. Tier 2 is the exception: it is
+18 / 18 on native and 10 / 18 on wasm, with the pinned floor and the eight open
+cases explained in §2.2. Two methods are deliberately outside the shared suite:
 
 - `split_shape`: wired and gate-checked, but the `(tool, face)` pairing is awkward
   to build from the shared fixture, so it has no behavioural check.

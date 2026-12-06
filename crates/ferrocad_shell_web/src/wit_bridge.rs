@@ -31,6 +31,29 @@ extern "C" {
     #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeBox, catch)]
     fn js_make_box(dx: f64, dy: f64, dz: f64) -> Result<i32, JsValue>;
 
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeSphere, catch)]
+    fn js_make_sphere(radius: f64, center: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeCylinder, catch)]
+    fn js_make_cylinder(
+        radius: f64,
+        height: f64,
+        base: &str,
+        direction: &str,
+    ) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeCone, catch)]
+    fn js_make_cone(
+        radius1: f64,
+        radius2: f64,
+        height: f64,
+        base: &str,
+        direction: &str,
+    ) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeVertex, catch)]
+    fn js_make_vertex(point: &str) -> Result<i32, JsValue>;
+
     #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = loadShape, catch)]
     fn js_load_shape(bytes: js_sys::Uint8Array) -> Result<i32, JsValue>;
 
@@ -571,9 +594,56 @@ fn decode_capabilities(json: &str) -> Capabilities {
     capabilities
 }
 
+fn vec3_json(value: Vector3) -> String {
+    serde_json::json!({ "x": value.x, "y": value.y, "z": value.z }).to_string()
+}
+
 impl GeometryBackend for WitBridgeBackend {
     fn make_box(&self, length: f64, width: f64, height: f64) -> Result<Shape, GeomError> {
         js_make_box(length, width, height)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_sphere(&self, radius: f64, center: Vector3) -> Result<Shape, GeomError> {
+        js_make_sphere(radius, &vec3_json(center))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_cylinder(
+        &self,
+        radius: f64,
+        height: f64,
+        base: Vector3,
+        direction: Vector3,
+    ) -> Result<Shape, GeomError> {
+        js_make_cylinder(radius, height, &vec3_json(base), &vec3_json(direction))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_cone(
+        &self,
+        radius1: f64,
+        radius2: f64,
+        height: f64,
+        base: Vector3,
+        direction: Vector3,
+    ) -> Result<Shape, GeomError> {
+        js_make_cone(
+            radius1,
+            radius2,
+            height,
+            &vec3_json(base),
+            &vec3_json(direction),
+        )
+        .map(make_shape)
+        .map_err(bridge)
+    }
+
+    fn make_vertex(&self, point: Vector3) -> Result<Shape, GeomError> {
+        js_make_vertex(&vec3_json(point))
             .map(make_shape)
             .map_err(bridge)
     }

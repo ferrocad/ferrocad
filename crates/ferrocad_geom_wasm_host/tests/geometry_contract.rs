@@ -61,16 +61,6 @@ fn unwired_ops_answer_unsupported() {
     let a = host.make_box(1.0, 1.0, 1.0).expect("make_box");
 
     let error = host
-        .make_cylinder(
-            1.0,
-            1.0,
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(0.0, 0.0, 1.0),
-        )
-        .expect_err("make_cylinder is not wired");
-    assert_eq!(unsupported_name(&error), Some("make_cylinder"));
-
-    let error = host
         .extrude(&a, Vector3::new(0.0, 0.0, 1.0))
         .expect_err("no extrude");
     assert_eq!(unsupported_name(&error), Some("extrude"));
@@ -124,6 +114,20 @@ fn wired_ops_round_trip_through_the_trait() {
         host.load_shape(&[9, 9]).is_none(),
         "guest rejects bad bytes"
     );
+
+    // The primitive constructors cross the same wire as `make_box`.
+    let sphere = host.make_sphere(2.0, Vector3::zero()).expect("make_sphere");
+    assert_saved(&host, &sphere);
+    let cylinder = host
+        .make_cylinder(1.0, 2.0, Vector3::zero(), Vector3::new(0.0, 0.0, 1.0))
+        .expect("make_cylinder");
+    assert_saved(&host, &cylinder);
+    let cone = host
+        .make_cone(1.0, 0.5, 2.0, Vector3::zero(), Vector3::new(0.0, 0.0, 1.0))
+        .expect("make_cone");
+    assert_saved(&host, &cone);
+    let vertex = host.make_vertex(Vector3::zero()).expect("make_vertex");
+    assert_saved(&host, &vertex);
 }
 
 #[test]

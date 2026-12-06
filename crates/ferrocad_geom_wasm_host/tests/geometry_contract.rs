@@ -128,6 +128,18 @@ fn wired_ops_round_trip_through_the_trait() {
     assert_saved(&host, &cone);
     let vertex = host.make_vertex(Vector3::zero()).expect("make_vertex");
     assert_saved(&host, &vertex);
+
+    // The analytic curve doorway: a segment in, the basis `Line` out.
+    let segment = ferrocad_curves::EdgeCurve::LineSegment(
+        ferrocad_curves::LineSegment::new(Vector3::zero(), Vector3::new(1.0, 0.0, 0.0))
+            .expect("segment"),
+    );
+    let edge = host.make_edge(&segment).expect("make_edge");
+    assert_saved(&host, &edge);
+    assert!(matches!(
+        host.curve_of(&a).expect("curve_of"),
+        ferrocad_curves::EdgeCurve::Line(_)
+    ));
 }
 
 #[test]

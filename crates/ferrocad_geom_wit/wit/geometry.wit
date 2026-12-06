@@ -167,6 +167,118 @@ interface types {
     }
     // END GENERATED: wit-types
 
+    /// A straight line (`ferrocad_curves::Line`).
+    record line {
+        origin: vec3,
+        direction: vec3,
+    }
+
+    /// A bounded straight segment.
+    record line-segment {
+        start: vec3,
+        end: vec3,
+    }
+
+    /// A full circle with an explicit frame.
+    record circle {
+        center: vec3,
+        normal: vec3,
+        x-axis: vec3,
+        radius: f64,
+    }
+
+    /// A circular arc over `[first, last]` angles.
+    record arc {
+        circle: circle,
+        first: f64,
+        last: f64,
+    }
+
+    /// A full ellipse (`major-radius` names the longer axis).
+    record ellipse {
+        center: vec3,
+        normal: vec3,
+        x-axis: vec3,
+        major-radius: f64,
+        minor-radius: f64,
+    }
+
+    /// A portion of an ellipse.
+    record elliptical-arc {
+        ellipse: ellipse,
+        first: f64,
+        last: f64,
+    }
+
+    /// A branch of a hyperbola.
+    record hyperbola {
+        center: vec3,
+        normal: vec3,
+        x-axis: vec3,
+        major-radius: f64,
+        minor-radius: f64,
+    }
+
+    /// A portion of a hyperbola.
+    record arc-of-hyperbola {
+        hyperbola: hyperbola,
+        first: f64,
+        last: f64,
+    }
+
+    /// A parabola; `x-axis` is its symmetry axis direction.
+    record parabola {
+        vertex: vec3,
+        normal: vec3,
+        x-axis: vec3,
+        focal: f64,
+    }
+
+    /// A portion of a parabola.
+    record arc-of-parabola {
+        parabola: parabola,
+        first: f64,
+        last: f64,
+    }
+
+    /// A rational or non-rational Bezier curve.
+    record bezier-curve {
+        poles: list<vec3>,
+        weights: list<f64>,
+        first: f64,
+        last: f64,
+    }
+
+    /// A rational B-spline (`ferrocad_curves::NurbsCurve`).
+    record bspline-curve {
+        degree: s32,
+        knots: list<f64>,
+        mults: list<s32>,
+        poles: list<vec3>,
+        weights: list<f64>,
+        periodic: bool,
+    }
+
+    /// The analytic curve behind an edge (`edge.Curve`, `ferrocad_curves::EdgeCurve`).
+    ///
+    /// The recursive offset variant is deliberately absent: no product shape
+    /// returns one, and leaving it out keeps this a finite contract. `curve-of`
+    /// reports an offset curve as `unsupported`, and `make-edge` rejects one.
+    variant edge-curve {
+        line(line),
+        line-segment(line-segment),
+        circle(circle),
+        arc(arc),
+        ellipse(ellipse),
+        elliptical-arc(elliptical-arc),
+        hyperbola(hyperbola),
+        arc-of-hyperbola(arc-of-hyperbola),
+        parabola(parabola),
+        arc-of-parabola(arc-of-parabola),
+        bezier(bezier-curve),
+        bspline(bspline-curve),
+    }
+
     enum element-kind {
         solid,
         shell,
@@ -199,6 +311,7 @@ interface backend {
         element-kind,
         tessellation-options,
         capability-set,
+        edge-curve,
         principal-properties,
         parameter-range,
         parameter-bounds,
@@ -383,6 +496,9 @@ interface backend {
         continuity: func(a: string, b: string) -> option<continuity>;
         // END GENERATED: wit-backend
 
+        /// The analytic curve behind an edge (`edge.Curve`), as a basis curve.
+        curve-of: func() -> result<edge-curve, error>;
+
         /// Cheap queries.
         shape-hash: func() -> result<u64, error>;
         is-valid: func() -> bool;
@@ -419,6 +535,7 @@ interface backend {
 
     capabilities: func() -> capability-set;
     make-box: func(dx: f64, dy: f64, dz: f64) -> result<shape, error>;
+    make-edge: func(curve: edge-curve) -> result<shape, error>;
     load-shape: func(data: list<u8>) -> result<shape, error>;
 }
 

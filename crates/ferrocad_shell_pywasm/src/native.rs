@@ -923,7 +923,14 @@ mod ferrocad {
         static READY: OnceLock<()> = OnceLock::new();
         READY.get_or_init(|| {
             if object_registry::get("Part::Feature").is_none() {
+                // Desktop links OCCT; a wasm build has no linked kernel, so the
+                // host's WIT component (or a null backend) is what `Part` gets.
+                #[cfg(not(target_family = "wasm"))]
                 ferrocad_part::register(Arc::new(ferrocad_occt::OcctBackend::new()));
+                #[cfg(target_family = "wasm")]
+                if ferrocad_part::registered_backend().is_none() {
+                    ferrocad_part::register(Arc::new(ferrocad_geom::NullBackend));
+                }
             }
             for type_id in ["Part::FeaturePython", "Part::Part2DObjectPython"] {
                 object_registry::register(type_id, Arc::new(BrowserFeaturePython));

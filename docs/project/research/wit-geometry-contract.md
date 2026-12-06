@@ -485,13 +485,15 @@ host/CDN uses. Without `br`, or without the `.br` file, it serves the raw module
 
 The browser **shell** now installs this lane by default: `index.html` imports
 `wit-bridge.js` before `init()`, `ferrocad_shell_web::install_wit_kernel` attaches it
-to `ferrocad_shell_rust`'s kernel slot, and `ferrocad_shell_web::WitBridgeBackend`
-implements `GeometryBackend` over the main thread. The jco calls are synchronous, so
-no worker or `SharedArrayBuffer` bridge is needed (the shell already blocks the main
-thread for geometry). `crates/ferrocad_web_gpui/wit-shell-check.sh` boots the real
-shell and asserts the kernel line, `Box · 12 triangles`, `Fillet · 40 triangles`, and
-`stage draws Fillet`. A missing `generated/` tree logs a warning and falls back to
-linked OCCT.
+to `ferrocad_shell_rust`'s kernel slot and registers it with `ferrocad_part` before
+the script half boots, and `ferrocad_shell_web::WitBridgeBackend` implements
+`GeometryBackend` over the main thread. The jco calls are synchronous, so no worker
+or `SharedArrayBuffer` bridge is needed (the shell already blocks the main thread for
+geometry). `crates/ferrocad_web_gpui/wit-shell-check.sh` boots the real shell and
+asserts the kernel line, `Box · 12 triangles`, `Fillet · 40 triangles`, and `stage
+draws Fillet`. A missing `generated/` tree logs a warning and boots on
+`NullBackend`. Nothing in the browser module links OCCT: the app wasm is 54 MB (was
+85 MB with `TopoDS_Shape` in it) and the kernel ships once, as the WIT component.
 
 Three hand-written files under `www/kernel-wit/`:
 

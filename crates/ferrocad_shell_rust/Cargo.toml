@@ -22,7 +22,6 @@ ferrocad_python_payload.workspace = true
 # manipulator commit builds.
 ferrocad_core.workspace = true
 ferrocad_part.workspace = true
-ferrocad_occt.workspace = true
 ferrocad_geom.workspace = true
 # The kernel switch (`--geometry-backend=`) names what a host installs; the vocabulary
 # lives with the script-runtime one so the two switches parse alike.
@@ -30,6 +29,10 @@ ferrocad_shell_api.workspace = true
 log = "0.4"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+# The linked kernel: `native_kernel()` builds it when the sandbox/component is
+# absent. Desktop-only: a wasm build has no linked OCCT and falls back to
+# `NullBackend` instead (Door 3 of the wasm build is the WIT component).
+ferrocad_occt.workspace = true
 # The sandboxed kernel: a Wasmtime host for the packaged OCCT `.wasm`.
 ferrocad_occt_wasm_host = { workspace = true, optional = true }
 # The product-shaped WIT host: a component exporting `ferrocad:geometry`.

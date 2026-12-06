@@ -13,6 +13,7 @@
 use std::sync::Arc;
 
 use ferrocad_core::Document;
+#[cfg(not(target_family = "wasm"))]
 use ferrocad_occt::OcctBackend;
 
 /// The active document in `ferrocad_core`'s registry, as JSON (`null` when none).
@@ -27,14 +28,24 @@ pub const DOCUMENT: &str = "Sample";
 /// The one startup document both hosts boot.
 const SAMPLE_FCSTD: &[u8] = ferrocad_python_payload::SAMPLE_FCSTD;
 
-/// Load the canonical sample with the linked kernel.
+/// Load the canonical sample with the host's kernel.
 ///
 /// Part is registered before the archive is decoded: `decode_fcstd` restores the
 /// `Part::PropertyPartShape` payload through the property-type registry, and
 /// `recompute` rebuilds the fillet from its `Base`/`Edge1` link. Registration is
-/// idempotent, so a host that already registered its backend keeps it.
+/// idempotent, so a host that already registered its backend keeps it. On wasm the
+/// linked kernel is absent: the WIT component is used when a host installed it, and
+/// [`ferrocad_geom::NullBackend`] otherwise.
 pub fn sample() -> Result<Document, String> {
+    // A wasm build has no linked OCCT (Door 3 is the WIT component). A host that
+    // installed the WIT kernel keeps it; otherwise a null backend keeps `Part`
+    // refusing rather than panicking.
+    #[cfg(not(target_family = "wasm"))]
     ferrocad_part::register(Arc::new(OcctBackend::new()));
+    #[cfg(target_family = "wasm")]
+    if ferrocad_part::registered_backend().is_none() {
+        ferrocad_part::register(Arc::new(ferrocad_geom::NullBackend));
+    }
     let saved =
         ferrocad_core::fcstd::decode_fcstd(SAMPLE_FCSTD).map_err(|error| error.to_string())?;
     let mut document = Document::from_saved(&saved);

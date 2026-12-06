@@ -39,6 +39,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 use ferrocad_geom::{ElementKind, GeometryBackend, Shape};
+#[cfg(not(target_family = "wasm"))]
 use ferrocad_occt::OcctBackend;
 use rustpython_vm::function::FuncArgs;
 use rustpython_vm::{PyObjectRef, PyResult, VirtualMachine, pymodule};
@@ -53,7 +54,16 @@ pub(crate) use part::module_def as part_module_def;
 /// registered its own (the browser's document half, every edition) keeps it.
 fn kernel() -> Arc<dyn GeometryBackend> {
     static READY: OnceLock<()> = OnceLock::new();
-    READY.get_or_init(|| ferrocad_part::register(Arc::new(OcctBackend::new())));
+    READY.get_or_init(|| {
+        #[cfg(not(target_family = "wasm"))]
+        ferrocad_part::register(Arc::new(OcctBackend::new()));
+        // A wasm build has no linked OCCT. A host installs the WIT kernel first;
+        // if none did, a null backend keeps `Part` refusing rather than panicking.
+        #[cfg(target_family = "wasm")]
+        if ferrocad_part::registered_backend().is_none() {
+            ferrocad_part::register(Arc::new(ferrocad_geom::NullBackend));
+        }
+    });
     ferrocad_part::backend()
 }
 

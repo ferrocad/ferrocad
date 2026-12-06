@@ -440,10 +440,15 @@ This shell's geometry **defaults to the WIT component**. `index.html` imports
 `www/kernel-wit/wit-bridge.js` before `init()`; the module owns the jco-transpiled
 `ferrocad:geometry@0.1.0` resources and is installed as
 `globalThis.__ferrocadWit`. `ferrocad_shell_web::install_wit_kernel` attaches it to
-`ferrocad_shell_rust`'s kernel slot, and `WitBridgeBackend` implements
-`GeometryBackend` over the main thread — the jco calls are synchronous, so there is
-no worker or `SharedArrayBuffer`. If `generated/` is absent the page logs a warning
-and the shell falls back to linked OCCT.
+`ferrocad_shell_rust`'s kernel slot and registers it with `ferrocad_part` before the
+script half boots (a placeholder registered later would win the first-backend
+race), and `WitBridgeBackend` implements `GeometryBackend` over the main thread —
+the jco calls are synchronous, so there is no worker or `SharedArrayBuffer`.
+
+**No OCCT is linked into the browser module.** The app wasm dropped from 85 MB to
+54 MB with no `TopoDS_Shape` in it; OCCT ships once, as the WIT component. If
+`generated/` is absent the page logs a warning and the shell boots on
+`NullBackend` (`Part` refuses rather than panicking), not on a linked kernel.
 
 ```sh
 sh crates/ferrocad_occt_wasm_host_wit/build-geometry.sh   # the component

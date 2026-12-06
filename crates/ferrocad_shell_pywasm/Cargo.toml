@@ -34,7 +34,9 @@ ferrocad_geom.workspace = true
 # `Part.makePolygon` builds the same `EdgeCurve`s `ferrocad_part_py` does, so a polygon
 # is one implementation rather than a second one here.
 ferrocad_curves.workspace = true
-ferrocad_occt.workspace = true
+# The linked kernel is desktop-only: the wasm build resolves `Part` through the
+# installed `GeometryBackend` (the WIT bridge), so no OCCT is linked into the
+# browser module. `ferrocad_occt` is under the non-wasm target deps below.
 # The Qt Designer `.ui` reader whose state machine the `ferrocad_ui_py` module drives
 # (B18b item 2): the same crate `ferrocad_ui_py` (PyO3) binds, so a panel and its
 # proxy tree are one source on both runtimes.
@@ -97,4 +99,5 @@ rustpython-ruff_text_size = { version = "=0.16.5" }
 # 0.6 moved the POSIX layer into `rustpython-host_env`, and it casts
 # `libc::POSIX_SPAWN_SETSID` there, so any `libc` release links.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+ferrocad_occt.workspace = true
 rustpython-vm = { version = "0.6.0", default-features = false, features = ["host_env"] }

@@ -36,6 +36,7 @@ values.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import shutil
@@ -132,30 +133,30 @@ SECTIONS = {
         "label": "Action bar (Web)",
         "query": "?",
         "window": (1600, 1000),
-        "box": (450, 930, 300, 36),
-        "crop": (446, 925, 308, 46),
+        "box": (410, 946, 360, 44),
+        "crop": (404, 941, 372, 56),
     },
     "action-bar-desktop": {
         "source": "xephyr",
         "label": "Action bar (Desktop)",
         "steps": [],
-        "box": (608, 928, 380, 40),
-        "crop": (604, 923, 388, 50),
+        "box": (410, 946, 360, 44),
+        "crop": (404, 941, 372, 56),
     },
     "loadout-web": {
         "source": "web",
         "label": "Tool loadout (Web)",
         "query": "?",
         "window": (1600, 1000),
-        "box": (14, 929, 362, 40),
-        "crop": (10, 925, 370, 48),
+        "box": (14, 946, 384, 44),
+        "crop": (8, 941, 396, 56),
     },
     "loadout-desktop": {
         "source": "xephyr",
         "label": "Tool loadout (Desktop)",
         "steps": [],
-        "box": (16, 928, 358, 38),
-        "crop": (12, 924, 366, 46),
+        "box": (14, 946, 384, 44),
+        "crop": (8, 941, 396, 56),
     },
     # The capture arms the transform on the visible Fillet, with an identity matrix:
     # the triad then sits at the feature's own origin (0, 0, 0), which is the box's
@@ -231,8 +232,8 @@ SECTIONS = {
         "label": "Fillet (Web)",
         "query": "?select=745,410&keys=3;wait:500;press:760,260;move:760,260;wait:500&runtime=pywasm,js",
         "window": (1600, 1000),
-        "box": (723, 236, 118, 55),
-        "crop": (712, 228, 140, 71),
+        "box": (706, 292, 168, 84),
+        "crop": (696, 284, 188, 100),
     },
     "fillet-desktop": {
         "source": "xephyr",
@@ -544,6 +545,23 @@ def _capture_xephyr(spec: dict, args, raw: Path, settings: Path) -> None:
 
 
 def _capture_web(spec: dict, args, raw: Path, settings: Path) -> None:
+    """Capture one Web still through the page's DevTools protocol.
+
+    The old path ran Chrome once with `--screenshot` and a fixed
+    `--virtual-time-budget`; it always burned the budget and could fire before
+    the mods and settings settled (the partial, inspector-less frames). This
+    keeps a page alive, drives it through the page harness, and waits for the
+    shell's own readiness lines before capturing.
+    """
+    try:
+        import requests
+        import websocket
+    except ImportError as exc:  # pragma: no cover - environment dependent
+        raise RuntimeError(
+            "Web captures need `requests` and `websocket-client` "
+            "(`pip install requests websocket-client`)"
+        ) from exc
+
     chrome = _find_chrome(args.chrome)
     web_dir = Path(args.web_dir)
     if not (web_dir / "pkg").is_dir():
@@ -551,10 +569,20 @@ def _capture_web(spec: dict, args, raw: Path, settings: Path) -> None:
             f"{web_dir}/pkg is missing; build it with "
             "`crates/ferrocad_web_gpui/run.sh --build-only`"
         )
+    width, height = spec.get("window", args.window)
     port = args.port or _free_port()
+    debug = _free_port()
     settings_name = f"capture-settings-{port}.json"
     served_settings = web_dir / settings_name
     shutil.copyfile(settings, served_settings)
+    # The browser shell closes the in-window inspector by default; the doc
+    # figures and their coordinates were authored against the open column.
+    query = spec["query"]
+    if "panels=" not in query:
+        query += ("&" if query != "?" else "") + "panels=1"
+    query += ("&" if query != "?" else "") + f"settings_file={settings_name}"
+    url = f"http://127.0.0.1:{port}/{query}"
+
     server = subprocess.Popen(
         [
             sys.executable,
@@ -570,55 +598,131 @@ def _capture_web(spec: dict, args, raw: Path, settings: Path) -> None:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    # Chrome may still be flushing its profile when we terminate it; don't turn a
+    # benign `Directory not empty` race into a capture failure.
+    profile = tempfile.TemporaryDirectory(
+        prefix="ferrocad-chrome-cdp-", ignore_cleanup_errors=True
+    )
+    chrome_proc = subprocess.Popen(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+            "--use-angle=swiftshader",
+            "--enable-unsafe-swiftshader",
+            "--force-device-scale-factor=1",
+            "--hide-scrollbars",
+            f"--window-size={width},{height}",
+            f"--remote-debugging-port={debug}",
+            f"--user-data-dir={profile.name}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--no-proxy-server",
+            "about:blank",
+        ],
+        cwd=REPO,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    lines: list[str] = []
     try:
         _wait_for_port(port)
-        width, height = spec.get("window", args.window)
-        query = spec["query"]
-        query += ("&" if query != "?" else "") + f"settings_file={settings_name}"
-        url = f"http://127.0.0.1:{port}/{query}"
-        with tempfile.TemporaryDirectory(prefix="ferrocad-chrome-") as profile:
-            # Keep Chrome's own temp and cache trees inside the profile. With
-            # `--user-data-dir` it normally leaves no `google-chrome-headless/scoped_dir`
-            # behind, but a killed capture can; this makes the cleanup cover that too.
-            env = os.environ.copy()
-            env["TMPDIR"] = profile
-            env["XDG_CACHE_HOME"] = str(Path(profile) / "cache")
-            command = [
-                chrome,
-                "--headless=new",
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-                "--use-angle=swiftshader",
-                "--enable-unsafe-swiftshader",
-                f"--window-size={width},{height}",
-                "--virtual-time-budget=20000",
-                "--enable-logging=stderr",
-                "--v=0",
-                f"--user-data-dir={profile}",
-                f"--screenshot={raw}",
-                url,
-            ]
-            proc = subprocess.run(
-                command,
-                cwd=REPO,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=args.wait + 180.0,
-            )
-            if not raw.is_file():
-                tail = (proc.stderr or proc.stdout or "").strip()[-2000:]
-                raise RuntimeError(
-                    f"headless Chrome produced no screenshot for {url}"
-                    + (f"\n{tail}" if tail else "")
-                )
+        _wait_for_port(debug)
+        target = None
+        for _ in range(200):
+            for item in requests.get(f"http://127.0.0.1:{debug}/json", timeout=2).json():
+                if item.get("type") == "page":
+                    target = item
+                    break
+            if target:
+                break
+            time.sleep(0.1)
+        if target is None:
+            raise RuntimeError("headless Chrome exposed no page target")
+
+        ws = websocket.create_connection(
+            target["webSocketDebuggerUrl"], timeout=30, suppress_origin=True
+        )
+        sequence = 0
+
+        def absorb(message: dict) -> None:
+            method = message.get("method")
+            params = message.get("params", {})
+            if method == "Runtime.consoleAPICalled":
+                parts = []
+                for arg in params.get("args", []):
+                    value = arg.get("value")
+                    if isinstance(value, str):
+                        parts.append(value)
+                    elif value is not None:
+                        parts.append(str(value))
+                    elif arg.get("description"):
+                        parts.append(arg["description"])
+                lines.append(" ".join(parts))
+            elif method == "Log.entryAdded":
+                lines.append(params.get("entry", {}).get("text", ""))
+
+        def send(method: str, **params):
+            nonlocal sequence
+            sequence += 1
+            # The readiness loop polls with a short timeout; a command response
+            # (a screenshot, a navigation) can take longer than that.
+            ws.settimeout(30)
+            ws.send(json.dumps({"id": sequence, "method": method, "params": params}))
+            while True:
+                message = json.loads(ws.recv())
+                if message.get("id") == sequence:
+                    if "error" in message:
+                        raise RuntimeError(message["error"])
+                    return message.get("result", {})
+                absorb(message)
+
+        send("Page.enable")
+        send("Runtime.enable")
+        send("Log.enable")
+        send(
+            "Emulation.setDeviceMetricsOverride",
+            width=width,
+            height=height,
+            deviceScaleFactor=1,
+            mobile=False,
+        )
+        send("Page.navigate", url=url)
+
+        # Wait for the shell's own signals: the document drawn, and the query
+        # harness finished applying its steps. No virtual-time guesswork.
+        deadline = time.monotonic() + max(args.wait, 60.0)
+        ws.settimeout(0.5)
+        while time.monotonic() < deadline:
+            drew = any("ferrocad: stage draws" in line for line in lines)
+            settled = any("ferrocad harness: settled" in line for line in lines)
+            if drew and settled:
+                break
+            try:
+                absorb(json.loads(ws.recv()))
+            except websocket.WebSocketTimeoutException:
+                pass
+        else:
+            tail = "\n".join(lines[-20:])
+            raise RuntimeError(f"the Web shell never settled for {url}\n{tail}")
+
+        data = send("Page.captureScreenshot", format="png")["data"]
+        raw.write_bytes(base64.b64decode(data))
+        ws.close()
     finally:
+        chrome_proc.terminate()
+        try:
+            chrome_proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            chrome_proc.kill()
         server.terminate()
         try:
             server.wait(timeout=5)
         except subprocess.TimeoutExpired:
             server.kill()
         served_settings.unlink(missing_ok=True)
+        profile.cleanup()
 
 
 def _write_figures(raw: Path, full_out: Path, close_out: Path, spec: dict) -> None:

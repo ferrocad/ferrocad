@@ -8,6 +8,12 @@ on:
     branches: ["**"]
   pull_request:
 
+# A new push to the same branch or PR supersedes the previous run. This is the
+# cheapest CI saving: the wasm lane is long, and a stale run is pure spend.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # Preflight: the two cheapest gates, deliberately first. `cargo xtask editions`
   # reads `cargo metadata` only (no compiler, no OCCT, ~30 ms) and
@@ -104,7 +110,7 @@ jobs:
         # such calls (`std::time::Instant` in the frame timer, then again in the stage
         # sync) reached the browser before this check existed. It reads
         # `cargo metadata --locked`, so it needs no kernel and no wasm toolchain, and
-        # it runs here rather than in the `wasm` job so a normal PR catches it early.
+        # it runs here rather than in the wasm lane so a normal PR catches it early.
         run: |
           python3 tools/wasm_audit.py --check
           python3 tools/test_wasm_audit.py
@@ -253,7 +259,7 @@ jobs:
         run: echo "LD_LIBRARY_PATH=$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
       - name: Build and test the OCCT-backed crates
         # Includes the shared `ferrocad_occt_conformance` suite against the
-        # native reference (`tests/native.rs`). The `wasm` job runs the same
+        # native reference (`tests/native.rs`). The `wasm-host` job runs the same
         # suite through the Wasmtime doorway.
         run: |
           export OpenCASCADE_DIR="$PWD/.occt/prefix/lib/cmake/opencascade"
@@ -341,14 +347,14 @@ jobs:
         # process-wide document. The test registers Part itself, so a `Part::Box`
         # created through the doorway must come back with a real `Shape` — that is the
         # core + part wiring, not a stub. The crate itself must stay core-only; the
-        # wasm job checks that in the dependency graph.
+        # wasm lane checks that in the dependency graph.
         run: cargo test -p ferrocad_doc_api
 
       - name: The wasm bundle's logic (shape B, no browser)
         # `ferrocad_addon_toy` and `ferrocad_addon_spring` are workbenches compiled to
         # wasm; their logic is plain Rust with the doorway as a closure, so the commands
         # and the display hook are tested here against the real `DocApi`. The ABI half
-        # runs under Node (wasm job) and in `shell_wasm`'s `spring` test.
+        # runs under Node (wasm-kernel job) and in `shell_wasm`'s `spring` test.
         run: cargo test -p ferrocad_addon_toy -p ferrocad_addon_spring
 
       - name: Build the combined Python extension module and import it from a host interpreter
@@ -424,14 +430,18 @@ jobs:
             echo "freecad-upstream checkout not present; skipping Part API audit"
           fi
 
-  # WASM. The model side is kernel-free (`wasm-example`); the OCCT-backed Part
-  # layer compiles and links against a prebuilt wasm kernel. The prefix is
-  # FerroCAD's own `occt-dist` release (pinned tag, manifest-verified), and
-  # `tools/wasm-prepare.sh` fetches the wasi-sdk 33 toolchain it was built with
-  # from upstream, pinned by SHA-256 — no container image in the chain. The
+  # WASM BUILD + SHELL. The model side is kernel-free (`wasm-example`); the
+  # OCCT-backed Part layer compiles and links against a prebuilt wasm kernel. The
+  # prefix is FerroCAD's own `occt-dist` release (pinned tag, manifest-verified),
+  # and `tools/wasm-prepare.sh` fetches the wasi-sdk 33 toolchain it was built
+  # with from upstream, pinned by SHA-256 — no container image in the chain. The
   # prefix is headless: no Visualization, OCAF, IGES or STL toolkits; unused
   # bindings are dropped by --gc-sections, so a normal geometry path links.
-  wasm:
+  #
+  # This job builds the kernel and uploads it; `wasm-host` downloads that
+  # artifact and runs the Wasmtime suite. The two run in parallel, and the
+  # `wasm` job below is the aggregate gate so the required check name is stable.
+  wasm-kernel:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -439,11 +449,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Fetch the pinned wasi-sdk and occt-dist prefix
-        run: |
-          . tools/wasm-prepare.sh
-          prepare_wasm_toolchain
-          prepare_wasm_kernel
+      # Reuse the wasm target and Cargo registry across runs. `key` includes the
+      # pinned wasi-sdk/OCCT script so a prefix bump invalidates the objects. Do
+      # not save on failure: cache entries are immutable, so a failed run's
+      # partial target would shadow the later complete tree under the same key.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: wasm-kernel
+          key: ${{ hashFiles('tools/wasm-prepare.sh') }}
+      # The kernel-free checks run before the prefix fetch: they fail fast on a
+      # core/shell/doc regression without spending time on the toolchain.
       - name: Build the kernel-free model to wasm32
         run: cargo check -p ferrocad_core --target wasm32-unknown-unknown --locked
       # The platform-neutral shell: `ferrocad_shell_core` and the AppBackend seam must
@@ -474,6 +489,22 @@ jobs:
       # if it ever grows a Part edge, this fails here rather than inside the host link.
       - name: Check the document doorway for wasm32
         run: cargo check -p ferrocad_doc_api --target wasm32-unknown-unknown --locked
+
+      # The prefix is pinned by `tools/wasm-prepare.sh`; cache keyed on that script
+      # so a version bump invalidates it. The prepare functions are idempotent.
+      - name: Cache the wasi-sdk and occt-dist prefix
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/wasi-sdk
+            .occt-wasm
+          key: wasm-prefix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/wasm-prepare.sh') }}
+      - name: Fetch the pinned wasi-sdk and occt-dist prefix
+        run: |
+          . tools/wasm-prepare.sh
+          prepare_wasm_toolchain
+          prepare_wasm_kernel
+
       # The wasm-Python script half (S8): RustPython pulls `getrandom`, whose
       # wasm32-unknown-unknown backend is named by the `target.cfg(wasm32)` rustflags in
       # `.cargo/config.toml`. Cargo *joins* that entry with the
@@ -532,25 +563,76 @@ jobs:
             --require-export step_roundtrip_triangles \
             --require-export spike_run \
             target/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm
-      # The host transport against the real kernel: the shared conformance suite
-      # (the same one the `geometry` job runs natively), through `alloc`/`invoke`.
-      # Release, because a debug Cranelift compile of the 15 MB module takes minutes.
-      - name: Run the Wasmtime host against the kernel
-        run: |
-          OCCT_WASM_MODULE="$PWD/target/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm" \
-            cargo test --release -p ferrocad_occt_wasm_host
       - name: Install Brotli
         run: sudo apt-get update && sudo apt-get install -y brotli
       - name: Fetch the pinned Binaryen
         run: echo "WASM_OPT=$(tools/fetch-binaryen.sh)" >> "$GITHUB_ENV"
-      # Package the default (non-spike) module the way the release does, then
-      # load it through the manifest so the verifier is exercised end-to-end.
-      - name: Package and verify the kernel artifact
+      # Package the default (non-spike) module the way the release does. The
+      # artifact is verified by `wasm-host` through the manifest; no second
+      # module load is needed here.
+      - name: Package the kernel artifact
         run: |
           . tools/wasm-prepare.sh
           prepare_wasm_toolchain
           prepare_wasm_kernel
           tools/package-kernel.sh target/kernel
+      - name: Upload the kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-kernel
+          path: target/kernel
+          retention-days: 1
+
+  # The host transport against the real kernel: the shared conformance suite
+  # (the same one the `geometry` job runs natively), through `alloc`/`invoke`.
+  # Release, because a debug Cranelift compile of the 23 MB module takes minutes.
+  #
+  # The artifact is built once by `wasm-kernel`; this job only compiles the host
+  # crate. The Wasmtime AOT cache is keyed on the module bytes and the lockfile,
+  # so a kernel rebuild pays the cold compile once and later runs reuse it.
+  # `--test-threads=1` matters on a cache miss: each test creates a backend, and
+  # parallel threads would compile the same module concurrently.
+  wasm-host:
+    needs: wasm-kernel
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # Reuse the native host build; the artifact is downloaded below, so this
+      # cache never needs the kernel bytes in its key. Failed runs do not save a
+      # partial tree, for the same immutable-entry reason as `wasm-kernel`.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: wasm-host
+      - name: Download the kernel artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: wasm-kernel
+          path: target/kernel
+      - name: Cache the Wasmtime AOT compilation
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wasmtime
+          key: wasmtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('target/kernel/ferrocad_occt_wasm.wasm') }}-${{ hashFiles('Cargo.lock') }}
+      - name: Host transport tests (no kernel compile)
+        run: cargo test --release -p ferrocad_occt_wasm_host --lib
+      - name: Run the Wasmtime host against the kernel
+        run: |
           OCCT_WASM_MODULE="$PWD/target/kernel/ferrocad_occt_wasm.wasm" \
           OCCT_WASM_MANIFEST="$PWD/target/kernel/manifest-kernel-wasm32-unknown-unknown.json" \
-            cargo test --release -p ferrocad_occt_wasm_host --test kernel
+            cargo test --release -p ferrocad_occt_wasm_host --test kernel -- --test-threads=1
+
+  # Required-check gate. The work is split across `wasm-kernel` and
+  # `wasm-host`; keeping this job named `wasm` preserves the branch-protection
+  # check while still failing if either half fails or is skipped.
+  wasm:
+    needs: [wasm-kernel, wasm-host]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the wasm build and host tests
+        run: |
+          test "${{ needs['wasm-kernel'].result }}" = "success"
+          test "${{ needs['wasm-host'].result }}" = "success"

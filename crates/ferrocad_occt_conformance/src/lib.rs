@@ -353,6 +353,27 @@ const CHECKS: &[(&str, Check)] = &[
     ("make_vertex", make_vertex),
     ("copy_shape", copy_shape),
     ("extrude", extrude),
+    ("make_offset", make_offset),
+    ("make_thickness", make_thickness),
+    ("make_faces", make_faces),
+    ("make_comp_solid", make_comp_solid),
+    ("make_shell_from_wires", make_shell_from_wires),
+    // `make_evolved` is wired through WIT but has no check: native OCCT 8.0.1
+    // returns a done-but-null shape that `ferrocad_occt::make_evolved`
+    // dereferences, so the process aborts for every input (an existing kernel
+    // bug, not a doorway one). Add the check once the native op is guarded.
+    ("add_wire_to_face", add_wire_to_face),
+    ("defeature", defeature),
+    ("project", project),
+    ("project_shape", project_shape),
+    // `from_iges_bytes` is wired through WIT but has no shared check: the native
+    // op stages the bytes in a temp file and is compiled out of the wasm kernel
+    // (`#[cfg(not(target_arch = "wasm32"))]`), so the WIT doorway reports it as
+    // unsupported. Native IGES import is covered by the reader's own tests.
+    ("null_shape", null_shape),
+    ("limit_tolerance", limit_tolerance),
+    ("fix_tolerance", fix_tolerance),
+    ("edge_center_of_curvature_at", edge_center_of_curvature_at),
 ];
 
 fn elements(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
@@ -2092,5 +2113,197 @@ fn extrude(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
         Ok(0) | Err(Outcome::Unsupported) => Outcome::Fail("extrude produced no mesh".to_string()),
         Ok(_) => Outcome::Pass,
         Err(outcome) => outcome,
+    }
+}
+
+/// A clone of the box for checks that mutate tolerances in place.
+fn clone_of(backend: &dyn GeometryBackend, shape: &Shape) -> Result<Shape, Outcome> {
+    classify(backend.copy_shape(shape))
+}
+
+fn make_offset(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    // `make_offset` offsets a face or a wire (the solid form is a separate op).
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let shape = attempt!(backend.make_offset(face, -1.0, 0));
+    if backend.is_valid(&shape) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the offset box is invalid".to_string())
+    }
+}
+
+fn make_thickness(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let shape = attempt!(backend.make_thickness(&fixture.a, &[], 1.0, 0.01));
+    if backend.is_valid(&shape) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the hollowed box is invalid".to_string())
+    }
+}
+
+fn make_faces(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let Some(wire) = backend.outer_wire(face) else {
+        return Outcome::Unsupported;
+    };
+    let made = attempt!(backend.make_faces(std::slice::from_ref(&wire)));
+    match backend.element_kind(&made) {
+        Some(ElementKind::Face) | Some(ElementKind::Shell) => Outcome::Pass,
+        other => Outcome::Fail(format!("make_faces produced {other:?}")),
+    }
+}
+
+fn make_comp_solid(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    // Two disjoint boxes, so the comp-solid has two independent solids.
+    let moved = attempt!(backend.transform(&fixture.c, &Matrix4::translation(20.0, 0.0, 0.0),));
+    let made = attempt!(backend.make_comp_solid(&[fixture.a.clone(), moved]));
+    match backend.shape_type(&made) {
+        Some("CompSolid") => Outcome::Pass,
+        other => Outcome::Fail(format!("make_comp_solid produced {other:?}")),
+    }
+}
+
+fn make_shell_from_wires(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let Some(wire) = backend.outer_wire(face) else {
+        return Outcome::Unsupported;
+    };
+    let made = attempt!(backend.make_shell_from_wires(std::slice::from_ref(&wire)));
+    match backend.element_kind(&made) {
+        Some(ElementKind::Shell) | Some(ElementKind::Face) => Outcome::Pass,
+        other => Outcome::Fail(format!("make_shell_from_wires produced {other:?}")),
+    }
+}
+
+fn add_wire_to_face(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let Some(wire) = backend.outer_wire(face) else {
+        return Outcome::Unsupported;
+    };
+    // A face that belongs to a solid is frozen, and `BRep_Builder::Add` throws
+    // `TopoDS_FrozenShape` on it. Build a free face first, as a caller adding a
+    // hole to a standalone face would.
+    let free = attempt!(backend.make_face(std::slice::from_ref(&wire)));
+    let made = attempt!(backend.add_wire_to_face(&free, &wire));
+    match backend.element_kind(&made) {
+        Some(ElementKind::Face) => Outcome::Pass,
+        other => Outcome::Fail(format!("add_wire_to_face produced {other:?}")),
+    }
+}
+
+fn defeature(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let shape = attempt!(backend.defeature(&fixture.a, std::slice::from_ref(face)));
+    if backend.is_valid(&shape) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the defeaturing result is invalid".to_string())
+    }
+}
+
+fn project(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let Some(wire) = backend.outer_wire(face) else {
+        return Outcome::Unsupported;
+    };
+    let Some(normal) = backend.planar_normal(face) else {
+        return Outcome::Unsupported;
+    };
+    let tool = attempt!(backend.transform(
+        &wire,
+        &Matrix4::translation(normal.x * 10.0, normal.y * 10.0, normal.z * 10.0),
+    ));
+    let shape = attempt!(backend.project(face, std::slice::from_ref(&tool)));
+    if backend.is_valid(&shape) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the projection is invalid".to_string())
+    }
+}
+
+fn project_shape(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let Some(face) = &fixture.face else {
+        return Outcome::Fail("the fixture has no face".to_string());
+    };
+    let Some(wire) = backend.outer_wire(face) else {
+        return Outcome::Unsupported;
+    };
+    let Some(normal) = backend.planar_normal(face) else {
+        return Outcome::Unsupported;
+    };
+    let tool = attempt!(backend.transform(
+        &wire,
+        &Matrix4::translation(normal.x * 10.0, normal.y * 10.0, normal.z * 10.0),
+    ));
+    let shape = attempt!(backend.project_shape(face, &tool, normal, true));
+    if backend.is_valid(&shape) {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the parallel projection is invalid".to_string())
+    }
+}
+
+fn null_shape(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let Some(shape) = backend.null_shape() else {
+        return Outcome::Unsupported;
+    };
+    if backend.elements(&shape, ElementKind::Face).is_empty() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail("the null shape reports faces".to_string())
+    }
+}
+
+fn limit_tolerance(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let shape = match clone_of(backend, &fixture.a) {
+        Ok(shape) => shape,
+        Err(outcome) => return outcome,
+    };
+    attempt!(backend.limit_tolerance(&shape, 1e-7, 1e-3, ToleranceKind::All));
+    Outcome::Pass
+}
+
+fn fix_tolerance(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {
+    let shape = match clone_of(backend, &fixture.a) {
+        Ok(shape) => shape,
+        Err(outcome) => return outcome,
+    };
+    attempt!(backend.fix_tolerance(&shape, 1e-7, ToleranceKind::All));
+    Outcome::Pass
+}
+
+fn edge_center_of_curvature_at(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
+    let cylinder = attempt!(backend.make_cylinder(
+        5.0,
+        10.0,
+        Vector3::new(0.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, 1.0),
+    ));
+    let edges = backend.elements(&cylinder, ElementKind::Edge);
+    let Some(circular) = edges.iter().find(|edge| {
+        backend
+            .edge_curvature_at(&edge.shape, 0.0)
+            .map(|curvature| curvature.abs() > 1e-9)
+            .unwrap_or(false)
+    }) else {
+        return Outcome::Unsupported;
+    };
+    let center = attempt!(backend.edge_center_of_curvature_at(&circular.shape, 0.0));
+    if center.x.is_finite() && center.y.is_finite() && center.z.is_finite() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(format!("the center of curvature is not finite: {center:?}"))
     }
 }

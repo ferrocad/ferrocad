@@ -527,12 +527,29 @@ Brotli transfer; Chrome 157, SwiftShader): **17/17 checks pass** on
 Warm single-sample perf logged by the harness (not a benchmark): makeBox ≈1.2 ms,
 tessellate ≈3.8 ms, save ≈7.7 ms.
 
-Feature coverage is measured separately by the shared 129-check
-`ferrocad_occt_conformance` suite: the WIT desktop host now **wires all 129
-checks** (the last full local run was 102/27; the remaining 27 are wired and the
-`geometry` CI job re-measures to an expected 129/0, see
-`occt-backend-parity-status.md` §2.1). The browser
-harness above is a geometry smoke test, not that suite.
+Feature coverage is measured separately by the shared
+`ferrocad_occt_conformance` suite (now **142 checks**): the WIT desktop host
+measured **142 supported, 0 unsupported, 0 failed** on 2026-12-06 against the
+built component. The last 13 are the live methods that previously had no WIT op:
+`make_offset`, `make_thickness`, `make_faces`, `make_comp_solid`,
+`make_shell_from_wires`, `add_wire_to_face`, `defeature`, `project`,
+`project_shape`, `null_shape`, `limit_tolerance`, `fix_tolerance` and
+`edge_center_of_curvature_at`.
+
+Two of the fifteen newly wired methods have no shared check. `make_evolved` is
+on the wire but aborts native OCCT 8.0.1: a done-but-null result is
+dereferenced in `ferrocad_occt::make_evolved` for every input (an existing kernel
+bug, not a doorway one). `from_iges_bytes` is compiled out of the wasm kernel
+(it stages a temporary file), so the WIT doorway reports it unsupported; native
+IGES import keeps its own tests.
+
+The WIT lane also exposed and fixed a host bug: `elements()` returns sub-shape
+views, and ops that took `&[Shape]` rejected them with `SubShape`. `bounds`,
+`make_wire`, `make_shell`, `make_solid`, `make_filled_face`, `fillet_variable`,
+`make_face_on_surface` and the new ops now resolve a sub-shape view inside the
+worker job, so `Shape.Edges`-style inputs work. The `geometry` CI job re-measures
+the ABI doorways against the same checks. The browser harness above is a geometry
+smoke test, not that suite.
 
 Proven: the component instantiates and runs in a browser worker; the exnref core
 module transpiles with jco and produces the same geometry the desktop parity

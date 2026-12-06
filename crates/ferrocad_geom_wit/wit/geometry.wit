@@ -658,6 +658,27 @@ interface backend {
         continuity: func(a: string, b: string) -> option<continuity>;
         // END GENERATED: wit-backend
 
+        /// Hollow a solid by `thickness`, leaving `closing-faces` open.
+        make-thickness: func(closing-faces: list<borrow<shape>>, thickness: f64, tolerance: f64) -> result<shape, error>;
+        /// Offset the shape by `distance`; `join` is the kernel JoinType (0 arc, 1 tangent, 2 intersection).
+        make-offset: func(distance: f64, join: s32) -> result<shape, error>;
+        /// Add `wire` to the face as a boundary (no orientation or containment test).
+        add-wire-to-face: func(wire: borrow<shape>) -> result<shape, error>;
+        /// Remove `faces` from the shape, returning a new shape.
+        defeature: func(faces: list<borrow<shape>>) -> result<shape, error>;
+        /// Project `tools` onto the shape along its normal.
+        project: func(tools: list<borrow<shape>>) -> result<shape, error>;
+        /// Project `tool` onto the shape along `direction` (parallel) or from the viewpoint.
+        project-shape: func(tool: borrow<shape>, direction: vec3, parallel: bool) -> result<shape, error>;
+        /// Sweep `profile` along the shape (the spine); `join` is the kernel JoinType index.
+        make-evolved: func(profile: borrow<shape>, join: s32, axe-profile: bool, solid: bool, profile-on-spine: bool, tolerance: f64) -> result<shape, error>;
+        /// Enforce `value` as the tolerance of every sub-shape `kind` selects (in place).
+        fix-tolerance: func(value: f64, kind: tolerance-kind) -> result<_, error>;
+        /// Limit the tolerances of the sub-shapes `kind` selects; whether any changed.
+        limit-tolerance: func(tmin: f64, tmax: f64, kind: tolerance-kind) -> result<bool, error>;
+        /// The center of curvature of an edge's curve at parameter `t`.
+        edge-center-of-curvature-at: func(t: f64) -> result<vec3, error>;
+
         /// The analytic curve behind an edge (`edge.Curve`), as a basis curve.
         curve-of: func() -> result<edge-curve, error>;
         /// The kernel's FreeCAD surface type id for a face (`Face.Surface.TypeId`).
@@ -710,6 +731,17 @@ interface backend {
     /// A vertex at `point`.
     make-vertex: func(point: vec3) -> result<shape, error>;
     // END GENERATED: wit-backend-top
+
+    /// A comp-solid of `solids` (`Part.CompSolid`).
+    make-comp-solid: func(solids: list<borrow<shape>>) -> result<shape, error>;
+    /// A shell from boundary wires, one planar face per wire (`Part.makeShellFromWires`).
+    make-shell-from-wires: func(wires: list<borrow<shape>>) -> result<shape, error>;
+    /// One face per group of wires (`Part.makeFaces`).
+    make-faces: func(wires: list<borrow<shape>>) -> result<shape, error>;
+    /// Read a shape from IGES bytes (`Part.read` / `Shape.importIges`).
+    from-iges-bytes: func(bytes: list<u8>) -> result<shape, error>;
+    /// A handle whose kernel shape is null (`Shape.nullify`).
+    null-shape: func() -> option<shape>;
 
     capabilities: func() -> capability-set;
     make-box: func(dx: f64, dy: f64, dz: f64) -> result<shape, error>;

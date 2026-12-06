@@ -60,10 +60,11 @@ fn unwired_ops_answer_unsupported() {
     let host = host();
     let a = host.make_box(1.0, 1.0, 1.0).expect("make_box");
 
+    // `defeature` is wired now; `remove_shapes` is still off the WIT surface.
     let error = host
-        .defeature(&a, &[])
-        .expect_err("no defeature on the WIT surface");
-    assert_eq!(unsupported_name(&error), Some("defeature"));
+        .remove_shapes(&a, &[])
+        .expect_err("no remove_shapes on the WIT surface");
+    assert_eq!(unsupported_name(&error), Some("remove_shapes"));
 }
 
 #[test]
@@ -349,10 +350,14 @@ fn dto_ops_round_trip_through_the_trait() {
         Vector3::new(2.0, 0.0, 0.0),
         Vector3::new(3.0, 0.0, 0.0),
     ];
-    let nurbs = ferrocad_curves::NurbsCurve::new(3, vec![0.0, 1.0], vec![4, 4], poles, vec![1.0; 4])
-        .expect("nurbs");
+    let nurbs =
+        ferrocad_curves::NurbsCurve::new(3, vec![0.0, 1.0], vec![4, 4], poles, vec![1.0; 4])
+            .expect("nurbs");
     let edited = host
-        .bspline_edit(&nurbs, &ferrocad_geom::BsplineEdit::IncreaseDegree { degree: 4 })
+        .bspline_edit(
+            &nurbs,
+            &ferrocad_geom::BsplineEdit::IncreaseDegree { degree: 4 },
+        )
         .expect("bspline_edit");
     assert_eq!(edited.degree(), nurbs.degree());
 }

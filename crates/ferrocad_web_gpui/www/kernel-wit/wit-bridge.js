@@ -856,3 +856,67 @@ export function faceCurveOnSurface(id, edge) {
   const value = entry(id).shape.faceCurveOnSurface(entry(edge).shape);
   return value ? JSON.stringify(plain(value)) : '';
 }
+
+export function makeThickness(id, closingFacesJson, thickness, tolerance) {
+  return register(entry(id).shape.makeThickness(shapesFrom(closingFacesJson), thickness, tolerance));
+}
+
+export function makeOffset(id, distance, join) {
+  return register(entry(id).shape.makeOffset(distance, join));
+}
+
+export function addWireToFace(id, wire) {
+  return register(entry(id).shape.addWireToFace(entry(wire).shape));
+}
+
+export function defeature(id, facesJson) {
+  return register(entry(id).shape.defeature(shapesFrom(facesJson)));
+}
+
+export function project(id, toolsJson) {
+  return register(entry(id).shape.project(shapesFrom(toolsJson)));
+}
+
+export function projectShape(id, tool, directionJson, parallel) {
+  return register(
+    entry(id).shape.projectShape(entry(tool).shape, vec3(JSON.parse(directionJson)), parallel),
+  );
+}
+
+export function makeEvolved(id, profile, join, axeProfile, solid, profileOnSpine, tolerance) {
+  return register(
+    entry(id).shape.makeEvolved(entry(profile).shape, join, axeProfile, solid, profileOnSpine, tolerance),
+  );
+}
+
+export function fixTolerance(id, value, kind) {
+  return entry(id).shape.fixTolerance(value, kind);
+}
+
+export function limitTolerance(id, tmin, tmax, kind) {
+  return entry(id).shape.limitTolerance(tmin, tmax, kind);
+}
+
+export function edgeCenterOfCurvatureAt(id, t) {
+  return JSON.stringify(plain(entry(id).shape.edgeCenterOfCurvatureAt(t)));
+}
+
+export function makeCompSolid(solidsJson) {
+  return register(backend.makeCompSolid(shapesFrom(solidsJson)));
+}
+
+export function makeShellFromWires(wiresJson) {
+  return register(backend.makeShellFromWires(shapesFrom(wiresJson)));
+}
+
+export function makeFaces(wiresJson) {
+  return register(backend.makeFaces(shapesFrom(wiresJson)));
+}
+
+export function fromIgesBytes(bytes) {
+  return register(backend.fromIgesBytes(bytes));
+}
+
+export function nullShape() {
+  return register(backend.nullShape());
+}

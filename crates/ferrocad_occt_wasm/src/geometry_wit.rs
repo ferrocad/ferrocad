@@ -768,6 +768,48 @@ impl Guest for Component {
     }
     // END GENERATED: guest-component
 
+    fn make_comp_solid(solids: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let mut input = Vec::with_capacity(solids.len());
+        for solid in &solids {
+            input.push(arena_get(solid.get::<ShapeRecord>().id)?);
+        }
+        let shape = GeometryBackend::make_comp_solid(&backend(), &input).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_shell_from_wires(wires: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let mut input = Vec::with_capacity(wires.len());
+        for wire in &wires {
+            input.push(arena_get(wire.get::<ShapeRecord>().id)?);
+        }
+        let shape =
+            GeometryBackend::make_shell_from_wires(&backend(), &input).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_faces(wires: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let mut input = Vec::with_capacity(wires.len());
+        for wire in &wires {
+            input.push(arena_get(wire.get::<ShapeRecord>().id)?);
+        }
+        let shape = GeometryBackend::make_faces(&backend(), &input).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn from_iges_bytes(bytes: Vec<u8>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = GeometryBackend::from_iges_bytes(&backend(), &bytes).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn null_shape() -> Option<ShapeHandle> {
+        ensure_initialised();
+        GeometryBackend::null_shape(&backend()).map(arena_insert)
+    }
+
     fn make_edge(curve: WitEdgeCurve) -> Result<ShapeHandle, Error> {
         ensure_initialised();
         let curve = edge_curve_from_wit(curve)?;
@@ -1941,6 +1983,132 @@ impl GuestShape for ShapeRecord {
         GeometryBackend::continuity(&backend(), &shape, &first, &second).map(to_wit_continuity)
     }
     // END GENERATED: guest-shape
+
+    fn make_thickness(
+        &self,
+        closing_faces: Vec<ShapeBorrow<'_>>,
+        thickness: f64,
+        tolerance: f64,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let mut input = Vec::with_capacity(closing_faces.len());
+        for face in &closing_faces {
+            input.push(arena_get(face.get::<ShapeRecord>().id)?);
+        }
+        let result =
+            GeometryBackend::make_thickness(&backend(), &shape, &input, thickness, tolerance)
+                .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn make_offset(&self, distance: f64, join: i32) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::make_offset(&backend(), &shape, distance, join)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn add_wire_to_face(&self, wire: ShapeBorrow<'_>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let face = arena_get(self.id)?;
+        let wire = arena_get(wire.get::<ShapeRecord>().id)?;
+        let result =
+            GeometryBackend::add_wire_to_face(&backend(), &face, &wire).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn defeature(&self, faces: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let mut input = Vec::with_capacity(faces.len());
+        for face in &faces {
+            input.push(arena_get(face.get::<ShapeRecord>().id)?);
+        }
+        let result =
+            GeometryBackend::defeature(&backend(), &shape, &input).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn project(&self, tools: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let mut input = Vec::with_capacity(tools.len());
+        for tool in &tools {
+            input.push(arena_get(tool.get::<ShapeRecord>().id)?);
+        }
+        let result = GeometryBackend::project(&backend(), &shape, &input).map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn project_shape(
+        &self,
+        tool: ShapeBorrow<'_>,
+        direction: Vec3,
+        parallel: bool,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let target = arena_get(self.id)?;
+        let tool = arena_get(tool.get::<ShapeRecord>().id)?;
+        let result = GeometryBackend::project_shape(
+            &backend(),
+            &target,
+            &tool,
+            to_wit_vec3(direction),
+            parallel,
+        )
+        .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn make_evolved(
+        &self,
+        profile: ShapeBorrow<'_>,
+        join: i32,
+        axe_profile: bool,
+        solid: bool,
+        profile_on_spine: bool,
+        tolerance: f64,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let spine = arena_get(self.id)?;
+        let profile = arena_get(profile.get::<ShapeRecord>().id)?;
+        let result = GeometryBackend::make_evolved(
+            &backend(),
+            &spine,
+            &profile,
+            join,
+            axe_profile,
+            solid,
+            profile_on_spine,
+            tolerance,
+        )
+        .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn fix_tolerance(&self, value: f64, kind: WitToleranceKind) -> Result<(), Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        GeometryBackend::fix_tolerance(&backend(), &shape, value, to_tolerance_kind(kind))
+            .map_err(error_to_wit)
+    }
+
+    fn limit_tolerance(&self, tmin: f64, tmax: f64, kind: WitToleranceKind) -> Result<bool, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        GeometryBackend::limit_tolerance(&backend(), &shape, tmin, tmax, to_tolerance_kind(kind))
+            .map_err(error_to_wit)
+    }
+
+    fn edge_center_of_curvature_at(&self, t: f64) -> Result<Vec3, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let center = GeometryBackend::edge_center_of_curvature_at(&backend(), &shape, t)
+            .map_err(error_to_wit)?;
+        Ok(to_vector(center))
+    }
 
     fn shape_hash(&self) -> Result<u64, Error> {
         ensure_initialised();

@@ -608,6 +608,21 @@ const WIT_BASELINE: &[&str] = &[
     "make_thread",
     "fillet_variable",
     "extrude",
+    // Slice 2: the live methods that were outside the WIT surface. `make_evolved`
+    // is wired too but has no check yet: native OCCT 8.0.1 aborts on it.
+    "make_offset",
+    "make_thickness",
+    "make_faces",
+    "make_comp_solid",
+    "make_shell_from_wires",
+    "add_wire_to_face",
+    "defeature",
+    "project",
+    "project_shape",
+    "null_shape",
+    "limit_tolerance",
+    "fix_tolerance",
+    "edge_center_of_curvature_at",
 ];
 
 #[test]

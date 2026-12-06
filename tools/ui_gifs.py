@@ -313,7 +313,20 @@ def _render(
 def _save(frames: list, durations: list[int], out: Path) -> None:
     from PIL import Image
 
-    palette = frames[0].quantize(colors=128, method=Image.Quantize.MEDIANCUT)
+    # The first frame is the resting state. For a tool GIF it has no handle yet, so a
+    # 128-colour palette built from it is all grey and black and every later frame's
+    # accent (the cyan scrubber, the stem's amber) collapses to a dull grey. Build the
+    # palette from a composite of every frame instead, so a colour that appears only
+    # mid-gesture still has an entry, and give it the GIF maximum of 256 colours.
+    composite = Image.new(
+        "RGB",
+        (sum(frame.width for frame in frames), max(frame.height for frame in frames)),
+    )
+    offset = 0
+    for frame in frames:
+        composite.paste(frame, (offset, 0))
+        offset += frame.width
+    palette = composite.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
     indexed = [
         frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames
     ]

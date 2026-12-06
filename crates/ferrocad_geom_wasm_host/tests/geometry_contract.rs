@@ -61,9 +61,9 @@ fn unwired_ops_answer_unsupported() {
     let a = host.make_box(1.0, 1.0, 1.0).expect("make_box");
 
     let error = host
-        .extrude(&a, Vector3::new(0.0, 0.0, 1.0))
-        .expect_err("no extrude");
-    assert_eq!(unsupported_name(&error), Some("extrude"));
+        .defeature(&a, &[])
+        .expect_err("no defeature on the WIT surface");
+    assert_eq!(unsupported_name(&error), Some("defeature"));
 }
 
 #[test]

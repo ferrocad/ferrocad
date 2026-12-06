@@ -827,6 +827,163 @@ impl Guest for Component {
         Ok(nurbs_curve_to_wit(&edited))
     }
 
+    fn make_wire(edges: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let mut input = Vec::with_capacity(edges.len());
+        for edge in &edges {
+            input.push(arena_get(edge.get::<ShapeRecord>().id)?);
+        }
+        let shape = GeometryBackend::make_wire(&backend(), &input).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_face(wires: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let mut input = Vec::with_capacity(wires.len());
+        for wire in &wires {
+            input.push(arena_get(wire.get::<ShapeRecord>().id)?);
+        }
+        let shape = GeometryBackend::make_face(&backend(), &input).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_shell(faces: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let mut input = Vec::with_capacity(faces.len());
+        for face in &faces {
+            input.push(arena_get(face.get::<ShapeRecord>().id)?);
+        }
+        let shape = GeometryBackend::make_shell(&backend(), &input).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_solid(shell: ShapeBorrow<'_>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shell = arena_get(shell.get::<ShapeRecord>().id)?;
+        let shape = GeometryBackend::make_solid(&backend(), &shell).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_filled_face(edges: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let mut input = Vec::with_capacity(edges.len());
+        for edge in &edges {
+            input.push(arena_get(edge.get::<ShapeRecord>().id)?);
+        }
+        let shape = GeometryBackend::make_filled_face(&backend(), &input).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_loft(wires: Vec<ShapeBorrow<'_>>, solid: bool) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let mut input = Vec::with_capacity(wires.len());
+        for wire in &wires {
+            input.push(arena_get(wire.get::<ShapeRecord>().id)?);
+        }
+        let shape = GeometryBackend::make_loft(&backend(), &input, solid).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_ruled_surface(
+        first: ShapeBorrow<'_>,
+        second: ShapeBorrow<'_>,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let first = arena_get(first.get::<ShapeRecord>().id)?;
+        let second = arena_get(second.get::<ShapeRecord>().id)?;
+        let shape = GeometryBackend::make_ruled_surface(&backend(), &first, &second)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_pipe(
+        spine: ShapeBorrow<'_>,
+        profile: ShapeBorrow<'_>,
+        tolerance: f64,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let spine = arena_get(spine.get::<ShapeRecord>().id)?;
+        let profile = arena_get(profile.get::<ShapeRecord>().id)?;
+        let shape = GeometryBackend::make_pipe(&backend(), &spine, &profile, tolerance)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_bspline_edge(points: Vec<Vec3>, periodic: bool) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let points: Vec<Vector3> = points.into_iter().map(to_wit_vec3).collect();
+        let shape = GeometryBackend::make_bspline_edge(&backend(), &points, periodic)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_bspline_poles(
+        poles: Vec<Vec3>,
+        degree: i32,
+        periodic: bool,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let poles: Vec<Vector3> = poles.into_iter().map(to_wit_vec3).collect();
+        let shape = GeometryBackend::make_bspline_poles(&backend(), &poles, degree, periodic)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn bspline_surface_face(rows: Vec<Vec<Vec3>>) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let rows: Vec<Vec<Vector3>> = rows
+            .into_iter()
+            .map(|row| row.into_iter().map(to_wit_vec3).collect())
+            .collect();
+        let shape =
+            GeometryBackend::bspline_surface_face(&backend(), &rows).map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_shape_from_mesh(
+        points: Vec<Vec3>,
+        facets: Vec<wit::Triangle>,
+        tolerance: f64,
+        sew: bool,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let points: Vec<Vector3> = points.into_iter().map(to_wit_vec3).collect();
+        let facets: Vec<[usize; 3]> = facets
+            .into_iter()
+            .map(|triangle| {
+                [
+                    triangle.a as usize,
+                    triangle.b as usize,
+                    triangle.c as usize,
+                ]
+            })
+            .collect();
+        let shape =
+            GeometryBackend::make_shape_from_mesh(&backend(), &points, &facets, tolerance, sew)
+                .map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_helix(
+        pitch: f64,
+        height: f64,
+        radius: f64,
+        angle: f64,
+        left: bool,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = GeometryBackend::make_helix(&backend(), pitch, height, radius, angle, left)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
+    fn make_thread(pitch: f64, depth: f64, height: f64, radius: f64) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = GeometryBackend::make_thread(&backend(), pitch, depth, height, radius)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(shape))
+    }
+
     fn capabilities() -> CapabilitySet {
         let caps = backend().capabilities();
         let mut supported = Vec::new();
@@ -883,6 +1040,74 @@ impl GuestShape for ShapeRecord {
                 .map_err(error_to_wit)?
                 .map(|data| pcurve_to_wit(&data)),
         )
+    }
+
+    fn make_wires(&self, op: String, tolerance: f64) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::make_wires(&backend(), &shape, &op, tolerance)
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn remove_internal_wires(&self, minimum_area: f64) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let (result, _performed) =
+            GeometryBackend::remove_internal_wires(&backend(), &shape, minimum_area)
+                .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn reflect_lines(
+        &self,
+        view: Vec3,
+        position: Vec3,
+        up: Vec3,
+        edge_type: String,
+        visible: bool,
+        on_shape: bool,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::reflect_lines(
+            &backend(),
+            &shape,
+            to_wit_vec3(view),
+            to_wit_vec3(position),
+            to_wit_vec3(up),
+            &edge_type,
+            visible,
+            on_shape,
+        )
+        .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn fillet_variable(
+        &self,
+        edges: Vec<ShapeBorrow<'_>>,
+        start_radii: Vec<f64>,
+        end_radii: Vec<f64>,
+    ) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let mut input = Vec::with_capacity(edges.len());
+        for edge in &edges {
+            input.push(arena_get(edge.get::<ShapeRecord>().id)?);
+        }
+        let result =
+            GeometryBackend::fillet_variable(&backend(), &shape, &input, &start_radii, &end_radii)
+                .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
+    }
+
+    fn extrude(&self, vector: Vec3) -> Result<ShapeHandle, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        let result = GeometryBackend::extrude(&backend(), &shape, to_wit_vec3(vector))
+            .map_err(error_to_wit)?;
+        Ok(arena_insert(result))
     }
 
     fn elements(&self, kind: WitElementKind) -> Result<Vec<String>, Error> {

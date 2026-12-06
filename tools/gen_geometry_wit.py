@@ -644,7 +644,7 @@ OPS = [
     dict(
         wit="shell-free-edges",
         rust="shell_free_edges",
-        check=None,
+        check="shell_free_edges",
         kind="shape_transform",
         doc="The boundary edges of a shell that have one adjacent face.",
     ),
@@ -1202,6 +1202,7 @@ BASE_USE = [
     "bspline-surface-data",
     "nurbs-curve",
     "bspline-edit",
+    "triangle",
 ]
 
 # Ops that are functions on the `backend` interface itself (a shape list, raw

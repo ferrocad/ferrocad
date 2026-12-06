@@ -427,6 +427,13 @@ interface types {
         set-periodicity(bspline-edit-set-periodicity),
     }
 
+    /// A triangle facet for `make-shape-from-mesh`.
+    record triangle {
+        a: u32,
+        b: u32,
+        c: u32,
+    }
+
     enum element-kind {
         solid,
         shell,
@@ -466,6 +473,7 @@ interface backend {
         bspline-surface-data,
         nurbs-curve,
         bspline-edit,
+        triangle,
         principal-properties,
         parameter-range,
         parameter-bounds,
@@ -658,6 +666,16 @@ interface backend {
         surface-data: func() -> option<surface-data>;
         /// The 2-D curve an edge follows in this face's `(u, v)` space.
         face-curve-on-surface: func(edge: borrow<shape>) -> result<option<pcurve-data>, error>;
+        /// Connect the edges into wires (`make_wires`).
+        make-wires: func(op: string, tolerance: f64) -> result<shape, error>;
+        /// Remove internal wires (holes) below `minimum-area`.
+        remove-internal-wires: func(minimum-area: f64) -> result<shape, error>;
+        /// The outline of the shape seen from a view (`Shape.reflectLines`).
+        reflect-lines: func(view: vec3, position: vec3, up: vec3, edge-type: string, visible: bool, on-shape: bool) -> result<shape, error>;
+        /// Round each edge with a radius running from `start-radii[i]` to `end-radii[i]`.
+        fillet-variable: func(edges: list<borrow<shape>>, start-radii: list<f64>, end-radii: list<f64>) -> result<shape, error>;
+        /// Sweep the shape along `vector` (`Shape.extrude`).
+        extrude: func(vector: vec3) -> result<shape, error>;
 
         /// Cheap queries.
         shape-hash: func() -> result<u64, error>;
@@ -700,6 +718,20 @@ interface backend {
     make-face-on-band: func(surface: surface-spec, u1: f64, u2: f64, v1: f64, v2: f64) -> result<shape, error>;
     bspline-surface-interpolate: func(rows: list<list<vec3>>) -> result<bspline-surface-data, error>;
     bspline-edit-curve: func(curve: nurbs-curve, edit: bspline-edit) -> result<nurbs-curve, error>;
+    make-wire: func(edges: list<borrow<shape>>) -> result<shape, error>;
+    make-face: func(wires: list<borrow<shape>>) -> result<shape, error>;
+    make-shell: func(faces: list<borrow<shape>>) -> result<shape, error>;
+    make-solid: func(shell: borrow<shape>) -> result<shape, error>;
+    make-filled-face: func(edges: list<borrow<shape>>) -> result<shape, error>;
+    make-loft: func(wires: list<borrow<shape>>, solid: bool) -> result<shape, error>;
+    make-ruled-surface: func(first: borrow<shape>, second: borrow<shape>) -> result<shape, error>;
+    make-pipe: func(spine: borrow<shape>, profile: borrow<shape>, tolerance: f64) -> result<shape, error>;
+    make-bspline-edge: func(points: list<vec3>, periodic: bool) -> result<shape, error>;
+    make-bspline-poles: func(poles: list<vec3>, degree: s32, periodic: bool) -> result<shape, error>;
+    bspline-surface-face: func(rows: list<list<vec3>>) -> result<shape, error>;
+    make-shape-from-mesh: func(points: list<vec3>, facets: list<triangle>, tolerance: f64, sew: bool) -> result<shape, error>;
+    make-helix: func(pitch: f64, height: f64, radius: f64, angle: f64, left: bool) -> result<shape, error>;
+    make-thread: func(pitch: f64, depth: f64, height: f64, radius: f64) -> result<shape, error>;
     load-shape: func(data: list<u8>) -> result<shape, error>;
 }
 

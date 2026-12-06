@@ -298,8 +298,8 @@ wins that race at boot). One process, one kernel — the document tree and
 `Part.makeBox` can never disagree about which OCCT produced a shape.
 
 The WIT choice loads `ferrocad_geometry.component.wasm` through
-`ferrocad_geom_wasm_host`; it exposes the product-shaped 109-check subset (an op
-outside it answers `UnsupportedOperation`). When the component is absent it falls
+`ferrocad_geom_wasm_host`; its product-shaped world now covers all 129 shared-suite
+checks (an op outside it answers `UnsupportedOperation`). When the component is absent it falls
 back to the raw wasm choice, then native. The raw wasm choice loads
 `ferrocad_occt_wasm.wasm` and its manifest through
 `ferrocad_occt_wasm_host` (Wasmtime, in-process but sandboxed: a kernel trap is a

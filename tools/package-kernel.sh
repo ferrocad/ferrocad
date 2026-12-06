@@ -100,9 +100,11 @@ if command -v wasm-tools >/dev/null 2>&1; then
   # Same target dir as crates/ferrocad_occt_wasm_host_wit/build-geometry.sh, so
   # a browser build's cached wasm C++ objects are reused when they are present.
   COMPONENT_TARGET_DIR=${WIT_GUEST_TARGET_DIR:-target/wasm-cargo}
+  # `--no-default-features` keeps the raw `alloc`/`invoke` transport (and
+  # `ferrocad_occt_wasm_abi`) out of the product component.
   CARGO_TARGET_DIR="$COMPONENT_TARGET_DIR" \
     cargo build --release -p ferrocad_occt_wasm --target wasm32-unknown-unknown \
-      --features geometry-wit --locked
+      --no-default-features --features geometry-wit --locked
   COMPONENT_CORE="$COMPONENT_TARGET_DIR/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm"
   COMPONENT="$OUT/ferrocad_geometry.component.wasm"
   wasm-tools component new "$COMPONENT_CORE" -o "$COMPONENT"

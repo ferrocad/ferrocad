@@ -3256,7 +3256,6 @@ dependencies = [
  "ferrocad_geom_wasm_host",
  "ferrocad_inventor",
  "ferrocad_occt",
- "ferrocad_occt_wasm_host",
  "ferrocad_part",
  "ferrocad_python_payload",
  "ferrocad_shell_api",

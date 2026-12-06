@@ -17,8 +17,11 @@ prepare_wasm_kernel
 # builds without a temporary CARGO_HOME.
 export OCCT_WASM_ROOT="$PWD/$KERNEL"
 export CARGO_TARGET_DIR=${WIT_GUEST_TARGET_DIR:-target/wasm-cargo}
+# `--no-default-features` keeps the raw `alloc`/`invoke` transport (and
+# `ferrocad_occt_wasm_abi`) out of the product component; the WIT guest has its
+# own arena and uses `ferrocad_geom::encode_tessellation`.
 cargo build -p ferrocad_occt_wasm --release --target wasm32-unknown-unknown \
-    --features geometry-wit --locked
+    --no-default-features --features geometry-wit --locked
 CORE="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/ferrocad_occt_wasm.wasm"
 cp "$CORE" target/ferrocad_geometry.core.wasm
 wasm-tools component new "$CORE" -o target/ferrocad_geometry.component.wasm

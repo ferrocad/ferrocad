@@ -16,15 +16,24 @@ name = "ferrocad_occt_wasm"
 crate-type = ["cdylib"]
 
 [features]
+# The raw `alloc`/`invoke` transport and its wire crate. On by default so the
+# shipped wasm kernel and the raw bench are unchanged. The product WIT component
+# builds with `--no-default-features --features geometry-wit`, which keeps
+# `ferrocad_occt_wasm_abi` (and the `Op` enum) out of the component.
+default = ["raw-abi"]
+raw-abi = ["dep:ferrocad_occt_wasm_abi"]
 # The pre-implementation spike exports (`spike_run`, the error probes, and the
 # STEP round-trip) stay out of the default module; the import/export gate builds
 # with `--features spike` and `tools/wasm_imports.py` requires them.
 spike = []
 # The WIT bench guest. Off by default so the shipped kernel is unchanged;
-# only the bench's component build enables it, and only for wasm32.
-guest-wit = ["dep:wit-bindgen"]
+# only the bench's component build enables it, and only for wasm32. The bench
+# guest dispatches through the raw ABI, so it needs `raw-abi`.
+guest-wit = ["dep:wit-bindgen", "raw-abi"]
 # The product-shaped geometry world (Slice 1). Mutually exclusive with
 # `guest-wit`: both embed a component-type section, so only one build each.
+# It does not enable `raw-abi`: the product guest uses its own arena and
+# `ferrocad_geom::encode_tessellation` for meshes.
 geometry-wit = ["dep:wit-bindgen"]
 
 [dependencies]
@@ -33,7 +42,8 @@ ferrocad_curves.workspace = true
 ferrocad_geom.workspace = true
 ferrocad_occt.workspace = true
 ferrocad_occt_cxx = "0.4"
-ferrocad_occt_wasm_abi.workspace = true
+# The raw `Op` wire protocol, only for the raw guest/host harness (`raw-abi`).
+ferrocad_occt_wasm_abi = { workspace = true, optional = true }
 ferrocad_types.workspace = true
 ferrocad_wasm.workspace = true
 cxx = "1"

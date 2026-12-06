@@ -6,7 +6,7 @@
 //!
 //! [`install_kernel`] is the other half of the composition: it registers the geometry
 //! kernel *before* the interpreter can, so a `Part` call and the model tree share the
-//! one the host selected (`--geometry-backend=wasm|native`).
+//! one the host selected (`--geometry-backend=wit|native`).
 //!
 //! This module used to hold `PythonAppBackend`, which answered *every* method through
 //! the interpreter. B5 of `docs/project/tasks/backend-parity.md` retired it: the

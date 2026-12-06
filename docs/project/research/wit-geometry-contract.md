@@ -551,6 +551,24 @@ worker job, so `Shape.Edges`-style inputs work. The `geometry` CI job re-measure
 the ABI doorways against the same checks. The browser harness above is a geometry
 smoke test, not that suite.
 
+## 14. Doorway retirement (2026-12-06)
+
+`resolve_kernel` is now **WIT → Native**. The raw `alloc`/`invoke` sandbox
+(Door 2) is retired as a runtime: `--geometry-backend=wasm` still parses but
+selects the WIT component with a log line, and `ferrocad_shell_rust` no longer
+depends on `ferrocad_occt_wasm_host` or defines a `wasm-kernel` feature. The raw
+host and its `Op` ABI remain compiled for the conformance/bench harness
+(`ferrocad_occt_wasm_host*`, the `wasm-kernel` CI job), never as a product
+fallback.
+
+The product component no longer links the raw ABI at all: `ferrocad_occt_wasm`
+gates `kernel_abi` and `ferrocad_occt_wasm_abi` behind the `raw-abi` feature
+(default on, for the shipped raw kernel and the bench), and the `geometry-wit`
+build uses `--no-default-features`. The WIT guest has its own shape arena
+(`src/arena.rs`) and encodes `tessellate-binary` with
+`ferrocad_geom::encode_tessellation`, the same body every doorway returns. The
+component shrank from 35.8 MB to 35.1 MB raw (6.44 MB → 6.37 MB Brotli).
+
 Proven: the component instantiates and runs in a browser worker; the exnref core
 module transpiles with jco and produces the same geometry the desktop parity
 suite does; the stale-handle rule holds across a worker restart.

@@ -146,6 +146,26 @@ impl Guest for Component {
     }
     // END GENERATED: fixture-component
 
+    fn make_comp_solid(_solids: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_shell_from_wires(_wires: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_faces(_wires: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn from_iges_bytes(_bytes: Vec<u8>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn null_shape() -> Option<ShapeHandle> {
+        Some(new_shape(0))
+    }
+
     fn make_edge(_curve: EdgeCurve) -> Result<ShapeHandle, Error> {
         Ok(new_shape(0))
     }
@@ -825,6 +845,73 @@ impl GuestShape for FakeShape {
         None
     }
     // END GENERATED: fixture-shape
+
+    fn make_thickness(
+        &self,
+        _closing_faces: Vec<ShapeBorrow<'_>>,
+        _thickness: f64,
+        _tolerance: f64,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_offset(&self, _distance: f64, _join: i32) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn add_wire_to_face(&self, _wire: ShapeBorrow<'_>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn defeature(&self, _faces: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn project(&self, _tools: Vec<ShapeBorrow<'_>>) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn project_shape(
+        &self,
+        _tool: ShapeBorrow<'_>,
+        _direction: Vec3,
+        _parallel: bool,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn make_evolved(
+        &self,
+        _profile: ShapeBorrow<'_>,
+        _join: i32,
+        _axe_profile: bool,
+        _solid: bool,
+        _profile_on_spine: bool,
+        _tolerance: f64,
+    ) -> Result<ShapeHandle, Error> {
+        Ok(new_shape(0))
+    }
+
+    fn fix_tolerance(&self, _value: f64, _kind: WitToleranceKind) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn limit_tolerance(
+        &self,
+        _tmin: f64,
+        _tmax: f64,
+        _kind: WitToleranceKind,
+    ) -> Result<bool, Error> {
+        Ok(false)
+    }
+
+    fn edge_center_of_curvature_at(&self, _t: f64) -> Result<Vec3, Error> {
+        Ok(Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        })
+    }
 
     fn shape_hash(&self) -> Result<u64, Error> {
         Ok(u64::from(self.id))

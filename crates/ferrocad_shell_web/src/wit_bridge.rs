@@ -333,11 +333,8 @@ extern "C" {
     fn js_tolerance_over(id: i32, value: f64, kind: &str) -> Result<String, JsValue>;
 
     #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = childShapesOfType, catch)]
-    fn js_child_shapes_of_type(
-        id: i32,
-        kind: &str,
-        avoid: Option<&str>,
-    ) -> Result<String, JsValue>;
+    fn js_child_shapes_of_type(id: i32, kind: &str, avoid: Option<&str>)
+    -> Result<String, JsValue>;
 
     #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = common, catch)]
     fn js_common(id: i32, other: i32, tolerance: f64) -> Result<i32, JsValue>;
@@ -429,7 +426,13 @@ extern "C" {
     fn js_make_face_on_surface(surface: &str, wires: &str) -> Result<i32, JsValue>;
 
     #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeFaceOnBand, catch)]
-    fn js_make_face_on_band(surface: &str, u1: f64, u2: f64, v1: f64, v2: f64) -> Result<i32, JsValue>;
+    fn js_make_face_on_band(
+        surface: &str,
+        u1: f64,
+        u2: f64,
+        v1: f64,
+        v2: f64,
+    ) -> Result<i32, JsValue>;
 
     #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = bsplineSurfaceInterpolate, catch)]
     fn js_bspline_surface_interpolate(rows: &str) -> Result<String, JsValue>;
@@ -471,6 +474,69 @@ extern "C" {
 
     #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = faceCurveOnSurface, catch)]
     fn js_face_curve_on_surface(id: i32, edge: i32) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeThickness, catch)]
+    fn js_make_thickness(
+        id: i32,
+        closing_faces: &str,
+        thickness: f64,
+        tolerance: f64,
+    ) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeOffset, catch)]
+    fn js_make_offset(id: i32, distance: f64, join: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = addWireToFace, catch)]
+    fn js_add_wire_to_face(id: i32, wire: i32) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = defeature, catch)]
+    fn js_defeature(id: i32, faces: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = project, catch)]
+    fn js_project(id: i32, tools: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = projectShape, catch)]
+    fn js_project_shape(
+        id: i32,
+        tool: i32,
+        direction: &str,
+        parallel: bool,
+    ) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeEvolved, catch)]
+    fn js_make_evolved(
+        id: i32,
+        profile: i32,
+        join: i32,
+        axe_profile: bool,
+        solid: bool,
+        profile_on_spine: bool,
+        tolerance: f64,
+    ) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = fixTolerance, catch)]
+    fn js_fix_tolerance(id: i32, value: f64, kind: &str) -> Result<(), JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = limitTolerance, catch)]
+    fn js_limit_tolerance(id: i32, tmin: f64, tmax: f64, kind: &str) -> Result<bool, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = edgeCenterOfCurvatureAt, catch)]
+    fn js_edge_center_of_curvature_at(id: i32, t: f64) -> Result<String, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeCompSolid, catch)]
+    fn js_make_comp_solid(solids: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeShellFromWires, catch)]
+    fn js_make_shell_from_wires(wires: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = makeFaces, catch)]
+    fn js_make_faces(wires: &str) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = fromIgesBytes, catch)]
+    fn js_from_iges_bytes(bytes: js_sys::Uint8Array) -> Result<i32, JsValue>;
+
+    #[wasm_bindgen(js_namespace = ["globalThis", "__ferrocadWit"], js_name = nullShape, catch)]
+    fn js_null_shape() -> Result<i32, JsValue>;
 }
 
 /// The browser's WIT kernel, behind the shared `GeometryBackend` seam.
@@ -483,9 +549,7 @@ impl WitBridgeBackend {
     /// OCCT) when the page did not install one.
     pub fn new() -> Result<Self, String> {
         if !installed() {
-            return Err(
-                "the WIT bridge is not installed (globalThis.__ferrocadWit)".to_string(),
-            );
+            return Err("the WIT bridge is not installed (globalThis.__ferrocadWit)".to_string());
         }
         let ops = js_capabilities().map_err(describe)?;
         Ok(Self {
@@ -546,9 +610,7 @@ fn fail(message: impl Into<String>) -> GeomError {
 }
 
 fn describe(error: JsValue) -> String {
-    error
-        .as_string()
-        .unwrap_or_else(|| format!("{error:?}"))
+    error.as_string().unwrap_or_else(|| format!("{error:?}"))
 }
 
 fn bridge(error: JsValue) -> GeomError {
@@ -556,7 +618,10 @@ fn bridge(error: JsValue) -> GeomError {
 }
 
 fn num(value: &serde_json::Value, key: &str) -> f64 {
-    value.get(key).and_then(|value| value.as_f64()).unwrap_or(0.0)
+    value
+        .get(key)
+        .and_then(|value| value.as_f64())
+        .unwrap_or(0.0)
 }
 
 fn vec3(value: &serde_json::Value) -> Vector3 {
@@ -592,7 +657,13 @@ fn options_json(options: &TessellationOptions) -> String {
 }
 
 fn floats(value: &serde_json::Value) -> Option<Vec<f64>> {
-    Some(value.as_array()?.iter().filter_map(|v| v.as_f64()).collect())
+    Some(
+        value
+            .as_array()?
+            .iter()
+            .filter_map(|v| v.as_f64())
+            .collect(),
+    )
 }
 
 static JSON_NULL: serde_json::Value = serde_json::Value::Null;
@@ -636,6 +707,12 @@ fn vec3_values(values: &[Vector3]) -> serde_json::Value {
 
 fn ids_json(ids: &[i32]) -> String {
     serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// The bridge ids of a list of browser shapes, for the JSON-array parameters.
+fn ids_of(shapes: &[Shape]) -> Result<String, GeomError> {
+    let ids: Vec<i32> = shapes.iter().map(shape_id).collect::<Result<_, _>>()?;
+    Ok(ids_json(&ids))
 }
 
 fn points_json(points: &[Vector3]) -> String {
@@ -1425,7 +1502,8 @@ impl GeometryBackend for WitBridgeBackend {
 
     fn shape_hash(&self, shape: &Shape) -> Result<u64, GeomError> {
         let text = js_shape_hash(shape_id(shape)?).map_err(bridge)?;
-        text.parse().map_err(|error: std::num::ParseIntError| fail(error.to_string()))
+        text.parse()
+            .map_err(|error: std::num::ParseIntError| fail(error.to_string()))
     }
 
     fn is_valid(&self, shape: &Shape) -> bool {
@@ -1443,7 +1521,8 @@ impl GeometryBackend for WitBridgeBackend {
 
     fn count_sub_shapes(&self, shape: &Shape, kind: &str) -> Result<usize, GeomError> {
         let text = js_count_sub_shapes(shape_id(shape)?, kind).map_err(bridge)?;
-        text.parse().map_err(|error: std::num::ParseIntError| fail(error.to_string()))
+        text.parse()
+            .map_err(|error: std::num::ParseIntError| fail(error.to_string()))
     }
 
     fn tessellate(
@@ -1451,7 +1530,8 @@ impl GeometryBackend for WitBridgeBackend {
         shape: &Shape,
         options: &TessellationOptions,
     ) -> Result<Tessellation, GeomError> {
-        let bytes = js_tessellate_binary(shape_id(shape)?, &options_json(options)).map_err(bridge)?;
+        let bytes =
+            js_tessellate_binary(shape_id(shape)?, &options_json(options)).map_err(bridge)?;
         decode_tessellation(&bytes.to_vec()).map_err(|error| Box::new(error) as GeomError)
     }
 
@@ -1644,12 +1724,7 @@ impl GeometryBackend for WitBridgeBackend {
         parse_vec3(&json).ok_or_else(|| fail("the bridge returned no edge point"))
     }
 
-    fn edge_derivative_at(
-        &self,
-        edge: &Shape,
-        t: f64,
-        order: i32,
-    ) -> Result<Vector3, GeomError> {
+    fn edge_derivative_at(&self, edge: &Shape, t: f64, order: i32) -> Result<Vector3, GeomError> {
         let json = js_edge_derivative_at(shape_id(edge)?, t, order).map_err(bridge)?;
         parse_vec3(&json).ok_or_else(|| fail("the bridge returned no edge derivative"))
     }
@@ -1677,8 +1752,16 @@ impl GeometryBackend for WitBridgeBackend {
         first: f64,
         last: f64,
     ) -> Result<Vec<Vector3>, GeomError> {
-        let json = js_edge_discretize(shape_id(edge)?, mode, value, curvature, minimum, first, last)
-            .map_err(bridge)?;
+        let json = js_edge_discretize(
+            shape_id(edge)?,
+            mode,
+            value,
+            curvature,
+            minimum,
+            first,
+            last,
+        )
+        .map_err(bridge)?;
         let value: serde_json::Value =
             serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
         let points = value
@@ -1722,7 +1805,10 @@ impl GeometryBackend for WitBridgeBackend {
         let nodes = value
             .as_array()
             .ok_or_else(|| fail("the bridge returned no UV nodes"))?;
-        Ok(nodes.iter().map(|node| (num(node, "u"), num(node, "v"))).collect())
+        Ok(nodes
+            .iter()
+            .map(|node| (num(node, "u"), num(node, "v")))
+            .collect())
     }
 
     fn surface_normal(&self, face: &Shape, u: f64, v: f64) -> Result<Vector3, GeomError> {
@@ -1767,8 +1853,16 @@ impl GeometryBackend for WitBridgeBackend {
             serde_json::from_str(&json).map_err(|error| fail(error.to_string()))?;
         Ok(ShapeDistance {
             distance: num(&value, "distance"),
-            first: vec3(value.get("first").ok_or_else(|| fail("missing first point"))?),
-            second: vec3(value.get("second").ok_or_else(|| fail("missing second point"))?),
+            first: vec3(
+                value
+                    .get("first")
+                    .ok_or_else(|| fail("missing first point"))?,
+            ),
+            second: vec3(
+                value
+                    .get("second")
+                    .ok_or_else(|| fail("missing second point"))?,
+            ),
         })
     }
 
@@ -1913,8 +2007,13 @@ impl GeometryBackend for WitBridgeBackend {
         maximum: f64,
         kind: ToleranceKind,
     ) -> Result<Vec<Shape>, GeomError> {
-        let json = js_tolerance_in(shape_id(shape)?, minimum, maximum, tolerance_kind_name(kind))
-            .map_err(bridge)?;
+        let json = js_tolerance_in(
+            shape_id(shape)?,
+            minimum,
+            maximum,
+            tolerance_kind_name(kind),
+        )
+        .map_err(bridge)?;
         Ok(parse_shape_ids(&json))
     }
 
@@ -1964,8 +2063,7 @@ impl GeometryBackend for WitBridgeBackend {
         axis: Vector3,
         angle: f64,
     ) -> Result<Shape, GeomError> {
-        let center = serde_json::json!({ "x": center.x, "y": center.y, "z": center.z })
-            .to_string();
+        let center = serde_json::json!({ "x": center.x, "y": center.y, "z": center.z }).to_string();
         let axis = serde_json::json!({ "x": axis.x, "y": axis.y, "z": axis.z }).to_string();
         js_revolve(shape_id(shape)?, &center, &axis, angle)
             .map(make_shape)
@@ -2088,11 +2186,7 @@ impl GeometryBackend for WitBridgeBackend {
             .map_err(bridge)
     }
 
-    fn make_bspline_edge(
-        &self,
-        points: &[Vector3],
-        periodic: bool,
-    ) -> Result<Shape, GeomError> {
+    fn make_bspline_edge(&self, points: &[Vector3], periodic: bool) -> Result<Shape, GeomError> {
         js_make_bspline_edge(&points_json(points), periodic)
             .map(make_shape)
             .map_err(bridge)
@@ -2122,14 +2216,9 @@ impl GeometryBackend for WitBridgeBackend {
         tolerance: f64,
         sew: bool,
     ) -> Result<Shape, GeomError> {
-        js_make_shape_from_mesh(
-            &points_json(points),
-            &facets_json(facets),
-            tolerance,
-            sew,
-        )
-        .map(make_shape)
-        .map_err(bridge)
+        js_make_shape_from_mesh(&points_json(points), &facets_json(facets), tolerance, sew)
+            .map(make_shape)
+            .map_err(bridge)
     }
 
     fn make_helix(
@@ -2298,6 +2387,139 @@ impl GeometryBackend for WitBridgeBackend {
         } else {
             pcurve_from_json(&json).map(Some)
         }
+    }
+
+    fn make_thickness(
+        &self,
+        shape: &Shape,
+        closing_faces: &[Shape],
+        thickness: f64,
+        tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        js_make_thickness(
+            shape_id(shape)?,
+            &ids_of(closing_faces)?,
+            thickness,
+            tolerance,
+        )
+        .map(make_shape)
+        .map_err(bridge)
+    }
+
+    fn make_offset(&self, shape: &Shape, distance: f64, join: i32) -> Result<Shape, GeomError> {
+        js_make_offset(shape_id(shape)?, distance, join)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn add_wire_to_face(&self, face: &Shape, wire: &Shape) -> Result<Shape, GeomError> {
+        js_add_wire_to_face(shape_id(face)?, shape_id(wire)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn defeature(&self, shape: &Shape, faces: &[Shape]) -> Result<Shape, GeomError> {
+        js_defeature(shape_id(shape)?, &ids_of(faces)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn project(&self, shape: &Shape, tools: &[Shape]) -> Result<Shape, GeomError> {
+        js_project(shape_id(shape)?, &ids_of(tools)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn project_shape(
+        &self,
+        target: &Shape,
+        tool: &Shape,
+        direction: Vector3,
+        parallel: bool,
+    ) -> Result<Shape, GeomError> {
+        js_project_shape(
+            shape_id(target)?,
+            shape_id(tool)?,
+            &vec3_json(direction),
+            parallel,
+        )
+        .map(make_shape)
+        .map_err(bridge)
+    }
+
+    fn make_evolved(
+        &self,
+        spine: &Shape,
+        profile: &Shape,
+        join: i32,
+        axe_profile: bool,
+        solid: bool,
+        profile_on_spine: bool,
+        tolerance: f64,
+    ) -> Result<Shape, GeomError> {
+        js_make_evolved(
+            shape_id(spine)?,
+            shape_id(profile)?,
+            join,
+            axe_profile,
+            solid,
+            profile_on_spine,
+            tolerance,
+        )
+        .map(make_shape)
+        .map_err(bridge)
+    }
+
+    fn fix_tolerance(
+        &self,
+        shape: &Shape,
+        value: f64,
+        kind: ToleranceKind,
+    ) -> Result<(), GeomError> {
+        js_fix_tolerance(shape_id(shape)?, value, tolerance_kind_name(kind)).map_err(bridge)
+    }
+
+    fn limit_tolerance(
+        &self,
+        shape: &Shape,
+        tmin: f64,
+        tmax: f64,
+        kind: ToleranceKind,
+    ) -> Result<bool, GeomError> {
+        js_limit_tolerance(shape_id(shape)?, tmin, tmax, tolerance_kind_name(kind)).map_err(bridge)
+    }
+
+    fn edge_center_of_curvature_at(&self, edge: &Shape, t: f64) -> Result<Vector3, GeomError> {
+        let json = js_edge_center_of_curvature_at(shape_id(edge)?, t).map_err(bridge)?;
+        parse_vec3(&json).ok_or_else(|| fail("the bridge returned a malformed vec3"))
+    }
+
+    fn make_comp_solid(&self, solids: &[Shape]) -> Result<Shape, GeomError> {
+        js_make_comp_solid(&ids_of(solids)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_shell_from_wires(&self, wires: &[Shape]) -> Result<Shape, GeomError> {
+        js_make_shell_from_wires(&ids_of(wires)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn make_faces(&self, wires: &[Shape]) -> Result<Shape, GeomError> {
+        js_make_faces(&ids_of(wires)?)
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn from_iges_bytes(&self, bytes: &[u8]) -> Result<Shape, GeomError> {
+        js_from_iges_bytes(js_sys::Uint8Array::from(bytes))
+            .map(make_shape)
+            .map_err(bridge)
+    }
+
+    fn null_shape(&self) -> Option<Shape> {
+        shape_from_id(js_null_shape().ok()?)
     }
 
     fn capabilities(&self) -> Capabilities {

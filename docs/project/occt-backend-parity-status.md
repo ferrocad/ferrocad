@@ -163,9 +163,9 @@ The wasm doorway now matches native on tier 2, for two reasons:
 
 The wasm run reports no `Aborted` case: the rebuilt artifact refuses S-01
 before OCCT and S-03 with a typed `NotDone`, rather than returning the invalid
-body seen with the 2026-12-05 artifact. A `DropShape` trap can be printed when
-the backend is dropped (tier 1 too); it happens after the report and is a
-guest-side destruction follow-up, not a verdict.
+body seen with the 2026-12-05 artifact. `DropShape` teardown is clean: the host
+resets the epoch deadline per entry, so a queued drop after
+`OcctWasmBackend::drop`'s epoch increment is not treated as cancelled work.
 
 ## 3. Capability matrix
 

@@ -548,10 +548,11 @@ offset behaviour most likely to regress. K4–K5 are the freeform tail.
 - **No abort.** The rebuilt artifact refuses S-01 before OCCT and S-03 with a
   typed `NotDone`; neither produces the invalid body the 2026-12-05 artifact did,
   and no case reports `Aborted`.
-- **Teardown note.** A `kernel DropShape(…) failed: kernel trapped` message can
-  appear when the backend is dropped, in tier 1 as well. It runs after every
-  verdict is recorded, retires the worker, and does not change the report; the
-  guest-side shape destruction it points at is a separate follow-up.
+- **Teardown fixed.** `WasmtimeHost` resets the epoch deadline on every entry.
+  `OcctWasmBackend::drop` advances the epoch to cancel a hung call; queued
+  `DropShape` commands used to inherit that expired deadline and trap. They are
+  new entries now, so teardown is clean. `a_drop_after_an_idle_cancel_still_reaches_the_guest`
+  pins the behavior, and the `cancel_interrupts_a_hung_call` test still passes.
 - **Validation cost.** The host enables Wasmtime's `parallel-compilation`, so a
   cold compile of the 23 MB kernel is ~7 minutes instead of ~17, and a warm run
   is seconds. The suite itself (18 cases) is ~10 s warm.

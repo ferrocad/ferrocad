@@ -1,8 +1,9 @@
-//! Locating (and, with network, fetching) the OCCT 7.8.1 prefix.
+//! Locating (and, with network, fetching) the OCCT 8.0.2 prefix.
 //!
 //! The same prefix compiles the edition (`OpenCASCADE_DIR`/`OCCT_INCLUDE_DIR`) and
 //! is walked by `bundle --occt`, so [`resolve`] is the one source of truth. A
-//! fetched prefix lives at `.occt/prefix` (the recipe in
+//! fetched prefix lives at `.occt/prefix`, extracted from FerroCAD's `occt-dist`
+//! release by `tools/occt-prepare.sh` (the recipe in
 //! `docs/developer/architecture/occt-bundling.md`); `target/occt-runtime/<triple>/prefix.txt`
 //! records the prefix `xtask occt` last resolved so a later `bundle --offline`
 //! finds it without repeating the search.
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The OCCT release the workspace pins (`docs/developer/architecture/occt-bundling.md`).
-pub const PINNED_VERSION: &str = "7.8.1";
+pub const PINNED_VERSION: &str = "8.0.2";
 
 /// `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin`, …
 pub fn triple() -> String {
@@ -36,13 +37,16 @@ pub fn marker_path(root: &Path) -> PathBuf {
         .join("prefix.txt")
 }
 
-/// The directory holding the shared libraries (plural because a conda-forge
-/// Windows prefix nests OCCT under `Library/`).
+/// The directory holding the shared libraries (plural because a prefix may nest
+/// them: conda-forge Windows under `Library/`, our `occt-dist` Windows release
+/// under `win64/vc14/`).
 pub fn lib_dirs(prefix: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if cfg!(windows) {
         dirs.push(prefix.join("Library").join("bin"));
         dirs.push(prefix.join("Library").join("lib"));
+        dirs.push(prefix.join("win64").join("vc14").join("bin"));
+        dirs.push(prefix.join("win64").join("vc14").join("lib"));
         dirs.push(prefix.join("bin"));
         dirs.push(prefix.join("lib"));
     } else {
@@ -58,6 +62,8 @@ pub fn include_dir(prefix: &Path) -> Option<PathBuf> {
         prefix.join("include").join("opencascade"),
         prefix.join("Library").join("include").join("opencascade"),
         prefix.join("include"),
+        // `occt-dist`'s Windows asset keeps the headers at `inc/`.
+        prefix.join("inc"),
     ]
     .into_iter()
     .find(|candidate| candidate.join("Standard_Version.hxx").is_file())
@@ -101,6 +107,8 @@ pub fn license_files(prefix: &Path) -> Vec<(PathBuf, &'static str)> {
             .join("doc")
             .join("opencascade"),
         prefix.join("share").join("licenses").join("occt"),
+        // `occt-dist`'s Windows asset keeps the license texts at the root.
+        prefix.to_path_buf(),
     ] {
         for (name, destination) in [
             ("LICENSE_LGPL_21.txt", "OCCT-LGPL-2.1.txt"),
@@ -121,7 +129,8 @@ pub fn license_files(prefix: &Path) -> Vec<(PathBuf, &'static str)> {
 /// (`FERROCAD_OCCT_PREFIX`, `OCCT_ROOT`, `CASROOT`, `OpenCASCADE_DIR`), the
 /// workspace's fetched `.occt/prefix`, then the marker `xtask occt` wrote. With
 /// `offline` the search stops there and reports every location it tried; without
-/// it, a missing prefix is fetched with micromamba (the conda-forge recipe).
+/// it, a missing prefix is fetched with `tools/occt-prepare.sh` (the pinned
+/// `occt-dist` release).
 pub fn resolve(root: &Path, explicit: Option<&Path>, offline: bool) -> Result<PathBuf, String> {
     // An explicit `--occt-prefix` is a decision, not a hint: report a bad path
     // instead of falling through to the workspace prefix (which would silently
@@ -181,7 +190,7 @@ pub fn resolve(root: &Path, explicit: Option<&Path>, offline: bool) -> Result<Pa
         ));
     }
 
-    eprintln!("== fetching OCCT {PINNED_VERSION} (conda-forge) ==");
+    eprintln!("== fetching OCCT {PINNED_VERSION} (occt-dist) ==");
     fetch(root)?;
     validate(&root.join(".occt").join("prefix")).map_err(|reason| {
         format!(
@@ -207,90 +216,22 @@ pub fn validate(prefix: &Path) -> Result<PathBuf, String> {
         .unwrap_or_else(|_| prefix.to_path_buf()))
 }
 
-/// Fetch the pinned conda-forge build into `.occt/prefix` with micromamba.
+/// Fetch the pinned `occt-dist` prefix into `.occt/prefix`.
 ///
-/// This mirrors `docs/developer/architecture/occt-bundling.md` §3.1. It needs network and
-/// `curl`/`tar`; `bundle --offline` never calls it. The release workflow may fetch
-/// the prefix itself and pass `--occt-prefix` instead.
+/// The release tag and per-triple archive hash live in
+/// `tools/occt-prepare.sh` — the same pin the release workflow and the wasm
+/// prefix use — so there is one place to bump. `bundle --offline` never calls
+/// this; the release workflow may fetch the prefix itself and pass
+/// `--occt-prefix` instead.
 fn fetch(root: &Path) -> Result<(), String> {
-    let base = root.join(".occt");
-    let download = base.join("micromamba.tar.bz2");
-    let extract = base.join("fetch");
-    let prefix = base.join("prefix");
-    fs::create_dir_all(&extract).map_err(|error| error.to_string())?;
-
-    let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("linux", "x86_64") => "linux-64",
-        ("linux", "aarch64") => "linux-aarch64",
-        ("macos", "x86_64") => "osx-64",
-        ("macos", "aarch64") => "osx-arm64",
-        ("windows", "x86_64") => "win-64",
-        (os, arch) => {
-            return Err(format!(
-                "no micromamba build known for {os}/{arch}; fetch OCCT yourself and pass --occt-prefix"
-            ));
-        }
-    };
-
-    let url = format!("https://micro.mamba.pm/api/micromamba/{platform}/latest");
-    run(
-        Command::new("curl")
-            .args(["-fsSL", "-o"])
-            .arg(&download)
-            .arg(&url),
-        "download micromamba",
-    )?;
-    run(
-        Command::new("tar")
-            .arg("-xjf")
-            .arg(&download)
-            .arg("-C")
-            .arg(&extract),
-        "unpack micromamba",
-    )?;
-
-    let mamba = find_file(&extract, "micromamba")
-        .or_else(|| find_file(&extract, "micromamba.exe"))
-        .ok_or_else(|| format!("micromamba was not found under {}", extract.display()))?;
-    let version =
-        std::env::var("FERROCAD_OCCT_VERSION").unwrap_or_else(|_| PINNED_VERSION.to_string());
-    let package = format!("occt={version}");
-    run(
-        Command::new(&mamba)
-            .args(["create", "-y", "-p"])
-            .arg(&prefix)
-            .args(["-c", "conda-forge", package.as_str()])
-            .env("MAMBA_ROOT_PREFIX", base.join("root")),
-        "micromamba create",
-    )
-}
-
-fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
-    for entry in fs::read_dir(dir).ok()? {
-        let entry = entry.ok()?;
-        let path = entry.path();
-        if path.file_name().and_then(|value| value.to_str()) == Some(name) {
-            return Some(path);
-        }
-        let found = if path.is_dir() {
-            find_file(&path, name)
-        } else {
-            None
-        };
-        if let Some(found) = found {
-            return Some(found);
-        }
-    }
-    None
-}
-
-fn run(command: &mut Command, what: &str) -> Result<(), String> {
-    let status = command
+    let status = Command::new("sh")
+        .arg("tools/occt-prepare.sh")
+        .current_dir(root)
         .status()
-        .map_err(|error| format!("failed to run {what}: {error}"))?;
+        .map_err(|error| format!("failed to run tools/occt-prepare.sh: {error}"))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("{what} failed"))
+        Err("tools/occt-prepare.sh failed".to_string())
     }
 }

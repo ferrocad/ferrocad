@@ -204,12 +204,10 @@ jobs:
         uses: ./.github/actions/linux-desktop-deps
         with:
           extra: xvfb mesa-vulkan-drivers python3-dev
-      - name: Fetch OCCT 8.0.1 novtk (conda-forge, rootless) for the Part workbench
-        run: |
-          mkdir -p .occt
-          curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C .occt
-          export MAMBA_ROOT_PREFIX="$PWD/.occt/root"
-          .occt/bin/micromamba create -y -p "$PWD/.occt/prefix" -c conda-forge occt=8.0.1=novtk_*
+      - name: Fetch the pinned OCCT prefix (occt-dist) for the Part workbench
+        # FerroCAD's `occt-dist` release, not a distro/conda package: the same
+        # 8.0.2 artifact chain the wasm kernel uses, pinned and manifest-checked.
+        run: sh tools/occt-prepare.sh
       - name: Build and validate the docs screenshot tool
         run: |
           cargo build -p ferrocad_snapshot
@@ -234,8 +232,8 @@ jobs:
           if [ "$code" != "124" ]; then exit "$code"; fi
 
   # Geometry: the OCCT backend (`ferrocad_occt`) and the Part bindings that sit on
-  # it (`ferrocad_part`, `ferrocad_part_py`). They need a kernel, so OCCT 8.0.1 is
-  # fetched from conda-forge into a local prefix (rootless) and built against it.
+  # it (`ferrocad_part`, `ferrocad_part_py`). They need a kernel, so the pinned
+  # OCCT 8.0.2 `occt-dist` prefix is fetched into `.occt/prefix` and built against.
   # This is the only job that needs OCCT; the fast jobs above do not, because these
   # crates are not in `default-members`.
   geometry:
@@ -247,12 +245,8 @@ jobs:
         uses: ./.github/actions/linux-desktop-deps
         with:
           extra: python3-dev
-      - name: Fetch OCCT 8.0.1 novtk (conda-forge, rootless)
-        run: |
-          mkdir -p .occt
-          curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C .occt
-          export MAMBA_ROOT_PREFIX="$PWD/.occt/root"
-          .occt/bin/micromamba create -y -p "$PWD/.occt/prefix" -c conda-forge occt=8.0.1=novtk_*
+      - name: Fetch the pinned OCCT prefix (occt-dist)
+        run: sh tools/occt-prepare.sh
       # The shell halves and the doorway tests link the kernel too, so put the
       # toolkit on the loader path once for every later step.
       - name: Put the OCCT libraries on the loader path

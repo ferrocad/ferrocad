@@ -301,32 +301,21 @@ jobs:
           name: ferrocad-kernel-wasm
           path: target/kernel
 
-      - name: Fetch OCCT 8.0.1 novtk (conda-forge, rootless) — Linux
+      - name: Fetch the pinned OCCT prefix (occt-dist) — Linux
         if: runner.os == 'Linux'
-        env:
-          MAMBA_ROOT_PREFIX: ${{ github.workspace }}/.occt/root
-        run: |
-          mkdir -p .occt
-          curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C .occt
-          .occt/bin/micromamba create -y -p "$PWD/.occt/prefix" -c conda-forge occt=8.0.1=novtk_*
+        run: sh tools/occt-prepare.sh
 
-      - name: Fetch OCCT 8.0.1 novtk (conda-forge, rootless) — Windows
+      - name: Fetch the pinned OCCT prefix (occt-dist) — Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path .occt | Out-Null
-          Invoke-WebRequest -Uri https://micro.mamba.pm/api/micromamba/win-64/latest -OutFile .occt/micromamba.tar.bz2
-          tar -xjf .occt/micromamba.tar.bz2 -C .occt
-          $mamba = (Get-ChildItem -Path .occt -Recurse -Filter micromamba.exe | Select-Object -First 1).FullName
-          if (-not $mamba) { throw "micromamba.exe not found" }
-          $env:MAMBA_ROOT_PREFIX = "$PWD/.occt/root"
-          & $mamba create -y -p "$PWD/.occt/prefix" -c conda-forge occt=8.0.1=novtk_*
-          if ($LASTEXITCODE -ne 0) { throw "micromamba create failed" }
-          # conda-forge's Windows layout nests under Library/; the workspace
-          # .cargo/config.toml paths assume the Unix layout, so override them.
-          "OpenCASCADE_DIR=$PWD/.occt/prefix/Library/lib/cmake/opencascade" >> $env:GITHUB_ENV
-          "OCCT_INCLUDE_DIR=$PWD/.occt/prefix/Library/include/opencascade" >> $env:GITHUB_ENV
-          "PATH=$PWD/.occt/prefix/Library/bin;$env:PATH" >> $env:GITHUB_ENV
+          & bash tools/occt-prepare.sh
+          if ($LASTEXITCODE -ne 0) { throw "occt-prepare failed" }
+          # `occt-dist`'s Windows layout is `inc/`, `cmake/` and
+          # `win64/vc14/{bin,lib}` rather than conda's `Library/`.
+          "OpenCASCADE_DIR=$PWD/.occt/prefix/cmake" >> $env:GITHUB_ENV
+          "OCCT_INCLUDE_DIR=$PWD/.occt/prefix/inc" >> $env:GITHUB_ENV
+          "PATH=$PWD/.occt/prefix/win64/vc14/bin;$env:PATH" >> $env:GITHUB_ENV
 
       - name: AppImage tooling (Linux)
         if: runner.os == 'Linux'

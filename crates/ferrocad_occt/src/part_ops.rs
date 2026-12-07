@@ -62,8 +62,10 @@ pub fn shape_kind(shape: &Shape) -> Option<&'static str> {
     let guard = occt.borrow();
     let inner = guard.as_ref()?;
     // A `TopoDS_Shape` can be present yet null (a default-constructed sub-shape
-    // upcast to a shape), and `ShapeType()` answers `TopAbs_SHAPE` for it; treat it
-    // as absent so `isNull` is honest.
+    // upcast to a shape). `ShapeType()` does not answer `TopAbs_SHAPE` for it:
+    // it forwards through the empty handle and faults, because the
+    // `Standard_NullObject` its docs promise is not implemented in OCCT 8.0.1.
+    // Check `IsNull()` first.
     if inner.IsNull() {
         return None;
     }

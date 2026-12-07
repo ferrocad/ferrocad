@@ -282,7 +282,7 @@ When a workbench needs an operation on the wasm host:
    non-standard shape); `tools/wasm_ops.py --check` fails until it wires the
    matching op.
 4. Pin it in `ferrocad_occt_conformance`; CI runs the suite in both the
-   `geometry` and `wasm` jobs. Raise the wasm baseline name in
+   `geometry` and wasm jobs. Raise the wasm baseline name in
    `tests/kernel.rs` at the same time.
 
 ## 7. Known kernel hazards (not parity gaps)

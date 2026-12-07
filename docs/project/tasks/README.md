@@ -29,6 +29,15 @@ the kernel safety items.
   is the kernel-abort guard: a degenerate revolve currently `SIGSEGV`s instead of returning
   an error.
 
+- [brep-kernel-benchmark.md](brep-kernel-benchmark.md) — **tier 2 of the kernel contract:** 18
+  end-to-end B-rep cases (build → measure → downstream edit → STEP round-trip) run through
+  `GeometryBackend`, so tolerance failures, topological collapses and chaining bugs show up
+  where the 129 per-op conformance checks cannot see them. **K0–K6 landed 2026-12-06**
+  (native 18/18: B-01…B-06, F-01, S-02, N-01, N-03 green; F-02…F-05, S-01/S-03 and
+  N-02 typed refusals; N-04 rebuild chain green). The wasm floor is all 18 cases,
+  pinned in `tests/kernel.rs`; ABI 3 carries typed guest errors so the
+  `MayRefuse` cases keep their operation over the doorway.
+
 - [mod-events.md](mod-events.md) — **the mod boundary.** A fixed low-frequency event set
   the host advertises and explicit `FerroCAD.subscribe`. **Built 2026-12-02 on all four
   runtimes** (all four ids; `FerroCAD.subscribe` for both Pythons, `onDocumentEvent` for JS,

@@ -19,8 +19,9 @@ ferrocad_geom.workspace = true
 ferrocad_occt_artifacts.workspace = true
 ferrocad_occt_wasm_abi.workspace = true
 ferrocad_types.workspace = true
-# Keep the feature set the spec pins: Cranelift, runtime, AOT cache and std.
-# No Component Model until WIT plugins are scheduled.
+# Keep the feature set the spec pins: Cranelift, runtime, AOT cache, std and
+# parallel compilation (the 23 MB OCCT module takes minutes to compile cold
+# without it). No Component Model until WIT plugins are scheduled.
 wasmtime = { version = "51", default-features = false, features = [
     "cranelift",
     "runtime",
@@ -28,6 +29,7 @@ wasmtime = { version = "51", default-features = false, features = [
     "std",
     "gc",
     "gc-null",
+    "parallel-compilation",
 ] }
 
 [dev-dependencies]

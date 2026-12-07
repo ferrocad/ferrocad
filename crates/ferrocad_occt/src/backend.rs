@@ -1068,6 +1068,78 @@ fn is_shell(shape: &TopoDS_Shape) -> bool {
     !shape.IsNull() && shape.ShapeType() == TopAbs_ShapeEnum::TopAbs_SHELL
 }
 
+/// Whether an analytic face's offset collapses or self-intersects past its
+/// centre of curvature.
+///
+/// `offset` is measured along the face normal (positive outside the solid);
+/// `reversed` means the face normal is opposite the surface normal.
+fn offset_passes_curvature(surface: &SurfaceData, offset: f64, reversed: bool) -> bool {
+    let sign = if reversed { -1.0 } else { 1.0 };
+    match surface {
+        SurfaceData::Cylinder { radius, .. } | SurfaceData::Sphere { radius, .. } => {
+            *radius + offset * sign <= 0.0
+        }
+        SurfaceData::Torus {
+            major_radius,
+            minor_radius,
+            ..
+        } => {
+            let new_minor = *minor_radius + offset * sign;
+            new_minor <= 0.0 || (*major_radius > 0.0 && new_minor >= *major_radius)
+        }
+        _ => false,
+    }
+}
+
+/// Sample the trimmed face domain and refuse an offset that would be singular at
+/// any sampled principal curvature.
+///
+/// This is the generic fallback for surfaces the analytic check does not cover
+/// (B-splines, surfaces of revolution, ...). It is deliberately conservative:
+/// undefined curvature samples are skipped, and a coarse grid can miss a narrow
+/// spike, so `thick_solid`'s `IsNull()` guard remains the backstop.
+fn sampled_offset_passes_curvature(
+    backend: &dyn GeometryBackend,
+    face: &Shape,
+    offset: f64,
+    reversed: bool,
+) -> bool {
+    let Ok((u0, u1, v0, v1)) = backend.face_parameter_range(face) else {
+        return false;
+    };
+    if !(u0.is_finite() && u1.is_finite() && v0.is_finite() && v1.is_finite()) {
+        return false;
+    }
+    let sign = if reversed { -1.0 } else { 1.0 };
+    // Midpoints avoid the periodic seam and exact poles/apexes.
+    const STEPS: usize = 5;
+    for i in 0..STEPS {
+        let u = u0 + (u1 - u0) * ((i as f64) + 0.5) / (STEPS as f64);
+        for j in 0..STEPS {
+            let v = v0 + (v1 - v0) * ((j as f64) + 0.5) / (STEPS as f64);
+            let Ok((min, max)) = backend.face_curvature_at(face, u, v) else {
+                continue;
+            };
+            if 1.0 + offset * sign * min <= 0.0 || 1.0 + offset * sign * max <= 0.0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether `face` is one of the closing faces `make_thickness` removes.
+fn is_closing_face(face: &TopoDS_Shape, closing: &TopTools_ListOfShape) -> bool {
+    let mut iterator = ffi::top_tools::TopTools_ListIteratorOfListOfShape_new(closing);
+    while iterator.More() {
+        if iterator.Value().IsSame(face) {
+            return true;
+        }
+        iterator.pin_mut().Next();
+    }
+    false
+}
+
 impl GeometryBackend for OcctBackend {
     fn make_box(&self, length: f64, width: f64, height: f64) -> Result<Shape, GeomError> {
         let origin = ffi::gp::new_point(0.0, 0.0, 0.0);
@@ -2240,7 +2312,9 @@ impl GeometryBackend for OcctBackend {
         make.pin_mut().CheckCompatibility(false);
         let progress = ffi::message::Message_ProgressRange_new();
         make.pin_mut().Build(&progress);
-        if !make.IsDone() {
+        // OCCT can report `IsDone()` with a null shape; querying `ShapeType()`
+        // on it faults because the documented `Standard_NullObject` is not thrown.
+        if !make.IsDone() || make.pin_mut().Shape().IsNull() {
             return Err(OcctError::NotDone {
                 operation: "make_loft",
             }
@@ -2712,6 +2786,47 @@ impl GeometryBackend for OcctBackend {
                 .ok_or(OcctError::InvalidInput { what: "null face" })?;
             let _ = list.pin_mut().Append(face_inner);
         }
+        // Refuse an analytic offset that passes the centre of curvature before
+        // OCCT silently returns a null shape (S-01: R=5 fillet, -8 thickness).
+        // General surfaces still rely on the `IsNull()` guard below.
+        let mut explorer = ffi::top_exp::TopExp_Explorer_new(inner, TopAbs_ShapeEnum::TopAbs_FACE);
+        while explorer.More() {
+            let face = explorer.Current();
+            if !is_closing_face(face, list.as_ref().expect("the closing list")) {
+                let face_shape = erase(face);
+                let reversed = matches!(
+                    face.Orientation(),
+                    ffi::top_abs::TopAbs_Orientation::TopAbs_REVERSED
+                );
+                let surface = self.surface_data(&face_shape);
+                let collapsed = match surface.as_ref() {
+                    Some(surface) => match surface {
+                        SurfaceData::Cylinder { .. }
+                        | SurfaceData::Sphere { .. }
+                        | SurfaceData::Torus { .. } => {
+                            offset_passes_curvature(surface, thickness, reversed)
+                        }
+                        // A cone's apex is a curvature singularity (and OCCT
+                        // handles its smooth part), so leave it to the null
+                        // guard rather than sampling near the apex.
+                        SurfaceData::Plane { .. } | SurfaceData::Cone { .. } => false,
+                        _ => {
+                            sampled_offset_passes_curvature(self, &face_shape, thickness, reversed)
+                        }
+                    },
+                    None => {
+                        sampled_offset_passes_curvature(self, &face_shape, thickness, reversed)
+                    }
+                };
+                if collapsed {
+                    return Err(OcctError::InvalidInput {
+                        what: "make_thickness: thickness exceeds the local radius of curvature",
+                    }
+                    .into());
+                }
+            }
+            explorer.pin_mut().Next();
+        }
         let thickened = crate::shape_ops::thick_solid(inner, &list, thickness, tolerance);
         let Some(thickened) = thickened.as_ref() else {
             return Err(OcctError::NotDone {
@@ -2719,6 +2834,12 @@ impl GeometryBackend for OcctBackend {
             }
             .into());
         };
+        if thickened.IsNull() {
+            return Err(OcctError::NotDone {
+                operation: "make_thickness",
+            }
+            .into());
+        }
         Ok(erase(thickened))
     }
 
@@ -4466,6 +4587,11 @@ fn build_cut_policy(
     tools: &[&TopoDS_Shape],
     operation: CutOperation,
 ) -> Option<UniquePtr<TopoDS_Shape>> {
+    // A null operand would fault in `ShapeType()` below; OCCT's documented
+    // `Standard_NullObject` is not implemented, so refuse it here.
+    if arguments.iter().any(|shape| shape.IsNull()) || tools.iter().any(|shape| shape.IsNull()) {
+        return None;
+    }
     if operation == CutOperation::Cut
         && arguments.len() == 1
         && tools.len() == 1
@@ -4499,7 +4625,7 @@ fn build_cut_policy(
         history::set_operation(op.pin_mut(), false);
         history::configure_cut(op.pin_mut(), &argument_list, &tool_list);
         history::build_cut(op.pin_mut());
-        return op.IsDone().then(|| owned(op.pin_mut().Shape()));
+        return boolean_result(op);
     }
 
     if operation == CutOperation::Cut
@@ -4522,7 +4648,17 @@ fn build_cut_policy(
     history::set_boolean_operation(op.pin_mut(), operation.code());
     history::configure_cut(op.pin_mut(), &argument_list, &tool_list);
     history::build_cut(op.pin_mut());
-    op.IsDone().then(|| owned(op.pin_mut().Shape()))
+    boolean_result(op)
+}
+
+/// `Some` only when OCCT reports done and returns a non-null shape.
+fn boolean_result(
+    op: &mut UniquePtr<ffi::b_rep_algo_api::BRepAlgoAPI_Cut>,
+) -> Option<UniquePtr<TopoDS_Shape>> {
+    if !op.IsDone() || op.pin_mut().Shape().IsNull() {
+        return None;
+    }
+    Some(owned(op.pin_mut().Shape()))
 }
 
 /// One boolean over two shapes, with upstream's fuzzy contract.
@@ -4555,6 +4691,12 @@ fn boolean(
     let sb = b_guard
         .as_ref()
         .ok_or(OcctError::InvalidInput { what: "null shape" })?;
+    if sa.IsNull() || sb.IsNull() {
+        return Err(OcctError::InvalidInput {
+            what: "boolean on a null shape",
+        }
+        .into());
+    }
 
     let mut op = ffi::b_rep_algo_api::BRepAlgoAPI_Cut_new_default();
     // The settings are taken from the *original* operands: the fuzzy value is not
@@ -4570,7 +4712,7 @@ fn boolean(
         _ => {
             history::set_boolean_operation(op.pin_mut(), operation.code());
             history::build_cut(op.pin_mut());
-            op.IsDone().then(|| owned(op.pin_mut().Shape()))
+            boolean_result(&mut op)
         }
     };
     let Some(result) = result else {

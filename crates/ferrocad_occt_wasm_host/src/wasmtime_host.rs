@@ -162,7 +162,108 @@ fn decode(response: &[u8], unsupported: &'static str) -> HostResult<Vec<u8>> {
         Some((&abi::STATUS_ERROR, message)) => Err(HostError::Kernel(
             String::from_utf8_lossy(message).into_owned(),
         )),
+        Some((&abi::STATUS_TYPED_ERROR, body)) => Err(decode_typed_error(body)?),
         Some((&abi::STATUS_UNSUPPORTED, _)) => Err(HostError::Unsupported(unsupported)),
         _ => Err(HostError::Protocol("empty kernel response")),
+    }
+}
+
+/// Decode `STATUS_TYPED_ERROR` into the host's typed variants.
+fn decode_typed_error(body: &[u8]) -> HostResult<HostError> {
+    let (kind, label, message) =
+        abi::decode_typed_error(body).map_err(|error| HostError::Protocol(error.0))?;
+    match kind {
+        abi::GUEST_INVALID => Ok(HostError::GuestInvalid {
+            what: label.to_string(),
+            message: message.to_string(),
+        }),
+        abi::GUEST_NOT_DONE => Ok(HostError::GuestKernel {
+            operation: label.to_string(),
+            message: message.to_string(),
+            exception: false,
+        }),
+        abi::GUEST_EXCEPTION => Ok(HostError::GuestKernel {
+            operation: label.to_string(),
+            message: message.to_string(),
+            exception: true,
+        }),
+        abi::GUEST_KERNEL => Ok(HostError::GuestKernel {
+            operation: label.to_string(),
+            message: message.to_string(),
+            exception: false,
+        }),
+        _ => Err(HostError::Protocol("unknown typed error kind")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_a_typed_invalid_error() {
+        let response = abi::typed_error(
+            abi::GUEST_INVALID,
+            "null shape",
+            "invalid input: null shape",
+        );
+        match decode(&response, "test").unwrap_err() {
+            HostError::GuestInvalid { what, message } => {
+                assert_eq!(what, "null shape");
+                assert_eq!(message, "invalid input: null shape");
+            }
+            other => panic!("expected a typed invalid error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn decodes_not_done_and_exception() {
+        let response = abi::typed_error(
+            abi::GUEST_NOT_DONE,
+            "fillet",
+            "OCCT operation `fillet` did not complete",
+        );
+        match decode(&response, "test").unwrap_err() {
+            HostError::GuestKernel {
+                operation,
+                message,
+                exception,
+            } => {
+                assert_eq!(operation, "fillet");
+                assert_eq!(message, "OCCT operation `fillet` did not complete");
+                assert!(!exception);
+            }
+            other => panic!("expected a typed kernel error, got {other:?}"),
+        }
+
+        let response = abi::typed_error(abi::GUEST_EXCEPTION, "cut", "StdFail_NotDone");
+        match decode(&response, "test").unwrap_err() {
+            HostError::GuestKernel { exception, .. } => assert!(exception),
+            other => panic!("expected a typed exception, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rejects_a_truncated_typed_error() {
+        let response = [abi::STATUS_TYPED_ERROR, abi::GUEST_INVALID];
+        assert!(matches!(
+            decode(&response, "test"),
+            Err(HostError::Protocol(_))
+        ));
+
+        let response = [abi::STATUS_TYPED_ERROR, abi::GUEST_INVALID, 4, 0];
+        assert!(matches!(
+            decode(&response, "test"),
+            Err(HostError::Protocol(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_an_unknown_typed_kind() {
+        let response = abi::typed_error(255, "op", "message");
+        assert!(matches!(
+            decode(&response, "test"),
+            Err(HostError::Protocol(_))
+        ));
     }
 }

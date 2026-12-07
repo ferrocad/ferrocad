@@ -27,6 +27,8 @@ use ferrocad_geom::{
 };
 use ferrocad_types::{Matrix4, Placement, Rotation, Vector3};
 
+pub mod bench;
+
 /// The display deflection every check tessellates with.
 const DEFLECTION: f64 = 0.2;
 

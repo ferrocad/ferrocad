@@ -54,6 +54,11 @@ fn call(op: abi::Op, request: Vec<u8>) -> Result<Vec<u8>, String> {
     match response.split_first() {
         Some((&abi::STATUS_OK, body)) => Ok(body.to_vec()),
         Some((&abi::STATUS_ERROR, message)) => Err(String::from_utf8_lossy(message).into_owned()),
+        Some((&abi::STATUS_TYPED_ERROR, body)) => {
+            let (_, _, message) =
+                abi::decode_typed_error(body).map_err(|error| error.to_string())?;
+            Err(message.to_string())
+        }
         Some((&abi::STATUS_UNSUPPORTED, _)) => {
             Err(format!("the kernel does not support {}", op.name()))
         }

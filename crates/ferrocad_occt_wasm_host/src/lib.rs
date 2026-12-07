@@ -2344,13 +2344,18 @@ fn worker_loop(
             Command::DropShape(id) => {
                 match exchange_host::<abi::DropShape>(&mut host, &abi::ShapeId { id }) {
                     Ok(_) => {}
+                    // A trap means the instance is already gone: `Drop`
+                    // advances the epoch to cancel an in-flight call, so a drop
+                    // that happens to be executing is cancelled with it. The
+                    // arena dies with the instance and the drop was
+                    // best-effort, so this is ordinary teardown, not a failure.
+                    // The next call sees the closed channel, retires this
+                    // worker and starts a fresh one.
+                    Err(error) if is_fatal(&error) => break,
                     Err(error) => {
-                        // `Drop` cannot report failure; surface it so a wire
-                        // mismatch or arena leak is visible instead of silent.
+                        // A non-fatal error (wire, protocol) is real: `Drop`
+                        // cannot report it, so surface it instead of leaking.
                         eprintln!("kernel DropShape({id}) failed: {error}");
-                        if is_fatal(&error) {
-                            break;
-                        }
                     }
                 }
             }

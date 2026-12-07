@@ -33,7 +33,7 @@ use occt::top_tools::TopTools_ListOfShape;
 use occt::topo_ds::{TopoDS, TopoDS_Shape};
 
 use crate::error::OcctError;
-use crate::shape::{downcast, erase};
+use crate::shape::{downcast, erase, find_index_same, sub_shape_map};
 
 /// Wrap an OCCT shape, reporting a null result as `NotDone`.
 fn wrap(shape: &TopoDS_Shape, operation: &'static str) -> Result<Shape, GeomError> {
@@ -372,23 +372,51 @@ pub fn fillet_variable(
     let list = shape_list(edges, "a fillet edge must be an OCCT edge")?;
 
     let mut make = occt::b_rep_fillet_api::BRepFilletAPI_MakeFillet_new(inner);
+    // Reject a foreign edge before the kernel, as `topology::fillet` does. The
+    // raw `Add` raises on some OCCT versions, and through the non-`Result`
+    // binding that used to abort instead of returning a failure.
+    let edge_map = sub_shape_map(inner, TopAbs_ShapeEnum::TopAbs_EDGE);
     let mut iterator = occt::top_tools::TopTools_ListIteratorOfListOfShape_new(&list);
     let mut index = 0usize;
     while iterator.More() {
-        let edge = iterator.Value();
-        if edge.IsNull() || edge.ShapeType() != TopAbs_ShapeEnum::TopAbs_EDGE {
+        let edge_shape = iterator.Value();
+        if edge_shape.IsNull() || edge_shape.ShapeType() != TopAbs_ShapeEnum::TopAbs_EDGE {
             return Err(OcctError::InvalidInput {
                 what: "a fillet edge must be an OCCT edge",
             }
             .into());
         }
+        if find_index_same(&edge_map, edge_shape) == 0 {
+            return Err(OcctError::InvalidInput {
+                what: "a fillet edge is not part of the shape",
+            }
+            .into());
+        }
         let start = start_radii[index];
         let end = end_radii[index];
-        let edge = TopoDS::Edge(edge);
-        if (start - end).abs() <= occt::precision::Precision::Confusion() {
-            make.pin_mut().add_edge(start, edge);
+        let edge = TopoDS::Edge(edge_shape);
+        // Both `Add` forms can raise `Standard_Failure`; use the checked twins
+        // so a refusal becomes `OcctError::Exception`, not a process abort.
+        let applied = if (start - end).abs() <= occt::precision::Precision::Confusion() {
+            occt::b_rep_fillet_api::BRepFilletAPI_MakeFillet_add_edge_checked(
+                make.pin_mut(),
+                start,
+                edge,
+            )
         } else {
-            make.pin_mut().add_edge_two_radius(start, end, edge);
+            occt::b_rep_fillet_api::BRepFilletAPI_MakeFillet_add_edge_two_radius_checked(
+                make.pin_mut(),
+                start,
+                end,
+                edge,
+            )
+        };
+        if let Err(e) = applied {
+            return Err(OcctError::Exception {
+                operation: "fillet_variable",
+                message: e.what().to_string(),
+            }
+            .into());
         }
         iterator.pin_mut().Next();
         index += 1;

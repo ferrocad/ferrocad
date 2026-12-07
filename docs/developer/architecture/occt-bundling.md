@@ -218,7 +218,7 @@ and [`../../project/research/occt-8-api-audit.md`](../../project/research/occt-8
 
 The browser build does not use the conda prefix: `wasm32-unknown-unknown` links
 FerroCAD's own [`occt-dist`](https://github.com/ferrocad/occt-dist) wasm prefix
-(`occt-8.0.1-wasm32-unknown-unknown-exnref-abi1`), fetched into `.occt-wasm/` by
+(`occt-8.0.2-wasm32-unknown-unknown-exnref-abi1`), fetched into `.occt-wasm/` by
 `tools/wasm-prepare.sh`. It is built from the pinned upstream OCCT source with the
 modern `exnref` exception encoding, `-msimd128`, and rebuilt `libc++`/`libc++abi`, so
 no post-link `--translate-to-exnref` pass is needed. It ships **48 headless `TK*`
@@ -239,7 +239,7 @@ The Node smoke test still calls the demo's exported `split_check()` (a 1×2×2 b
 cut by a shifted edge → one direct and one left piece), so `TKFeat` is proven by
 behaviour and not only by linking.
 
-**Decision:** ship on **8.0.1** with
+**Decision:** ship on **8.0.2** with
 [`ferrocad/ferrocad_occt_cxx`](https://github.com/ferrocad/ferrocad_occt_cxx)
 published on crates.io (`ferrocad_occt_cxx = "0.4"`), so the workspace
 resolves it like any other dependency and carries no `[patch.crates-io]` entry. The

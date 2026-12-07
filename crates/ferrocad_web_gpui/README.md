@@ -87,7 +87,7 @@ script:
 1. downloads **wasi-sdk 33** into `target/wasi-sdk/` and exports the wasm32
    compiler/flag environment (`CC`/`CXX`/`CFLAGS`/`CXXFLAGS`/`AR`/`CXXSTDLIB` and the
    link flags);
-2. downloads FerroCAD's **`occt-dist` OCCT 8.0.1** prefix for
+2. downloads FerroCAD's **`occt-dist` OCCT 8.0.2** prefix for
    `wasm32-unknown-unknown` into `.occt-wasm/`, verifying the pinned artifact hash and
    the release manifest (`wasm_eh = exnref`);
 3. installs the **wasm-bindgen CLI version pinned by `Cargo.lock`** into

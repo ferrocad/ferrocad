@@ -7,11 +7,11 @@ distributable artifact:
 | Platform | Script | Artifact | Needs |
 | --- | --- | --- | --- |
 | Linux | `linux/appimage.sh` | `target/dist/ferrocad-<arch>.AppImage` | `appimagetool` |
-| Linux (edition) | `linux/appimage.sh --edition parametric --occt` | `target/dist/ferrocad-parametric-<arch>.AppImage` | `appimagetool` + an OCCT 8.0.1 prefix |
+| Linux (edition) | `linux/appimage.sh --edition parametric --occt` | `target/dist/ferrocad-parametric-<arch>.AppImage` | `appimagetool` + the pinned OCCT 8.0.2 prefix (`tools/occt-prepare.sh`) |
 | Linux (Sculpt) | `linux/appimage.sh --edition sculpt --occt` | `target/dist/ferrocad-sculpt-<arch>.AppImage` | the same, plus the curated payload |
 | macOS | `macos/app.sh` | `target/dist/FerroCAD.app` (+ `FerroCAD.dmg`) | macOS; `hdiutil` for the dmg |
 | Windows | `windows/portable.ps1` | `target/dist/ferrocad-windows-x86_64/` + `.zip` | PowerShell |
-| Windows (edition) | `windows/portable.ps1 -Edition parametric -Occt` | `target/dist/ferrocad-parametric-windows-x86_64.zip` | PowerShell + an OCCT 8.0.1 prefix |
+| Windows (edition) | `windows/portable.ps1 -Edition parametric -Occt` | `target/dist/ferrocad-parametric-windows-x86_64.zip` | PowerShell + the pinned OCCT 8.0.2 prefix (`tools/occt-prepare.sh`) |
 | Windows (Sculpt) | `windows/portable.ps1 -Edition sculpt -Occt` | `target/dist/ferrocad-sculpt-windows-x86_64.zip` | the same, plus the curated payload |
 
 The macOS packager remains in the tree but is not run by `release.yml` while the

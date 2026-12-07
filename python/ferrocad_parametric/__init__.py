@@ -65,9 +65,13 @@ except Exception:  # noqa: BLE001 - Part alone is enough for everything below
 # The shell's data functions (`bootstrap`, `model_tree`, `properties`,
 # `set_property`, `evaluate`, `stage_meshes`, `interaction`, ...).
 from ferrocad_shell import *  # noqa: F401,F403
-# `import *` skips underscore names, but the host calls `_dispatch_event` on the
-# entry module, so re-export the shell's host-event entry point explicitly.
-from ferrocad_shell import _dispatch_event  # noqa: F401
+# `import *` skips the underscore-prefixed entry points, but the host reaches these two
+# by name on the entry module (`PythonHost::set_setting` / `on_document_event`). The
+# browser imports a settings file into the *host* store, so `_seed_setting` is how it
+# reaches `FreeCAD.ParamGet`; without it an edition booted from `?settings_file=` draws
+# the built-in defaults and the first view mirror writes them back. `_dispatch_event`
+# delivers a mod's document events.
+from ferrocad_shell import _dispatch_event, _seed_setting  # noqa: F401
 from ferrocad_shell import bootstrap as _base_bootstrap
 
 DEFAULT_LENGTH = 20.0

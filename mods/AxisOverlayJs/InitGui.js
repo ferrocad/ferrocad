@@ -529,44 +529,46 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
         }
     }
 
-    // The badges are solid annotations, not geometry: draw them on top so a boundary that
-    // falls behind the part still labels the axis (the reference's badges are always
-    // visible). The stems keep their real depth.
+    // The badges are annotations *on the axis*, not geometry in front of the part. Each
+    // one clears the part's boundary so a visible badge still labels its axis, but it
+    // takes the world axis's real depth (like the stems) so a badge that falls behind the
+    // part is occluded by it instead of floating over the surface.
     if (sx.badge > coverage) {
         coverage = sx.badge;
         ink = program.grid_color.rgb;
         alpha_scale = 1.0;
-        depth = 0.0;
+        depth = axis_depth(ndc, vec3<f32>(1.0, 0.0, 0.0), span, origin_depth);
     }
     if (sy.badge > coverage) {
         coverage = sy.badge;
         ink = program.axis_y.rgb;
         alpha_scale = 1.0;
-        depth = 0.0;
+        depth = axis_depth(ndc, vec3<f32>(0.0, 1.0, 0.0), span, origin_depth);
     }
     if (sz.badge > coverage) {
         coverage = sz.badge;
         ink = program.axis_z.rgb;
         alpha_scale = 1.0;
-        depth = 0.0;
+        depth = axis_depth(ndc, vec3<f32>(0.0, 0.0, 1.0), span, origin_depth);
     }
 
-    // The letters are white and always sit on top of their own disc.
+    // The letters are white and always sit on top of their own disc, but they share the
+    // disc's depth so the part occludes a badge and its glyph together.
     if (sx.glyph > 0.003) {
         coverage = sx.glyph;
         ink = vec3<f32>(1.0);
         alpha_scale = 1.0;
-        depth = 0.0;
+        depth = axis_depth(ndc, vec3<f32>(1.0, 0.0, 0.0), span, origin_depth);
     } else if (sy.glyph > 0.003) {
         coverage = sy.glyph;
         ink = vec3<f32>(1.0);
         alpha_scale = 1.0;
-        depth = 0.0;
+        depth = axis_depth(ndc, vec3<f32>(0.0, 1.0, 0.0), span, origin_depth);
     } else if (sz.glyph > 0.003) {
         coverage = sz.glyph;
         ink = vec3<f32>(1.0);
         alpha_scale = 1.0;
-        depth = 0.0;
+        depth = axis_depth(ndc, vec3<f32>(0.0, 0.0, 1.0), span, origin_depth);
     }
 
     let alpha = coverage * alpha_scale;

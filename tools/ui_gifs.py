@@ -92,11 +92,12 @@ GIFS = {
     },
 
     "create": {
+        "mutates": True,
         "crop": (0, 0, 1600, 1000),
         "scale": 0.5,
         "fps": 4,
         "steps": [
-            {"caption": "Click the ⊕ Box pill", "click": (660, 968), "wait": 0.8, "duration": 1.2},
+            {"caption": "Click the ⊕ Box pill", "click": (660, 968), "snap": "chrome", "wait": 0.8, "duration": 1.2},
             {"caption": "Box001 is in the document", "key": "Return", "wait": 0.9, "duration": 1.5},
         ],
     },
@@ -106,21 +107,22 @@ GIFS = {
         "fps": 5,
         "steps": [
             {"caption": "Move · drag an arrow", "click": (900, 450), "wait": 0.7, "duration": 0.9},
-            {"caption": "Grab the X arrow", "move": (874, 548), "wait": 0.3, "duration": 0.5},
-            {"press": (874, 548), "duration": 0.4},
+            {"caption": "Grab the X arrow", "move": (874, 548), "snap": "handle", "wait": 0.3, "duration": 0.5},
+            {"press": (874, 548), "snap": "handle", "duration": 0.4},
             {"drag": [(890, 556), (906, 564), (922, 572)]},
             {"caption": "Pending: ✓ commits, Esc rolls back", "release": (922, 572), "wait": 0.7, "duration": 1.2},
             {"caption": "Esc rolls back", "key": "Escape", "wait": 0.7, "duration": 1.4},
         ],
     },
     "move": {
+        "mutates": True,
         "crop": (430, 140, 940, 780),
         "scale": 0.65,
         "fps": 6,
         "steps": [
             {"caption": "Move · select the filleted body", "click": (900, 450), "wait": 0.7, "duration": 0.9},
-            {"caption": "Grab the X arrow", "move": (874, 548), "wait": 0.3, "duration": 0.5},
-            {"press": (874, 548), "duration": 0.3},
+            {"caption": "Grab the X arrow", "move": (874, 548), "snap": "handle", "wait": 0.3, "duration": 0.5},
+            {"press": (874, 548), "snap": "handle", "duration": 0.3},
             {"drag": [(890, 556), (906, 564), (922, 572)]},
             {"caption": "Release leaves it pending", "release": (922, 572), "wait": 0.7, "duration": 1.0},
             {"move": (823, 561), "wait": 0.3, "duration": 0.4},
@@ -134,8 +136,8 @@ GIFS = {
         "fps": 6,
         "steps": [
             {"caption": "Move · select the filleted body", "click": (745, 410), "wait": 0.8, "duration": 0.9},
-            {"caption": "Grab the X arrow", "move": (640, 452), "wait": 0.3, "duration": 0.5},
-            {"press": (640, 452), "duration": 0.3},
+            {"caption": "Grab the X arrow", "move": (640, 452), "snap": "handle", "wait": 0.3, "duration": 0.5},
+            {"press": (640, 452), "snap": "handle", "duration": 0.3},
             {"drag": [(655, 460), (670, 468), (685, 476), (690, 482)]},
             {"caption": "Release leaves it pending", "release": (690, 482), "wait": 0.7, "duration": 1.0},
             {"move": (628, 482), "wait": 0.3, "duration": 0.4},
@@ -143,26 +145,28 @@ GIFS = {
         ],
     },
     "pushpull": {
+        "mutates": True,
         "crop": (700, 160, 620, 500),
         "fps": 6,
         "steps": [
             {"caption": "Push/Pull · click a face", "key": "2", "wait": 0.5, "duration": 0.5},
             {"click": (1080, 400), "wait": 0.7, "duration": 0.9},
-            {"caption": "Drag the amber stem", "move": (1080, 465), "wait": 0.3, "duration": 0.4},
-            {"press": (1080, 465), "duration": 0.4},
+            {"caption": "Drag the amber stem", "move": (1080, 465), "snap": "handle", "wait": 0.3, "duration": 0.4},
+            {"press": (1080, 465), "snap": "handle", "duration": 0.4},
             {"drag": [(1095, 473), (1110, 481), (1125, 489), (1140, 497), (1155, 505)]},
             {"caption": "Release to commit", "release": (1155, 505), "wait": 0.9, "duration": 1.5},
         ],
     },
     "fillet": {
+        "mutates": True,
         "crop": (980, 260, 300, 200),
         "scale": 2.0,
         "fps": 6,
         "steps": [
             {"caption": "Fillet · select the top-right edge", "key": "3", "wait": 0.5, "duration": 0.5},
             {"click": (1062, 340), "wait": 0.7, "duration": 0.9},
-            {"caption": "Drag the radius arc", "move": (1080, 357), "wait": 0.3, "duration": 0.4},
-            {"press": (1080, 357), "duration": 0.4},
+            {"caption": "Drag the radius arc", "move": (1080, 357), "snap": "handle", "wait": 0.3, "duration": 0.4},
+            {"press": (1080, 357), "snap": "handle", "duration": 0.4},
             {"drag": [(1086, 362), (1092, 367), (1098, 372), (1104, 377)]},
             {"caption": "Release to commit", "release": (1104, 377), "wait": 0.9, "duration": 1.5},
         ],
@@ -313,7 +317,20 @@ def _render(
 def _save(frames: list, durations: list[int], out: Path) -> None:
     from PIL import Image
 
-    palette = frames[0].quantize(colors=128, method=Image.Quantize.MEDIANCUT)
+    # A 128-colour palette built from the resting first frame is all grey and black
+    # (the tool GIF's first frame has no handle yet), so every later frame's accent
+    # (the cyan scrubber, the amber stem, the green Y badge) collapses to grey. Build
+    # the palette from a composite of every frame instead and give it the GIF maximum
+    # of 256 colours, so a colour that appears only mid-gesture still has an entry.
+    composite = Image.new(
+        "RGB",
+        (sum(frame.width for frame in frames), max(frame.height for frame in frames)),
+    )
+    offset = 0
+    for frame in frames:
+        composite.paste(frame, (offset, 0))
+        offset += frame.width
+    palette = composite.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
     indexed = [
         frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames
     ]
@@ -338,6 +355,49 @@ def _web_pointer(action: str, x: int, y: int, buttons: int) -> str:
         "bubbles: true, cancelable: true })); return true; })()"
         % (action, x, y, buttons)
     )
+
+
+def _point(step: dict, key: str, report: dict | None) -> tuple[int, int]:
+    """A step's window point: its ``anchor``/``snap`` from the report, else its literal.
+
+    A capture resolves a control or handle through the shell's inspect report when
+    the step asks for it (``anchor`` names a selector or handle; ``snap`` snaps a
+    guessed point to the nearest chrome rect or handle stroke). When the report is
+    missing or nothing is near, the authored coordinate is used unchanged.
+    """
+    literal = step[key]
+    anchor = step.get("anchor")
+    if anchor:
+        point = stills.anchor_point(report, anchor)
+        if point:
+            return point
+    kind = step.get("snap")
+    if kind:
+        point = stills.snap_point(report, kind, literal)
+        if point:
+            return point
+    return (int(literal[0]), int(literal[1]))
+
+
+def _shifted(point, offset) -> tuple[int, int]:
+    """A relative drag point, moved by the gesture's anchor offset."""
+    return (int(point[0]) + offset[0], int(point[1]) + offset[1])
+
+
+def _anchored(step: dict, key: str, report: dict | None, offset: list) -> tuple[int, int]:
+    """Resolve a press/hover and record its offset for the rest of the gesture."""
+    literal = step[key]
+    point = _point(step, key, report)
+    offset[0] = point[0] - int(literal[0])
+    offset[1] = point[1] - int(literal[1])
+    return point
+
+
+def _moved(step: dict, report: dict | None, offset: list) -> tuple[int, int]:
+    """A hover: snap it when asked (and re-anchor), else shift by the gesture offset."""
+    if step.get("anchor") or step.get("snap"):
+        return _anchored(step, "move", report, offset)
+    return _shifted(step["move"], offset)
 
 
 def capture_web(section: str, spec: dict, args, settings: Path) -> Path:
@@ -399,6 +459,11 @@ def capture_web(section: str, spec: dict, args, settings: Path) -> Path:
     ]
     if not any(part.startswith("panels=") for part in parts):
         parts.append("panels=1")
+    # The inspect probe publishes the chrome rects and projected handles to
+    # `window.__ferrocadInspect`, so a gesture resolves its targets with the same
+    # report the desktop writes to `FERROCAD_INSPECT_OUT`.
+    if not any(part.startswith("inspect=") for part in parts):
+        parts.append("inspect=1")
     parts.append(f"settings_file={served.name}")
     url = f"http://127.0.0.1:{port}/?{'&'.join(parts)}"
     chrome_proc = subprocess.Popen(
@@ -407,8 +472,7 @@ def capture_web(section: str, spec: dict, args, settings: Path) -> Path:
             "--headless=new",
             "--no-sandbox",
             "--disable-dev-shm-usage",
-            "--use-angle=swiftshader",
-            "--enable-unsafe-swiftshader",
+            "--enable-gpu",
             "--window-size=1600,1000",
             f"--remote-debugging-port={debug}",
             f"--user-data-dir={profile.name}",
@@ -526,6 +590,16 @@ def capture_web(section: str, spec: dict, args, settings: Path) -> Path:
         pressed = False
         caption: str | None = None
         default = int(1000 / spec.get("fps", 6))
+        offset = [0, 0]
+
+        def report():
+            raw = evaluate("window.__ferrocadInspect || null")
+            if not raw:
+                return None
+            try:
+                return json.loads(raw)
+            except (TypeError, ValueError):
+                return None
 
         with tempfile.TemporaryDirectory(prefix="ferrocad-gif-web-") as tmp:
             tmp_path = Path(tmp)
@@ -549,34 +623,36 @@ def capture_web(section: str, spec: dict, args, settings: Path) -> Path:
                 if step.get("caption"):
                     caption = step["caption"]
                 if "click" in step:
-                    x, y = step["click"]
+                    x, y = _point(step, "click", report())
                     pointer = (x, y)
                     evaluate(_web_pointer("pointerdown", x, y, 1))
                     evaluate(_web_pointer("pointerup", x, y, 0))
                     time.sleep(step.get("wait", 0.5))
                 elif "move" in step:
-                    x, y = step["move"]
+                    x, y = _moved(step, report(), offset)
                     pointer = (x, y)
                     evaluate(_web_pointer("pointermove", x, y, 0))
                     time.sleep(step.get("wait", 0.3))
                 elif "press" in step:
-                    x, y = step["press"]
+                    x, y = _anchored(step, "press", report(), offset)
                     pointer = (x, y)
                     evaluate(_web_pointer("pointerdown", x, y, 1))
                     pressed = True
                     time.sleep(step.get("wait", 0.2))
                 elif "drag" in step:
-                    for x, y in step["drag"]:
+                    for raw in step["drag"]:
+                        x, y = _shifted(raw, offset)
                         pointer = (x, y)
                         evaluate(_web_pointer("pointermove", x, y, 1))
                         time.sleep(0.15)
                         snap(hold=0.12)
                     continue
                 elif "release" in step:
-                    x, y = step["release"]
+                    x, y = _shifted(step["release"], offset)
                     pointer = (x, y)
                     evaluate(_web_pointer("pointerup", x, y, 0))
                     pressed = False
+                    offset[0] = offset[1] = 0
                     time.sleep(step.get("wait", 0.8))
                 elif "wait" in step:
                     time.sleep(step["wait"])
@@ -604,12 +680,118 @@ def capture_web(section: str, spec: dict, args, settings: Path) -> Path:
         profile.cleanup()
 
 
+def capture_session(section: str, spec: dict, args, session) -> Path:
+    """Record one desktop gesture on the shared session, frame by frame.
+
+    Frames are gated on the render counter (`wait_render`/`wait_settle`) instead of
+    fixed sleeps, and the app is reused across gestures that do not mutate the
+    document; the caller restarts it only for the mutating ones.
+    """
+    frames: list = []
+    durations: list[int] = []
+    pointer: tuple[int, int] | None = None
+    pressed = False
+    caption: str | None = None
+    default = int(1000 / spec.get("fps", 6))
+    offset = [0, 0]
+
+    with tempfile.TemporaryDirectory(prefix="ferrocad-gif-") as tmp:
+        tmp_path = Path(tmp)
+        frame_dir = Path(args.frames_dir) / section if args.keep_frames else None
+        if frame_dir:
+            frame_dir.mkdir(parents=True, exist_ok=True)
+
+        def snap(hold: float | None = None) -> None:
+            raw = tmp_path / f"frame-{len(frames):03d}.png"
+            shot._capture_window(session.display, session.wid, raw, None)
+            # `xwd` can move the input focus to the root; restore it before the next
+            # synthetic key or button event.
+            from Xlib import X
+
+            win = session.xd.create_resource_object("window", int(session.wid, 16))
+            win.set_input_focus(X.RevertToParent, X.CurrentTime)
+            session.xd.sync()
+            image = _render(raw, spec, pointer, pressed, caption)
+            frames.append(image)
+            durations.append(int(hold * 1000) if hold else default)
+            if frame_dir:
+                image.save(frame_dir / f"{len(frames) - 1:03d}.png")
+
+        if spec.get("intro", True):
+            session._move_to(args.window[0] // 2, args.window[1] // 2)
+            session.wait_settle(0.25)
+            snap(hold=0.8)
+        for step in spec["steps"]:
+            report = stills.read_inspect(session.inspect)
+            if step.get("caption"):
+                caption = step["caption"]
+            if "key" in step:
+                session._tap_key(step["key"])
+            elif "click" in step:
+                px, py = _point(step, "click", report)
+                pointer = (px, py)
+                session._click(px, py, 1)
+            elif "right_click" in step:
+                px, py = _point(step, "right_click", report)
+                pointer = (px, py)
+                session._click(px, py, 3)
+            elif "right_press" in step:
+                px, py = _anchored(step, "right_press", report, offset)
+                pointer = (px, py)
+                session._move_to(px, py)
+                session._button(3, True)
+                pressed = True
+            elif "right_release" in step:
+                px, py = _shifted(step["right_release"], offset)
+                pointer = (px, py)
+                session._button(3, False)
+                pressed = False
+                offset[0] = offset[1] = 0
+            elif "move" in step:
+                px, py = _moved(step, report, offset)
+                pointer = (px, py)
+                session._move_to(px, py)
+            elif "press" in step:
+                px, py = _anchored(step, "press", report, offset)
+                pointer = (px, py)
+                session._move_to(px, py)
+                session._button(1, True)
+                pressed = True
+            elif "release" in step:
+                px, py = _shifted(step["release"], offset)
+                pointer = (px, py)
+                session._button(1, False)
+                pressed = False
+                offset[0] = offset[1] = 0
+            elif "drag" in step:
+                for raw_point in step["drag"]:
+                    px, py = _shifted(raw_point, offset)
+                    pointer = (px, py)
+                    session._move_to(px, py)
+                    snap(hold=0.12)
+                continue
+            elif "wait" in step:
+                session.wait_settle(step["wait"])
+            else:  # pragma: no cover - a malformed GIFS entry
+                raise RuntimeError(f"unknown step {step!r}")
+            snap(hold=step.get("duration"))
+
+    out = Path(args.out_dir) / f"ui-{section}.gif"
+    _save(frames, durations, out)
+    return out
+
+
 def capture(section: str, spec: dict, args, display: str, settings: Path) -> Path:
     from Xlib import X
 
     proc, wid, x, y, workspace = _launch(display, args, settings)
     xd, win = _focus(display, wid)
     root = xd.screen().root
+    # The shell publishes its inspect report here; a step may resolve a control or
+    # handle through it instead of a hard-coded pixel. `offset` carries a snapped
+    # press into the following drag points of the same gesture.
+    inspect = stills.inspect_path(workspace)
+    offset = [0, 0]
     frames: list = []
     durations: list[int] = []
     pointer: tuple[int, int] | None = None
@@ -648,55 +830,59 @@ def capture(section: str, spec: dict, args, display: str, settings: Path) -> Pat
                 time.sleep(0.8)
                 snap(hold=0.8)
             for step in spec["steps"]:
+                report = stills.read_inspect(inspect)
                 if step.get("caption"):
                     caption = step["caption"]
                 if "key" in step:
                     stills._send_key(xd, step["key"])
                     time.sleep(step.get("wait", 0.35))
                 elif "click" in step:
-                    px, py = step["click"]
+                    px, py = _point(step, "click", report)
                     pointer = (px, py)
                     stills._send_click(xd, root, x + px, y + py)
                     time.sleep(step.get("wait", 0.5))
                 elif "right_click" in step:
-                    px, py = step["right_click"]
+                    px, py = _point(step, "right_click", report)
                     pointer = (px, py)
                     _button(xd, root, x + px, y + py, 3, True)
                     time.sleep(0.05)
                     _button(xd, root, x + px, y + py, 3, False)
                     time.sleep(step.get("wait", 0.5))
                 elif "right_press" in step:
-                    px, py = step["right_press"]
+                    px, py = _anchored(step, "right_press", report, offset)
                     pointer = (px, py)
                     _button(xd, root, x + px, y + py, 3, True)
                     pressed = True
                     time.sleep(step.get("wait", 0.4))
                 elif "right_release" in step:
-                    px, py = step["right_release"]
+                    px, py = _shifted(step["right_release"], offset)
                     pointer = (px, py)
                     _button(xd, root, x + px, y + py, 3, False)
                     pressed = False
+                    offset[0] = offset[1] = 0
                     time.sleep(step.get("wait", 0.8))
                 elif "move" in step:
-                    px, py = step["move"]
+                    px, py = _moved(step, report, offset)
                     pointer = (px, py)
                     root.warp_pointer(x + px, y + py)
                     xd.sync()
                     time.sleep(step.get("wait", 0.3))
                 elif "press" in step:
-                    px, py = step["press"]
+                    px, py = _anchored(step, "press", report, offset)
                     pointer = (px, py)
                     _button(xd, root, x + px, y + py, 1, True)
                     pressed = True
                     time.sleep(step.get("wait", 0.2))
                 elif "release" in step:
-                    px, py = step["release"]
+                    px, py = _shifted(step["release"], offset)
                     pointer = (px, py)
                     _button(xd, root, x + px, y + py, 1, False)
                     pressed = False
+                    offset[0] = offset[1] = 0
                     time.sleep(step.get("wait", 0.8))
                 elif "drag" in step:
-                    for px, py in step["drag"]:
+                    for raw in step["drag"]:
+                        px, py = _shifted(raw, offset)
                         pointer = (px, py)
                         root.warp_pointer(x + px, y + py)
                         xd.sync()
@@ -806,22 +992,32 @@ def main(argv: list[str]) -> int:
     display = xephyr = None
     try:
         if desktop_sections:
-            display, xephyr = stills._start_xephyr(
-                args.parent_display, args.screen, args.xephyr
+            # Non-mutating gestures first, so they share one app; a gesture that
+            # commits a document edit marks the app dirty and the next one restarts it
+            # (there is no revert-to-sample command). One X server serves them all.
+            ordered = sorted(
+                desktop_sections, key=lambda name: bool(GIFS[name].get("mutates"))
             )
-            for section in desktop_sections:
-                out = capture(section, GIFS[section], args, display, settings)
-                print(f"wrote {out}")
+            session = stills._DesktopSession(args, settings)
+            try:
+                dirty = False
+                for section in ordered:
+                    spec = GIFS[section]
+                    if dirty:
+                        session.restart()
+                        dirty = False
+                    else:
+                        session.reset()
+                    out = capture_session(section, spec, args, session)
+                    print(f"wrote {out}")
+                    if spec.get("mutates"):
+                        dirty = True
+            finally:
+                session.close()
         for section in web_sections:
             out = capture_web(section, GIFS[section], args, settings)
             print(f"wrote {out}")
     finally:
-        if xephyr is not None:
-            xephyr.terminate()
-            try:
-                xephyr.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                xephyr.kill()
         if settings_workspace is not None:
             settings_workspace.cleanup()
     return 0

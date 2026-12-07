@@ -1342,6 +1342,7 @@ impl Shell {
             })
             .collect();
         serde_json::json!({
+            "rev": crate::inspect::revision(),
             "frame": {
                 "x": frame[0],
                 "y": frame[1],

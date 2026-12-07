@@ -40,9 +40,9 @@ import FerroCAD
 # providers and the Parametric commands all arrive through these two imports.
 from ferrocad_parametric import *  # noqa: F401,F403
 from ferrocad_parametric import _add_appearance, _invalid
-# `import *` skips underscore names; the host calls `_dispatch_event` on the entry
-# module, so re-export it through this edition too.
-from ferrocad_parametric import _dispatch_event  # noqa: F401
+# The host entry points again: `import *` drops every leading-underscore name, so
+# re-export the two the host calls by name (`_seed_setting`, `_dispatch_event`).
+from ferrocad_parametric import _dispatch_event, _seed_setting  # noqa: F401
 from ferrocad_parametric import bootstrap as _parametric_bootstrap
 
 import Part  # noqa: F401  (links the kernel; registers Part::Feature)

@@ -25,6 +25,21 @@ use gpui::{App, Bounds, Pixels, Window};
 thread_local! {
     static CHROME: RefCell<BTreeMap<String, [f32; 4]>> =
         const { RefCell::new(BTreeMap::new()) };
+    /// A monotonic render counter. A capture tool (or MCP client) waits for it to
+    /// advance to know the frame its action caused has been drawn, instead of
+    /// sleeping a fixed interval.
+    static REVISION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bump the render counter; [`Shell::render`](crate::shell::Shell) calls this once per frame.
+pub fn bump_revision() {
+    REVISION.with(|rev| rev.set(rev.get().wrapping_add(1)));
+}
+
+/// How many frames the shell has rendered. Poll it (via the inspect report) to
+/// wait for a specific frame rather than guess a delay.
+pub fn revision() -> u64 {
+    REVISION.with(|rev| rev.get())
 }
 
 /// The command id a remote controller runs to dump the UI report.

@@ -960,6 +960,80 @@ impl fmt::Display for FailureKind {
     }
 }
 
+/// A failure a document holds and the UI can act on.
+///
+/// [`FailureKind`] is the classification a backend produces at the seam; this is
+/// the document's record of it, paired with the recovery the UI may offer. It
+/// lives beside [`FailureKind`] so the conversion is one function; `ferrocad_core`
+/// depends on this crate to store it on `DocumentObject`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OperationFailure {
+    /// The user asked for something invalid. Recoverable by steering the input;
+    /// the UI must not offer to report it as a bug.
+    InvalidGeometry {
+        reason: InvalidReason,
+        recover: Recovery,
+    },
+    /// A kernel anomaly — a bug in FerroCAD or in the geometry kernel. Reportable.
+    Kernel(StandardFailureRecord),
+}
+
+impl OperationFailure {
+    /// Build the document record from a backend's [`FailureKind`].
+    ///
+    /// `kernel` names the backend that classified the error and is used only for
+    /// a kernel record. A domain error starts with [`Recovery::RollBackOnly`];
+    /// the specific recoveries are added by the feature that knows them.
+    pub fn from_kind(kind: FailureKind, kernel: &'static str) -> Self {
+        match kind {
+            FailureKind::Invalid { reason, .. } => OperationFailure::InvalidGeometry {
+                reason,
+                recover: Recovery::RollBackOnly,
+            },
+            FailureKind::Kernel { operation, message } => {
+                OperationFailure::Kernel(StandardFailureRecord {
+                    operation,
+                    message,
+                    kernel,
+                })
+            }
+        }
+    }
+}
+
+impl fmt::Display for OperationFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OperationFailure::InvalidGeometry { reason, .. } => write!(f, "{reason}"),
+            OperationFailure::Kernel(record) => write!(f, "{}: {}", record.operation, record.message),
+        }
+    }
+}
+
+/// How the UI can help the user recover from an invalid-geometry failure.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Recovery {
+    /// Select the feature that already owns the offending edge and open its
+    /// radius field. `fillet` is the feature's **document name**, which survives
+    /// serialization and needs no object-id plumbing above the seam.
+    AdjustExistingFillet { fillet: String },
+    /// Clamp the offending field to the largest value that works.
+    ReduceRadius { max: f64 },
+    /// No safe automatic repair: keep the last good shape and explain.
+    RollBackOnly,
+}
+
+/// A plain-data snapshot of a kernel failure, constructible by any backend.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandardFailureRecord {
+    /// The operation that failed (`"fillet"`, `"cut"`, …).
+    pub operation: &'static str,
+    /// The kernel's own message.
+    pub message: String,
+    /// The backend that reported it (`"OCCT"`, …).
+    pub kernel: &'static str,
+}
+
 /// A geometry kernel.
 ///
 /// One method per operation the workbenches actually call; the set grows with them.
@@ -2582,6 +2656,14 @@ pub trait GeometryBackend: Send + Sync {
         _edit: &BsplineEdit,
     ) -> Result<ferrocad_curves::NurbsCurve, GeomError> {
         Err(unsupported("bspline_edit"))
+    }
+
+    /// A short name for the kernel, used in [`StandardFailureRecord`].
+    ///
+    /// Defaults to `"unknown"`; a backend that has a name overrides it. This is
+    /// metadata for a failure report, not an operation, so it is not on the wire.
+    fn kernel_name(&self) -> &'static str {
+        "unknown"
     }
 
     /// Classify `error` as a domain error or a kernel anomaly.

@@ -583,6 +583,7 @@ impl Document {
                 touched: false,
                 invalid: false,
                 error: None,
+                failure: None,
                 immutable_properties: Default::default(),
                 property_versions: BTreeMap::new(),
                 python_state: saved.python_state.clone(),

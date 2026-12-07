@@ -12,6 +12,8 @@ use petgraph::stable_graph::StableGraph;
 use petgraph::visit::{EdgeRef, IntoEdgeReferences};
 use serde::{Deserialize, Serialize};
 
+use ferrocad_geom::OperationFailure;
+
 use crate::expr;
 use crate::geometry::{Rotation, Vector3};
 use crate::object_registry::{self, BodyMembership};
@@ -58,6 +60,11 @@ pub struct DocumentObject {
     /// The last execute failure message, reported by `getStatusString` as
     /// `Invalid: <message>`. Cleared when an execute succeeds; never persisted.
     pub error: Option<String>,
+    /// The typed class of the last execute failure (see [`OperationFailure`]).
+    /// Kept beside `invalid`/`error` so the FreeCAD projection is unchanged; the
+    /// UI acts on this value, never on the prose. Cleared by a successful execute
+    /// and never persisted.
+    pub failure: Option<OperationFailure>,
     /// Properties whose current value is immutable (FreeCAD's property
     /// `Property::Immutable` status). An [`ObjectType::execute`] recomputes this
     /// set, and [`ObjectType::on_property_change`] can consult it to refuse a
@@ -166,6 +173,7 @@ impl Document {
                 touched: false,
                 invalid: false,
                 error: None,
+                failure: None,
                 immutable_properties: BTreeSet::new(),
                 property_versions: BTreeMap::new(),
                 python_state: None,
@@ -1045,6 +1053,7 @@ impl Document {
         if let Some(object) = self.objects.get_mut(&id) {
             object.invalid = false;
             object.error = None;
+            object.failure = None;
         }
         let type_id = match self.objects.get(&id) {
             Some(obj) => obj.type_id.clone(),
@@ -1196,6 +1205,7 @@ impl Document {
         if let Some(obj) = self.objects.get_mut(&id) {
             obj.invalid = true;
             obj.error = None;
+            obj.failure = None;
         }
     }
 
@@ -1206,6 +1216,27 @@ impl Document {
         if let Some(obj) = self.objects.get_mut(&id) {
             obj.invalid = true;
             obj.error = Some(message.into());
+            obj.failure = None;
+        }
+    }
+
+    /// Mark an object invalid with a typed failure and the prose message
+    /// `getStatusString` renders.
+    ///
+    /// The message is kept separately from the failure so the FreeCAD-compatible
+    /// projection (`Invalid: <message>`) is unchanged; the typed value is what a
+    /// host may act on. The message is cleared by the next successful execute,
+    /// exactly like [`mark_invalid_with`](Self::mark_invalid_with).
+    pub fn mark_failed(
+        &mut self,
+        id: ObjectId,
+        failure: OperationFailure,
+        message: impl Into<String>,
+    ) {
+        if let Some(obj) = self.objects.get_mut(&id) {
+            obj.invalid = true;
+            obj.error = Some(message.into());
+            obj.failure = Some(failure);
         }
     }
 

@@ -57,7 +57,9 @@ pub(crate) fn offset(
         ffi::b_rep_offset_api::BRepOffsetAPI_MakeOffset_wire_new(TopoDS::Wire(shape), join)
     };
     op.pin_mut().Perform(distance, 0.0);
-    if !op.IsDone() {
+    // OCCT can report `IsDone()` while returning a null shape; `ShapeType()` on
+    // that shape dereferences the empty handle and faults.
+    if !op.IsDone() || op.pin_mut().Shape().IsNull() {
         return None;
     }
     if shape_type != TopAbs_ShapeEnum::TopAbs_FACE {
@@ -122,7 +124,9 @@ pub(crate) fn thick_solid(
         false,
         &progress,
     );
-    if !op.IsDone() {
+    // OCCT can report `IsDone()` while returning a null shape; `ShapeType()` on
+    // that shape dereferences the empty handle and faults.
+    if !op.IsDone() || op.pin_mut().Shape().IsNull() {
         return None;
     }
     Some(owned(op.pin_mut().Shape()))
@@ -465,7 +469,7 @@ pub(crate) fn pipe(
         _ => return None,
     };
     let mut pipe = ffi::b_rep_offset_api::BRepOffsetAPI_MakePipe_new(&wire, profile);
-    if !pipe.IsDone() {
+    if !pipe.IsDone() || pipe.pin_mut().Shape().IsNull() {
         return None;
     }
     Some(owned(pipe.pin_mut().Shape()))

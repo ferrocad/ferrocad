@@ -50,20 +50,20 @@ mod error;
 mod history;
 #[cfg(not(target_arch = "wasm32"))]
 mod iges_stamp;
-mod shape;
 pub mod part_ops;
 mod policy;
-pub mod shapefix;
+mod shape;
 mod shape_ops;
+pub mod shapefix;
 mod stl;
-pub mod surface_ops;
 mod surface_frame;
+pub mod surface_ops;
 mod topology;
 
 pub use backend::OcctBackend;
 pub use curve::BsplineState;
 pub use error::OcctError;
-pub use shape::{read_brep, write_brep, OcctShape};
+pub use shape::{OcctShape, read_brep, write_brep};
 
 /// The OCCT release this backend was compiled against, e.g. `"7.8.1"`.
 ///
@@ -332,6 +332,84 @@ mod tests {
         );
     }
 
+    /// OCCT 8.0.1 can report `IsDone()` from `MakeThickSolidByJoin` while
+    /// returning a null shape (S-01: a filleted box offset past the fillet's
+    /// radius of curvature). `make_thickness` must turn that into a typed
+    /// refusal rather than pass the null shape on.
+    #[test]
+    fn make_thickness_never_returns_a_null_offset() {
+        use ferrocad_curves::Vector3;
+
+        let backend = OcctBackend::new();
+        let block = backend.make_box(60.0, 60.0, 40.0).unwrap();
+        let origin = Vector3::new(0.0, 0.0, 0.0);
+        let top = Vector3::new(0.0, 0.0, 40.0);
+        let edge = backend
+            .elements(&block, ElementKind::Edge)
+            .into_iter()
+            .find(|edge| {
+                let (Ok(first), Ok(last)) = (
+                    backend.edge_first_vertex(&edge.shape),
+                    backend.edge_last_vertex(&edge.shape),
+                ) else {
+                    return false;
+                };
+                let (Some(first), Some(last)) = (
+                    backend.vertex_point(&first),
+                    backend.vertex_point(&last),
+                ) else {
+                    return false;
+                };
+                let forward = first.distance(&origin) < 1e-6 && last.distance(&top) < 1e-6;
+                let reverse = first.distance(&top) < 1e-6 && last.distance(&origin) < 1e-6;
+                forward || reverse
+            })
+            .expect("the vertical edge at the origin");
+
+        let filleted = backend
+            .fillet(&block, std::slice::from_ref(&edge), 5.0)
+            .expect("the fillet builds")
+            .shape;
+
+        // `-8` is past the R=5 fillet's radius of curvature. OCCT reports
+        // `IsDone() == true` with a null `TopoDS_Shape` here; the seam must not
+        // pass that through.
+        match backend.make_thickness(&filleted, &[], -8.0, 1e-3) {
+            // The expected outcome: OCCT reports done with a null shape, and the
+            // seam turns that into a typed refusal.
+            Err(_) => {}
+            // OCCT's result is allocator/order dependent; a real offset is
+            // acceptable, but a null one is not.
+            Ok(shape) => assert!(
+                backend.is_valid(&shape),
+                "a done-but-null offset was returned as a shape"
+            ),
+        }
+    }
+
+    #[test]
+    fn make_thickness_refuses_an_offset_past_a_cylinder_radius() {
+        use ferrocad_curves::Vector3;
+
+        let backend = OcctBackend::new();
+        let cylinder = backend
+            .make_cylinder(
+                5.0,
+                20.0,
+                Vector3::zero(),
+                Vector3::new(0.0, 0.0, 1.0),
+            )
+            .expect("the cylinder builds");
+
+        let error = backend
+            .make_thickness(&cylinder, &[], -6.0, 1e-3)
+            .expect_err("an inward offset past the radius must be refused before OCCT");
+        assert!(
+            matches!(backend.classify(&error), FailureKind::Invalid { .. }),
+            "expected the local-curvature refusal, got {error:?}"
+        );
+    }
+
     #[test]
     fn an_impossible_fillet_reports_not_done_instead_of_aborting() {
         let backend = OcctBackend::new();
@@ -502,11 +580,8 @@ mod tests {
         use ferrocad_curves::{EdgeCurve, LineSegment, Vector3};
 
         let backend = OcctBackend::new();
-        let segment = LineSegment::new(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(10.0, 0.0, 0.0),
-        )
-        .expect("a non-degenerate segment");
+        let segment = LineSegment::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0))
+            .expect("a non-degenerate segment");
         let edge = backend
             .make_edge(&EdgeCurve::LineSegment(segment))
             .expect("the seam builds a line edge");
@@ -536,11 +611,8 @@ mod tests {
         use ferrocad_curves::{EdgeCurve, LineSegment, Vector3};
 
         let backend = OcctBackend::new();
-        let segment = LineSegment::new(
-            Vector3::new(0.0, 5.0, 0.0),
-            Vector3::new(10.0, 5.0, 0.0),
-        )
-        .expect("a non-degenerate segment");
+        let segment = LineSegment::new(Vector3::new(0.0, 5.0, 0.0), Vector3::new(10.0, 5.0, 0.0))
+            .expect("a non-degenerate segment");
         let edge = backend
             .make_edge(&EdgeCurve::LineSegment(segment))
             .expect("the seam builds a line edge");
@@ -649,7 +721,10 @@ mod tests {
         );
         let volume = backend.mass_properties(&moved).expect("mass").volume;
         let original = backend.mass_properties(&cube).expect("mass").volume;
-        assert!((volume - original).abs() < 1e-6, "a rigid move keeps the volume");
+        assert!(
+            (volume - original).abs() < 1e-6,
+            "a rigid move keeps the volume"
+        );
 
         // Tessellation applies the location, so the mesh is the placed body — this is what
         // makes the representation invisible to everything downstream.
@@ -868,7 +943,9 @@ mod tests {
             Vector3::new(2.0, 0.0, 0.0),
         ];
         let bezier = BezierCurve::new(poles.clone(), vec![1.0, 1.0, 1.0]).unwrap();
-        let edge = backend.make_edge(&EdgeCurve::BezierCurve(bezier.clone())).unwrap();
+        let edge = backend
+            .make_edge(&EdgeCurve::BezierCurve(bezier.clone()))
+            .unwrap();
         let EdgeCurve::BezierCurve(back) = backend.curve_of(&edge).unwrap() else {
             panic!("a Bezier edge reports a Bezier curve");
         };
@@ -877,7 +954,11 @@ mod tests {
         assert!((back.first() - 0.0).abs() < 1e-12);
         assert!((back.last() - 1.0).abs() < 1e-12);
         for parameter in [0.0, 0.25, 0.5, 0.75, 1.0] {
-            assert!(back.point_at(parameter).distance(&bezier.point_at(parameter)) < 1e-9);
+            assert!(
+                back.point_at(parameter)
+                    .distance(&bezier.point_at(parameter))
+                    < 1e-9
+            );
         }
     }
 
@@ -897,7 +978,9 @@ mod tests {
             vec![1.0, 0.5, 1.0],
         )
         .unwrap();
-        let edge = backend.make_edge(&EdgeCurve::BSplineCurve(curve.clone())).unwrap();
+        let edge = backend
+            .make_edge(&EdgeCurve::BSplineCurve(curve.clone()))
+            .unwrap();
         let EdgeCurve::BSplineCurve(back) = backend.curve_of(&edge).unwrap() else {
             panic!("a B-spline edge reports a B-spline curve");
         };
@@ -908,7 +991,12 @@ mod tests {
         assert!((back.first() - 0.0).abs() < 1e-12);
         assert!((back.last() - 2.0).abs() < 1e-12);
         for parameter in [0.0, 0.5, 1.0, 1.5, 2.0] {
-            assert!(back.point_at(parameter).unwrap().distance(&curve.point_at(parameter).unwrap()) < 1e-9);
+            assert!(
+                back.point_at(parameter)
+                    .unwrap()
+                    .distance(&curve.point_at(parameter).unwrap())
+                    < 1e-9
+            );
         }
     }
 
@@ -928,16 +1016,18 @@ mod tests {
             vec![1.0, 1.0, 1.0],
         )
         .unwrap();
-        let edge = backend
-            .make_edge(&EdgeCurve::BSplineCurve(curve))
-            .unwrap();
+        let edge = backend.make_edge(&EdgeCurve::BSplineCurve(curve)).unwrap();
         let pieces = backend.split_edge(&edge, &[0.7, 1.3]).unwrap();
         let edges = backend.elements(&pieces, ElementKind::Edge);
         assert_eq!(edges.len(), 3);
         let EdgeCurve::BSplineCurve(back) = backend.curve_of(&edges[1].shape).unwrap() else {
             panic!("a trimmed B-spline edge still reports a B-spline");
         };
-        assert!((back.first() - 0.7).abs() < 1e-9, "first was {}", back.first());
+        assert!(
+            (back.first() - 0.7).abs() < 1e-9,
+            "first was {}",
+            back.first()
+        );
         assert!((back.last() - 1.3).abs() < 1e-9, "last was {}", back.last());
     }
 
@@ -955,7 +1045,9 @@ mod tests {
             std::f64::consts::TAU,
         )
         .unwrap();
-        let edge = backend.make_edge(&EdgeCurve::OffsetCurve(offset.clone())).unwrap();
+        let edge = backend
+            .make_edge(&EdgeCurve::OffsetCurve(offset.clone()))
+            .unwrap();
         let EdgeCurve::OffsetCurve(back) = backend.curve_of(&edge).unwrap() else {
             panic!("an offset edge reports an offset curve");
         };

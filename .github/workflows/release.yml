@@ -109,6 +109,23 @@ jobs:
         # it only serves the `.wasm` gzipped.
         run: sudo apt-get update && sudo apt-get install -y brotli
 
+      - name: Install wasm-tools
+        # Componentizes the WIT geometry guest below. Pinned to the version the
+        # checked-in fixtures and the kernel job were verified with.
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-tools@1.264.0
+
+      - name: Build the WIT geometry component
+        # The page loads the jco-transpiled component; without it the shell boots on
+        # the null backend and refuses shape builders such as `make_cylinder`.
+        run: sh crates/ferrocad_occt_wasm_host_wit/build-geometry.sh
+
+      - name: Transpile the WIT kernel for the browser
+        # `-y` fetches the jco CLI on the runner; the output is
+        # `www/kernel-wit/generated/`, which the package step below includes.
+        run: sh crates/ferrocad_web_gpui/transpile-kernel.sh
+
       - name: Build the browser host
         env:
           JOBS: "2"

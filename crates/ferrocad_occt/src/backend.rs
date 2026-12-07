@@ -44,7 +44,7 @@ use ffi::top_tools::TopTools_IndexedMapOfShape;
 use ffi::top_tools::TopTools_ListOfShape;
 use ffi::topo_ds::{TopoDS, TopoDS_Shape};
 
-use crate::error::OcctError;
+use crate::error::{OcctError, occt_exception};
 use crate::history;
 use crate::policy;
 use crate::shape::{downcast, erase, find_index_same, new_map, sub_shape_map};
@@ -1408,8 +1408,11 @@ impl GeometryBackend for OcctBackend {
             array.pin_mut().SetValue(index as i32 + 1, &value);
         }
         let array = ffi::t_col_gp::new_HandleTColgpHArray1OfPnt_from_TColgpHArray1OfPnt(array);
-        let mut interpolate = ffi::geom_api::GeomAPI_Interpolate_new(&array, periodic, 1e-7);
-        interpolate.pin_mut().Perform();
+        let mut interpolate =
+            ffi::geom_api::GeomAPI_Interpolate_new_checked(&array, periodic, 1e-7)
+                .map_err(|e| occt_exception("make_bspline_edge", e))?;
+        ffi::geom_api::GeomAPI_Interpolate_perform(interpolate.pin_mut())
+            .map_err(|e| occt_exception("make_bspline_edge", e))?;
         let curve = ffi::geom_api::GeomAPI_Interpolate_Curve(&interpolate);
         let curve = ffi::geom::new_HandleGeomCurve_from_HandleGeom_BSplineCurve(&curve);
         let mut make = ffi::b_rep_builder_api::BRepBuilderAPI_MakeEdge_HandleGeomCurve(&curve);
@@ -2311,7 +2314,8 @@ impl GeometryBackend for OcctBackend {
         // reorder them to match a common origin.
         make.pin_mut().CheckCompatibility(false);
         let progress = ffi::message::Message_ProgressRange_new();
-        make.pin_mut().Build(&progress);
+        ffi::b_rep_offset_api::BRepOffsetAPI_ThruSections_build(make.pin_mut(), &progress)
+            .map_err(|e| occt_exception("make_loft", e))?;
         // OCCT can report `IsDone()` with a null shape; querying `ShapeType()`
         // on it faults because the documented `Standard_NullObject` is not thrown.
         if !make.IsDone() || make.pin_mut().Shape().IsNull() {
@@ -4027,7 +4031,8 @@ impl GeometryBackend for OcctBackend {
         reflect.pin_mut().SetAxes(
             view.x, view.y, view.z, position.x, position.y, position.z, up.x, up.y, up.z,
         );
-        reflect.pin_mut().Perform();
+        ffi::hlr_appli::HLRAppli_ReflectLines_perform(reflect.pin_mut())
+            .map_err(|e| occt_exception("reflect_lines", e))?;
         let kind = match edge_type {
             "IsoLine" => ffi::hlr_appli::HLRBRep_TypeOfResultingEdge::HLRBRep_IsoLine,
             "Rg1Line" => ffi::hlr_appli::HLRBRep_TypeOfResultingEdge::HLRBRep_Rg1Line,
@@ -4586,11 +4591,11 @@ fn build_cut_policy(
     arguments: &[&TopoDS_Shape],
     tools: &[&TopoDS_Shape],
     operation: CutOperation,
-) -> Option<UniquePtr<TopoDS_Shape>> {
+) -> Result<Option<UniquePtr<TopoDS_Shape>>, OcctError> {
     // A null operand would fault in `ShapeType()` below; OCCT's documented
     // `Standard_NullObject` is not implemented, so refuse it here.
     if arguments.iter().any(|shape| shape.IsNull()) || tools.iter().any(|shape| shape.IsNull()) {
-        return None;
+        return Ok(None);
     }
     if operation == CutOperation::Cut
         && arguments.len() == 1
@@ -4608,10 +4613,11 @@ fn build_cut_policy(
             let tool_list = shape_list(&rest);
             history::set_operation(op.pin_mut(), true);
             history::configure_cut(op.pin_mut(), &argument_list, &tool_list);
-            history::build_cut(op.pin_mut());
+            history::build_cut(op.pin_mut())
+                .map_err(|e| occt_exception(operation.label(), e))?;
             history::set_operation(op.pin_mut(), false);
             if !op.IsDone() {
-                return None;
+                return Ok(None);
             }
             let fused = owned(op.pin_mut().Shape());
             // `RecursiveAddTools(myShape)`: a fused result that is still a
@@ -4624,8 +4630,9 @@ fn build_cut_policy(
         let tool_list = shape_list(&tool_refs);
         history::set_operation(op.pin_mut(), false);
         history::configure_cut(op.pin_mut(), &argument_list, &tool_list);
-        history::build_cut(op.pin_mut());
-        return boolean_result(op);
+        history::build_cut(op.pin_mut())
+            .map_err(|e| occt_exception(operation.label(), e))?;
+        return Ok(boolean_result(op));
     }
 
     if operation == CutOperation::Cut
@@ -4636,19 +4643,27 @@ fn build_cut_policy(
         for child in direct_children(arguments[0]) {
             let child = child.as_ref().expect("a compound child");
             let child_arguments = [child];
-            let out = build_cut_policy(op, &child_arguments, tools, CutOperation::Cut)?;
+            let Some(out) = build_cut_policy(
+                op,
+                &child_arguments,
+                tools,
+                CutOperation::Cut,
+            )?
+            else {
+                return Ok(None);
+            };
             results.push(out);
         }
         let result_refs = refs(&results);
-        return Some(compound_of(&result_refs));
+        return Ok(Some(compound_of(&result_refs)));
     }
 
     let argument_list = shape_list(arguments);
     let tool_list = shape_list(tools);
     history::set_boolean_operation(op.pin_mut(), operation.code());
     history::configure_cut(op.pin_mut(), &argument_list, &tool_list);
-    history::build_cut(op.pin_mut());
-    boolean_result(op)
+    history::build_cut(op.pin_mut()).map_err(|e| occt_exception(operation.label(), e))?;
+    Ok(boolean_result(op))
 }
 
 /// `Some` only when OCCT reports done and returns a non-null shape.
@@ -4708,10 +4723,11 @@ fn boolean(
     policy::apply_boolean_fuzzy(op.pin_mut(), tolerance);
 
     let result = match operation {
-        CutOperation::Cut => build_cut_policy(&mut op, &[sa], &[sb], CutOperation::Cut),
+        CutOperation::Cut => build_cut_policy(&mut op, &[sa], &[sb], CutOperation::Cut)?,
         _ => {
             history::set_boolean_operation(op.pin_mut(), operation.code());
-            history::build_cut(op.pin_mut());
+            history::build_cut(op.pin_mut())
+                .map_err(|e| occt_exception(operation.label(), e))?;
             boolean_result(&mut op)
         }
     };

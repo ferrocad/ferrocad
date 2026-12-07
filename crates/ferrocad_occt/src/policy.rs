@@ -22,7 +22,7 @@ use ffi::topo_ds::{
     TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Vertex, TopoDS_Wire,
 };
 
-use crate::error::OcctError;
+use crate::error::{OcctError, occt_exception};
 use crate::shape::explore;
 
 /// Upstream `FCBRepAlgoAPI_BooleanOperation`'s constructor settings: run in
@@ -1061,7 +1061,8 @@ pub(crate) fn offset2d(
     for wire in &source_wires {
         make.pin_mut().AddWire(wire);
     }
-    make.pin_mut().Perform(distance, 0.0);
+    ffi::b_rep_offset_api::BRepOffsetAPI_MakeOffset_perform(make.pin_mut(), distance, 0.0)
+        .map_err(|e| occt_exception("offset2d", e))?;
     if !make.IsDone() {
         return Err(OcctError::NotDone {
             operation: "offset2d",
@@ -1149,13 +1150,6 @@ pub(crate) fn offset2d_with_intersection(
 // ---------------------------------------------------------------------------
 // `part_ops.hxx` FreeCAD behaviour
 // ---------------------------------------------------------------------------
-
-fn occt_exception(operation: &'static str, e: cxx::Exception) -> OcctError {
-    OcctError::Exception {
-        operation,
-        message: e.what().to_string(),
-    }
-}
 
 /// `BRep_Builder`'s in-place add: mutates `shape` so it gains `sub` as a child.
 fn add_sub_shape(builder: &ffi::topo_ds::TopoDS_Builder, shape: &mut UniquePtr<TopoDS_Shape>, sub: &TopoDS_Shape) {
@@ -2138,7 +2132,11 @@ pub(crate) fn offset_shape(
         let mut generator = ffi::b_rep_offset_api::BRepOffsetAPI_ThruSections_new(false);
         generator.pin_mut().AddWire(&original);
         generator.pin_mut().AddWire(&offset_wire);
-        generator.pin_mut().Build(&ffi::message::Message_ProgressRange_new());
+        ffi::b_rep_offset_api::BRepOffsetAPI_ThruSections_build(
+            generator.pin_mut(),
+            &ffi::message::Message_ProgressRange_new(),
+        )
+        .map_err(|e| occt_exception("offset_shape", e))?;
         if !generator.IsDone() {
             return Err(OcctError::NotDone {
                 operation: "offset_shape",

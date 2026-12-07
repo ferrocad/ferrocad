@@ -354,10 +354,11 @@ staging are described in [`edition-publishing.md`](edition-publishing.md) and
 does not compile with MSVC — OCCT's `Handle_T` is a derived class there, not the
 `Handle(T)` alias. The workspace depends on
 [`ferrocad/ferrocad_occt_cxx`](https://github.com/ferrocad/ferrocad_occt_cxx)
-published on crates.io (`ferrocad_occt_cxx = "0.3"`), our fork carrying upstream
+published on crates.io (`ferrocad_occt_cxx = "0.4"`), our fork carrying upstream
 [PR #234](https://github.com/bschwind/opencascade-rs/pull/234) (the three fix
 classes plus `advapi32`). Publishing `ferrocad_occt` therefore requires
-`ferrocad_occt_cxx` to be on crates.io first. Verified end to end on
+the `ferrocad_occt_cxx` version pinned by `Cargo.lock` to be on crates.io first;
+the `crates.yml` preflight checks exactly that. Verified end to end on
 `windows-latest` on 2026-10-25; see
 [`edition-publishing.md`](edition-publishing.md) §6 and
 [ferrocad#1](https://github.com/ferrocad/ferrocad/issues/1).

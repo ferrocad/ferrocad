@@ -73,7 +73,13 @@ pub(crate) fn configure_cut(
 }
 
 /// `Build()` with a fresh default `Message_ProgressRange`.
-pub(crate) fn build_cut(op: Pin<&mut BRepAlgoAPI_Cut>) {
+///
+/// The checked twin: a `Standard_Failure` arrives as `Err` rather than
+/// terminating the process through the `noexcept` cxx shim.
+pub(crate) fn build_cut(op: Pin<&mut BRepAlgoAPI_Cut>) -> Result<(), cxx::Exception> {
     let range = ffi::message::Message_ProgressRange_new();
-    op.Build(range.as_ref().expect("a fresh progress range"));
+    ffi::b_rep_algo_api::BRepAlgoAPI_Cut_build(
+        op,
+        range.as_ref().expect("a fresh progress range"),
+    )
 }

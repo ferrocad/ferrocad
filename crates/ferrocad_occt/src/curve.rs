@@ -230,8 +230,9 @@ pub(crate) fn interpolated(coords: &[f64], periodic: bool) -> Option<BsplineStat
         points.pin_mut().SetValue(i as i32 + 1, &pnt);
     }
     let points = ffi::t_col_gp::new_HandleTColgpHArray1OfPnt_from_TColgpHArray1OfPnt(points);
-    let mut interpolate = ffi::geom_api::GeomAPI_Interpolate_new(&points, periodic, 1e-7);
-    interpolate.pin_mut().Perform();
+    let mut interpolate =
+        ffi::geom_api::GeomAPI_Interpolate_new_checked(&points, periodic, 1e-7).ok()?;
+    ffi::geom_api::GeomAPI_Interpolate_perform(interpolate.pin_mut()).ok()?;
     if !interpolate.IsDone() {
         return None;
     }

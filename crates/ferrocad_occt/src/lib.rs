@@ -493,6 +493,31 @@ mod tests {
     }
 
     #[test]
+    fn a_degenerate_bspline_interpolation_reports_instead_of_aborting() {
+        use ferrocad_curves::Vector3;
+
+        let backend = OcctBackend::new();
+        // All points coincide, which makes `GeomAPI_Interpolate::Perform` raise.
+        // The checked bridge returns `OcctError::Exception` instead of letting
+        // the `Standard_Failure` cross the `noexcept` cxx shim.
+        let points = [Vector3::new(1.0, 2.0, 3.0); 4];
+        let error = backend
+            .make_bspline_edge(&points, false)
+            .expect_err("a degenerate interpolation is an error, not a crash");
+        let occt = error
+            .downcast_ref::<crate::error::OcctError>()
+            .expect("the error is an OcctError");
+        assert!(
+            matches!(
+                occt,
+                crate::error::OcctError::Exception { operation, .. }
+                    if *operation == "make_bspline_edge"
+            ),
+            "expected a kernel exception, got {occt:?}"
+        );
+    }
+
+    #[test]
     fn a_non_positive_radius_or_distance_is_invalid_input() {
         let backend = OcctBackend::new();
         let cube = backend.make_box(10.0, 10.0, 10.0).unwrap();

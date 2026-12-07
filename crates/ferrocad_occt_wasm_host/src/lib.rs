@@ -2245,6 +2245,10 @@ impl GeometryBackend for OcctWasmBackend {
         classify_host_error(error)
     }
 
+    fn kernel_name(&self) -> &'static str {
+        "OCCT (wasm)"
+    }
+
     fn load_shape(&self, bytes: &[u8]) -> Option<Shape> {
         let request = abi::RawBytes(bytes.to_vec());
         let id = self.exchange::<abi::LoadShape>(&request).ok()?;

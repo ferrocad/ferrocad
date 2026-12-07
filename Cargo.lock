@@ -2797,6 +2797,7 @@ dependencies = [
 name = "ferrocad_core"
 version = "0.1.5"
 dependencies = [
+ "ferrocad_geom",
  "ferrocad_types",
  "flate2",
  "petgraph",

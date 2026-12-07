@@ -102,9 +102,10 @@ Dependencies are published before their dependents:
    `ferrocad_ui` is deliberately Qt-, Python- and gpui-free).
 3. `ferrocad_curves` (depends on `ferrocad_types`).
 4. `ferrocad_sketch_solver` (depends on `ferrocad_curves`).
-5. `ferrocad_core` (depends on `ferrocad_types`).
-6. `ferrocad_geom` (depends on `ferrocad_types`, `ferrocad_curves`,
+5. `ferrocad_geom` (depends on `ferrocad_types`, `ferrocad_curves`,
    `ferrocad_lineage`).
+6. `ferrocad_core` (depends on `ferrocad_types`, `ferrocad_geom`; the typed
+   operation failure lives beside the geometry seam).
 7. `ferrocad_graphics` (depends on `ferrocad_types`, `ferrocad_theme`).
 8. `ferrocad_widgets` (depends on `ferrocad_theme` and `bite-gpui`).
 9. `ferrocad_inventor` (depends on `ferrocad_types`, `ferrocad_graphics`).

@@ -6,7 +6,7 @@ Status: task spec (2026-11-01). Tracks
 [#40](https://github.com/ferrocad/ferrocad/issues/40). Companion to
 [`topology-selection.md`](../../developer/interaction/topology-selection.md) (the F0 seam)
 and [`visual-language.md`](../../developer/interaction/visual-language.md) §5 (the state
-model) and §7 (one token source). `F1` landed 2026-11-01; `F2`–`F5` are open, and `F6`
+model) and §7 (one token source). `F1` landed 2026-11-01 and `F2` landed 2026-12-07; `F3`–`F5` are open, and `F6`
 (filed 2026-12-01) is the first item here that is a crash rather than a misleading
 message.
 
@@ -192,7 +192,7 @@ in §6 before implementing `F3`.
 | Stage | Work | Acceptance |
 | --- | --- | --- |
 | **F1** ✅ | `FailureKind` + `GeometryBackend::classify`; OCCT maps `InvalidInput` → domain and `Exception`/`NotDone` → kernel | A unit test per mapping; no signature changes; existing suites green |
-| **F2** | `OperationFailure`, `mark_failed`, `DocumentObject.failure`; `getStatusString` unchanged | a failed fillet stores `InvalidGeometry`; a throwing `Build` stores `Kernel`; both still render `Invalid: …` |
+| **F2** ✅ | `OperationFailure`, `mark_failed`, `DocumentObject.failure`; `getStatusString` unchanged | a failed fillet stores `InvalidGeometry`; a throwing `Build` stores `Kernel`; both still render `Invalid: …` |
 | **F3** | Fillet/chamfer reasons and recoveries: `NonPositiveValue`, `EmptySelection`, `EdgeNotOnShape`, `RadiusExceedsLocalCurvature`; `max_fillet_radius` for `ReduceRadius` | each bad input produces its reason and, where possible, a working `max`; `AdjustExistingFillet` is produced when the edge is already filleted |
 | **F4** | UI: `SESSION_HOLD(failure)`, `!` glyph, clickable recovery, report path for `Kernel` only | a test asserts a domain failure has no report affordance; a kernel failure does |
 | **F5** | `containers::store` parity (boolean/compound keep the last good shape and a typed failure) | a failed `Cut` keeps the previous body and reports `InvalidGeometry` |
@@ -271,14 +271,41 @@ pins both the non-degenerate and the refused case on both engines.
 Still open under F6: the checked C++ wrapper for a degenerate case the sampling misses,
 and the `BRepPrimAPI_*` sweep (pipe/loft/thickness/offset) recorded in #2.
 
+## 5.4 What landed (F2, 2026-12-07)
+
+- **`OperationFailure` and `Recovery` live in `ferrocad_geom`**, beside
+  `FailureKind`/`InvalidReason`; `ferrocad_core` now depends on `ferrocad_geom`
+  to store `DocumentObject.failure`. A new shared crate would have had to move
+  `InvalidReason` too; beside the seam, `OperationFailure::from_kind` is one
+  function.
+- **`Recovery::AdjustExistingFillet { fillet: String }`** names the feature by
+  its document name (§3.3): it survives serialization and needs no object-id
+  plumbing above the seam.
+- **`GeometryBackend::kernel_name()`** (default `"unknown"`) fills
+  `StandardFailureRecord.kernel`; the OCCT backend reports `"OCCT"` and the wasm
+  host `"OCCT (wasm)"`. It is host-local metadata, not an ABI op.
+- **`DocumentObject.failure: Option<OperationFailure>`** and
+  `Document::mark_failed`. `invalid`/`error` stay as the FreeCAD projection, so
+  `getStatusString` is unchanged. A successful execute, `mark_invalid` and
+  `mark_invalid_with` all clear the typed value.
+- **`Part::Fillet`/`Part::Chamfer`** classify their failure through the active
+  backend: the workbench's own radius check is
+  `InvalidGeometry { NonPositiveValue }`, the kernel's refusal is
+  `Kernel { operation: "fillet", kernel: "OCCT", .. }`. The last good shape is
+  still kept.
+- Tests: `ferrocad_core`'s `a_typed_failure_is_kept_and_cleared`; the two
+  `dress_up` regression tests now assert the typed class. `crates.yml` and §2.1
+  publish `ferrocad_geom` before `ferrocad_core`.
+
 ---
 
 ## 6. Open decisions
 
-1. **Where `OperationFailure` lives.** `ferrocad_core` (needs `ferrocad_geom` or a new
-   `ferrocad_failure` module in `ferrocad_types`) vs `ferrocad_geom` (needs core to
-   depend on it). Affects the first commit of `F2`.
-2. **`FilletRef` shape** (§3.3): id or name.
+1. **Where `OperationFailure` lives.** **Decided (F2):** in `ferrocad_geom`,
+   beside the seam; `ferrocad_core` takes a `ferrocad_geom` dependency (no
+   cycle) and stores the value on `DocumentObject`.
+2. **`FilletRef` shape** (§3.3). **Decided (F2):** a document name (`String`),
+   resolved by the UI; it survives serialization.
 3. **Is the kernel record persisted?** Today `error` is explicitly never persisted. A bug
    report needs the record at the moment of failure; keeping it out of `.fcstd` is right,
    but the report path must be able to capture it before the next recompute.

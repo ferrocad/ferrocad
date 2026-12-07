@@ -268,6 +268,49 @@ fn recompute_keeps_an_object_invalid_when_execute_fails() {
 }
 
 #[test]
+fn a_typed_failure_is_kept_and_cleared() {
+    use ferrocad_geom::{InvalidReason, OperationFailure, Recovery};
+
+    let mut doc = Document::new();
+    let id = doc.add_object("Fillet", "App::FeatureTest");
+
+    doc.mark_failed(
+        id,
+        OperationFailure::InvalidGeometry {
+            reason: InvalidReason::NonPositiveValue,
+            recover: Recovery::RollBackOnly,
+        },
+        "the fillet radius must be positive",
+    );
+    let object = doc.object(id).unwrap();
+    assert!(object.invalid);
+    assert_eq!(
+        object.error.as_deref(),
+        Some("the fillet radius must be positive"),
+        "the FreeCAD projection is unchanged"
+    );
+    assert!(matches!(
+        object.failure,
+        Some(OperationFailure::InvalidGeometry {
+            reason: InvalidReason::NonPositiveValue,
+            ..
+        })
+    ));
+
+    // A prose-only failure has no typed class.
+    doc.mark_invalid_with(id, "a later failure");
+    assert!(doc.object(id).unwrap().failure.is_none());
+
+    // A successful execute clears the flag, the message and the class.
+    doc.touch(id, false);
+    doc.recompute().unwrap();
+    let object = doc.object(id).unwrap();
+    assert!(!object.invalid);
+    assert!(object.error.is_none());
+    assert!(object.failure.is_none());
+}
+
+#[test]
 fn no_recompute_touches_dependents_without_executing_itself() {
     let mut doc = Document::new();
     let child = doc.add_object("Child", "App::FeatureTest");

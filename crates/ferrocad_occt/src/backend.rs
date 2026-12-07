@@ -4459,6 +4459,10 @@ impl GeometryBackend for OcctBackend {
         // unit-tested in one place; this backend's job is simply to opt in.
         crate::error::classify(error)
     }
+
+    fn kernel_name(&self) -> &'static str {
+        "OCCT"
+    }
 }
 
 /// Which operation a reusable upstream-style operation object is configured for.

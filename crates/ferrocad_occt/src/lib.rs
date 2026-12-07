@@ -465,6 +465,17 @@ mod tests {
                     .chamfer(&cube, std::slice::from_ref(&foreign), 1.0, None)
                     .expect_err("a foreign chamfer edge is an error, not a crash"),
             ),
+            (
+                "a fillet edge is not part of the shape",
+                backend
+                    .fillet_variable(
+                        &cube,
+                        std::slice::from_ref(&foreign.shape),
+                        &[1.0],
+                        &[2.0],
+                    )
+                    .expect_err("a foreign variable fillet edge is an error, not a crash"),
+            ),
         ];
 
         for (what, error) in errors {

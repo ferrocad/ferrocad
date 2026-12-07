@@ -213,9 +213,9 @@ fixes all three. We carry it in
 [`ferrocad/ferrocad_occt_cxx`](https://github.com/ferrocad/ferrocad_occt_cxx)
 (tag `v0.3.0-ferrocad.2`): the package is renamed `ferrocad_occt_cxx`, while the
 library and the cxx include prefix stay `opencascade_sys` / `opencascade-sys`.
-`ferrocad_occt` depends on it as `ferrocad_occt_cxx = "0.3"`, so
+`ferrocad_occt` depends on it as `ferrocad_occt_cxx = "0.4"`, so
 publishing that crate requires publishing the fork first. The fork is now itself on
-crates.io (`ferrocad_occt_cxx` 0.3.0, published from its own repository), so the
+crates.io (published from its own repository), so the
 workspace resolves it like any other dependency and no `[patch.crates-io]` entry
 remains. Verified end to end on
 `windows-latest` on 2026-10-25: `cargo build -p ferrocad_occt`,

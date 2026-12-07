@@ -717,7 +717,12 @@ pub fn make_pipe_shell(
         .into());
     }
     let progress = occt::message::Message_ProgressRange_new();
-    make.pin_mut().Build(&progress);
+    occt::b_rep_offset_api::BRepOffsetAPI_MakePipeShell_build(make.pin_mut(), &progress).map_err(
+        |e| OcctError::Exception {
+            operation: "make_pipe_shell",
+            message: e.what().to_string(),
+        },
+    )?;
     if solid && !make.pin_mut().MakeSolid() {
         return Err(OcctError::NotDone {
             operation: "make_pipe_shell",
@@ -855,7 +860,12 @@ pub fn make_thread(pitch: f64, depth: f64, height: f64, radius: f64) -> Result<S
     loft.pin_mut().AddWire(outer_wire.pin_mut().Wire());
     loft.pin_mut().CheckCompatibility(false);
     let progress = occt::message::Message_ProgressRange_new();
-    loft.pin_mut().Build(&progress);
+    occt::b_rep_offset_api::BRepOffsetAPI_ThruSections_build(loft.pin_mut(), &progress).map_err(
+        |e| OcctError::Exception {
+            operation: "make_thread",
+            message: e.what().to_string(),
+        },
+    )?;
     if !loft.IsDone() {
         return Err(OcctError::NotDone {
             operation: "make_thread",

@@ -72,19 +72,28 @@ jobs:
         # cannot publish it; fail here with the fix instead of letting the
         # `ferrocad_occt` verify-build fail obscurely.
         run: |
-          versions=$(curl -s -H 'User-Agent: ferrocad-release' \
-            https://crates.io/api/v1/crates/ferrocad_occt_cxx \
-            | python3 -c 'import json,sys; print(" ".join(v["num"] for v in json.load(sys.stdin).get("versions", []) if v["num"].startswith("0.3.") and "-" not in v["num"]))')
-          echo "stable 0.3.x ferrocad_occt_cxx on crates.io: ${versions:-none}"
-          if [ -z "$versions" ]; then
-            echo "error: no stable 0.3.x ferrocad_occt_cxx on crates.io." >&2
-            echo "Publish the fork at the revision the workspace requires before tagging:" >&2
-            echo "  git clone https://github.com/ferrocad/ferrocad_occt_cxx" >&2
-            echo "  git -C ferrocad_occt_cxx checkout <the 0.3.0 revision>" >&2
-            echo "  cargo publish -p ferrocad_occt_cxx --manifest-path ferrocad_occt_cxx/Cargo.toml" >&2
-            echo "(the fork's publish verify-build needs the same OCCT env this job exports)" >&2
+          want=$(awk '/^name = "ferrocad_occt_cxx"$/{getline; gsub(/[^0-9.]/, ""); print; exit}' Cargo.lock)
+          if [ -z "$want" ]; then
+            echo "error: ferrocad_occt_cxx is not in Cargo.lock." >&2
             exit 1
           fi
+          echo "Cargo.lock pins ferrocad_occt_cxx ${want}"
+          published=$(curl -s -H 'User-Agent: ferrocad-release' \
+            https://crates.io/api/v1/crates/ferrocad_occt_cxx \
+            | python3 -c 'import json,sys; print(" ".join(v["num"] for v in json.load(sys.stdin).get("versions", [])))')
+          case " ${published} " in
+            *" ${want} "*)
+              echo "ferrocad_occt_cxx ${want} is on crates.io"
+              ;;
+            *)
+              echo "error: ferrocad_occt_cxx ${want} is not on crates.io." >&2
+              echo "Publish the fork at the revision Cargo.lock pins before tagging:" >&2
+              echo "  git clone https://github.com/ferrocad/ferrocad_occt_cxx" >&2
+              echo "  cargo publish -p ferrocad_occt_cxx --manifest-path ferrocad_occt_cxx/Cargo.toml" >&2
+              echo "(the fork's publish verify-build needs the same OCCT env this job exports)" >&2
+              exit 1
+              ;;
+          esac
 
       - name: Publish to crates.io
         env:

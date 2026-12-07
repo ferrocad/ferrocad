@@ -56,7 +56,9 @@ pub(crate) fn offset(
     } else {
         ffi::b_rep_offset_api::BRepOffsetAPI_MakeOffset_wire_new(TopoDS::Wire(shape), join)
     };
-    op.pin_mut().Perform(distance, 0.0);
+    if ffi::b_rep_offset_api::BRepOffsetAPI_MakeOffset_perform(op.pin_mut(), distance, 0.0).is_err() {
+        return None;
+    }
     // OCCT can report `IsDone()` while returning a null shape; `ShapeType()` on
     // that shape dereferences the empty handle and faults.
     if !op.IsDone() || op.pin_mut().Shape().IsNull() {
@@ -112,7 +114,8 @@ pub(crate) fn thick_solid(
     }
     let mut op = ffi::b_rep_offset_api::BRepOffsetAPI_MakeThickSolid_new();
     let progress = ffi::message::Message_ProgressRange_new();
-    op.pin_mut().MakeThickSolidByJoin(
+    if ffi::b_rep_offset_api::BRepOffsetAPI_MakeThickSolid_make_thick_solid_by_join(
+        op.pin_mut(),
         shape,
         closing_faces,
         offset,
@@ -123,7 +126,11 @@ pub(crate) fn thick_solid(
         GeomAbs_JoinType::GeomAbs_Arc,
         false,
         &progress,
-    );
+    )
+    .is_err()
+    {
+        return None;
+    }
     // OCCT can report `IsDone()` while returning a null shape; `ShapeType()` on
     // that shape dereferences the empty handle and faults.
     if !op.IsDone() || op.pin_mut().Shape().IsNull() {
@@ -142,7 +149,9 @@ pub(crate) fn section(
     }
     let mut op = ffi::b_rep_algo_api::BRepAlgoAPI_Section_new(first, second);
     let progress = ffi::message::Message_ProgressRange_new();
-    op.pin_mut().Build(&progress);
+    if ffi::b_rep_algo_api::BRepAlgoAPI_Section_build(op.pin_mut(), &progress).is_err() {
+        return None;
+    }
     if !op.IsDone() {
         return None;
     }
@@ -167,7 +176,9 @@ pub(crate) fn slice(
     let plane = ffi::gp::gp_Pln_new_abcd(dx, dy, dz, -distance).ok()?;
     let mut op = ffi::b_rep_algo_api::BRepAlgoAPI_Section_new_plane(shape, &plane);
     let progress = ffi::message::Message_ProgressRange_new();
-    op.pin_mut().Build(&progress);
+    if ffi::b_rep_algo_api::BRepAlgoAPI_Section_build(op.pin_mut(), &progress).is_err() {
+        return None;
+    }
     if !op.IsDone() {
         return None;
     }

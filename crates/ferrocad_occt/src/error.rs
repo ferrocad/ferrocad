@@ -42,6 +42,14 @@ impl fmt::Display for OcctError {
 
 impl std::error::Error for OcctError {}
 
+/// The [`OcctError::Exception`] form of a failed cxx bridge call.
+pub(crate) fn occt_exception(operation: &'static str, error: cxx::Exception) -> OcctError {
+    OcctError::Exception {
+        operation,
+        message: error.what().to_string(),
+    }
+}
+
 /// Classify a seam error as this backend understands it.
 ///
 /// This is the kernel-specific half of the typed failure model: callers above the

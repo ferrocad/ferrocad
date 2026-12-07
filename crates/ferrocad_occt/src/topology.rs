@@ -581,6 +581,14 @@ pub(crate) fn fillet(
 
     let out_faces = {
         let built = op.pin_mut().Shape();
+        // `IsDone()` can be true with a null shape (the `IsDone()`-lies family);
+        // refuse it here so the null never reaches a boolean or an export.
+        if built.IsNull() {
+            return Err(OcctError::NotDone {
+                operation: "fillet",
+            }
+            .into());
+        }
         sub_shape_map(built, TopAbs_ShapeEnum::TopAbs_FACE)
     };
     let mut history = History::default();
@@ -725,6 +733,13 @@ pub(crate) fn chamfer(
 
     let out_faces = {
         let built = op.pin_mut().Shape();
+        // Same done-but-null guard as the fillet above.
+        if built.IsNull() {
+            return Err(OcctError::NotDone {
+                operation: "chamfer",
+            }
+            .into());
+        }
         sub_shape_map(built, TopAbs_ShapeEnum::TopAbs_FACE)
     };
     let mut history = History::default();

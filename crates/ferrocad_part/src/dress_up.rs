@@ -115,17 +115,27 @@ impl ObjectType for Fillet {
 
     fn execute(&self, doc: &mut Document, id: ObjectId) {
         let result = rebuild(doc, id)
-            .map_err(|message| {
-                (
-                    input_failure(InvalidReason::Other(message.clone())),
-                    message,
-                )
-            })
+            .map_err(|(reason, message)| (input_failure(reason), message))
             .and_then(|request| {
                 let radius = float_property(doc, id, "Radius").unwrap_or(1.0);
                 if !(radius > 0.0) {
                     let message = "the fillet radius must be positive".to_string();
                     return Err((input_failure(InvalidReason::NonPositiveValue), message));
+                }
+                // An edge the base fillet itself created has no corner left to round.
+                // Steer to the feature that already owns it rather than asking the
+                // kernel to duplicate the round (and fail).
+                if let Some(fillet) = existing_fillet_edge(doc, &request) {
+                    let message = format!(
+                        "the edge already belongs to the fillet {fillet}; adjust that feature instead"
+                    );
+                    return Err((
+                        input_failure_with(
+                            InvalidReason::FilletOnFilletEdge,
+                            Recovery::AdjustExistingFillet { fillet },
+                        ),
+                        message,
+                    ));
                 }
                 crate::backend()
                     .fillet(&request.source, &request.edges, radius)
@@ -138,10 +148,7 @@ impl ObjectType for Fillet {
                         complete_history(&shape, &mut history);
                         (shape, lineage_from(&history))
                     })
-                    .map_err(|error| {
-                        let message = error.to_string();
-                        (kernel_failure(&error), message)
-                    })
+                    .map_err(|error| fillet_failure(&request, radius, &error))
             });
         store(doc, id, result);
     }
@@ -182,12 +189,7 @@ impl ObjectType for Chamfer {
 
     fn execute(&self, doc: &mut Document, id: ObjectId) {
         let result = rebuild(doc, id)
-            .map_err(|message| {
-                (
-                    input_failure(InvalidReason::Other(message.clone())),
-                    message,
-                )
-            })
+            .map_err(|(reason, message)| (input_failure(reason), message))
             .and_then(|request| {
                 let distance = float_property(doc, id, "Distance").unwrap_or(1.0);
                 if !(distance > 0.0) {
@@ -217,7 +219,12 @@ impl ObjectType for Chamfer {
 
 /// The base shape and the resolved edges a dress-up feature applies to.
 struct Request {
+    /// The base object's document name, so a recovery can name a feature.
+    base: String,
     source: Shape,
+    /// The base shape's lineage. Edge names are positional on `source`; the
+    /// reverse map says which faces the base operation generated.
+    lineage: Lineage,
     edges: Vec<ElementRef>,
 }
 
@@ -248,16 +255,22 @@ fn placed(doc: &Document, id: ObjectId, shape: Shape) -> Shape {
 }
 
 /// Read the inputs and resolve the edge names through the base shape's lineage.
-fn rebuild(doc: &Document, id: ObjectId) -> Result<Request, String> {
-    let (object, linked) = base(doc, id)?;
+fn rebuild(doc: &Document, id: ObjectId) -> Result<Request, (InvalidReason, String)> {
+    let (object, linked) = base(doc, id)
+        .map_err(|message| (InvalidReason::EmptySelection, message))?;
     if doc.object(id).is_some_and(|this| this.name == object) {
-        return Err("a dress-up feature cannot use itself as its base".to_string());
+        let message = "a dress-up feature cannot use itself as its base".to_string();
+        return Err((InvalidReason::Other(message.clone()), message));
     }
     let names = selection(doc, id, linked);
     if names.is_empty() {
-        return Err("the feature selects no edges".to_string());
+        return Err((
+            InvalidReason::EmptySelection,
+            "the feature selects no edges".to_string(),
+        ));
     }
-    let (source, lineage) = source_shape(doc, &object)?;
+    let (source, lineage) = source_shape(doc, &object)
+        .map_err(|message| (InvalidReason::NullShape, message))?;
     let propagate = !matches!(property(doc, id, PROPAGATE), Some(Property::Bool(false)));
 
     let backend = crate::backend();
@@ -268,13 +281,16 @@ fn rebuild(doc: &Document, id: ObjectId) -> Result<Request, String> {
         if edges.iter().any(|existing| existing.name == name) {
             continue;
         }
-        let sub = resolve_element_in(&source, &lineage, &name).map_err(|error| match error {
-            ResolveElementError::Retired => format!(
-                "{name} is not in the base shape's lineage (a retired or unknown name)"
-            ),
-            ResolveElementError::NoShape | ResolveElementError::Missing => {
-                format!("{name} does not exist on the base shape")
-            }
+        let sub = resolve_element_in(&source, &lineage, &name).map_err(|error| {
+            let message = match error {
+                ResolveElementError::Retired => {
+                    format!("{name} is not in the base shape's lineage (a retired or unknown name)")
+                }
+                ResolveElementError::NoShape | ResolveElementError::Missing => {
+                    format!("{name} does not exist on the base shape")
+                }
+            };
+            (InvalidReason::EdgeNotOnShape, message)
         })?;
         // The kernel and the chain walker speak the shape's own positional names, so a
         // sub-shape found through the lineage is relabelled with the name the source
@@ -301,7 +317,12 @@ fn rebuild(doc: &Document, id: ObjectId) -> Result<Request, String> {
         }
     }
 
-    Ok(Request { source, edges })
+    Ok(Request {
+        base: object,
+        source,
+        lineage,
+        edges,
+    })
 }
 
 /// The `Base` link: the object name and its sub-element names.
@@ -377,10 +398,91 @@ fn store(
 
 /// The failure for input this workbench rejected before the kernel ran.
 fn input_failure(reason: InvalidReason) -> OperationFailure {
-    OperationFailure::InvalidGeometry {
-        reason,
-        recover: Recovery::RollBackOnly,
+    input_failure_with(reason, Recovery::RollBackOnly)
+}
+
+/// The failure for an input the workbench rejected, with the recovery it can
+/// offer for this reason.
+fn input_failure_with(reason: InvalidReason, recover: Recovery) -> OperationFailure {
+    OperationFailure::InvalidGeometry { reason, recover }
+}
+
+/// Classify a fillet the kernel refused, upgrading a size-limited round to a
+/// recoverable [`Recovery::ReduceRadius`].
+///
+/// The probe runs only after the requested radius failed: a smaller radius that
+/// builds proves the failure was the size of the round, not a kernel defect. If
+/// nothing smaller works, the original kernel record is kept.
+fn fillet_failure(
+    request: &Request,
+    radius: f64,
+    error: &ferrocad_geom::GeomError,
+) -> (OperationFailure, String) {
+    let backend = crate::backend();
+    let kind = backend.classify(error);
+    if matches!(&kind, ferrocad_geom::FailureKind::Kernel { .. }) {
+        if let Some(max) = backend.max_fillet_radius(&request.source, &request.edges, radius) {
+            if max > 0.0 && max < radius {
+                let message = format!(
+                    "the radius {radius} is larger than this edge allows; the largest that works is {max:.3}"
+                );
+                return (
+                    input_failure_with(
+                        InvalidReason::RadiusExceedsLocalCurvature,
+                        Recovery::ReduceRadius { max },
+                    ),
+                    message,
+                );
+            }
+        }
     }
+    let message = error.to_string();
+    (
+        OperationFailure::from_kind(kind, backend.kernel_name()),
+        message,
+    )
+}
+
+/// The name of the `Part::Fillet` that already owns a selected edge, when the base
+/// object is itself a fillet and the edge was introduced by it.
+///
+/// The fillet's lineage names the face it *generated*: an unchanged face is its own
+/// producer (the identity entry `complete_history` adds), while the round's face is
+/// produced by the filleted input edge. The round is bounded only by edges the fillet
+/// created, so a selected edge on that face has no corner left to fillet. Working
+/// from names keeps the check door-neutral (no kernel-side face comparison).
+fn existing_fillet_edge(doc: &Document, request: &Request) -> Option<String> {
+    let base_id = doc.get_by_name(&request.base)?;
+    if doc.object(base_id)?.type_id != FILLET_TYPE {
+        return None;
+    }
+    let backend = crate::backend();
+    let mut round_edges: Vec<String> = Vec::new();
+    for (face_name, producers) in request.lineage.reverse().iter() {
+        if !face_name.starts_with(ElementKind::Face.prefix()) {
+            continue;
+        }
+        // An unchanged face names itself; only a face with a different producer is
+        // the round the fillet built.
+        if producers.len() == 1 && producers[0] == face_name {
+            continue;
+        }
+        let Some(face_shape) = backend.resolve(&request.source, face_name) else {
+            continue;
+        };
+        let face = ElementRef {
+            shape: face_shape,
+            name: face_name.to_string(),
+        };
+        for edge in backend.ancestors(&request.source, &face, ElementKind::Edge) {
+            round_edges.push(edge.name);
+        }
+    }
+    request
+        .edges
+        .iter()
+        .any(|edge| round_edges.iter().any(|name| *name == edge.name))
+        .then(|| request.base.clone())
 }
 
 /// The failure for a kernel error, classified by the active backend.
@@ -720,6 +822,14 @@ mod tests {
 
         let object = doc.object(fillet).unwrap();
         assert!(object.invalid, "a missing edge fails the rebuild");
+        assert_eq!(
+            object.failure,
+            Some(OperationFailure::InvalidGeometry {
+                reason: InvalidReason::EdgeNotOnShape,
+                recover: Recovery::RollBackOnly,
+            }),
+            "the name is not on the base shape"
+        );
         assert!(
             stored_shape(&doc, fillet).is_none(),
             "the feature never built, so it has no shape to keep"
@@ -964,14 +1074,15 @@ mod tests {
     }
 
     /// A radius the **kernel** refuses (not the workbench's own pre-check) also
-    /// leaves the last good body in place and records why.
+    /// leaves the last good body in place, and the workbench proposes the largest
+    /// radius that does build.
     ///
     /// This is the browser demo's `set_fillet_radius(12)` case, carried over when
     /// that demo was retired: on a 10 mm box the kernel cannot build a 12 mm round,
-    /// so the failure arrives from `GeometryBackend::fillet` rather than from the
-    /// radius validation above.
+    /// but a smaller radius works, so the failure is a recoverable domain error, not
+    /// a kernel defect.
     #[test]
-    fn a_fillet_the_kernel_refuses_keeps_the_last_good_shape() {
+    fn a_fillet_larger_than_the_edge_allows_reports_the_max() {
         setup();
         let mut doc = Document::new();
         let box_id = box_feature(&mut doc, 10.0);
@@ -991,20 +1102,109 @@ mod tests {
             object.error.is_some(),
             "the refusal is reported for getStatusString"
         );
-        match &object.failure {
-            Some(OperationFailure::Kernel(record)) => {
-                assert_eq!(record.operation, "fillet", "the operation the kernel named");
-                assert_eq!(record.kernel, "OCCT", "the backend that failed");
-                assert!(!record.message.is_empty(), "the kernel's own message");
-            }
-            other => panic!("expected a kernel record, got {other:?}"),
-        }
+        let max = match &object.failure {
+            Some(OperationFailure::InvalidGeometry {
+                reason: InvalidReason::RadiusExceedsLocalCurvature,
+                recover: Recovery::ReduceRadius { max },
+            }) => *max,
+            other => panic!("expected a radius recovery, got {other:?}"),
+        };
+        assert!(
+            max > 0.0 && max < 12.0,
+            "a working radius below the request: {max}"
+        );
         let kept = stored_shape(&doc, fillet).expect("the last good shape is kept");
         assert_eq!(face_count(&kept), good_faces, "the body did not disappear");
 
-        doc.set_property(fillet, "Radius", Property::Float(2.0))
+        // The suggestion builds, and clears the failure.
+        doc.set_property(fillet, "Radius", Property::Float(max))
             .unwrap();
         doc.recompute().unwrap();
         assert!(!doc.object(fillet).unwrap().invalid);
+        assert_eq!(face_count(&stored_shape(&doc, fillet).unwrap()), 7);
+    }
+
+    #[test]
+    fn an_empty_selection_is_reported_as_empty() {
+        setup();
+        let mut doc = Document::new();
+        let box_id = box_feature(&mut doc, 10.0);
+        let fillet = add_fillet(&mut doc, box_id, &[]);
+        doc.recompute().unwrap();
+
+        assert_eq!(
+            doc.object(fillet).unwrap().failure,
+            Some(OperationFailure::InvalidGeometry {
+                reason: InvalidReason::EmptySelection,
+                recover: Recovery::RollBackOnly,
+            }),
+            "nothing was selected"
+        );
+    }
+
+    #[test]
+    fn a_fillet_on_a_fillet_edge_points_at_the_existing_feature() {
+        setup();
+        let mut doc = Document::new();
+        let box_id = box_feature(&mut doc, 10.0);
+        let first = add_fillet(&mut doc, box_id, &["Edge1"]);
+        doc.set_property(first, "Radius", Property::Float(2.0))
+            .unwrap();
+        doc.recompute().unwrap();
+        assert!(!doc.object(first).unwrap().invalid);
+
+        let backend = crate::backend();
+        let filleted = stored_shape(&doc, first).unwrap();
+        let box_shape = stored_shape(&doc, box_id).unwrap();
+        let box_edges = backend.elements(&box_shape, ElementKind::Edge);
+        let output_edges = backend.elements(&filleted, ElementKind::Edge);
+        let generated = output_edges
+            .iter()
+            .find(|edge| {
+                !box_edges
+                    .iter()
+                    .any(|input| backend.same_shape(&edge.shape, &input.shape))
+            })
+            .expect("the fillet creates tangent edges the box did not have")
+            .name
+            .clone();
+
+        let second = add_fillet(&mut doc, first, &[generated.as_str()]);
+        doc.set_property(second, "Radius", Property::Float(1.0))
+            .unwrap();
+        doc.recompute().unwrap();
+
+        let object = doc.object(second).unwrap();
+        assert!(object.invalid, "a second fillet on the round is refused");
+        let first_name = doc.object(first).unwrap().name.clone();
+        assert_eq!(
+            object.failure,
+            Some(OperationFailure::InvalidGeometry {
+                reason: InvalidReason::FilletOnFilletEdge,
+                recover: Recovery::AdjustExistingFillet { fillet: first_name },
+            }),
+            "the recovery names the feature that owns the edge"
+        );
+
+        // A carried-through edge is still filletable: the check is about the edge,
+        // not about the base being a fillet.
+        let carried = output_edges
+            .iter()
+            .find(|edge| {
+                box_edges
+                    .iter()
+                    .any(|input| backend.same_shape(&edge.shape, &input.shape))
+            })
+            .expect("the fillet keeps the box's other edges")
+            .name
+            .clone();
+        let third = add_fillet(&mut doc, first, &[carried.as_str()]);
+        doc.set_property(third, "Radius", Property::Float(1.0))
+            .unwrap();
+        doc.recompute().unwrap();
+        assert!(
+            !doc.object(third).unwrap().invalid,
+            "an untouched edge still fillets"
+        );
     }
 }

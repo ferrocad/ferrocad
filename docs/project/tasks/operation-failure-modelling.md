@@ -6,7 +6,8 @@ Status: task spec (2026-11-01). Tracks
 [#40](https://github.com/ferrocad/ferrocad/issues/40). Companion to
 [`topology-selection.md`](../../developer/interaction/topology-selection.md) (the F0 seam)
 and [`visual-language.md`](../../developer/interaction/visual-language.md) §5 (the state
-model) and §7 (one token source). `F1` landed 2026-11-01 and `F2` landed 2026-12-07; `F3`–`F5` are open, and `F6`
+model) and §7 (one token source). `F1` landed 2026-11-01, `F2` and `F3` landed
+2026-12-07; `F4` and `F5` are open, and `F6`
 (filed 2026-12-01) is the first item here that is a crash rather than a misleading
 message.
 
@@ -193,7 +194,7 @@ in §6 before implementing `F3`.
 | --- | --- | --- |
 | **F1** ✅ | `FailureKind` + `GeometryBackend::classify`; OCCT maps `InvalidInput` → domain and `Exception`/`NotDone` → kernel | A unit test per mapping; no signature changes; existing suites green |
 | **F2** ✅ | `OperationFailure`, `mark_failed`, `DocumentObject.failure`; `getStatusString` unchanged | a failed fillet stores `InvalidGeometry`; a throwing `Build` stores `Kernel`; both still render `Invalid: …` |
-| **F3** | Fillet/chamfer reasons and recoveries: `NonPositiveValue`, `EmptySelection`, `EdgeNotOnShape`, `RadiusExceedsLocalCurvature`; `max_fillet_radius` for `ReduceRadius` | each bad input produces its reason and, where possible, a working `max`; `AdjustExistingFillet` is produced when the edge is already filleted |
+| **F3** ✅ | Fillet/chamfer reasons and recoveries: `NonPositiveValue`, `EmptySelection`, `EdgeNotOnShape`, `RadiusExceedsLocalCurvature`; `max_fillet_radius` for `ReduceRadius` | each bad input produces its reason and, where possible, a working `max`; `AdjustExistingFillet` is produced when the edge is already filleted |
 | **F4** | UI: `SESSION_HOLD(failure)`, `!` glyph, clickable recovery, report path for `Kernel` only | a test asserts a domain failure has no report affordance; a kernel failure does |
 | **F5** | `containers::store` parity (boolean/compound keep the last good shape and a typed failure) | a failed `Cut` keeps the previous body and reports `InvalidGeometry` |
 | **F6** ◐ | A kernel-abort guard at the seam: a degenerate input that OCCT aborts on is refused before the call (or the abort is caught), never presented as a host crash. The pre-check landed 2026-12-01 (`InvalidReason::DegenerateProfile`); the checked C++ wrapper for a case the sampling misses is still on the fork | a test revolves an edge lying on its own axis and gets `InvalidGeometry`, not a `SIGSEGV`; the process survives and an offset edge still revolves |
@@ -297,7 +298,45 @@ and the `BRepPrimAPI_*` sweep (pipe/loft/thickness/offset) recorded in #2.
   `dress_up` regression tests now assert the typed class. `crates.yml` and §2.1
   publish `ferrocad_geom` before `ferrocad_core`.
 
-## 5.5 FreeCAD conformance check (2026-12-07)
+## 5.5 What landed (F3, 2026-12-07)
+
+- **Reasons.** `InvalidReason` gained `FilletOnFilletEdge` and
+  `RadiusExceedsLocalCurvature`, with Display forms the UI can render. The
+  reason set is still produced at the seam; `ferrocad_part` is the caller that
+  adds the recovery it knows.
+- **Typed input reasons in `dress_up`.** `rebuild` now returns
+  `(InvalidReason, String)`: no base or no edges → `EmptySelection`, a name the
+  base shape does not carry → `EdgeNotOnShape`, a missing base shape →
+  `NullShape`, and the radius/distance pre-check stays `NonPositiveValue`. The
+  prose is unchanged, so `getStatusString` reads as before.
+- **`max_fillet_radius`.** A new defaulted `GeometryBackend` method answers “the
+  largest radius up to this one that builds”. The default bisects the backend's
+  own `fillet` (halve to a working radius, then bisect), so it is backend-neutral
+  and needs **no new wire op**: the wasm host inherits it over its existing
+  `fillet` proxy. A backend with a direct kernel query can override it.
+- **`ReduceRadius`.** When the kernel refuses a positive fillet radius, the
+  workbench probes `max_fillet_radius`. A smaller working radius proves the
+  failure was the size of the round, so it records
+  `InvalidGeometry { RadiusExceedsLocalCurvature, ReduceRadius { max } }` and the
+  suggestion builds. If nothing smaller works, the original `Kernel` record is
+  kept — the classes never trade places.
+- **`AdjustExistingFillet`.** When the base object is itself a `Part::Fillet` and
+  a selected edge lies on the face that fillet **generated**, the rebuild is
+  refused as `FilletOnFilletEdge` with
+  `AdjustExistingFillet { fillet: <base name> }`. Detection is door-neutral: the
+  base's stored lineage names the generated face (its reverse-map producer is not
+  itself), and the selected edge name is compared with that face's edges. A
+  carried-through edge of the same body still fillets.
+- **Done-but-null guard.** `topology::fillet`/`chamfer` now reject a
+  `Shape().IsNull()` result even when `IsDone()` is true, so the probe cannot be
+  fooled by a null shape and the null never reaches a later boolean (#58).
+- Tests: `ferrocad_geom` 24 (including the bisection against a mock backend),
+  `ferrocad_part` 172 (empty selection, missing edge reason, the max-radius
+  recovery, and fillet-on-fillet including an allowed carried-through edge),
+  `ferrocad_occt_conformance` 2, `ferrocad_shell_pywasm` 8. The geom unit tests
+  moved to `crates/ferrocad_geom/src/tests.rs`.
+
+## 5.6 FreeCAD conformance check (2026-12-07)
 
 Checked against upstream's error-state model (`ObjectStatus::Error`,
 `isError`/`isValid`, the recompute log, `getErrorDescription`, queue filtering):

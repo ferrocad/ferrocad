@@ -965,7 +965,16 @@ impl Document {
             dependents.entry(from).or_default().push(to);
         }
         let mut executed = Vec::new();
+        // FreeCAD removes a failed feature's dependents from the queue: they must
+        // not rebuild against a result the failed feature did not produce. The
+        // set is transitive, like `getInListEx(filter, true)`.
+        let mut blocked: BTreeSet<ObjectId> = BTreeSet::new();
         for id in order {
+            if blocked.contains(&id) {
+                // Keep its Touch/Recompute bits: a later recompute retries it
+                // once the upstream feature is fixed.
+                continue;
+            }
             self.eval_expressions(id)?;
 
             let do_recompute = self.objects.get(&id).is_some_and(|o| o.must_execute);
@@ -973,6 +982,9 @@ impl Document {
             if do_recompute {
                 executed_ok = self.execute_object(id);
                 executed.push(id);
+                if !executed_ok {
+                    block_dependents(id, &dependents, &mut blocked);
+                }
             }
 
             let propagate = self
@@ -988,16 +1000,28 @@ impl Document {
                     if executed_ok {
                         obj.invalid = false;
                         obj.error = None;
+                        obj.failure = None;
                     }
                 }
-                if let Some(deps) = dependents.get(&id).cloned() {
-                    for dep in deps {
-                        self.enforce_recompute(dep);
+                if executed_ok {
+                    if let Some(deps) = dependents.get(&id).cloned() {
+                        for dep in deps {
+                            self.enforce_recompute(dep);
+                        }
                     }
                 }
             }
         }
         Ok(executed)
+    }
+
+    /// The last execute failure message for `id` (`Document.getErrorDescription`).
+    ///
+    /// FreeCAD keeps this in a per-document recompute log, which is transient;
+    /// this model stores the same text on the object and clears it with the next
+    /// successful execute.
+    pub fn error_description(&self, id: ObjectId) -> Option<&str> {
+        self.objects.get(&id).and_then(|o| o.error.as_deref())
     }
 
     /// Evaluate one object's expressions and write the results back in the
@@ -1015,14 +1039,14 @@ impl Document {
             let parsed = match expr::parse(&source) {
                 Ok(p) => p,
                 Err(e) => {
-                    self.mark_invalid(id);
+                    self.mark_invalid_with(id, e.clone());
                     return Err(e);
                 }
             };
             let value = match parsed.eval(&|name| self.resolve(&id, name)) {
                 Ok(v) => v,
                 Err(e) => {
-                    self.mark_invalid(id);
+                    self.mark_invalid_with(id, e.clone());
                     return Err(e);
                 }
             };
@@ -1032,11 +1056,12 @@ impl Document {
                 None => Ok(()),
             };
             if let Err(e) = assigned {
-                self.mark_invalid(id);
+                self.mark_invalid_with(id, e.clone());
                 return Err(e);
             }
             if let Some(obj) = self.objects.get_mut(&id) {
                 obj.invalid = false;
+                obj.failure = None;
             }
         }
         Ok(())
@@ -1389,6 +1414,28 @@ impl Document {
     pub fn restore_property(&mut self, id: ObjectId, name: &str, data: &[u8]) -> Result<(), String> {
         let p: Property = serde_json::from_slice(data).map_err(|e| e.to_string())?;
         self.set_property(id, name, p)
+    }
+}
+
+/// Add every transitive dependent of `id` to `blocked`.
+///
+/// This is FreeCAD's `getInListEx(filter, true)`: when a feature fails, the
+/// recompute queue drops it and everything downstream, so a dependent never
+/// runs against a result the failed feature did not produce.
+fn block_dependents(
+    id: ObjectId,
+    dependents: &BTreeMap<ObjectId, Vec<ObjectId>>,
+    blocked: &mut BTreeSet<ObjectId>,
+) {
+    let mut stack = vec![id];
+    while let Some(current) = stack.pop() {
+        if let Some(deps) = dependents.get(&current) {
+            for dep in deps {
+                if blocked.insert(*dep) {
+                    stack.push(*dep);
+                }
+            }
+        }
     }
 }
 

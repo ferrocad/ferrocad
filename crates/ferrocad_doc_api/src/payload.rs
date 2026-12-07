@@ -201,6 +201,7 @@ fn object_map(object: &DocumentObject, properties: Option<Vec<Value>>) -> Value 
             object.error.as_deref()
         )),
     );
+    value.insert("error".to_string(), json!(object.error));
     Value::Object(value)
 }
 

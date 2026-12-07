@@ -2260,6 +2260,27 @@ impl PyDocument {
         Ok(id.map(|id| get_or_create_object(py, &doc_py, &inner, id)))
     }
 
+    /// Why the last recompute of an object failed (`Document.getErrorDescription`).
+    ///
+    /// FreeCAD keeps the text in a per-document recompute log; here it is the
+    /// object's transient `error` field, cleared by the next successful execute.
+    /// Accepts an object, a name or an id, like `getObject`.
+    fn getErrorDescription(&self, obj: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+        let doc = self.inner.lock().unwrap();
+        let id = if let Ok(object) = obj.extract::<PyRef<PyDocumentObject>>() {
+            Some(object.id)
+        } else if let Ok(name) = obj.extract::<String>() {
+            doc.get_by_name(&name)
+        } else if let Ok(id) = obj.extract::<usize>() {
+            if doc.object(id).is_some() { Some(id) } else { None }
+        } else {
+            return Err(PyTypeError::new_err(
+                "getErrorDescription expects a DocumentObject, a name (str) or an id (int)",
+            ));
+        };
+        Ok(id.and_then(|id| doc.error_description(id).map(str::to_string)))
+    }
+
     #[getter]
     fn Objects(slf: Bound<'_, Self>) -> Vec<Py<PyDocumentObject>> {
         let py = slf.py();
@@ -3151,24 +3172,16 @@ impl PyDocumentObject {
 
     /// Whether the object is valid (`DocumentObject.isValid`).
     ///
-    /// A removed object is invalid: its wrapper outlives the document entry, and
-    /// upstream's `isValid` on it is false (a script that keeps the handle uses
-    /// that to notice). A geometry object reports its `Shape`'s validity; an
-    /// object without a `Shape` property is valid.
+    /// FreeCAD's `isValid()` is `!isError()`: the object's error bit, not the
+    /// geometry. A removed object is invalid. `obj.Shape.isValid()` remains the
+    /// kernel's own validity check.
     fn isValid(slf: &Bound<'_, Self>) -> bool {
-        {
-            let this = slf.borrow();
-            if !object_is_attached(&this.inner, this.id) {
-                return false;
-            }
-        }
-        let Ok(shape) = slf.getattr("Shape") else {
-            return true;
-        };
-        shape
-            .call_method0("isValid")
-            .and_then(|value| value.extract::<bool>())
-            .unwrap_or(true)
+        let this = slf.borrow();
+        this.inner
+            .lock()
+            .unwrap()
+            .object(this.id)
+            .is_some_and(|object| !object.invalid)
     }
 
     fn getPropertyByName(&self, name: &str) -> Option<PyObject> {

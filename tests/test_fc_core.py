@@ -151,6 +151,31 @@ def test_int_property_value():
     assert obj.getPropertyByName("Integer") == 5.0
 
 
+def test_error_state_conformance():
+    """FreeCAD's error bit: `isValid()` is `!isError()`, and the text is retrievable."""
+    doc = fc.newDocument("Errors")
+
+    ok = doc.addObject("App::Feature", "Ok")
+    bad = doc.addObject("App::Feature", "Bad")
+    ok.setPropertyByName("Width", 10.0)
+    bad.setExpression("Width", "Missing.Value")
+    try:
+        doc.recompute()
+    except ValueError:
+        pass
+
+    assert ok.isValid() is True
+    # Not the Shape's validity: a failed feature is invalid even when the shape
+    # it kept from the last good rebuild is still valid.
+    assert bad.isValid() is False
+    assert "Invalid" in bad.State
+    assert "Invalid" in bad.getStatusString()
+    description = doc.getErrorDescription(bad)
+    assert description, "the recompute log keeps the failure text"
+    assert doc.getErrorDescription("Bad") == description
+    assert doc.getErrorDescription(ok) is None
+
+
 if __name__ == "__main__":
     test_quantity()
     test_document_and_expressions()
@@ -162,4 +187,5 @@ if __name__ == "__main__":
     test_remove_object()
     test_string_hasher()
     test_int_property_value()
+    test_error_state_conformance()
     print("all ferrocad_py tests passed")

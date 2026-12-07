@@ -297,6 +297,29 @@ and the `BRepPrimAPI_*` sweep (pipe/loft/thickness/offset) recorded in #2.
   `dress_up` regression tests now assert the typed class. `crates.yml` and §2.1
   publish `ferrocad_geom` before `ferrocad_core`.
 
+## 5.5 FreeCAD conformance check (2026-12-07)
+
+Checked against upstream's error-state model (`ObjectStatus::Error`,
+`isError`/`isValid`, the recompute log, `getErrorDescription`, queue filtering):
+
+| FreeCAD behaviour | FerroCAD | Status |
+| --- | --- | --- |
+| `ObjectStatus::Error`; `isError`/`isValid` | `DocumentObject.invalid`; Python `obj.isValid()` is `!invalid` | aligned |
+| `State` includes `"Invalid"` | `present::object_state` → `["Invalid", "Touched"]` | aligned |
+| `getStatusString` → `Invalid: <text>` | `present::object_status` | aligned (unchanged) |
+| recompute logs a reason | `mark_invalid_with`; `Document::error_description`; Python `Document.getErrorDescription(obj)` | aligned (the text lives on the object, not a document log) |
+| `resetError()` on success | `execute_object`'s reset and the recompute success branch clear `invalid`/`error`/`failure` | aligned |
+| failed feature + transitive dependents dropped from the queue | `recompute` blocks dependents (`block_dependents`, FreeCAD's `getInListEx`) | aligned; dependents stay dirty for a later recompute |
+| recompute log not persisted | `error` is never persisted | aligned |
+| Error bit serialized (reopens as `Invalid`) | **not persisted**; `from_saved` marks registered objects `must_execute`, so the next recompute re-derives the failure | deliberate difference: a loaded document shows `Touched`, not `Invalid`, until that recompute |
+| a failed feature does not stop unrelated branches | **expression errors abort the walk** (`recompute` returns `Err`); execute failures continue | difference; revisit when the UI consumes `OperationFailure` |
+| `setError`/`resetError`/`purgeError` | `mark_invalid`/`mark_invalid_with`/`mark_failed` + execute reset | core only (no Python setter), as intended |
+
+The last two rows are decisions, not oversights: persisting the error bit means
+inventing a status attribute in the FCStd writer, and continuing past an
+expression error changes the `recompute` contract (it currently surfaces the
+error to Python). Both are worth revisiting with F4's consumer.
+
 ---
 
 ## 6. Open decisions

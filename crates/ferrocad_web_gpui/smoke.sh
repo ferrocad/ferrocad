@@ -113,8 +113,9 @@ capture_urls() {
     capture "/?click=950,131"
     capture "/?reopen=1"
     # S7: the page's ES module registers one command and receives one viewer event.
-    capture "/?js=1&click=430,380"
-    capture "/?js=1&keys=ctrl-k;d;e;m;o;enter"
+    # `jsdebug=1` re-enables its console lines; they are silent in normal use.
+    capture "/?js=1&jsdebug=1&click=430,380"
+    capture "/?js=1&jsdebug=1&keys=ctrl-k;d;e;m;o;enter"
 }
 
 # The wasm workbench leg: `?runtime=js` installs the page's script half, `?addons=wasm`

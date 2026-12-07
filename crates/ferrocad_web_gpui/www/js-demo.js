@@ -12,25 +12,35 @@ const commands = [
   },
 ];
 
+// The event callback runs on every pointer move, so its logs are only useful while
+// debugging the page's JS surface. `?jsdebug=1` turns them back on; the headless
+// smoke check passes it to assert that the callback receives events.
+const debugParam = new URLSearchParams(location.search).get("jsdebug");
+const debug = debugParam !== null &&
+  !["0", "off", "no", "none", "false"].includes(debugParam.trim().toLowerCase());
+const log = (...args) => {
+  if (debug) console.log(...args);
+};
+
 export function install() {
   window.__ferrocadJs = {
     active: () => true,
     commands: () => JSON.stringify(commands),
     evaluate(code) {
-      console.log("ferrocad js: evaluate", code);
+      log("ferrocad js: evaluate", code);
       return `js: ${code}`;
     },
     runCommand(id) {
-      console.log("ferrocad js: run", id);
+      log("ferrocad js: run", id);
       return true;
     },
     // `entity` is the picked stage entity (0 for a miss); the page could map it to
     // an object name.
     onEvent(kind, x, y, entity) {
-      console.log("ferrocad js: event", kind, "entity", entity, "at", x, y);
+      log("ferrocad js: event", kind, "entity", entity, "at", x, y);
     },
   };
-  console.log(
+  log(
     "ferrocad js: registered",
     commands.map((command) => command.id).join(", "),
   );

@@ -48,9 +48,10 @@ GUEST_MARKER = "fn dispatch("
 HOST_MARKER = "impl GeometryBackend for OcctWasmBackend"
 
 #: Trait methods the host implements locally; they are not wire ops.
-#: `capabilities` reports what the doorway can do, and `classify` classifies an
-#: error the host already holds; neither has anything to send to the guest.
-LOCAL_METHODS = {"capabilities", "classify"}
+#: `capabilities` reports what the doorway can do, `classify` classifies an
+#: error the host already holds, and `kernel_name` labels a failure record;
+#: none has anything to send to the guest.
+LOCAL_METHODS = {"capabilities", "classify", "kernel_name"}
 
 # ``Variant => "wire", Kind, Request => Response``. The request/response types
 # are displayed but not validated here; the ABI crate owns the wire layout.

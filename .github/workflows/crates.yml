@@ -32,15 +32,11 @@ jobs:
         # needs fontconfig, xcb and xkbcommon dev packages to build and link.
         uses: ./.github/actions/linux-desktop-deps
 
-      - name: Fetch OCCT 8.0.1 novtk (conda-forge, rootless)
+      - name: Fetch the pinned OCCT prefix (occt-dist)
         # `cargo publish` verify-builds `ferrocad_occt` and `ferrocad_part_py`,
         # which compile against OCCT. The artifact builds in release.yml use the
-        # same kind of prefix; see docs/developer/architecture/occt-bundling.md.
-        run: |
-          mkdir -p .occt
-          curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C .occt
-          export MAMBA_ROOT_PREFIX="$PWD/.occt/root"
-          .occt/bin/micromamba create -y -p "$PWD/.occt/prefix" -c conda-forge occt=8.0.1=novtk_*
+        # same prefix; see docs/developer/architecture/occt-bundling.md.
+        run: sh tools/occt-prepare.sh
 
       - name: Verify the tag matches the workspace version
         # A dispatch runs from `main` and is a resume, not a release: there is no tag

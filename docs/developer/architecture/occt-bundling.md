@@ -55,33 +55,29 @@ Same three options as before, now with a bundling lens:
 
 | Source | Fit | Cost |
 | --- | --- | --- |
-| **our own minimal shared build** (CI, cached) | best: we choose the modules and options, skip FreeImage/OpenGL/FreeType/OpenEXR | a one-time build per platform (slow), then cached like python-build-standalone |
-| conda-forge prebuilt (`occt=8.0.1=novtk_*`) | fast to obtain; a superset (extra codecs, OpenGL) | ~205 MB installed. **Pin the `novtk` build**: the `all` variant depends on VTK and pulls Python/X11 into the prefix (~3.5 GB) |
+| **`occt-dist` release (ours)** | the artifact chain we already build and sign: OCCT 8.0.2 shared libs for Linux/Windows/macOS, manifest + SBOM + SLSA, all `TK*` kits | 34.8 MB compressed on Linux; one pin (`tools/occt-prepare.sh`) shared with the wasm kernel |
+| conda-forge prebuilt (`occt=8.0.1=novtk_*`) | historical local fallback | ~205 MB installed, and 8.0.1 vs the wasm kernel's 8.0.2 |
 | system packages (apt/brew/vcpkg) | dev convenience | not redistributable-complete; version drift |
 
-**Recommendation:** produce **our own minimal shared OCCT** in a dedicated CI job and
-publish it as a per-platform artifact, mirroring python-build-standalone. Then the same
-prefix is used to *compile* (`OpenCASCADE_DIR`, `OCCT_INCLUDE_DIR`) and to *bundle*
-(`xtask occt`). conda-forge stays the fast local path (§3 of
-[`../../project/research/occt-history-spike.md#7-the-rust-binding-spike`](../../project/research/occt-history-spike.md#7-the-rust-binding-spike)), not the
-release source. The minimal build drops the data-exchange→visualization chain: if we do
-not need STEP colours yet, we can ship geometry first and add data exchange later,
-accepting the imaging stack only when it is asked for.
+**Decision:** consume **`occt-dist`** for both native and wasm. One prefix compiles
+(`OpenCASCADE_DIR`, `OCCT_INCLUDE_DIR`) and is bundled (`xtask occt`), and native and
+wasm are the same OCCT 8.0.2. conda-forge is no longer a CI path; a developer
+offline can point `--occt-prefix` at any 8.0.2 prefix.
 
 ### 3.1 Local development: no exports needed
 
-Fetch the same 8.0.1 prefix CI uses into the workspace once (~205 MB installed):
+Fetch the pinned 8.0.2 prefix into the workspace once (34.8 MB compressed on
+Linux):
 
 ```sh
-mkdir -p .occt
-curl -sSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C .occt
-export MAMBA_ROOT_PREFIX="$PWD/.occt/root"
-.occt/bin/micromamba create -y -p "$PWD/.occt/prefix" -c conda-forge 'occt=8.0.1=novtk_*'
+sh tools/occt-prepare.sh          # -> .occt/prefix
 ```
 
-Pin the build string: conda-forge publishes an `all` variant too, and that one depends on
-VTK, which drags Python and X11 into the prefix (3.5 GB instead of 205 MB). The `novtk`
-build still ships all 51 `TK*` libraries, including data exchange and OCAF.
+The script pins the `occt-dist` tag and the per-triple archive hash, and checks
+both the release manifest and the archive SHA-256 before extracting. It is the
+native counterpart of `tools/wasm-prepare.sh`. The `occt-dist` prefix ships all
+51 `TK*` libraries (including data exchange and OCAF), so it is a drop-in for the
+old conda prefix.
 
 `.cargo/config.toml` then points `OpenCASCADE_DIR`, `OCCT_INCLUDE_DIR` and
 `LD_LIBRARY_PATH` at `.occt/prefix` with `relative = true`, so
@@ -166,11 +162,12 @@ opts into the vendored static build (it compiles the whole kernel from source).
   implemented and exercised; see [`edition-publishing.md`](edition-publishing.md) §6 and
   [`macos.md`](macos.md).
 
-## 8. Why OCCT 8.0.1 (2026-11-01)
+## 8. Why OCCT 8 (originally 8.0.1)
 
 OCCT 8.0 exists — `V8_0_0` (2026-05-07) and `V8_0_1` (2026-07-30) — and conda-forge
 publishes both for `linux-64`, `linux-aarch64`, `linux-ppc64le`, `osx-64`,
-`osx-arm64` **and `win-64`**. Availability is not the problem.
+`osx-arm64` **and `win-64`**. Availability is not the problem. The workspace now pins
+**8.0.2**, built by `occt-dist` (native and wasm from one source).
 
 **8.0 does remove the legacy handle aliases.** In 7.8.1 every class header ends with
 `DEFINE_STANDARD_HANDLE(Geom_Surface, Geom_Geometry)`, which on MSVC defines
@@ -194,9 +191,11 @@ fork's MSVC patch works around.
 - Verified on Linux: the fork compiles on 7.8.1 and 8.0.1, and `ferrocad_occt`'s 78 tests
   pass on both. Windows (O4) and the full geometry conformance suite are still to run.
 
-**Pin the `novtk` build.** conda-forge publishes two 8.0.1 variants: `all` (depends on
-VTK, pulling Python and X11 — 3.5 GB installed) and `novtk` (205 MB, still all 51 `TK*`
-libraries). CI, packaging and the local recipe use `occt=8.0.1=novtk_*`.
+**One prefix, one version.** The `occt-dist` release ships all 51 `TK*` libraries
+without conda's VTK/`all` variant, so CI, packaging and the local recipe all use the
+same 8.0.2 assets as the wasm kernel (`tools/occt-prepare.sh` and
+`tools/wasm-prepare.sh`). conda-forge's `occt=8.0.1=novtk_*` remains only a
+documented fallback for `--occt-prefix`.
 
 **Link by versioned file name.** The bindings emit
 `cargo:rustc-link-lib=dylib:+verbatim=libTKernel.so.8.0` (the name is discovered in the

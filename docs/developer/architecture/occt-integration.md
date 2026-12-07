@@ -250,7 +250,8 @@ The extraction is a refactor with its own tests, so it lands in stages:
    to the sys crate's generic boolean-history bindings). First operations:
    `make_box`, `fuse`, `cut`, `fillet`, `place`, and a positional `resolve`; fuse/cut
    build a face-level `History`. Verified against OCCT 7.8.1 (5 tests + doctest) and
-   tested in CI by a `geometry` job that fetches OCCT from conda-forge.
+   tested in CI by a `geometry` job that fetches the pinned 8.0.2 `occt-dist`
+   prefix with `tools/occt-prepare.sh`.
 4. **[x] `Application` (core document registry)** (done 2026-10-06) —
    `ferrocad_core::Application` owns the open documents
    (`BTreeMap<String, Arc<Mutex<Document>>>`), the active document, document-lifecycle

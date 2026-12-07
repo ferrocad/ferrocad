@@ -64,8 +64,9 @@ Everything below already exists for the base app; the edition extends each.
    (`--edition parametric` or `--edition sculpt`) builds that edition's crate and
    stages its binary as `bin/ferrocad` so the launchers stay shared.
 2. **The OCCT closure.** `xtask occt` ([`occt-bundling.md`](occt-bundling.md) §5)
-   resolves the per-platform OCCT 8.0.1 prefix (or fetches it with micromamba) and
-   records it under `target/occt-runtime/<triple>/`. `bundle --occt` walks the
+   resolves the per-platform OCCT 8.0.2 prefix (or fetches it with
+   `tools/occt-prepare.sh`) and records it under `target/occt-runtime/<triple>/`.
+   `bundle --occt` walks the
    built binary's `DT_NEEDED` (`readelf -d` on Linux, the PE import table on
    Windows; macOS is blocked, see §6), copies each library that lives in the
    prefix under its exact soname into `lib/`, and records a `MANIFEST`.
@@ -139,10 +140,11 @@ Numbered like the `D` slices in [`distribution.md`](distribution.md) §7.
 
 ## 5. Decisions to make
 
-- **OCCT source.** conda-forge (fast, a superset: data exchange drags
-  FreeImage/OpenGL/FreeType/X11, ~107 MiB) vs. our own minimal shared build
-  (~60 MiB geometry-only, [`occt-bundling.md`](occt-bundling.md) §3). Recommend
-  shipping geometry-only first and adding data exchange when a workbench needs it.
+- **OCCT source.** `occt-dist` (decided): the release this project builds and
+  signs, with one 8.0.2 artifact chain for native and wasm
+  ([`occt-bundling.md`](occt-bundling.md) §3). Revisit the module selection
+  (data exchange / visualization) only if the native asset's size becomes a
+  problem.
 - **Add or replace artifacts.** Ship both base and parametric (users pick), or make
   the parametric edition the default download. Recommend shipping both for one
   release, then deciding from download counts.
@@ -172,8 +174,8 @@ logs the fallback and uses it.
 
 - `--edition parametric` builds `ferrocad_parametric` and stages it as the
 generic `bin/ferrocad` in `target/dist/ferrocad-parametric/`. `--occt` resolves
-the pinned 8.0.1 prefix (or fetches it with micromamba; `--offline` never does)
-and walks the binary's closure: `readelf -d` for `DT_NEEDED`, `ldd` for
+the pinned 8.0.2 prefix (or fetches it with `tools/occt-prepare.sh`; `--offline`
+never does) and walks the binary's closure: `readelf -d` for `DT_NEEDED`, `ldd` for
 resolution. Prefix-owned libraries are copied under their exact soname into
 `lib/`, a `MANIFEST` records them, and OCCT's license and linking exception are
 copied under `LICENSES/`. `packaging/linux/AppRun` puts `lib/` on

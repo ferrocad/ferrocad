@@ -98,8 +98,9 @@ release job installs only `unzip` — add `p7zip-full` when a `.dmg` returns.
   `python-build-standalone` triple is host-derived, so one runner is one
   architecture). No `crt-static` (Windows only); set
   `MACOSX_DEPLOYMENT_TARGET` to match `Info.plist`.
-- The `linux-desktop-deps` action and the OCCT micromamba step are already
-  `if: runner.os == 'Linux'`; a macOS OCCT fetch would need `osx-arm64`.
+- The `linux-desktop-deps` action and the OCCT fetch are already
+  `if: runner.os == 'Linux'`; a macOS leg would use the `aarch64-apple-darwin`
+  `occt-dist` asset through `tools/occt-prepare.sh`.
 - Add a macOS leg to `ci.yml` (extension build + `cargo test -p ferrocad_shell_python`
   and friends) and a macOS `geometry` leg so `ferrocad_occt_cxx` is exercised.
 - The edition job mirrors `build` with `packaging/macos/app.sh --edition
@@ -114,8 +115,8 @@ release job installs only `unzip` — add `p7zip-full` when a `.dmg` returns.
 - Whether the 64 `#[gpui::test]` tests in `ferrocad_shell_python` run headless on a
   GitHub macOS VM (Metal device / WindowServer availability).
 - Whether the Metal backend renders a real window (titlebar, client decorations).
-- Whether conda-forge publishes `occt=8.0.1` for `osx-arm64`, and what its dylib
-  install names look like.
+- Whether the `occt-dist` `aarch64-apple-darwin` dylibs bundle cleanly (install
+  names and `@rpath`).
 - Whether the pinned `python-build-standalone` `aarch64-apple-darwin` asset
   exists and links through PyO3's config.
 - Whether `--check-init` passes with `DYLD_LIBRARY_PATH` cleared, whether

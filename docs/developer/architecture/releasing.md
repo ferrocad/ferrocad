@@ -161,10 +161,10 @@ these publish before it too: `ferrocad_mesh` (for `ferrocad_shell_pywasm`),
 `ferrocad_shell_web` stays unpublished.
 
 `ferrocad_occt`, `ferrocad_part_py` and `ferrocad_shell_rust` are the crates whose
-`cargo publish` verify-build compiles against a kernel, so the publish job fetches
-OCCT 8.0.1 from
-conda-forge and exports `CMAKE_POLICY_VERSION_MINIMUM`, `OpenCASCADE_DIR`,
-`OCCT_INCLUDE_DIR` and `LD_LIBRARY_PATH` before publishing. `ferrocad_occt` also
+`cargo publish` verify-build compiles against a kernel, so the publish job extracts
+the pinned OCCT 8.0.2 `occt-dist` prefix with `tools/occt-prepare.sh` and exports
+`CMAKE_POLICY_VERSION_MINIMUM`, `OpenCASCADE_DIR`, `OCCT_INCLUDE_DIR` and
+`LD_LIBRARY_PATH` before publishing. `ferrocad_occt` also
 depends on `ferrocad_part_cxx`, so that crate (and the patched sys crate it
 builds on) must be published from the fork repository before this job runs. `ferrocad_part` is
 *not* one of them: it holds only the seam, and `ferrocad_occt` sits in its

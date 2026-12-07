@@ -311,6 +311,57 @@ fn a_typed_failure_is_kept_and_cleared() {
 }
 
 #[test]
+fn a_failed_feature_blocks_its_dependents() {
+    use crate::object_registry::{self, ObjectType};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static FAIL: AtomicBool = AtomicBool::new(false);
+
+    struct Failing;
+    impl ObjectType for Failing {
+        fn execute(&self, doc: &mut Document, id: ObjectId) {
+            if FAIL.load(Ordering::Relaxed) {
+                doc.mark_invalid_with(id, "upstream failed");
+            }
+        }
+    }
+    object_registry::register("Test::FailsOnDemand", Arc::new(Failing));
+
+    let mut doc = Document::new();
+    let parent = doc.add_object("Parent", "Test::FailsOnDemand");
+    let child = doc.add_object("Child", "App::FeatureTest");
+    doc.set_property(child, "Source1", Property::Link("Parent".into()))
+        .unwrap();
+    doc.touch(parent, false);
+    doc.touch(child, false);
+
+    FAIL.store(true, Ordering::Relaxed);
+    let executed = doc.recompute().unwrap();
+    assert_eq!(executed, vec![parent], "a failed feature's dependent does not run");
+    assert!(doc.object(parent).unwrap().invalid);
+    assert_eq!(
+        doc.object(child).unwrap().properties.get("ExecCount"),
+        Some(&Property::Integer(0)),
+        "the dependent must not have executed against the failure"
+    );
+    assert!(
+        doc.object(child).unwrap().must_execute,
+        "the dependent stays dirty for a later recompute"
+    );
+
+    // Fix the upstream feature and recompute: the dependent now runs.
+    FAIL.store(false, Ordering::Relaxed);
+    doc.touch(parent, false);
+    doc.recompute().unwrap();
+    assert!(!doc.object(parent).unwrap().invalid);
+    assert_eq!(
+        doc.object(child).unwrap().properties.get("ExecCount"),
+        Some(&Property::Integer(1)),
+        "the dependent runs once its input is valid"
+    );
+}
+
+#[test]
 fn no_recompute_touches_dependents_without_executing_itself() {
     let mut doc = Document::new();
     let child = doc.add_object("Child", "App::FeatureTest");

@@ -1141,6 +1141,10 @@ class _SharedObject:
     def getStatusString(self):
         return self._row(properties=False).get("status", "")
 
+    def isValid(self):
+        """FreeCAD's `DocumentObject.isValid`: the error bit, not the shape."""
+        return "Invalid" not in self.State
+
     @property
     def PropertiesList(self):
         return [row["name"] for row in self._row()["properties"]]
@@ -1362,6 +1366,15 @@ class _SharedDocument:
             self._forget(name)
             return None
         return self._object(name)
+
+    def getErrorDescription(self, obj):
+        """FreeCAD's `Document.getErrorDescription`: the last failure text."""
+        if isinstance(obj, _SharedObject):
+            return obj._row(properties=False).get("error")
+        if isinstance(obj, str):
+            obj = self.getObject(obj)
+            return obj._row(properties=False).get("error") if obj else None
+        return None
 
     def getObjectsByLabel(self, label):
         return [obj for obj in self.Objects if obj.Label == label]

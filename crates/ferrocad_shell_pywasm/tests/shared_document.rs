@@ -132,9 +132,11 @@ print(seen)
 bad = doc.addObject("Part::FeaturePython", "Bad", Bad())
 doc.recompute()
 print("Invalid" in bad.State, "boom" in bad.getStatusString())
+print(good.isValid(), bad.isValid())
+print("boom" in (doc.getErrorDescription(bad) or ""))
 "#,
         );
-        assert_eq!(text, "True\n['Good']\nTrue True", "{text}");
+        assert_eq!(text, "True\n['Good']\nTrue True\nTrue False\nTrue", "{text}");
 
         // Removing the object drops its proxy, so a re-created name starts clean.
         let text = output(

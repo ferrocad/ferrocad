@@ -2250,6 +2250,11 @@
             },
             {
               "decorators": [],
+              "name": "getErrorDescription",
+              "signature": "(obj)"
+            },
+            {
+              "decorators": [],
               "name": "getObject",
               "signature": "(name)"
             },
@@ -2400,6 +2405,11 @@
               "decorators": [],
               "name": "getTypeOfProperty",
               "signature": "(name)"
+            },
+            {
+              "decorators": [],
+              "name": "isValid",
+              "signature": "()"
             },
             {
               "decorators": [],

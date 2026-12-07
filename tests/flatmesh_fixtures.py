@@ -41,7 +41,28 @@ def boundary_edges(unwrapper):
     return {edge for edge, count in counts.items() if count == 1}
 
 
-def extent(unwrapper):
-    xs = [point[0] for point in unwrapper.ze_nodes]
-    ys = [point[1] for point in unwrapper.ze_nodes]
-    return sorted((max(xs) - min(xs), max(ys) - min(ys)))
+def outline_sides(unwrapper):
+    """A developable wall's two flat side lengths, independent of the frame.
+
+    The flat sheet takes its orientation from the seed triangle, so an
+    axis-aligned extent only equals the outline's sides when that seed happens
+    to lie along one of them; between kernel versions the facet order can
+    rotate the whole sheet.  On a cylinder wall the two straight sides are the
+    longest boundary edges (the arcs are split into short chords), so measure
+    those directly and take the remaining perimeter as the two arcs.
+
+    Returns ``(short, long)``: the straight side, then the mean arc length.
+    """
+    loops = unwrapper.getFlatBoundaryNodes()
+    if len(loops) != 1:
+        raise ValueError("expected one boundary loop, got %d" % len(loops))
+    loop = loops[0]
+    edges = [
+        ((loop[i + 1][0] - loop[i][0]) ** 2 + (loop[i + 1][1] - loop[i][1]) ** 2) ** 0.5
+        for i in range(len(loop) - 1)
+    ]
+    straights = sorted(edges)[-2:]
+    if len(straights) != 2:
+        raise ValueError("expected two straight sides, got %d" % len(straights))
+    arc = (sum(edges) - straights[0] - straights[1]) / 2.0
+    return straights[0], arc

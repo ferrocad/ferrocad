@@ -12,7 +12,7 @@ import unittest
 
 import flatmesh
 from FreeCAD import Vector
-from flatmesh_fixtures import boundary_edges, extent, flat_triangle_area, loop_area
+from flatmesh_fixtures import boundary_edges, flat_triangle_area, loop_area, outline_sides
 
 import Part
 
@@ -107,9 +107,10 @@ class DevelopableFaceTests(unittest.TestCase):
         loops = unwrapper.getFlatBoundaryNodes()
         self.assertEqual(len(loops), 1)
         self.assertAlmostEqual(loop_area(loops[0]), face.Area, delta=face.Area * 0.01)
-        short, long = extent(unwrapper)
+        short, long = outline_sides(unwrapper)
         self.assertAlmostEqual(short, 40.0, delta=0.1)
-        self.assertAlmostEqual(long, 2 * 3.141592653589793 * 10.0, delta=0.2)
+        # The arc is the inscribed polygon, so its chords sum a little short.
+        self.assertAlmostEqual(long, 2 * 3.141592653589793 * 10.0, delta=0.3)
 
     def test_a_half_cylinder_wall_unwraps_to_its_area(self):
         part = Part.makeCylinder(20, 40, Vector(), Vector(0, 0, 1), 180)
@@ -121,7 +122,7 @@ class DevelopableFaceTests(unittest.TestCase):
         self.assertAlmostEqual(flat_triangle_area(unwrapper), face.Area, delta=face.Area * 0.01)
         loops = unwrapper.getFlatBoundaryNodes()
         self.assertEqual(len(loops), 1)
-        short, long = extent(unwrapper)
+        short, long = outline_sides(unwrapper)
         self.assertAlmostEqual(short, 40.0, delta=0.2)
         self.assertAlmostEqual(long, 3.141592653589793 * 20.0, delta=1.0)
 

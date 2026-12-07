@@ -225,6 +225,9 @@ struct Request {
     /// The base shape's lineage. Edge names are positional on `source`; the
     /// reverse map says which faces the base operation generated.
     lineage: Lineage,
+    /// The edges the feature names, before [`Propagate`] expands them to their
+    /// tangent chains. A recovery that talks about "the edge" means one of these.
+    selected: Vec<ElementRef>,
     edges: Vec<ElementRef>,
 }
 
@@ -274,6 +277,7 @@ fn rebuild(doc: &Document, id: ObjectId) -> Result<Request, (InvalidReason, Stri
     let propagate = !matches!(property(doc, id, PROPAGATE), Some(Property::Bool(false)));
 
     let backend = crate::backend();
+    let mut selected: Vec<ElementRef> = Vec::new();
     let mut edges: Vec<ElementRef> = Vec::new();
     for name in names {
         // An earlier selection's chain may already cover this edge; resolving and
@@ -304,6 +308,9 @@ fn rebuild(doc: &Document, id: ObjectId) -> Result<Request, (InvalidReason, Stri
             shape: sub,
             name: local.unwrap_or(name),
         };
+        if !selected.iter().any(|existing| existing.name == edge.name) {
+            selected.push(edge.clone());
+        }
         // A dress-up applies to the whole smooth chain, not to one segment of it.
         let candidates = if walkable {
             ferrocad_geom::tangent_chain(backend.as_ref(), &source, &edge)
@@ -321,6 +328,7 @@ fn rebuild(doc: &Document, id: ObjectId) -> Result<Request, (InvalidReason, Stri
         base: object,
         source,
         lineage,
+        selected,
         edges,
     })
 }
@@ -478,8 +486,11 @@ fn existing_fillet_edge(doc: &Document, request: &Request) -> Option<String> {
             round_edges.push(edge.name);
         }
     }
+    // Only the edge the feature names decides this. A tangent chain may reach a round
+    // seam from an edge the user picked on the flat body; refusing that would reject a
+    // request the kernel builds.
     request
-        .edges
+        .selected
         .iter()
         .any(|edge| round_edges.iter().any(|name| *name == edge.name))
         .then(|| request.base.clone())
@@ -1158,16 +1169,35 @@ mod tests {
         let box_shape = stored_shape(&doc, box_id).unwrap();
         let box_edges = backend.elements(&box_shape, ElementKind::Edge);
         let output_edges = backend.elements(&filleted, ElementKind::Edge);
-        let generated = output_edges
+        // The face the first fillet generated, and therefore the edges that are part of
+        // its round: an unchanged face is its own producer, the round is not.
+        let property = doc
+            .object(first)
+            .unwrap()
+            .properties
+            .get(SHAPE)
+            .and_then(shape_of)
+            .expect("the output shape property");
+        let round_face = property
+            .lineage()
+            .reverse()
             .iter()
-            .find(|edge| {
-                !box_edges
-                    .iter()
-                    .any(|input| backend.same_shape(&edge.shape, &input.shape))
+            .find(|(name, producers)| {
+                name.starts_with(ElementKind::Face.prefix())
+                    && !(producers.len() == 1 && producers[0] == *name)
             })
-            .expect("the fillet creates tangent edges the box did not have")
-            .name
-            .clone();
+            .map(|(name, _)| name.to_string())
+            .expect("the fillet generates a round face");
+        let face = ElementRef {
+            shape: backend.resolve(&filleted, &round_face).unwrap(),
+            name: round_face,
+        };
+        let generated = backend
+            .ancestors(&filleted, &face, ElementKind::Edge)
+            .into_iter()
+            .next()
+            .expect("the round face has edges")
+            .name;
 
         let second = add_fillet(&mut doc, first, &[generated.as_str()]);
         doc.set_property(second, "Radius", Property::Float(1.0))

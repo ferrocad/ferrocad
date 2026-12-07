@@ -282,8 +282,9 @@ path when the crate was published without workbenches.
 
 ### CI publishing
 
-`.github/workflows/crates.yml` publishes on a `v*` tag. It fetches OCCT 8.0.1,
-verifies the tag against `[workspace.package] version`, runs the tests, fetches the
+`.github/workflows/crates.yml` publishes on a `v*` tag. It fetches the pinned
+OCCT 8.0.2 prefix (`tools/occt-prepare.sh`), verifies the tag against
+`[workspace.package] version`, runs the tests, fetches the
 workbench scripts (`cargo xtask mods`), and publishes the closure (21 crates) in dependency
 order (§2.1), skipping any version already on crates.io (re-running a tag is safe).
 It stages the payload (`cargo xtask stage-payload`) just before publishing
@@ -346,7 +347,7 @@ runtime:
 | Linux (Parametric) | `ferrocad-parametric-x86_64.AppImage` | `packaging/linux/appimage.sh --edition parametric --occt` |
 | Windows (Parametric) | `ferrocad-parametric-windows-x86_64.zip` | `packaging/windows/portable.ps1 -Edition parametric -Occt` |
 
-The Parametric edition additionally bundles the OCCT 8.0.1 toolkit closure under
+The Parametric edition additionally bundles the OCCT 8.0.2 toolkit closure under
 `lib/`, so `import Part` works without a system OCCT. The closure and OCCT license
 staging are described in [`edition-publishing.md`](edition-publishing.md) and
 [`occt-bundling.md`](occt-bundling.md).
@@ -390,7 +391,8 @@ vs. embedded); see [`distribution.md`](distribution.md) §6 and §8.
    - `crates.yml` publishes the changed crates in dependency order, staging the
      Python payload into the app crate for the `ferrocad` publish.
    - `release.yml` fetches the runtime, runs `packaging/*` to build the base,
-     Parametric and Sculpt artifacts (the edition job also fetches OCCT 8.0.1),
+     Parametric and Sculpt artifacts (the edition job also fetches the OCCT 8.0.2
+     prefix),
      and attaches them to a GitHub Release. Its `web` job packages the browser
      shell as `ferrocad-web.tar.gz` and replaces the rolling `web-latest` release
      asset, which `ferrocad/app` deploys to <https://ferrocad.github.io/app/>.

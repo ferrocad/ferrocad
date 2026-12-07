@@ -1,8 +1,8 @@
 # Shared `GeometryBackend` conformance suite.
 #
 # One suite, run against every kernel doorway: the native `OcctBackend` (in the
-# `geometry` job) and the *same* backend behind the wasm transport (in the
-# `wasm` job). Geometry logic is shared, so a disagreement can only be a
+# `geometry` job) and the *same* backend behind the wasm transport (in the wasm
+# lane). Geometry logic is shared, so a disagreement can only be a
 # transport gap; this suite makes that gap explicit instead of letting the
 # four hand-maintained surfaces drift.
 #
@@ -23,6 +23,9 @@ ferrocad_geom.workspace = true
 ferrocad_types.workspace = true
 # `make_edge` takes an `EdgeCurve`; the suite builds a bounded line segment.
 ferrocad_curves.workspace = true
+# Tier 2 welds and analyses the display tessellation (`has_border_edges`,
+# `has_non_manifolds`). Pure data: no kernel, no OCCT.
+ferrocad_mesh.workspace = true
 
 [dev-dependencies]
 # The native reference. Only the conformance crate's own test builds this, so

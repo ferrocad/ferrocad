@@ -17,7 +17,7 @@ use ferrocad_curves::{EdgeCurve, NurbsCurve};
 use ferrocad_geom::{
     BsplineEdit, ElementKind, ElementRef, GeomError, GeometryBackend, Shape, TessellationOptions,
 };
-use ferrocad_occt::OcctBackend;
+use ferrocad_occt::{OcctBackend, OcctError};
 use ferrocad_occt_wasm_abi as abi;
 use ferrocad_types::{Matrix4, Vector3};
 
@@ -262,6 +262,14 @@ pub(crate) fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
                     ],
                 });
             Ok(masses.encode())
+        }),
+        abi::Op::CenterOfMass => run(|| {
+            let req = abi::ShapeId::decode(request).map_err(wire)?;
+            let shape = get(req.id).map_err(wire)?;
+            let centre = backend
+                .center_of_mass(&shape)
+                .map(|point| abi::PointWire([point.x, point.y, point.z]));
+            Ok(centre.encode())
         }),
         abi::Op::Bounds => run(|| {
             let req = abi::ShapeId::decode(request).map_err(wire)?;
@@ -922,7 +930,9 @@ pub(crate) fn dispatch(op_id: u32, request: &[u8]) -> Vec<u8> {
         abi::Op::ReplaceShapes => run(|| {
             let req = abi::ReplaceManyRequest::decode(request).map_err(wire)?;
             if req.from.len() != req.to.len() {
-                return Err("replace_shapes needs matching from/to lists".to_string());
+                return Err("replace_shapes needs matching from/to lists"
+                    .to_string()
+                    .into());
             }
             let shape = get(req.shape).map_err(wire)?;
             let mut replacements = Vec::with_capacity(req.from.len());
@@ -1437,17 +1447,77 @@ fn vector3(v: [f64; 3]) -> Vector3 {
     Vector3::new(v[0], v[1], v[2])
 }
 
-fn run(body: impl FnOnce() -> Result<Vec<u8>, String>) -> Vec<u8> {
+fn run(body: impl FnOnce() -> Result<Vec<u8>, GuestError>) -> Vec<u8> {
     match body() {
         Ok(body) => abi::ok(&body),
-        Err(message) => abi::error(&message),
+        Err(GuestError::Wire(message)) => abi::error(&message),
+        Err(error) => error.encode(),
     }
 }
 
-fn wire(error: abi::WireError) -> String {
-    error.to_string()
+/// A guest failure, before it becomes a wire response.
+///
+/// `Wire` stays on the plain [`abi::error`] status because it is a malformed
+/// request, not a kernel verdict. The other variants carry the same kind and
+/// operation the native `OcctBackend::classify` produces, so the host does not
+/// have to parse the display text.
+enum GuestError {
+    Wire(String),
+    Invalid { what: String, message: String },
+    NotDone { operation: String, message: String },
+    Exception { operation: String, message: String },
+    Kernel { operation: String, message: String },
 }
 
-fn geom(error: GeomError) -> String {
-    error.to_string()
+impl From<String> for GuestError {
+    fn from(message: String) -> Self {
+        Self::Wire(message)
+    }
+}
+
+impl GuestError {
+    fn encode(&self) -> Vec<u8> {
+        match self {
+            Self::Wire(message) => abi::error(message),
+            Self::Invalid { what, message } => abi::typed_error(abi::GUEST_INVALID, what, message),
+            Self::NotDone { operation, message } => {
+                abi::typed_error(abi::GUEST_NOT_DONE, operation, message)
+            }
+            Self::Exception { operation, message } => {
+                abi::typed_error(abi::GUEST_EXCEPTION, operation, message)
+            }
+            Self::Kernel { operation, message } => {
+                abi::typed_error(abi::GUEST_KERNEL, operation, message)
+            }
+        }
+    }
+}
+
+fn wire(error: abi::WireError) -> GuestError {
+    GuestError::Wire(error.to_string())
+}
+
+fn geom(error: GeomError) -> GuestError {
+    match error.downcast_ref::<OcctError>() {
+        Some(OcctError::InvalidInput { what }) => GuestError::Invalid {
+            what: (*what).to_string(),
+            message: error.to_string(),
+        },
+        Some(OcctError::NotDone { operation }) => GuestError::NotDone {
+            operation: (*operation).to_string(),
+            message: error.to_string(),
+        },
+        Some(OcctError::Exception { operation, message }) => GuestError::Exception {
+            operation: (*operation).to_string(),
+            message: message.clone(),
+        },
+        Some(OcctError::WrongBackend) => GuestError::Exception {
+            operation: "shape ownership".to_string(),
+            message: error.to_string(),
+        },
+        None => GuestError::Kernel {
+            operation: String::new(),
+            message: error.to_string(),
+        },
+    }
 }

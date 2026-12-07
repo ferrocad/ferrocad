@@ -68,6 +68,16 @@ pub enum HostError {
     Memory(String),
     /// The guest reported a kernel error.
     Kernel(String),
+    /// The guest rejected the input before the kernel ran; `what` is the
+    /// backend's own diagnostic label.
+    GuestInvalid { what: String, message: String },
+    /// The guest's kernel reported `NotDone` or raised. `exception` tells the
+    /// two apart; both classify as a kernel failure.
+    GuestKernel {
+        operation: String,
+        message: String,
+        exception: bool,
+    },
     /// The guest produced a malformed response.
     Protocol(&'static str),
     /// The guest does not implement the requested opcode (a newer host, older
@@ -89,6 +99,8 @@ impl std::fmt::Display for HostError {
             Self::Panic(message) => write!(f, "kernel host panicked: {message}"),
             Self::Memory(message) => write!(f, "kernel memory access failed: {message}"),
             Self::Kernel(message) => write!(f, "kernel error: {message}"),
+            Self::GuestInvalid { message, .. } => write!(f, "{message}"),
+            Self::GuestKernel { message, .. } => write!(f, "kernel error: {message}"),
             Self::Protocol(message) => write!(f, "kernel protocol error: {message}"),
             Self::Unsupported(name) => {
                 write!(f, "the kernel does not support the {name} operation")
@@ -605,6 +617,14 @@ impl GeometryBackend for OcctWasmBackend {
             .exchange::<abi::MassProperties>(&abi::ShapeId { id })
             .ok()?;
         mass.map(Into::into)
+    }
+
+    fn center_of_mass(&self, shape: &Shape) -> Option<Vector3> {
+        let id = self.shape_id(shape).ok()?;
+        let point = self
+            .exchange::<abi::CenterOfMass>(&abi::ShapeId { id })
+            .ok()?;
+        point.map(|point| Vector3::new(point.0[0], point.0[1], point.0[2]))
     }
 
     fn bounds(&self, shape: &Shape) -> Option<(Vector3, Vector3)> {
@@ -2218,32 +2238,11 @@ impl GeometryBackend for OcctWasmBackend {
     /// The classifier is host-local: the error is already here, and the guest
     /// cannot know how a transport failure maps to a user-visible verdict. An
     /// unsupported op or a shape from another arena is the caller's mistake; a
-    /// trap, a protocol error or a guest kernel error is a kernel anomaly.
+    /// trap, a protocol error or a guest kernel error is a kernel anomaly. A
+    /// typed guest error keeps the operation the guest reported, so a refusal
+    /// like `fillet` still reads as a `fillet` refusal here.
     fn classify(&self, error: &GeomError) -> FailureKind {
-        if error.downcast_ref::<UnsupportedOperation>().is_some() {
-            return FailureKind::Invalid {
-                reason: InvalidReason::Other(error.to_string()),
-                message: error.to_string(),
-            };
-        }
-        match error.downcast_ref::<HostError>() {
-            Some(HostError::Unsupported(name)) => FailureKind::Invalid {
-                reason: InvalidReason::Other((*name).to_string()),
-                message: error.to_string(),
-            },
-            Some(HostError::WrongBackend) | Some(HostError::StaleShape) => FailureKind::Invalid {
-                reason: InvalidReason::NullShape,
-                message: error.to_string(),
-            },
-            Some(host) => FailureKind::Kernel {
-                operation: "wasm",
-                message: host.to_string(),
-            },
-            None => FailureKind::Kernel {
-                operation: "wasm",
-                message: error.to_string(),
-            },
-        }
+        classify_host_error(error)
     }
 
     fn load_shape(&self, bytes: &[u8]) -> Option<Shape> {
@@ -2402,6 +2401,70 @@ fn is_fatal(error: &HostError) -> bool {
         error,
         HostError::Trap(_) | HostError::Panic(_) | HostError::Closed
     )
+}
+
+/// Classify a host error into the kernel-neutral verdict the UI shows.
+fn classify_host_error(error: &GeomError) -> FailureKind {
+    if error.downcast_ref::<UnsupportedOperation>().is_some() {
+        return FailureKind::Invalid {
+            reason: InvalidReason::Other(error.to_string()),
+            message: error.to_string(),
+        };
+    }
+    match error.downcast_ref::<HostError>() {
+        Some(HostError::GuestInvalid { what, message }) => FailureKind::Invalid {
+            reason: InvalidReason::Other(what.clone()),
+            message: message.clone(),
+        },
+        Some(HostError::GuestKernel {
+            operation, message, ..
+        }) => FailureKind::Kernel {
+            operation: intern_operation(operation),
+            message: message.clone(),
+        },
+        Some(HostError::Unsupported(name)) => FailureKind::Invalid {
+            reason: InvalidReason::Other((*name).to_string()),
+            message: error.to_string(),
+        },
+        Some(HostError::WrongBackend) | Some(HostError::StaleShape) => FailureKind::Invalid {
+            reason: InvalidReason::NullShape,
+            message: error.to_string(),
+        },
+        Some(host) => FailureKind::Kernel {
+            operation: "wasm",
+            message: host.to_string(),
+        },
+        None => FailureKind::Kernel {
+            operation: "wasm",
+            message: error.to_string(),
+        },
+    }
+}
+
+/// Intern the operation names a guest refusal can carry.
+///
+/// `FailureKind::Kernel::operation` is `&'static str`; the wire carries a
+/// `String`. Only the dress-up and builder operations the conformance suite
+/// treats as refusals are listed; anything else keeps the doorway tag, which
+/// is what the host reported before typed errors.
+fn intern_operation(operation: &str) -> &'static str {
+    match operation {
+        "" => "",
+        "fillet" => "fillet",
+        "fillet_variable" => "fillet_variable",
+        "chamfer" => "chamfer",
+        "make_thickness" => "make_thickness",
+        "make_offset" => "make_offset",
+        "offset2d" => "offset2d",
+        "offset_2d" => "offset_2d",
+        "make_loft" => "make_loft",
+        "make_thread" => "make_thread",
+        "make_pipe" => "make_pipe",
+        "make_bspline_edge" => "make_bspline_edge",
+        "sew" => "sew",
+        "shape ownership" => "shape ownership",
+        _ => "wasm",
+    }
 }
 
 /// Map a host failure to a [`GeomError`], preserving the "unsupported" kind so a
@@ -2728,5 +2791,49 @@ mod tests {
         assert_eq!(files.manifest, dir.join(KERNEL_MANIFEST));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn typed_guest_refusals_keep_their_operation() {
+        let error: GeomError = Box::new(HostError::GuestKernel {
+            operation: "fillet".to_string(),
+            message: "OCCT operation `fillet` did not complete".to_string(),
+            exception: false,
+        });
+        assert_eq!(
+            classify_host_error(&error),
+            FailureKind::Kernel {
+                operation: "fillet",
+                message: "OCCT operation `fillet` did not complete".to_string(),
+            }
+        );
+
+        let unknown: GeomError = Box::new(HostError::GuestKernel {
+            operation: "make_solid".to_string(),
+            message: "not done".to_string(),
+            exception: true,
+        });
+        assert_eq!(
+            classify_host_error(&unknown),
+            FailureKind::Kernel {
+                operation: "wasm",
+                message: "not done".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn typed_guest_invalid_is_a_domain_failure() {
+        let error: GeomError = Box::new(HostError::GuestInvalid {
+            what: "null shape".to_string(),
+            message: "invalid input: null shape".to_string(),
+        });
+        assert_eq!(
+            classify_host_error(&error),
+            FailureKind::Invalid {
+                reason: InvalidReason::Other("null shape".to_string()),
+                message: "invalid input: null shape".to_string(),
+            }
+        );
     }
 }

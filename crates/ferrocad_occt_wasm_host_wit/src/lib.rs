@@ -22,8 +22,8 @@
 use wasmtime::component::{Component, Linker as ComponentLinker, ResourceAny};
 use wasmtime::{Engine, Memory, Module, Store, TypedFunc};
 
-use ferrocad_occt_wasm_abi as abi;
 use abi::{WireDecode, WireEncode};
+use ferrocad_occt_wasm_abi as abi;
 
 wasmtime::component::bindgen!({
     path: "../ferrocad_occt_wasm/wit",
@@ -104,12 +104,7 @@ impl KernelComponentHost {
         Ok(Self { store, bench })
     }
 
-    pub fn make_box(
-        &mut self,
-        length: f64,
-        width: f64,
-        height: f64,
-    ) -> Result<ResourceAny, Error> {
+    pub fn make_box(&mut self, length: f64, width: f64, height: f64) -> Result<ResourceAny, Error> {
         let kernel = self.bench.ferrocad_occt_bench_kernel();
         match kernel.call_make_box(&mut self.store, length, width, height) {
             Ok(result) => result.map_err(Error::Kernel),
@@ -251,7 +246,10 @@ impl RawKernel {
         decode_response(&response)
     }
 
-    pub fn exchange<O: abi::KernelOp>(&mut self, request: &O::Request) -> Result<O::Response, Error> {
+    pub fn exchange<O: abi::KernelOp>(
+        &mut self,
+        request: &O::Request,
+    ) -> Result<O::Response, Error> {
         let body = self.call_raw(O::ID, &request.encode())?;
         O::Response::decode(&body).map_err(|error| Error::Kernel(error.to_string()))
     }
@@ -322,12 +320,44 @@ impl RawKernel {
 fn decode_response(response: &[u8]) -> Result<Vec<u8>, Error> {
     match response.split_first() {
         Some((&abi::STATUS_OK, body)) => Ok(body.to_vec()),
-        Some((&abi::STATUS_ERROR, message)) => Err(Error::Kernel(
-            String::from_utf8_lossy(message).into_owned(),
-        )),
-        Some((&abi::STATUS_UNSUPPORTED, _)) => {
-            Err(Error::Kernel("unsupported operation".into()))
+        Some((&abi::STATUS_ERROR, message)) => {
+            Err(Error::Kernel(String::from_utf8_lossy(message).into_owned()))
         }
+        Some((&abi::STATUS_TYPED_ERROR, body)) => {
+            let (_, _, message) =
+                abi::decode_typed_error(body).map_err(|error| Error::Load(error.to_string()))?;
+            Err(Error::Kernel(message.to_string()))
+        }
+        Some((&abi::STATUS_UNSUPPORTED, _)) => Err(Error::Kernel("unsupported operation".into())),
         _ => Err(Error::Load("empty kernel response".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_response_reads_a_typed_error() {
+        let response = abi::typed_error(
+            abi::GUEST_NOT_DONE,
+            "fillet",
+            "OCCT operation `fillet` did not complete",
+        );
+        match decode_response(&response) {
+            Err(Error::Kernel(message)) => {
+                assert_eq!(message, "OCCT operation `fillet` did not complete")
+            }
+            other => panic!("expected a kernel error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn decode_response_keeps_the_plain_error_path() {
+        let response = abi::error("wire failure");
+        match decode_response(&response) {
+            Err(Error::Kernel(message)) => assert_eq!(message, "wire failure"),
+            other => panic!("expected a kernel error, got {other:?}"),
+        }
     }
 }

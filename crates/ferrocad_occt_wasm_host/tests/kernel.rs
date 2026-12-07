@@ -1,6 +1,9 @@
 //! Integration test against the real OCCT wasm kernel.
 //!
-//! Run it with `OCCT_WASM_MODULE=target/kernel/ferrocad_occt_wasm.wasm`.
+//! Run it with an absolute module path:
+//! `OCCT_WASM_MODULE="$PWD/target/kernel/ferrocad_occt_wasm.wasm" cargo test
+//! -p ferrocad_occt_wasm_host --test kernel`. Cargo runs integration tests from
+//! the package directory, so a workspace-relative `target/...` does not resolve.
 //! Set `OCCT_WASM_MANIFEST` as well to load through the verified artifact path.
 //! Without the variable the test is skipped, so an ordinary `cargo test` does
 //! not need the wasm artifact.
@@ -9,10 +12,12 @@
 //! `ferrocad_occt_conformance::run`, so the wasm doorway cannot quietly support
 //! less than it claims.
 
-use ferrocad_geom::GeometryBackend;
+use ferrocad_geom::{ElementKind, FailureKind, GeometryBackend};
+use ferrocad_occt_conformance::bench::run_bench;
 use ferrocad_occt_conformance::run;
 use ferrocad_occt_wasm_abi as abi;
 use ferrocad_occt_wasm_host::{HostError, OcctWasmBackend};
+use ferrocad_types::Vector3;
 
 fn backend() -> Option<OcctWasmBackend> {
     let wasm = std::env::var("OCCT_WASM_MODULE").ok()?;
@@ -46,6 +51,7 @@ const BASELINE: &[&str] = &[
     "from_step_bytes",
     "iges_bytes",
     "mass_properties",
+    "center_of_mass",
     "bounds",
     "static_moments",
     "inertia_matrix",
@@ -168,6 +174,112 @@ fn conformance_slice() {
     let report = run(&backend);
     println!("{}", report.render());
     report.assert_baseline("wasm OCCT", BASELINE);
+}
+
+/// Tier-2 cases the wasm doorway must keep.
+///
+/// This is a floor, not a ceiling: the suite may report more cases as passing,
+/// and `assert_baseline` allows that. Remove a name only when a case is
+/// deliberately dropped from the wasm surface — never to hide a regression.
+///
+/// Measured 2026-12-06 against the 8.0.2 artifact: 18 of 18. The typed guest
+/// error keeps each refusal's operation, so the `MayRefuse` cases (F-02…F-05,
+/// S-01, S-03, N-02) arrive as `Refused` rather than `FAIL`. See §8.7 of
+/// `docs/project/tasks/brep-kernel-benchmark.md`.
+const BENCH_BASELINE: &[&str] = &[
+    "B-01", "B-02", "B-03", "B-04", "B-05", "B-06", "F-01", "F-02", "F-03", "F-04", "F-05", "S-01",
+    "S-02", "S-03", "N-01", "N-02", "N-03", "N-04",
+];
+
+#[test]
+fn bench_slice() {
+    let Some(backend) = backend() else {
+        eprintln!("OCCT_WASM_MODULE is unset; skipping the tier-2 benchmark");
+        return;
+    };
+    let report = run_bench(&backend);
+    println!("{}", report.render());
+    report.assert_baseline("wasm OCCT tier 2", BENCH_BASELINE);
+}
+
+/// A face's centre of mass is a *surface* property. The trait default falls
+/// back to `mass_properties`, whose volume regime puts a planar face's centre
+/// at the origin; the doorway must forward the shape-aware method instead.
+#[test]
+fn face_center_of_mass_uses_the_surface_regime() {
+    let Some(backend) = backend() else {
+        eprintln!("OCCT_WASM_MODULE is unset; skipping the face centre test");
+        return;
+    };
+    let cube = backend.make_box(10.0, 10.0, 10.0).expect("make_box");
+    let faces = backend.elements(&cube, ElementKind::Face);
+    let top = faces
+        .into_iter()
+        .find(|face| {
+            backend
+                .planar_normal(&face.shape)
+                .is_some_and(|normal| normal.z > 0.9)
+        })
+        .expect("the cube has a +Z face");
+    let centre = backend
+        .center_of_mass(&top.shape)
+        .expect("the face has a centre");
+    assert!((centre.x - 5.0).abs() < 1e-6, "centre.x = {}", centre.x);
+    assert!((centre.y - 5.0).abs() < 1e-6, "centre.y = {}", centre.y);
+    assert!((centre.z - 10.0).abs() < 1e-6, "centre.z = {}", centre.z);
+}
+
+/// A kernel refusal must arrive as a typed `Kernel` error with the operation
+/// intact; otherwise a `MayRefuse` benchmark case cannot tell a refusal from a
+/// wrong answer.
+#[test]
+fn a_refused_fillet_keeps_its_operation_over_the_wire() {
+    let Some(backend) = backend() else {
+        eprintln!("OCCT_WASM_MODULE is unset; skipping the typed fillet test");
+        return;
+    };
+    let cube = backend.make_box(10.0, 10.0, 10.0).expect("make_box");
+    let edge = backend
+        .elements(&cube, ElementKind::Edge)
+        .into_iter()
+        .next()
+        .expect("the cube has an edge");
+    let error = backend
+        .fillet(&cube, &[edge], 1.0e6)
+        .expect_err("an impossible fillet is an error, not a crash");
+    match backend.classify(&error) {
+        FailureKind::Kernel { operation, .. } => assert_eq!(operation, "fillet"),
+        other => panic!("expected a kernel refusal, got {other}"),
+    }
+}
+
+/// The curvature pre-check is a domain refusal, not a kernel failure.
+#[test]
+fn a_curvature_refusal_is_invalid_over_the_wire() {
+    let Some(backend) = backend() else {
+        eprintln!("OCCT_WASM_MODULE is unset; skipping the typed thickness test");
+        return;
+    };
+    let cylinder = backend
+        .make_cylinder(
+            5.0,
+            10.0,
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        )
+        .expect("make_cylinder");
+    let error = backend
+        .make_thickness(&cylinder, &[], -6.0, 1.0e-3)
+        .expect_err("an offset past the cylinder radius is refused");
+    match backend.classify(&error) {
+        FailureKind::Invalid { message, .. } => {
+            assert!(
+                message.contains("curvature"),
+                "unexpected message: {message}"
+            )
+        }
+        other => panic!("expected a domain refusal, got {other}"),
+    }
 }
 
 #[test]

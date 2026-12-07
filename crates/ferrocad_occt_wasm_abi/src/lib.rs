@@ -9,9 +9,10 @@
 //! ```
 //!
 //! A host allocates a request buffer in guest memory, calls `invoke`, and reads
-//! back a response whose first byte is [`STATUS_OK`], [`STATUS_ERROR`] or
-//! [`STATUS_UNSUPPORTED`]. The packed return value is `(ptr << 32) | len`, the
-//! kernel's own convention (not `ferrocad_addon`'s `(len << 32) | ptr`).
+//! back a response whose first byte is [`STATUS_OK`], [`STATUS_ERROR`],
+//! [`STATUS_TYPED_ERROR`] or [`STATUS_UNSUPPORTED`]. The packed return value is
+//! `(ptr << 32) | len`, the kernel's own convention (not `ferrocad_addon`'s
+//! `(len << 32) | ptr`).
 //!
 //! ## Opcodes
 //!
@@ -60,7 +61,7 @@ use ferrocad_types::{Matrix4, Placement, Rotation, Vector3};
 use serde::{Deserialize, Serialize};
 
 /// Bumped whenever the request/response layout changes incompatibly.
-pub const ABI_VERSION: u8 = 2;
+pub const ABI_VERSION: u8 = 3;
 
 /// The response body follows successfully.
 pub const STATUS_OK: u8 = 0;
@@ -70,6 +71,21 @@ pub const STATUS_ERROR: u8 = 1;
 /// `.wasm`). The body is empty; the host maps this to
 /// [`ferrocad_geom::UnsupportedOperation`].
 pub const STATUS_UNSUPPORTED: u8 = 2;
+/// The response body is a typed kernel error: a kind byte, a length-prefixed
+/// label, then the display message. See [`typed_error`].
+pub const STATUS_TYPED_ERROR: u8 = 3;
+
+/// A typed error from an input the guest rejected before the kernel ran.
+/// The label is the backend's `what` text.
+pub const GUEST_INVALID: u8 = 0;
+/// A typed error where the kernel reported `IsDone() == false`. The label is
+/// the operation name.
+pub const GUEST_NOT_DONE: u8 = 1;
+/// A typed error where the kernel raised. The label is the operation name.
+pub const GUEST_EXCEPTION: u8 = 2;
+/// A typed kernel error with no more specific kind. The label is the
+/// operation name, or empty for an error this backend did not produce.
+pub const GUEST_KERNEL: u8 = 3;
 
 /// The wire opcode for a stable op name: FNV-1a, 32-bit.
 ///
@@ -235,6 +251,8 @@ op_registry! {
     SameShape => "same_shape", Trait, EqualRequest => bool;
     /// Length, area, volume and centre of mass.
     MassProperties => "mass_properties", Trait, ShapeId => Option<MassPropertiesWire>;
+    /// The centre of mass in the property regime of the shape type.
+    CenterOfMass => "center_of_mass", Trait, ShapeId => Option<PointWire>;
     /// Axis-aligned bounds `(min, max)`.
     Bounds => "bounds", Trait, ShapeId => Option<BoundsWire>;
     /// First moments of volume `(lx, ly, lz)`.
@@ -2661,6 +2679,50 @@ pub fn unsupported() -> Vec<u8> {
     vec![STATUS_UNSUPPORTED]
 }
 
+/// Wrap a typed kernel error.
+///
+/// The body after [`STATUS_TYPED_ERROR`] is `kind`, a little-endian `u16` label
+/// length, the UTF-8 label, and the UTF-8 display message. The label is the
+/// backend's `what` text for [`GUEST_INVALID`] and the operation name for the
+/// kernel kinds, so the host can reconstruct the same `FailureKind` the native
+/// doorway produces instead of parsing the message.
+pub fn typed_error(kind: u8, label: &str, message: &str) -> Vec<u8> {
+    let label = label.as_bytes();
+    let len = u16::try_from(label.len()).unwrap_or(u16::MAX) as usize;
+    let label = &label[..len];
+    let mut response = Vec::with_capacity(4 + label.len() + message.len());
+    response.push(STATUS_TYPED_ERROR);
+    response.push(kind);
+    response.extend_from_slice(&(len as u16).to_le_bytes());
+    response.extend_from_slice(label);
+    response.extend_from_slice(message.as_bytes());
+    response
+}
+
+/// Decode the body of a [`STATUS_TYPED_ERROR`] response.
+///
+/// Returns `(kind, label, message)`. Both strings are validated UTF-8; a
+/// malformed body is a [`WireError`], never a panic.
+pub fn decode_typed_error(body: &[u8]) -> Result<(u8, &str, &str), WireError> {
+    let (&kind, rest) = body
+        .split_first()
+        .ok_or(WireError("typed error has no kind"))?;
+    let length = rest
+        .get(..2)
+        .ok_or(WireError("typed error has no label length"))?;
+    let length = u16::from_le_bytes([length[0], length[1]]) as usize;
+    let rest = &rest[2..];
+    if rest.len() < length {
+        return Err(WireError("typed error label is truncated"));
+    }
+    let (label, message) = rest.split_at(length);
+    let label =
+        std::str::from_utf8(label).map_err(|_| WireError("typed error label is not UTF-8"))?;
+    let message =
+        std::str::from_utf8(message).map_err(|_| WireError("typed error message is not UTF-8"))?;
+    Ok((kind, label, message))
+}
+
 /// A malformed request or response.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WireError(pub &'static str);
@@ -2776,6 +2838,53 @@ mod tests {
         assert_eq!(
             Empty::decode(&[0]),
             Err(WireError("unexpected trailing bytes"))
+        );
+    }
+
+    #[test]
+    fn round_trips_a_typed_error() {
+        let response = typed_error(GUEST_NOT_DONE, "fillet", "did not complete");
+        assert_eq!(response.first(), Some(&STATUS_TYPED_ERROR));
+        assert_eq!(
+            decode_typed_error(&response[1..]),
+            Ok((GUEST_NOT_DONE, "fillet", "did not complete"))
+        );
+
+        let empty = typed_error(GUEST_KERNEL, "", "boom");
+        assert_eq!(
+            decode_typed_error(&empty[1..]),
+            Ok((GUEST_KERNEL, "", "boom"))
+        );
+    }
+
+    #[test]
+    fn rejects_a_truncated_typed_error() {
+        assert_eq!(
+            decode_typed_error(&[]),
+            Err(WireError("typed error has no kind"))
+        );
+        assert_eq!(
+            decode_typed_error(&[GUEST_INVALID]),
+            Err(WireError("typed error has no label length"))
+        );
+        assert_eq!(
+            decode_typed_error(&[GUEST_INVALID, 4, 0]),
+            Err(WireError("typed error label is truncated"))
+        );
+    }
+
+    #[test]
+    fn rejects_a_non_utf8_typed_error() {
+        let body = [GUEST_INVALID, 1, 0, 0xff];
+        assert_eq!(
+            decode_typed_error(&body),
+            Err(WireError("typed error label is not UTF-8"))
+        );
+
+        let body = [GUEST_INVALID, 0, 0, 0xff];
+        assert_eq!(
+            decode_typed_error(&body),
+            Err(WireError("typed error message is not UTF-8"))
         );
     }
 }

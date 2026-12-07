@@ -465,12 +465,12 @@ Brotli-compressed and `kernel-wit-serve.py` serves it with `Content-Encoding: br
 35.6 MB → 6.4 MB at q9). The shell wasm gets the same treatment: `run.sh` passes
 `--remove-name-section --remove-producers-section` to wasm-bindgen (dropping 8.8 MB
 of function names) and writes `pkg/ferrocad_web_gpui_bg.wasm.br` at q9, so a host
-that negotiates Brotli sends 15.1 MB instead of 47.9 MB. GitHub Pages does its own
-gzip and ignores the `.br` file, so `loadWasm()` fetches
-`pkg/ferrocad_web_gpui_bg.wasm.br` explicitly and decodes it with the vendored
-`www/vendor/brotli-dec` (208 KB wasm) before `init()`; a host that serves the `.wasm`
-with `Content-Encoding: br` skips the decoder, and a missing `.br` falls back to the
-raw module. The WIT world now
+that negotiates Brotli sends 15.1 MB instead of 47.9 MB. `www/wasm-loader.js`
+fetches the shell's `pkg/ferrocad_web_gpui_bg.wasm.br` and decodes it with the
+vendored `www/vendor/brotli-dec` (208 KB wasm), and installs a scoped `fetch`
+wrapper so the jco kernel's `ferrocad_geometry.core.wasm` also uses its `.br`. A
+host that serves the `.wasm` with `Content-Encoding: br` skips the decoder, and a
+missing `.br` falls back to the raw module. The WIT world now
 wires all 142 of the shared suite's checks (129 + the 13 live methods wired on
 2026-12-06); an op outside it returns `UnsupportedOperation` until it lands. See
 [`docs/project/research/wit-geometry-contract.md`](../../docs/project/research/wit-geometry-contract.md) §13

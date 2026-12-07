@@ -2344,13 +2344,18 @@ fn worker_loop(
             Command::DropShape(id) => {
                 match exchange_host::<abi::DropShape>(&mut host, &abi::ShapeId { id }) {
                     Ok(_) => {}
+                    // A trap means the instance is already gone: `Drop`
+                    // advances the epoch to cancel an in-flight call, so a drop
+                    // that happens to be executing is cancelled with it. The
+                    // arena dies with the instance and the drop was
+                    // best-effort, so this is ordinary teardown, not a failure.
+                    // The next call sees the closed channel, retires this
+                    // worker and starts a fresh one.
+                    Err(error) if is_fatal(&error) => break,
                     Err(error) => {
-                        // `Drop` cannot report failure; surface it so a wire
-                        // mismatch or arena leak is visible instead of silent.
+                        // A non-fatal error (wire, protocol) is real: `Drop`
+                        // cannot report it, so surface it instead of leaking.
                         eprintln!("kernel DropShape({id}) failed: {error}");
-                        if is_fatal(&error) {
-                            break;
-                        }
                     }
                 }
             }
@@ -2772,6 +2777,52 @@ mod tests {
         assert_eq!(
             backend.call_raw(abi::Op::Ping.code(), b"ok").unwrap(),
             b"ok"
+        );
+    }
+
+    /// A tiny guest that counts `DropShape` and returns the count on any other op.
+    fn drop_counter() -> Vec<u8> {
+        wat::parse_str(format!(
+            r#"
+        (module
+          (memory (export "memory") 1)
+          (global $drops (mut i32) (i32.const 0))
+          (func (export "abi_version") (result i32) (i32.const {abi_version}))
+          (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+          (func (export "dealloc") (param i32 i32))
+          (func (export "invoke") (param $op i32) (param $ptr i32) (param $len i32) (result i64)
+            (if (i32.eq (local.get $op) (i32.const {drop_id}))
+              (then
+                (global.set $drops (i32.add (global.get $drops) (i32.const 1)))
+                (i32.store8 (i32.const 2048) (i32.const 0))
+                (return
+                  (i64.or
+                    (i64.shl (i64.const 2048) (i64.const 32))
+                    (i64.const 1)))))
+            (i32.store8 (i32.const 2048) (i32.const 0))
+            (i32.store8 (i32.const 2049) (global.get $drops))
+            (i64.or
+              (i64.shl (i64.const 2048) (i64.const 32))
+              (i64.const 2))))
+        "#,
+            abi_version = abi::ABI_VERSION,
+            drop_id = abi::Op::DropShape.code()
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_drop_after_an_idle_cancel_still_reaches_the_guest() {
+        let backend = OcctWasmBackend::from_bytes(&drop_counter()).unwrap();
+        let shape = backend.shape(7);
+        // Cancelling while idle advances the epoch. The queued DropShape is a
+        // new entry and must reset its deadline rather than inherit the
+        // expired one; otherwise it traps and the worker is retired.
+        backend.cancel();
+        drop(shape);
+        assert_eq!(
+            backend.call_raw(abi::Op::Ping.code(), b"").unwrap(),
+            vec![1]
         );
     }
 

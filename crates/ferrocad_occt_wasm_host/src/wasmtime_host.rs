@@ -19,8 +19,9 @@ pub(crate) struct WasmtimeHost {
 impl WasmtimeHost {
     pub(crate) fn instantiate(engine: &Engine, module: &Module) -> HostResult<Self> {
         let mut store = Store::new(engine, ());
-        // One epoch is enough: a cancel advances the engine, and the next call
-        // resets its own deadline. Normal calls never see an increment.
+        // One epoch is enough: every host entry resets its deadline, so a
+        // cancel advances the engine and trips the in-flight call. Queued
+        // teardown drops after a cancel are new calls, not cancelled work.
         store.set_epoch_deadline(1);
         let linker = Linker::new(engine);
         let instance = linker
@@ -70,8 +71,18 @@ impl WasmtimeHost {
         })
     }
 
+    /// Reset the cancellation deadline for a new guest entry.
+    ///
+    /// An epoch increment cancels the call that is executing when it happens.
+    /// A later entry (a normal call, or an internal `DropShape` after teardown)
+    /// must not inherit the already-expired deadline.
+    fn reset_epoch(&mut self) {
+        self.store.set_epoch_deadline(1);
+    }
+
     /// Copy a request in, call `invoke`, and copy the response out.
     pub(crate) fn call(&mut self, op: u32, request: &[u8]) -> HostResult<Vec<u8>> {
+        self.reset_epoch();
         let len = request.len() as u32;
         let ptr = self.alloc.call(&mut self.store, len).map_err(trap)?;
         if ptr == 0 && len != 0 {
@@ -118,10 +129,12 @@ fn op_name(op: u32) -> &'static str {
 
 impl WasmModuleHost for WasmtimeHost {
     fn alloc(&mut self, len: u32) -> HostResult<u32> {
+        self.reset_epoch();
         self.alloc.call(&mut self.store, len).map_err(trap)
     }
 
     fn dealloc(&mut self, ptr: u32, len: u32) {
+        self.reset_epoch();
         let _ = self.dealloc.call(&mut self.store, (ptr, len));
     }
 
@@ -140,6 +153,7 @@ impl WasmModuleHost for WasmtimeHost {
     }
 
     fn invoke(&mut self, op_id: u32, req_ptr: u32, req_len: u32) -> HostResult<(u32, u32)> {
+        self.reset_epoch();
         let packed = self
             .invoke
             .call(&mut self.store, (op_id, req_ptr, req_len))

@@ -103,6 +103,12 @@ jobs:
           restore-keys: |
             wasm-cargo-${{ runner.os }}-
 
+      - name: Install Brotli
+        # `run.sh` writes the shell wasm's `.br` sibling. The page's `loadWasm` fetches
+        # and decodes it in-browser, so GitHub Pages gets the Brotli size even though
+        # it only serves the `.wasm` gzipped.
+        run: sudo apt-get update && sudo apt-get install -y brotli
+
       - name: Build the browser host
         env:
           JOBS: "2"

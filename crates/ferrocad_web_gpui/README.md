@@ -94,8 +94,9 @@ script:
    `target/wasm-bindgen/`;
 4. builds `ferrocad_web_gpui` on the host with the build output in
    `target/wasm-cargo/`, so later runs are incremental;
-5. generates `www/pkg/` with wasm-bindgen, packs `mods/` into `www/mods/`, and serves
-   `www/` with `python3 -m http.server`.
+5. generates `www/pkg/` with wasm-bindgen (name/producers sections stripped) and a
+   Brotli `.br`, packs `mods/` into `www/mods/`, and serves `www/` with
+   `kernel-wit-serve.py` (which sends the `.br` assets with `Content-Encoding: br`).
 
 Options:
 
@@ -104,6 +105,7 @@ PORT=9000 crates/ferrocad_web_gpui/run.sh      # another port
 JOBS=4 crates/ferrocad_web_gpui/run.sh         # more build parallelism (default 2)
 crates/ferrocad_web_gpui/run.sh --no-open      # don't open a browser
 crates/ferrocad_web_gpui/run.sh --build-only   # build www/pkg and stop
+BROTLI_QUALITY=11 crates/ferrocad_web_gpui/run.sh --build-only  # smallest .br, slower
 WASM_OFFLINE=1 crates/ferrocad_web_gpui/run.sh # no network; seed the cargo home first
 ```
 
@@ -460,8 +462,16 @@ sh crates/ferrocad_web_gpui/kernel-wit-harness.sh         # 17-check geometry gr
 
 `generated/` is ignored (the core wasm is ~30 MB; it is also written
 Brotli-compressed and `kernel-wit-serve.py` serves it with `Content-Encoding: br`,
-35.6 MB → 6.4 MB at q9). The WIT world now wires all 142 of the shared suite's
-checks (129 + the 13 live methods wired on 2026-12-06); an op outside it returns
-`UnsupportedOperation` until it lands. See
+35.6 MB → 6.4 MB at q9). The shell wasm gets the same treatment: `run.sh` passes
+`--remove-name-section --remove-producers-section` to wasm-bindgen (dropping 8.8 MB
+of function names) and writes `pkg/ferrocad_web_gpui_bg.wasm.br` at q9, so a host
+that negotiates Brotli sends 15.1 MB instead of 47.9 MB. GitHub Pages does its own
+gzip and ignores the `.br` file, so `loadWasm()` fetches
+`pkg/ferrocad_web_gpui_bg.wasm.br` explicitly and decodes it with the vendored
+`www/vendor/brotli-dec` (208 KB wasm) before `init()`; a host that serves the `.wasm`
+with `Content-Encoding: br` skips the decoder, and a missing `.br` falls back to the
+raw module. The WIT world now
+wires all 142 of the shared suite's checks (129 + the 13 live methods wired on
+2026-12-06); an op outside it returns `UnsupportedOperation` until it lands. See
 [`docs/project/research/wit-geometry-contract.md`](../../docs/project/research/wit-geometry-contract.md) §13
 and [`docs/project/occt-backend-parity-status.md`](../../docs/project/occt-backend-parity-status.md) §2.1.

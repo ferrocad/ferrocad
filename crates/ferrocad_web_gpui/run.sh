@@ -75,9 +75,40 @@ cp "$CARGO_TARGET/wasm32-unknown-unknown/release/ferrocad_addon_toy.wasm" \
     crates/ferrocad_web_gpui/www/addons/toy.wasm
 cp crates/ferrocad_addon_toy/addon.json crates/ferrocad_web_gpui/www/addons/toy.json
 
+# Drop the debugging `name` section (8.8 MB of function names) and the
+# `producers` section: they are download weight only, and a release build does not
+# need them. The browser stack traces then fall back to function indices.
 "$BINDGEN" --target web \
+    --remove-name-section --remove-producers-section \
     --out-dir crates/ferrocad_web_gpui/www/pkg \
     "$CARGO_TARGET/wasm32-unknown-unknown/release/ferrocad_web_gpui.wasm"
+
+# Precompress the shell wasm, as `transpile-kernel.sh` does for the WIT core.
+# `loadWasm` fetches the `.wasm`; a host that negotiates `Accept-Encoding: br` (the
+# local `kernel-wit-serve.py`, or a Brotli-capable CDN) answers with this `.br` and
+# `Content-Encoding: br`, and the browser decodes it before `instantiateStreaming`.
+# q9 is ~12 s on the 48 MB module; q11 is ~10 % smaller but takes ~2.5 min. The
+# page's `loadWasm` fetches this `.br` explicitly and decodes it with the vendored
+# `brotli-dec-wasm`, so GitHub Pages (which only gzips the `.wasm`) gets the Brotli
+# size too; a host that serves the `.wasm` with `Content-Encoding: br` skips the
+# decoder.
+SHELL_WASM=crates/ferrocad_web_gpui/www/pkg/ferrocad_web_gpui_bg.wasm
+SHELL_BR="$SHELL_WASM.br"
+SHELL_QUALITY="${BROTLI_QUALITY:-9}"
+SHELL_BROTLI="${BROTLI:-brotli}"
+if command -v "$SHELL_BROTLI" >/dev/null 2>&1; then
+    "$SHELL_BROTLI" -q "$SHELL_QUALITY" -f -o "$SHELL_BR" "$SHELL_WASM" \
+        || echo "brotli failed; serving $SHELL_WASM uncompressed" >&2
+elif python3 -c 'import brotli' >/dev/null 2>&1; then
+    python3 -c 'import brotli, sys; open(sys.argv[2], "wb").write(brotli.compress(open(sys.argv[1], "rb").read(), quality=int(sys.argv[3])))' \
+        "$SHELL_WASM" "$SHELL_BR" "$SHELL_QUALITY" \
+        || echo "python brotli failed; serving $SHELL_WASM uncompressed" >&2
+else
+    echo "brotli not found; serving $SHELL_WASM uncompressed (install brotli)" >&2
+fi
+if [ -f "$SHELL_BR" ]; then
+    echo "shell wasm: $(wc -c < "$SHELL_WASM") bytes -> $(wc -c < "$SHELL_BR") bytes (br q$SHELL_QUALITY)"
+fi
 
 # The mods the page fetches (B19). `www/mods/` is generated and ignored, and the page
 # walks its index after the first frame, so a served tree without it is a page with no

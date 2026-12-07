@@ -277,19 +277,18 @@
 
     // Fetch the wasm ourselves so the overlay can show real progress; `init` accepts
     // the finished Response and still uses `instantiateStreaming` on it.
-    const loadWasm = async (url, label) => {
-      const file = bootAdd(url, label);
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+    const looksLikeWasm = (bytes) =>
+      bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 0x61 &&
+      bytes[2] === 0x73 && bytes[3] === 0x6d;
+    const readResponse = async (response, file) => {
       file.total = Number(response.headers.get("content-length")) || 0;
       renderBoot();
       if (!response.body) {
-        const buffer = await response.arrayBuffer();
-        file.loaded = buffer.byteLength;
-        if (file.total <= 0) file.total = file.loaded;
+        const buffer = new Uint8Array(await response.arrayBuffer());
+        file.total = file.loaded = buffer.byteLength;
         file.done = true;
         renderBoot();
-        return new Response(buffer, { headers: { "Content-Type": "application/wasm" } });
+        return buffer;
       }
       const reader = response.body.getReader();
       const chunks = [];
@@ -299,8 +298,8 @@
         if (done) break;
         chunks.push(value);
         received += value.length;
-        // `content-length` describes the compressed transfer, so a gzip-encoded
-        // wasm can yield more decoded bytes than it promised; clamp the readout.
+        // `content-length` describes the compressed transfer, so an encoded body
+        // can yield more decoded bytes than it promised; clamp the readout.
         file.loaded = file.total > 0 ? Math.min(received, file.total) : received;
         renderBoot();
       }
@@ -308,8 +307,55 @@
       file.loaded = file.total;
       file.done = true;
       renderBoot();
-      const body = new Blob(chunks, { type: "application/wasm" });
-      return new Response(body, { headers: { "Content-Type": "application/wasm" } });
+      const bytes = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return bytes;
+    };
+    // `run.sh` writes a Brotli sibling of the shell wasm. GitHub Pages does not
+    // negotiate `Content-Encoding: br`, so asking for the `.wasm` only gets gzip;
+    // fetching the `.br` and decoding it here recovers the Brotli size. A host that
+    // does serve the `.wasm` with `Content-Encoding: br` returns the decoded module
+    // from `fetch` (recognised by its wasm magic), and a missing or undecodable
+    // `.br` falls back to the raw module.
+    const loadWasm = async (url, label) => {
+      const file = bootAdd(url, label);
+      let bytes = null;
+      try {
+        const compressed = await fetch(new URL(`${url.href}.br`));
+        if (compressed.ok) {
+          bytes = await readResponse(compressed, file);
+          if (!looksLikeWasm(bytes)) {
+            setBootStage("decompressing ferrocad_web_gpui_bg.wasm.br \u2026");
+            // Let the status paint before the synchronous decode of the large module.
+            await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+            const brotli = await (await import("./vendor/brotli-dec/index.js")).default;
+            bytes = brotli.decompress(bytes);
+          }
+          file.total = file.loaded = bytes.byteLength;
+          file.done = true;
+          renderBoot();
+        }
+      } catch (error) {
+        console.warn(
+          "ferrocad boot: Brotli shell wasm unavailable, using the raw module",
+          error,
+        );
+        // A half-read `.br` should not leave a bogus total in the aggregate.
+        file.total = 0;
+        file.loaded = 0;
+        file.done = false;
+        bytes = null;
+      }
+      if (!bytes) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+        bytes = await readResponse(response, file);
+      }
+      return new Response(bytes, { headers: { "Content-Type": "application/wasm" } });
     };
     const wasmUrl = new URL("./pkg/ferrocad_web_gpui_bg.wasm", import.meta.url);
     const wasm = loadWasm(wasmUrl, "ferrocad_web_gpui_bg.wasm");

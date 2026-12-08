@@ -20,7 +20,7 @@
 # `win64/vc14/{bin,lib}`); the CI workflows export it explicitly.
 set -eu
 
-OCCT_RELEASE='v8.0.2-r2'
+OCCT_RELEASE='v8.0.2-r3'
 OCCT_VERSION='8.0.2'
 OCCT_BASE_URL="https://github.com/ferrocad/occt-dist/releases/download/$OCCT_RELEASE"
 PREFIX="${1:-.occt/prefix}"
@@ -29,19 +29,19 @@ MARKER="$PREFIX/.occt-dist"
 case "$(uname -s)/$(uname -m)" in
   Linux/x86_64)
     TRIPLE='x86_64-unknown-linux-gnu'
-    HASH='40b5c3038f2836b9e3d3b90c8311704afc75849bc48b3238a166de166f4f50fc'
+    HASH='14aace507ae1ef89ff0152ce4a0cbe08d162c81b4d77b1d04cb8efb2f74b9ed4'
     ;;
   Darwin/arm64 | Darwin/aarch64)
     TRIPLE='aarch64-apple-darwin'
-    HASH='bc022dfb0bd020b45676e0d33f161daac4aa1af2b7f182782938315115421ba1'
+    HASH='53a27cedfd15db7f2829752a893e9472f44d2aa57e79ccf4cd3da9117462c77e'
     ;;
   Darwin/x86_64)
     TRIPLE='x86_64-apple-darwin'
-    HASH='5e0dfa60e54f3f8ba8cdc34a1f112138730b42275b08848421f0577d3bb6a731'
+    HASH='308479b10949fa088522efa2efa0abc9929d8293d60823635f9076c1c030d9c3'
     ;;
   MINGW*/x86_64 | MSYS*/x86_64 | CYGWIN*/x86_64)
     TRIPLE='x86_64-pc-windows-msvc'
-    HASH='9e0dc778256a19077cbe8b471c18cc42be5cd6a3ac78e4b05cf72a078ede0b8e'
+    HASH='0878f674a072697c441ab86b072c71da521cfb8226bc76eb86e5925364f43c2c'
     ;;
   *)
     echo "occt-prepare: no occt-dist asset for $(uname -s)/$(uname -m)" >&2

@@ -132,9 +132,10 @@ fn link_properties() -> Vec<(String, Property, u32)> {
 
 /// The `Placement` every Part feature-shaped object carries.
 ///
-/// It is applied by the display hook, not by `execute`: a boolean's operands are read
-/// in their own frames, and the result is placed when it is drawn (the same contract a
-/// `Part::Feature` has).
+/// `execute` applies it to the result it stores, so a boolean or a compound follows a move
+/// the same way a primitive or a dress-up does. The stored geometry is document-space; the
+/// placement is the record of the move that produced it, not a transform waiting to be
+/// applied again at draw time.
 fn placement_property() -> (String, Property, u32) {
     (
         "Placement".to_string(),
@@ -178,7 +179,10 @@ impl ObjectType for Boolean {
                 .map_err(kernel_failure)?;
             let mut lineage = lineage_from(&out.history);
             let shape = refine_result(doc, id, out.shape, &mut lineage);
-            Ok((shape, lineage))
+            // The boolean's own `Placement` is the move a later drag applies. The operands
+            // already carry theirs (their shapes are stored placed), so applying this one
+            // here is what makes `Part::Fuse`/`Cut` behave like every other Part object.
+            Ok((crate::dress_up::placed(doc, id, shape), lineage))
         })();
         store(doc, id, result);
     }
@@ -272,7 +276,7 @@ impl ObjectType for Multi {
                 shape = out.shape;
             }
             let shape = refine_result(doc, id, shape, &mut lineage);
-            Ok((shape, lineage))
+            Ok((crate::dress_up::placed(doc, id, shape), lineage))
         })();
         store(doc, id, result);
     }
@@ -313,7 +317,7 @@ impl ObjectType for Compound {
             let shape = crate::backend()
                 .make_compound(&shapes)
                 .map_err(kernel_failure)?;
-            Ok((shape, Lineage::default()))
+            Ok((crate::dress_up::placed(doc, id, shape), Lineage::default()))
         })();
         store(doc, id, result);
     }
@@ -336,6 +340,10 @@ fn links(doc: &Document, id: ObjectId, name: &str) -> Vec<String> {
 }
 
 /// The shape a linked object currently holds.
+///
+/// A stored shape is already placed (each object's `execute` applies its `Placement`
+/// before storing), so a boolean composes operands in document coordinates and needs no
+/// placement resolution of its own — only its *own* placement, applied after the fold.
 fn linked_shape(doc: &Document, name: &str) -> Result<Shape, (OperationFailure, String)> {
     let Some(id) = doc.get_by_name(name) else {
         let message = format!("no object named {name}");

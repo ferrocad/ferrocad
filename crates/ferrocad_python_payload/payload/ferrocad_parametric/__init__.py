@@ -192,11 +192,11 @@ def _face_normal(obj, element):
 def _push_pull(obj, element, distance):
     """Extrude or pocket the named face by ``distance`` in one transaction.
 
-    ``distance`` is signed along the face's outward normal. The extrusion is built in
-    the body's **shape-local** frame (``_face_normal``) and a ``Part::Extrusion``
-    resolves the named sub-shape as its ``Base``. A positive distance is fused, a
-    negative one cut; both are one undoable transaction. The intermediate extrusion is
-    hidden, so the boolean result is the only solid the display hook draws.
+    ``distance`` is signed along the face's outward normal, which is read from the placed
+    mesh — so the extrusion is built in **document coordinates**, exactly like the body it
+    is fused to. A positive distance is fused, a negative one cut; both are one undoable
+    transaction. The intermediate extrusion is hidden, so the boolean result is the only
+    solid the display hook draws.
 
     Picking the cap a previous pull produced **edits that pull** instead of stacking a
     second feature over the same body; :func:`_extrusion_target` is how the geometry
@@ -237,19 +237,9 @@ def _push_pull(obj, element, distance):
             feature = doc.addObject(kind, feature_name)
         feature.Base = obj
         feature.Tool = extrusion
-        # The boolean is built from shape-local operands (the display hook bakes the
-        # body's `Placement`), and `Part::Fuse`/`Cut` carry no Placement of their own,
-        # so give the result the body's placement to keep a moved body where it was.
-        placement = getattr(obj, "Placement", None)
-        if placement is not None:
-            if not hasattr(feature, "Placement"):
-                feature.addProperty(
-                    "App::PropertyPlacement",
-                    "Placement",
-                    "Base",
-                    "Placement of the combined solid",
-                )
-            feature.Placement = placement
+        # No placement is copied from the body: the operands' shapes are already placed
+        # (document coordinates), and the boolean's own `Placement` is the move a later
+        # drag applies.
         doc.recompute()
         if _invalid(feature):
             doc.abortTransaction()
@@ -320,18 +310,11 @@ def _edit_extrusion(obj, target, distance):
             feature = doc.addObject(kind, feature_name)
         feature.Base = base_obj
         feature.Tool = extrusion
-        placement = getattr(obj, "Placement", None) or getattr(
-            base_obj, "Placement", None
-        )
-        if placement is not None:
-            if not hasattr(feature, "Placement"):
-                feature.addProperty(
-                    "App::PropertyPlacement",
-                    "Placement",
-                    "Base",
-                    "Placement of the combined solid",
-                )
-            feature.Placement = placement
+        # A move the user applied to the old result survives the edit. The operands are
+        # already placed, so the *body's* placement must not be copied here: that would
+        # move the result a second time.
+        if obj.Name != feature_name and hasattr(obj, "Placement"):
+            feature.Placement = obj.Placement
         # The cap's old boolean is retired when the operation changed; the extrusion it
         # pointed at is the one that just moved.
         if obj.Name != feature_name:
@@ -1404,26 +1387,18 @@ def _box_basis(values):
     return (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
 
 
-def _local_box(w, l, h, x, y, z, basis, placement):
-    """A box built in `placement`'s **shape-local** frame, from a world-space frame.
+def _local_box(w, l, h, x, y, z, basis):
+    """A box built in a world-space frame `(origin, u, v, n)`.
 
-    The boolean operands are shape-local (`_push_pull` builds its extrusion the same way)
-    and the fuse/cut result carries the body's placement, so converting the tool's world
-    frame through the inverse placement is what makes the two agree on a moved body.
+    Every stored shape is in **document coordinates** (each object's `execute` applies its
+    `Placement` before storing), so a boolean operand must be built in that same space.
+    Converting through a host's inverse placement would double the host's move — the tool
+    would land at the difference and a moved body would neither fuse nor cut.
     """
-    u, v, n = basis
-    if placement is not None:
-        inverse = placement.inverse()
-        origin = inverse.multVec(FreeCAD.Vector(x, y, z))
-        axes = [
-            inverse.Rotation.multVec(FreeCAD.Vector(*axis)) for axis in (u, v, n)
-        ]
-    else:
-        origin = FreeCAD.Vector(x, y, z)
-        axes = [FreeCAD.Vector(*axis) for axis in (u, v, n)]
-    u, v, n = axes
+    u, v, n = (FreeCAD.Vector(*axis) for axis in basis)
+    origin = FreeCAD.Vector(x, y, z)
     # Row-major with the translation in slots 3/7/11, the layout `transformGeometry`
-    # documents. The columns are the frame's axes, so local `(a, b, c)` maps to
+    # documents. The columns are the frame's axes, so `(a, b, c)` maps to
     # `origin + a·u + b·v + c·n`.
     matrix = [
         u.x, v.x, n.x, origin.x,
@@ -1438,13 +1413,14 @@ def _hosted_box(host, w, l, h, x, y, z, basis, cut):
     """Fuse or cut a box into `host` in one transaction.
 
     The box is a hidden `Part::Feature` and the operation is a `Part::Fuse`/`Part::Cut`
-    over `host`, the same feature shape `_push_pull` uses. The engine stops drawing a
+    over `host`, the same feature shape `_push_pull` uses. Both operands are in document
+    coordinates (the host's shape already carries its placement), so the boolean composes
+    them there and the result needs no placement of its own. The engine stops drawing a
     body consumed as a boolean's `Base`, so the result replaces the host on stage.
     """
     doc = host.Document
-    placement = getattr(host, "Placement", None)
     try:
-        tool_shape = _local_box(w, l, h, x, y, z, basis, placement)
+        tool_shape = _local_box(w, l, h, x, y, z, basis)
     except Exception as exc:  # noqa: BLE001 - one bad commit must not break the shell
         return {"ok": False, "error": str(exc)}
     label = "Cut" if cut else "Add"
@@ -1454,6 +1430,7 @@ def _hosted_box(host, w, l, h, x, y, z, basis, cut):
         if tool is None:
             tool = doc.addObject("Part::Feature", f"{host.Name}_Box")
         tool.Shape = tool_shape
+        tool.Placement = FreeCAD.Placement()
         # The box is the operation's history, not a body of its own.
         tool.Visibility = False
 
@@ -1464,15 +1441,8 @@ def _hosted_box(host, w, l, h, x, y, z, basis, cut):
             feature = doc.addObject(kind, feature_name)
         feature.Base = host
         feature.Tool = tool
-        if placement is not None:
-            if not hasattr(feature, "Placement"):
-                feature.addProperty(
-                    "App::PropertyPlacement",
-                    "Placement",
-                    "Base",
-                    "Placement of the combined solid",
-                )
-            feature.Placement = placement
+        # No placement is copied from the host: the operands are already placed, and a
+        # boolean's own `Placement` is the move a later drag applies.
         doc.recompute()
         if _invalid(feature):
             doc.abortTransaction()
@@ -1569,7 +1539,7 @@ def _add_oriented_box(w, l, h, x, y, z, basis):
     doc.openTransaction("Create Box")
     try:
         box = doc.addObject("Part::Feature", "Box")
-        box.Shape = _local_box(w, l, h, x, y, z, basis, None)
+        box.Shape = _local_box(w, l, h, x, y, z, basis)
         _add_appearance(box)
         doc.recompute()
         doc.commitTransaction()

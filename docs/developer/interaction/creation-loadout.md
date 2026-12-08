@@ -323,15 +323,17 @@ placement frames:
 
   The `box` commit carries `[w, l, h, x, y, z, u, v, n]` — the size, the anchor corner and
   the placement frame's three axes — plus, when face-hosted, the `CreationHost` the shell
-  resolves to `("Box", "Face6")`. The edition builds the box in the host's **shape-local**
-  frame (converting the world frame through the host's placement) and writes a hidden
-  `Part::Feature` plus one `Part::Fuse`/`Part::Cut` over the host, so the engine consumes
-  the host and the result is the only body drawn. In `Cut` mode the tool keeps the frame
-  and sends a **negative height**: the box grows along `−n` into the body, the footprint
-  under the pointer is unchanged, and the edition moves the corner by `n·h` before
-  building the (positive) box. Flipping `u`/`n` instead would keep the frame right-handed
-  but mirror the footprint across the anchor, so the pocket would jump to the other side
-  of the click.
+  resolves to `("Box", "Face6")`. Every stored shape is in **document coordinates** (each
+  object's `execute` applies its own `Placement` before storing), so the edition builds the
+  tool in that same space, writes a hidden `Part::Feature` plus one
+  `Part::Fuse`/`Part::Cut` over the host, and copies no placement onto the result: the
+  engine consumes the host and the result is the only body drawn. Converting the tool
+  through the host's inverse placement would double-count a moved body. In `Cut` mode the
+  tool keeps the frame and sends a **negative height**: the box grows along `−n` into the
+  body, the footprint under the pointer is unchanged, and the edition moves the corner by
+  `n·h` before building the (positive) box. Flipping `u`/`n` instead would keep the frame
+  right-handed but mirror the footprint across the anchor, so the pocket would jump to the
+  other side of the click.
 - **Locking the host frame.** The first canvas click anchors the placement frame at that
   point, face or edge and leaves the tool in a **pending preview**: the user can scrub the
   height/radius handle on stage or `Tab` through `W / L / H`, then `Enter`/`✓` (or a second

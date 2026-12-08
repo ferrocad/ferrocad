@@ -473,7 +473,11 @@ fetches the shell's `pkg/ferrocad_web_gpui_bg.wasm.br` and decodes it with the
 vendored `www/vendor/brotli-dec` (208 KB wasm), and installs a scoped `fetch`
 wrapper so the jco kernel's `ferrocad_geometry.core.wasm` also uses its `.br`. A
 host that serves the `.wasm` with `Content-Encoding: br` skips the decoder, and a
-missing `.br` falls back to the raw module. The WIT world now
+missing `.br` falls back to the raw module. The boot overlay's total is probed up
+front: `probeWasmSize` asks each module for its transfer size (a HEAD, or a one-byte
+`Range` where the host does not send `content-length` — Pages gzips the `.br` for a
+browser and reports that size), so the total includes the geometry kernel from the
+first paint instead of growing when its own fetch starts. The WIT world now
 wires all 142 of the shared suite's checks (129 + the 13 live methods wired on
 2026-12-06); an op outside it returns `UnsupportedOperation` until it lands. See
 [`docs/project/research/wit-geometry-contract.md`](../../docs/project/research/wit-geometry-contract.md) §13

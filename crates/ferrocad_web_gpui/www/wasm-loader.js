@@ -88,6 +88,56 @@ export const loadWasmBytes = async (
 export const wasmResponse = (bytes) =>
   new Response(bytes, { headers: { "Content-Type": "application/wasm" } });
 
+// The transfer size of `url` (preferring the `.br` sibling the loader fetches),
+// without downloading it.
+//
+// A plain GET does not always carry `content-length` (GitHub Pages omits it on an
+// HTTP/2 identity GET), so a stream cannot always report a percentage. A one-byte
+// range request states the real size in `content-range`; a server that ignores the
+// range still answers 200 with a length. Probing both modules before they start is
+// what lets the boot overlay show one total from the first paint instead of growing
+// it when the kernel's fetch begins.
+export const probeWasmSize = async (url, fetchImpl = nativeFetch) => {
+  const href = typeof url === "string" ? url : url.href;
+  for (const candidate of [`${href}.br`, href]) {
+    // A host that declares a length on HEAD (a local server) answers without a
+    // body; Pages omits it there, so fall through to the range request below.
+    try {
+      const head = await fetchImpl(candidate, { method: "HEAD" });
+      const length = Number(head.headers.get("content-length")) || 0;
+      if (head.ok && length > 0) return length;
+    } catch {
+      // Fall through to the range request.
+    }
+    let response;
+    try {
+      response = await fetchImpl(candidate, {
+        method: "GET",
+        headers: { Range: "bytes=0-0" },
+      });
+    } catch {
+      continue;
+    }
+    const cancel = () => {
+      const body = response.body;
+      if (body) body.cancel().catch(() => {});
+    };
+    if (!response.ok) {
+      // A missing `.br` is the loader's cue to use the raw module.
+      cancel();
+      continue;
+    }
+    const total = response.status === 206
+      ? Number(response.headers.get("content-range")?.split("/").pop())
+      : Number(response.headers.get("content-length")) || 0;
+    cancel();
+    if (total > 0) return total;
+    // Range and length both absent: the size is not knowable without the transfer.
+    return 0;
+  }
+  return 0;
+};
+
 // Route `.wasm` requests under `prefix` through the loader above, so a library
 // that calls `fetch(url).then(WebAssembly.compileStreaming)` — the jco kernel —
 // gets the smaller `.br` on a host that cannot negotiate it. Installing twice

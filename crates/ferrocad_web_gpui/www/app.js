@@ -1,7 +1,12 @@
 // `--target web` glue. `init` instantiates the module, which runs the
 // `#[wasm_bindgen(start)]` entry point (log setup, then GPUI's application).
 import init, { ferrocad_open } from "./pkg/ferrocad_web_gpui.js";
-import { installBrotliFetch, loadWasmBytes, wasmResponse } from "./wasm-loader.js";
+import {
+  installBrotliFetch,
+  loadWasmBytes,
+  probeWasmSize,
+  wasmResponse,
+} from "./wasm-loader.js";
 
 const boot = document.getElementById("boot");
 const bootStatus = document.getElementById("boot-status");
@@ -151,6 +156,19 @@ const seedBootFile = async (url, label) => {
   }
 };
 
+// Learn a transfer's size before its progress hook exists. The shell reports its own
+// first byte immediately, but the geometry kernel is fetched later by the jco bridge,
+// so without this the aggregate total would grow when that fetch starts.
+const seedBootSize = (url, file) => {
+  if (!file) return;
+  probeWasmSize(url).then((bytes) => {
+    if (bytes > 0 && file.total === 0) {
+      file.total = bytes;
+      renderBoot();
+    }
+  });
+};
+
 const setBootStage = (text) => {
   if (boot) bootStatus.textContent = text;
 };
@@ -213,6 +231,16 @@ const loadWasm = async (url, label) => {
 };
 const wasmUrl = new URL("./pkg/ferrocad_web_gpui_bg.wasm", import.meta.url);
 const wasm = loadWasm(wasmUrl, "ferrocad_web_gpui_bg.wasm");
+seedBootSize(wasmUrl, bootFiles.get(String(wasmUrl)));
+
+// The geometry kernel is the other large transfer. Its URL is registered now, so
+// the total includes it from the first paint; the bridge below fetches it.
+const kernelUrl = new URL(
+  "./kernel-wit/generated/ferrocad_geometry.core.wasm",
+  import.meta.url,
+);
+const kernelFile = bootAdd(kernelUrl, "ferrocad_geometry.core.wasm");
+seedBootSize(kernelUrl, kernelFile);
 
 // The glue is a static import, so it finished before this module ran. Add its
 // transfer to the total from the resource-timing entry; that is also why the
@@ -442,11 +470,8 @@ if (settingsUrl) {
 // WIT is the browser default. The bridge owns the jco component (and its
 // 30 MB core wasm); it is optional, so a tree without
 // `kernel-wit/generated/` falls back to linked OCCT instead of failing boot.
-const kernelUrl = new URL(
-  "./kernel-wit/generated/ferrocad_geometry.core.wasm",
-  import.meta.url,
-);
-const kernelFile = bootAdd(kernelUrl, "ferrocad_geometry.core.wasm");
+// `kernelUrl`/`kernelFile` are registered above, beside the shell, so the boot
+// total is complete before either download starts.
 try {
   setBootStage("Loading the WIT geometry lane");
   // The jco glue fetches its core wasm with a plain `fetch`; route that

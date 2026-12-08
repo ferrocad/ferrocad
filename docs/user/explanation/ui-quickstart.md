@@ -81,6 +81,19 @@ press `Enter`. The armed tool adds its own pill over the canvas with `W`/`L`/`H`
 and the status
 line confirms that the box was created.*
 
+*Add on a face: press `⊕ Box` on a body instead of empty space and the strip grows an
+`⊕ Add` / `⊖ Cut` segment. `Add` fuses the box into that body and `Cut` pockets it; both
+are one undo step, and the body is replaced by the result. The box always grows from the
+corner you clicked along the face's own axes, so switching modes only turns the height
+around — the footprint stays where the preview showed it. Typing a negative height
+(`H = -4`) is the keyboard spelling of `⊖ Cut`.*
+
+![Cutting a box into a face](../images/ui-box-cut.gif)
+
+*Cut: the same pill and the same face; choose `⊖ Cut` and the sized box pockets the body in
+one undo step. The preview turns to the subtractive ink while the size is typed, and
+`Enter` (or `✓`) replaces the body with the pocket.*
+
 ![Dragging the Push/Pull stem](../images/ui-pushpull.gif)
 
 *Modify a face: the amber stem is a selection-tied modify verb, so it lives in the

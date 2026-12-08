@@ -137,7 +137,7 @@ pub use snap::{
     snap_to_geometry_with,
 };
 pub use stage::Stage;
-pub use tool::{PolylineTool, TaggedPolyline, Tool, ToolField, ToolStatus};
+pub use tool::{PolylineTool, TaggedPolyline, Tool, ToolField, ToolMode, ToolStatus};
 pub use workplane::{FaceFrame, StandardPlane, Workplane, WorkplaneKind};
 pub use workplane_stem::{
     STEM_PIXELS, WORKPLANE_ENTITY, WORKPLANE_OFFSET_ACTION, WORKPLANE_OFFSET_ID,

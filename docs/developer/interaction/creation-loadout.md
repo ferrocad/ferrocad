@@ -320,6 +320,18 @@ placement frames:
   edition's `_push_pull`: positive distance → `Part::Fuse`, negative → `Part::Cut`, with
   the intermediate extrusion hidden. The box-on-face tool reuses that hook rather than
   adding a second boolean path.
+
+  The `box` commit carries `[w, l, h, x, y, z, u, v, n]` — the size, the anchor corner and
+  the placement frame's three axes — plus, when face-hosted, the `CreationHost` the shell
+  resolves to `("Box", "Face6")`. The edition builds the box in the host's **shape-local**
+  frame (converting the world frame through the host's placement) and writes a hidden
+  `Part::Feature` plus one `Part::Fuse`/`Part::Cut` over the host, so the engine consumes
+  the host and the result is the only body drawn. In `Cut` mode the tool keeps the frame
+  and sends a **negative height**: the box grows along `−n` into the body, the footprint
+  under the pointer is unchanged, and the edition moves the corner by `n·h` before
+  building the (positive) box. Flipping `u`/`n` instead would keep the frame right-handed
+  but mirror the footprint across the anchor, so the pocket would jump to the other side
+  of the click.
 - **Locking the host frame.** The first canvas click anchors the placement frame at that
   point, face or edge and leaves the tool in a **pending preview**: the user can scrub the
   height/radius handle on stage or `Tab` through `W / L / H`, then `Enter`/`✓` (or a second
@@ -511,7 +523,7 @@ reporting a name).
 | **C1 — Split pill & flyout** | Replace the static `Create Box` dock row with `[ ⊕ <LastTool> ▾ ]`; two-tier `EXPANDED` flyout (five categories + tool row); `TopologyGate` evaluation and the status-bar disabled reason | Clicking `⊕ Box` arms `Box` in one click; `▾` opens the categories; with no face selected, a face-only tool is `INACTIVE_STRUCTURAL` and its row carries the requirement; a gap click reports `through: "creation_pill"`. **Landed 2026-11-15:** one split control in the action dock (left arm = the remembered `creation` command, `▾` = the flyout grouped by `FerroCAD_Category`), `FerroCAD_Gate` evaluated against the selection, `INACTIVE_STRUCTURAL`, `PILL_HOLD`, and the pass-through note. The flyout is one grouped column, not the two-tier hierarchy |
 | **C2 — In-place tool strip & keyboard** | Swap the bar to the strip when `ARMED`; unfocused `W/L/H`; `Tab`/digit entry; `Enter`/`✓` at the anchor or the WP origin; `Esc` cascade | **Landed 2026-11-15:** arming `Box` replaces the dock in place with `[ Box │ W 20.00 L 20.00 H 20.00 mm │ ✗ │ ✓ ]`; `Tab` focuses `W`, a digit replaces it, the tool's preview resizes, and `Enter` creates the box at the placement origin in one undo step; the inner `Esc` drops the field, the outer one cancels the tool. `ToolStatus` is no longer text-only |
 | **C3 — Pending lock & gizmo suspension** | Dim `⊕ Box ▾` to 45 % and refuse clicks while a transform or manipulator is pending; suspend the `GizmoSet` and manipulators while `ARMED` | **Landed 2026-11-15 for the dock and the hand column:** `action_dock(blocked)` dims to 45 % and drops clicks while a transform or manipulator is pending, `loadout_bar` dims while a tool is armed, `start_tool` refuses under a pending move, and `SwitchScope` is refused while a gated tool is armed. A pending `⊕ Box` click leaves `ΔX = 10` intact |
-| **C4 — Topology host (WP / Face / Edge)** | `TargetHost` frame solver reusing the planar face normal (`+N`) and the edge polyline; 3-D ghost via `Tool::items()`; `⊕ Add` / `⊖ Cut` boolean commit on a face | Hovering planar `Face6` aligns the ghost's `+Z` to the face normal; a click places the anchor; `✓` in Add mode fuses the box to the body in one transaction; Cut mode pockets it. **The frame solver, the ghost and the face-hosted commit landed 2026-11-15** (`HoverTarget`, `CreationHost`, `_imprint`); the Add/Cut half waits on a primitive tool (C1/C2) |
+| **C4 — Topology host (WP / Face / Edge)** | `TargetHost` frame solver reusing the planar face normal (`+N`) and the edge polyline; 3-D ghost via `Tool::items()`; `⊕ Add` / `⊖ Cut` boolean commit on a face | Hovering planar `Face6` aligns the ghost's `+Z` to the face normal; a click places the anchor; `✓` in Add mode fuses the box to the body in one transaction; Cut mode pockets it. **The frame solver, the ghost, the face-hosted commit, and the `⊕ Add` / `⊖ Cut` boolean landed** (`HoverTarget`, `CreationHost`, `BoxTool::set_mode`, `_hosted_box`). A press on a face binds the host, the strip shows the mode segment, and the commit is one `Part::Fuse`/`Part::Cut` transaction. |
 
 C1 needs the `CreationTool` descriptors from the edition; C2–C4 are shell/stage work
 against the existing `Tool` and `InteractionCommit::creating` paths. The theme gains the
@@ -595,6 +607,8 @@ against the existing `Tool` and `InteractionCommit::creating` paths. The theme g
 - **`PILL_HOLD`** is a shell linger (`pill_hold`, 1.2 s) set by a creating commit: it
   accents the pill and gates nothing — it is not an `InteractionContext`, unlike
   `SESSION_HOLD`.
-- Missing: the two-tier flyout (the categories are one grouped column with dividers),
-  the Box's **`⊕ Add` / `⊖ Cut`** mode (the tool places a new body; fusing it into a hovered
-  face is the next slice), and the other primitive tools (`Cylinder`, `Cone`, `Sphere`).
+- Missing: the two-tier flyout (the categories are one grouped column with dividers). The
+  other primitives (`Cylinder`, `Cone`, `Sphere`) landed earlier, and the Box's
+  **`⊕ Add` / `⊖ Cut`** mode landed for v0.1.6 (A2): a press on a face binds the host,
+  the strip paints the mode segment, and `✓` fuses into or pockets the body in one
+  transaction.

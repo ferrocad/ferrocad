@@ -1007,6 +1007,11 @@ plane (`axis` names its **normal**) and commits **two** world units, `[value, va
 `radius` is the ring's radius in device pixels and is ignored by an axis or plane handle;
 `size` is always the handle mesh's screen size.
 
+An axis handle may also declare a **second scalar** with `"second_label": "D2"`: then
+`value_v` is a real second number, the handle publishes two numeric fields, seeds both and
+commits `[value, value_v]`, while a drag still moves only `value` (the second is typed or
+seeded). That is how a face-level chamfer grip carries its two distances.
+
 Defaults: `action` = `id`; `element` absent; `target` = the selected entity (a spec may
 name another); frame = identity at the origin; `kind` = `"axis"`; `axis` = `"z"`
 (`"x"`/`"y"`/`"z"`, case-insensitive); `value` = 0; `value_v` = 0; unbounded travel;
@@ -1044,10 +1049,10 @@ so a spec can carry its own metadata.
   plane and moves each coordinate by the frame-local travel since the press; a ray that
   cannot meet the plane (an edge-on view) refuses the press rather than guessing. All of
   them then snap to `step` and clamp to `min`/`max` — for a plane, both coordinates.
-- **The numeric row** belongs to one scalar. An axis or ring handle publishes one field;
-  a plane handle publishes **none** (two unlabelled millimetres are a worse interface
-  than the drag it already has), and its readout carries both numbers instead of the
-  `{value}`/`{value_v}` placeholders.
+- **The numeric row** follows the declaration. An axis or ring handle publishes one field
+  (two when it names a `second_label`); a plane handle publishes **none** (two unlabelled
+  millimetres are a worse interface than the drag it already has), and its readout carries
+  both numbers instead of the `{value}`/`{value_v}` placeholders.
 - **Ink** is `color` when given, else the workspace style's `active`/`inactive` tokens;
   the style's `opacity` and `ghost_alpha` always apply, and `enabled`/`show_readout` are
   the viewport's gates, as for native handles. The handle's own `size` wins over
@@ -1115,7 +1120,8 @@ the header: *how the viewport is drawn*.
 - Handle **kinds**: `axis`, `ring` and **`plane`** are in. A plane handle drags in the
   frame's own `u`/`v` plane, commits **two** world units (`[value, value_v]`), names its
   normal with `axis`, and publishes no numeric row; the parametric edition declares one per
-  sketch vertex (`kind: "plane"`, 2026-11-15).
+  sketch vertex (`kind: "plane"`, 2026-11-15). An axis handle with `second_label` carries a
+  second scalar (`D2`) for the parametric chamfer grip.
 - **Shape-API input**: a spec's mesh is JSON arrays today (the same payload
   `FerroCAD.display_mesh` carries). Accepting a `ferrocad.stage.ShapeItem` (or a Part
   shape) directly is a Python-side helper, not an ABI change.
@@ -1268,8 +1274,10 @@ wrong: a selection that belongs to an existing fillet (its round, or a boundary 
 that round) is measured on the feature's **base** shape with the edge the feature names —
 that is the radius the feature already has. Every other edge, **including another edge of
 a filleted body**, is measured on the shape on screen, because that is the fillet the user
-is about to add. Only a feature that selects several edges reports no range: one bisection
-per edge over-states the ceiling the combined feature survives.
+is about to add. A feature that selects **several** edges is trialled as the whole
+selection at each radius, so the reported ceiling is the joint one the combined feature
+survives rather than one edge's independent limit. A chamfer has no fillet range: its
+distances are a different operation, so it would need its own search.
 
 #### The value: re-opening what is already there
 
@@ -1285,8 +1293,12 @@ operation, not stack another one. The probe says which:
 - **Fillet.** `_dress_up_target` looks at a `Part::Fillet`: its round is the cylinder of
   the feature's own `Radius` whose axis is parallel to one of the filleted edges. The
   surface identifies the feature, so this works on a stale element map too.
-- **Chamfer** is deliberately not answered: the armed scrubber edits a radius, and a
-  chamfer's two distances are a different operation.
+- **Chamfer.** `_dress_up_target` recognises the band the feature added over its base
+  (the face whose every edge is new, or one of those edges). A chamfer re-opens with
+  **both** distances: the declared face grip publishes `D1` and a second scalar `D2`
+  (`second_label`), seeds both from the probe and commits `[d1, d2]`, so an asymmetric
+  chamfer is edited rather than declined. The compiled edge scrubber already has `D1`/`D2`
+  fields, and the probe seeds both.
 
 The seed applies **before** the range, and only while the handle is at rest: a held
 commit, a live drag or a typed value belongs to the user. `Manipulator::seed_values` is
@@ -1321,7 +1333,10 @@ face's area-weighted centroid, along its normal, labelled `R`, seeded with the f
 radius and carrying the `dress_up`/`fillet` id the compiled scrubber uses. A declaration
 now also publishes the numeric twin (`DeclarativeHandle::label`, plus `numeric_fields`,
 `set_values`, `seed_values`, `set_value_bounds`, `pending_commit` on
-`DeclarativeManipulator`), so a mod-declared handle types and clamps like a native one.
+`DeclarativeManipulator`), so a mod-declared handle types and clamps like a native one. A
+chamfer's grip is the same handle with `label: "D1"` and `second_label: "D2"`, carrying
+the second distance in `value_v`: the declaration publishes two fields, seeds both and
+commits `[d1, d2]`.
 
 **A refused feature is rolled back.** Every edit recomputes and then checks the object's
 `State`: a Part feature the kernel refused is `Invalid`, keeps its previous shape (or
@@ -1387,7 +1402,12 @@ stage ceiling, and a host range that is enforced rather than printed), the shell
 `the_manipulator_numeric_row_types_a_held_value` (a provider's `max: 4.0` reaches the
 row, clamps the commit and rewrites the field) and
 `a_probe_seeds_the_handle_with_the_existing_value` (a seed shows the value and holds
-nothing), the edition's `the_edition_bisects_the_radius_the_kernel_completes`,
+nothing), the stage's `a_second_scalar_publishes_seeds_and_commits_both` (a declared
+`D1`/`D2` handle), part_gui's
+`seeding_takes_both_chamfer_distances_and_previews_the_edit`, the edition's
+`the_edition_bisects_the_radius_the_kernel_completes`,
+`the_edition_reports_a_joint_ceiling_for_a_multi_edge_fillet`,
+`an_asymmetric_chamfer_reopens_with_both_distances`,
 `a_push_pull_question_gets_no_kernel_bound` and `an_applied_feature_is_reopened_not_stacked`
 (a fillet face and an extrusion cap: seeded, edited in place, and the sign flip swaps the
 boolean), `ferrocad_part`'s `a_fillet_keeps_the_provenance_of_the_face_it_creates`, plus
@@ -1396,9 +1416,8 @@ the registry tests in `tests/test_manipulator_probe.py`.
 ### Still open
 
 The probe is asked once per arming, not re-asked mid-drag; a shape change during an edit
-clears the cache rather than growing a live range. Re-opening a **chamfer** needs a
-face-level handle for its two distances (the declared grip carries one scalar). A fillet
-feature that selects **several** edges reports no kernel range: one bisection per edge
-would over-state the ceiling the combined feature survives. A chain of several operations
-on the same face still picks the outermost feature only: the probe returns the first
-answer, not the whole history.
+clears the cache rather than growing a live range. A **chamfer** has no kernel range of
+its own yet: its distances are not a fillet radius, so it would need a separate search
+rather than borrowing the fillet bisection. A chain of several operations on the same
+face still picks the outermost feature only: the probe returns the first answer, not the
+whole history.

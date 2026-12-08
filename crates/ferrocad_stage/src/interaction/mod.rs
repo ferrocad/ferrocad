@@ -40,4 +40,4 @@ pub use snap::{
     snap_to_geometry_with,
 };
 pub use target::{HoverTarget, TargetKind};
-pub use tool::{PolylineTool, TaggedPolyline, Tool, ToolField, ToolStatus};
+pub use tool::{PolylineTool, TaggedPolyline, Tool, ToolField, ToolMode, ToolStatus};

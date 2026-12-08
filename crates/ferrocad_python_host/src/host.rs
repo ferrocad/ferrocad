@@ -331,6 +331,18 @@ impl<R: PythonRuntime> ScriptHost for PythonHost<R> {
             }
         };
         let element = commit.element.clone().unwrap_or_default();
+        // A creating commit may name the body it anchored on (a Box placed on a face
+        // that fuses into it or pockets it). The script resolves names, never the
+        // stage's entity id, so the host travels as the object name and element. An
+        // empty string is "no host" — the same contract the other doors carry.
+        let host = match commit.host.as_ref() {
+            Some(host) => serde_json::json!({
+                "object": host.object.clone().unwrap_or_default(),
+                "element": host.element.clone().unwrap_or_default(),
+            })
+            .to_string(),
+            None => String::new(),
+        };
         match self.json::<Option<ApplyResult>>(
             "interaction",
             &[
@@ -339,6 +351,7 @@ impl<R: PythonRuntime> ScriptHost for PythonHost<R> {
                 commit.action.as_str(),
                 &element,
                 &values,
+                &host,
             ],
         ) {
             Ok(result) => result,
@@ -794,5 +807,94 @@ mod tests {
 
         let error = pack_entries(r#"{"name": "", "version": 1, "files": {}}"#).unwrap_err();
         assert!(error.contains("name"), "an empty name is named: {error}");
+    }
+
+    /// A runtime that records every call and answers `null`.
+    ///
+    /// `apply_interaction` is a pure marshalling step, so the whole contract it has to
+    /// honour is "what arguments reach the script". The document registry, the kernel
+    /// and the app script are downstream of that.
+    #[derive(Default)]
+    struct Recorder {
+        calls: std::cell::RefCell<Vec<(String, Vec<String>)>>,
+    }
+
+    impl PythonRuntime for Recorder {
+        fn call(&self, function: &str, args: &[&str]) -> Result<String, String> {
+            self.calls.borrow_mut().push((
+                function.to_string(),
+                args.iter().map(|arg| (*arg).to_string()).collect(),
+            ));
+            Ok("null".to_string())
+        }
+
+        fn contract(&self) -> crate::runtime::Contract {
+            crate::runtime::Contract::FULL
+        }
+
+        fn hello(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+
+        fn tool(&self, _name: &str) -> Result<Box<dyn Tool>, String> {
+            Err("no tools".to_string())
+        }
+
+        fn tool_command(&self, _name: &str, _verb: &str) -> bool {
+            false
+        }
+
+        fn inventor_scene(&self) -> Result<Scene, String> {
+            Err("no scene".to_string())
+        }
+    }
+
+    fn hosted_box() -> InteractionCommit {
+        InteractionCommit::new("box", 0, "cut")
+            .with_values([
+                4.0, 4.0, 4.0, 6.5, 1.5, 10.0, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0,
+            ])
+            .with_readout("⊖ 4.0 × 4.0 × 4.0 mm")
+            .with_element("Face2")
+            .creating()
+    }
+
+    /// A hosted box (⊕ Add / ⊖ Cut on a face) hands the script the body it anchored on.
+    ///
+    /// Without this the edition creates a *separate* `Part::Box` at the pressed corner:
+    /// the geometry is valid, the toast is right, and nothing was cut. The commit travels
+    /// as `(object, manipulator, action, element, values, host)` and the host is a JSON
+    /// object naming the document object, never the stage's entity id.
+    #[test]
+    fn a_hosted_commit_carries_the_body_to_the_script() {
+        let host = PythonHost::new(Recorder::default());
+        let commit = hosted_box().with_host(
+            ferrocad_stage::interaction::CreationHost::element(5, "Face2").resolved("Fillet"),
+        );
+        host.apply_interaction(&commit, "");
+
+        let calls = host.runtime().calls.borrow();
+        let (function, args) = calls.first().expect("the hook was asked");
+        assert_eq!(function, "interaction");
+        assert_eq!(args.len(), 6, "the host is the sixth argument: {args:?}");
+        assert_eq!(args[0], "", "a creating commit names no target object");
+        assert_eq!(args[1], "box");
+        assert_eq!(args[2], "cut");
+        assert_eq!(args[3], "Face2");
+        let named: serde_json::Value = serde_json::from_str(&args[5]).expect("host JSON");
+        assert_eq!(named["object"], "Fillet");
+        assert_eq!(named["element"], "Face2");
+    }
+
+    /// An unhosted commit says so with an empty string, which the script reads as `None`.
+    #[test]
+    fn an_unhosted_commit_sends_an_empty_host() {
+        let host = PythonHost::new(Recorder::default());
+        host.apply_interaction(&hosted_box(), "");
+
+        let calls = host.runtime().calls.borrow();
+        let (_, args) = calls.first().expect("the hook was asked");
+        assert_eq!(args.len(), 6);
+        assert_eq!(args[5], "", "no host is an empty string, not `null`");
     }
 }

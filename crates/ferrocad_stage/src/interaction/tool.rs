@@ -13,6 +13,46 @@ use crate::snap::Snap;
 use crate::workplane::Workplane;
 use ferrocad_graphics::theme;
 
+/// A tool's additive/subtractive mode.
+///
+/// A solid primitive placed on an existing **face** can either add material (`Add`, a
+/// fuse) or remove it (`Cut`, a pocket). A primitive placed on the workplane has no host
+/// to boolean against, so it stays `Add`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToolMode {
+    /// Fuse the primitive into the host (the default).
+    #[default]
+    Add,
+    /// Cut the primitive out of the host.
+    Cut,
+}
+
+impl ToolMode {
+    /// The strip's word (`Add`, `Cut`).
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Add => "Add",
+            Self::Cut => "Cut",
+        }
+    }
+
+    /// The one-character operation sign (`⊕`, `⊖`).
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Add => "⊕",
+            Self::Cut => "⊖",
+        }
+    }
+
+    /// The wire/action name (`add`, `cut`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::Cut => "cut",
+        }
+    }
+}
+
 /// A tool's live status, for the host's tool strip.
 ///
 /// A tool reports this while a session is active: the label and id name it, `points`
@@ -37,6 +77,17 @@ pub struct ToolStatus {
     /// (`Box`: W/L/H) lists them here; the host renders them as one tabular-monospace
     /// row and writes an edit back through [`Tool::set_field`].
     pub fields: Vec<ToolField>,
+    /// The additive/subtractive mode, when the tool has one.
+    ///
+    /// `None` for a tool without the concept; `BoxTool` reports `Some` once it has
+    /// anchored, and [`mode_switchable`](Self::mode_switchable) says whether the user can
+    /// change it (only a face-hosted anchor has a body to boolean against).
+    pub mode: Option<ToolMode>,
+    /// Whether [`mode`](Self::mode) can be switched right now.
+    ///
+    /// This is what draws the strip's `⊕ Add` / `⊖ Cut` segment: a workplane-anchored
+    /// primitive has no host, so offering `Cut` would be a lie.
+    pub mode_switchable: bool,
 }
 
 /// One field the tool strip shows: a label, a tabular-monospace value and a unit.
@@ -125,12 +176,21 @@ impl ToolStatus {
             points,
             hint: hint.into(),
             fields: Vec::new(),
+            mode: None,
+            mode_switchable: false,
         }
     }
 
     /// The same status with the docked strip's fields.
     pub fn with_fields(mut self, fields: Vec<ToolField>) -> Self {
         self.fields = fields;
+        self
+    }
+
+    /// The same status with an additive/subtractive mode.
+    pub fn with_mode(mut self, mode: ToolMode, switchable: bool) -> Self {
+        self.mode = Some(mode);
+        self.mode_switchable = switchable;
         self
     }
 
@@ -146,6 +206,8 @@ impl ToolStatus {
         self.points = 0;
         self.hint.clear();
         self.fields.clear();
+        self.mode = None;
+        self.mode_switchable = false;
         self
     }
 }
@@ -198,6 +260,15 @@ pub trait Tool {
     /// Cancel the session: clear every transient visual (points, rubber band, marker,
     /// …) and leave the document untouched. Returns whether anything was cancelled.
     fn cancel(&mut self) -> bool {
+        false
+    }
+
+    /// Switch the tool's additive/subtractive mode.
+    ///
+    /// Returns whether the tool accepted it. A tool without the concept keeps the default
+    /// (no). `BoxTool` accepts `Cut` only while it is anchored on a face, because a
+    /// workplane placement has no body to boolean against.
+    fn set_mode(&mut self, _mode: ToolMode) -> bool {
         false
     }
 

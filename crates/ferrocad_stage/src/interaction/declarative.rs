@@ -143,6 +143,14 @@ pub struct DeclarativeHandle {
     pub readout: String,
     /// The short label the docked numeric row prints before the input (`D`, `R`).
     pub label: String,
+    /// The label of a **second scalar** an axis handle publishes (`D2` beside `D1`).
+    ///
+    /// `None` is the usual one-scalar handle. When set, [`value_v`](Self::value_v) is
+    /// that second number: the handle publishes two numeric fields, commits
+    /// `[value, value_v]` and seeds both, while a drag still moves only `value` (the
+    /// second is typed or seeded). This is what lets a face-level chamfer grip carry
+    /// its two distances instead of declining an asymmetric feature.
+    pub second_label: Option<String>,
 }
 
 impl DeclarativeHandle {
@@ -174,7 +182,17 @@ impl DeclarativeHandle {
             color: None,
             readout: String::new(),
             label: "value".to_string(),
+            second_label: None,
         }
+    }
+
+    /// Whether `value_v` is a live second scalar rather than an unused coordinate.
+    ///
+    /// A [`Plane`](DeclarativeKind::Plane) handle always uses both coordinates; any
+    /// other kind uses the second only when a [`second_label`](Self::second_label)
+    /// names it.
+    fn has_second_scalar(&self) -> bool {
+        self.kind == DeclarativeKind::Plane || self.second_label.is_some()
     }
 
     /// Declare how a drag converts into the value.
@@ -190,9 +208,16 @@ impl DeclarativeHandle {
     }
 
     /// Set the second in-plane coordinate of a [`Plane`](DeclarativeKind::Plane)
-    /// handle.
+    /// handle, or the second scalar of an axis handle that names a
+    /// [`second_label`](Self::second_label).
     pub fn with_value_v(mut self, value_v: f64) -> Self {
         self.value_v = value_v;
+        self
+    }
+
+    /// Publish `value_v` as a second live scalar labelled `label` (`D2`).
+    pub fn with_second_label(mut self, label: impl Into<String>) -> Self {
+        self.second_label = Some(label.into());
         self
     }
 }
@@ -736,11 +761,13 @@ impl DeclarativeManipulator {
     }
 
     /// The neutral commit for the current value. A ring commits `[degrees]`; an axis
-    /// commits `[world units]`; a plane commits `[u, v]` in world units.
+    /// commits `[world units]`; a plane commits `[u, v]` in world units; an axis with a
+    /// [`second_label`](DeclarativeHandle::second_label) commits `[value, value_v]`.
     fn commit(&self) -> InteractionCommit {
-        let values = match self.handle.kind {
-            DeclarativeKind::Plane => vec![self.value, self.value_v],
-            _ => vec![self.value],
+        let values = if self.handle.has_second_scalar() {
+            vec![self.value, self.value_v]
+        } else {
+            vec![self.value]
         };
         let mut commit = InteractionCommit::new(
             self.handle.id.clone(),
@@ -765,18 +792,25 @@ impl DeclarativeManipulator {
     /// coordinates that only mean something together, and a row of two unlabelled
     /// millimetres would be a worse interface than the direct drag it already has. The
     /// readout still reports both numbers, so the value stays legible while dragging.
+    ///
+    /// An axis handle with a [`second_label`](DeclarativeHandle::second_label) publishes
+    /// **two** fields, which is how a declared chamfer grip shows `D1`/`D2`.
     pub fn numeric_fields(&self) -> Vec<crate::interaction::NumericField> {
         if self.handle.kind == DeclarativeKind::Plane {
             return Vec::new();
         }
-        let mut field = crate::interaction::NumericField::millimetres(
-            self.handle.label.clone(),
-            self.value,
-        )
-        .decimals(self.handle.decimals);
-        field.min = self.handle.min;
-        field.max = self.handle.max;
-        vec![field]
+        let field = |label: &str, value: f64| {
+            let mut field = crate::interaction::NumericField::millimetres(label, value)
+                .decimals(self.handle.decimals);
+            field.min = self.handle.min;
+            field.max = self.handle.max;
+            field
+        };
+        let mut fields = vec![field(self.handle.label.as_str(), self.value)];
+        if let Some(label) = &self.handle.second_label {
+            fields.push(field(label.as_str(), self.value_v));
+        }
+        fields
     }
 
     /// Adopt a typed value: clamp and snap with the drag's own rules.
@@ -817,7 +851,13 @@ impl DeclarativeManipulator {
         self.handle.min = min;
         self.handle.max = max;
         let value = self.clamp(self.value);
-        let value_v = self.clamp(self.value_v);
+        // A one-scalar axis handle leaves `value_v` untouched: clamping its unused zero
+        // to a positive floor would silently move a number the handle never shows.
+        let value_v = if self.handle.has_second_scalar() {
+            self.clamp(self.value_v)
+        } else {
+            self.value_v
+        };
         if (value - self.value).abs() > 1e-12 || (value_v - self.value_v).abs() > 1e-12 {
             self.value = value;
             self.value_v = value_v;
@@ -832,14 +872,13 @@ impl DeclarativeManipulator {
             return false;
         };
         let value = self.clamp(self.snap(value));
-        let value_v = match self.handle.kind {
-            DeclarativeKind::Plane => {
-                let Some(value_v) = values.get(1).copied() else {
-                    return false;
-                };
-                self.clamp(self.snap(value_v))
-            }
-            _ => self.value_v,
+        let value_v = if self.handle.has_second_scalar() {
+            let Some(value_v) = values.get(1).copied() else {
+                return false;
+            };
+            self.clamp(self.snap(value_v))
+        } else {
+            self.value_v
         };
         if (value - self.value).abs() <= 1e-12 && (value_v - self.value_v).abs() <= 1e-12 {
             return false;
@@ -869,7 +908,7 @@ impl DeclarativeManipulator {
     pub fn readout(&self) -> String {
         let value = self.format_value();
         if self.handle.readout.is_empty() {
-            return if self.handle.kind == DeclarativeKind::Plane {
+            return if self.handle.has_second_scalar() {
                 format!("{value}, {}", self.format_value_v())
             } else {
                 value
@@ -1638,6 +1677,50 @@ mod tests {
             Some(0.001),
             Some(1.0)
         ));
+    }
+
+    /// A second scalar is a real second field: `D1`/`D2` publish, seed, clamp and
+    /// commit both. This is what a face-level chamfer grip needs.
+    #[test]
+    fn a_second_scalar_publishes_seeds_and_commits_both() {
+        let mut handle = handle("distances", 2);
+        handle.label = "D1".to_string();
+        handle.second_label = Some("D2".to_string());
+        handle.decimals = 3;
+        handle.min = Some(0.001);
+        handle.value = 2.0;
+        handle.value_v = 3.0;
+        let mut manipulator = DeclarativeManipulator::new(9, handle);
+
+        let fields = manipulator.numeric_fields();
+        assert_eq!(
+            fields.iter().map(|field| field.label.as_str()).collect::<Vec<_>>(),
+            ["D1", "D2"]
+        );
+        assert_eq!(fields[1].value, 3.0);
+        assert_eq!(
+            manipulator.pending_commit().expect("a commit").values,
+            vec![2.0, 3.0]
+        );
+
+        // A seed lands both, and a short slice is refused rather than dropping the second.
+        assert!(manipulator.seed_values(&[4.0, 1.0]));
+        assert_eq!(manipulator.numeric_fields()[1].value, 1.0);
+        assert!(!manipulator.seed_values(&[5.0]));
+        assert_eq!(manipulator.numeric_fields()[0].value, 4.0);
+
+        // The range clamps both fields, which is what `D1`/`D2` must agree on.
+        assert!(Manipulator::set_value_bounds(
+            &mut manipulator,
+            Some(0.5),
+            Some(2.0)
+        ));
+        assert_eq!(manipulator.numeric_fields()[0].value, 2.0);
+        assert_eq!(manipulator.numeric_fields()[1].value, 1.0);
+        assert_eq!(
+            manipulator.pending_commit().expect("a commit").values,
+            vec![2.0, 1.0]
+        );
     }
 
     /// A plane handle at the world origin, dragging in world `XY`.

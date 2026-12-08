@@ -27,7 +27,7 @@ use gpui::{
 
 use std::collections::{HashMap, HashSet};
 
-use ferrocad_stage::{DressUpKind, GizmoMode, ToolStatus};
+use ferrocad_stage::{DressUpKind, GizmoMode, ToolMode, ToolStatus};
 use ferrocad_wgpu::{AdapterChoice, AdapterSummary};
 use ferrocad_widgets::icon;
 use ferrocad_widgets::menu::{MenuInfoRow, MenuRow, menu};
@@ -35,8 +35,8 @@ use ferrocad_widgets::scroll::scroll_area;
 
 use ferrocad_theme::ui::{
     CHROME_ACTIVE, CHROME_ACTIVE_BG, CHROME_LINE, DOCK_BG, DOCK_BORDER, FIELD_BG, FIELD_FOCUS,
-    GLASS, INACTIVE_STRUCTURAL, ROW_HOVER, STATUS_ERROR, STATUS_WARNING, SUBTRACT_COLOR, TOAST_BG,
-    TOAST_HOVER_BG, WHEEL_GLASS,
+    GLASS, INACTIVE_STRUCTURAL, PUSH_PULL_COLOR, ROW_HOVER, STATUS_ERROR, STATUS_WARNING,
+    SUBTRACT_COLOR, TOAST_BG, TOAST_HOVER_BG, WHEEL_GLASS,
 };
 use crate::commands::{self, CommandInfo, Surface};
 use crate::types::{AxisSummary, FailureAction, GridSummary, ProviderFeature};
@@ -1754,7 +1754,21 @@ pub(crate) fn tool_pill(
     edit: Option<&crate::shell::panels::tool_fields::ToolFieldEdit>,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
+    // The completion row's controls are capture anchors too: a screenshot resolves
+    // `tool-mode-cut` rather than guessing where the segment sits. Build the selector
+    // list in the same order the children are added below.
+    let mut selectors = vec!["tool-label".to_string()];
+    if status.mode_switchable {
+        selectors.push("tool-mode".to_string());
+    }
+    if !status.fields.is_empty() {
+        selectors.push("tool-fields".to_string());
+    } else if status.points > 0 {
+        selectors.push("tool-points".to_string());
+    }
+    selectors.push("tool-hint".to_string());
     let mut pill = div()
+        .on_children_prepainted(crate::inspect::record_children(selectors))
         .id("tool-strip")
         .debug_selector(|| "tool-strip".to_string())
         .occlude()
@@ -1770,12 +1784,67 @@ pub(crate) fn tool_pill(
         .border_color(rgba(DOCK_BORDER))
         .text_xs()
         .child(div().text_color(rgb(FG)).child(status.label.clone()));
+    // The additive/subtractive segment: only a face-hosted primitive has a body to
+    // boolean against, so only it offers `⊕ Add` / `⊖ Cut`.
+    if status.mode_switchable {
+        let mode = status.mode.unwrap_or_default();
+        let mut segment = div()
+            .on_children_prepainted(crate::inspect::record_children(vec![
+                "tool-mode-add".to_string(),
+                "tool-mode-cut".to_string(),
+            ]))
+            .id("tool-mode")
+            .debug_selector(|| "tool-mode".to_string())
+            .flex()
+            .flex_row()
+            .items_center()
+            .rounded_sm()
+            .border_1()
+            .border_color(rgba(CHROME_LINE))
+            .overflow_hidden();
+        for (kind, ink) in [(ToolMode::Add, PUSH_PULL_COLOR), (ToolMode::Cut, SUBTRACT_COLOR)] {
+            let active = mode == kind;
+            segment = segment.child(
+                div()
+                    .id(SharedString::from(format!("tool-mode-{}", kind.as_str())))
+                    .debug_selector({
+                        let name = kind.as_str();
+                        move || format!("tool-mode-{name}")
+                    })
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .px_2()
+                    .bg(if active {
+                        rgba((ink << 8) | 0x33)
+                    } else {
+                        rgba(0x00000000)
+                    })
+                    .text_color(rgb(if active { ink } else { MUTED }))
+                    .cursor(gpui::CursorStyle::PointingHand)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _event: &MouseDownEvent, _window, cx| {
+                            this.set_tool_mode(kind, cx);
+                        }),
+                    )
+                    .child(format!("{} {}", kind.symbol(), kind.label())),
+            );
+        }
+        pill = pill.child(segment);
+    }
     // The numeric row (C2): the same boxed fields as the transform forms, so a creation
     // parameter and a manipulation parameter read as one control family. The unit is
     // printed once at the end. It is docked with the pill, so no number follows the
     // pointer.
     if !status.fields.is_empty() {
+        let field_selectors: Vec<String> = status
+            .fields
+            .iter()
+            .map(|field| format!("tool-field-{}", field.id))
+            .collect();
         let mut fields = div()
+            .on_children_prepainted(crate::inspect::record_children(field_selectors))
             .id("tool-fields")
             .debug_selector(|| "tool-fields".to_string())
             .flex()

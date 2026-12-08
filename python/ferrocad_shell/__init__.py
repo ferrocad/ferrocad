@@ -954,12 +954,14 @@ def manipulator_probe(payload_json: str) -> str:
 
     ``payload_json`` is ``{"object": "Box", "element": "Edge1", "manipulator":
     "dress_up"}``. The answer is ``null`` when no module owns the question, otherwise
-    ``{"values": [number], "min": number|null, "max": number|null, "note": str}``.
+    ``{"values": [number], "min": number|null, "max": number|null, "note": str}``,
+    plus ``"mode"`` (``"fillet"``/``"chamfer"``) when a dress-up seed carries a kind.
 
     ``values`` is the operation the selection already carries — an existing extrusion's
-    signed length, an existing fillet's radius — so the handle opens where the feature
-    currently is. The stage derives a conservative range on its own; ``min``/``max`` are
-    the kernel's sharper answer. ``null`` is an answer ("no opinion"), not an error.
+    signed length, an existing fillet's radius, or a chamfer's **two** distances — so the
+    handle opens where the feature currently is. The stage derives a conservative range on
+    its own; ``min``/``max`` are the kernel's sharper answer. ``null`` is an answer ("no
+    opinion"), not an error.
     """
     try:
         payload = json.loads(payload_json)

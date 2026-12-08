@@ -167,6 +167,29 @@ impl Shell {
         false
     }
 
+    /// Switch the completion row's `⊕ Add` / `⊖ Cut` segment.
+    ///
+    /// The value lives on the tool, so this asks the viewport to change it and adopts the
+    /// tool's fresh status, exactly as :func:`write_tool_field` does for a number. Returns
+    /// whether the tool accepted it (a workplane anchor has no body to cut).
+    pub(crate) fn set_tool_mode(
+        &mut self,
+        mode: ferrocad_stage::ToolMode,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(viewport) = self.viewport.clone() else {
+            return false;
+        };
+        if !viewport.update(cx, |viewport, _cx| viewport.set_tool_mode(mode)) {
+            return false;
+        }
+        if let Some(status) = viewport.update(cx, |viewport, _cx| viewport.take_tool_state()) {
+            self.model.lock().unwrap().tool = Some(status);
+        }
+        cx.notify();
+        true
+    }
+
     /// Write `text` into the tool's field `index`.
     ///
     /// A refusal is not an error: the tool keeps its value and the strip keeps the typed

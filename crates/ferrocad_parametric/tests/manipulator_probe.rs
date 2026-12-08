@@ -72,6 +72,119 @@ print(repr(bounds))
     assert!(output.contains("'max'"), "{output}");
 }
 
+/// A fillet that selects **several** edges reports a joint ceiling: the probe trials the
+/// whole selection at each radius, so the answer is what the combined feature survives
+/// rather than one edge's larger, independent limit.
+#[test]
+fn the_edition_reports_a_joint_ceiling_for_a_multi_edge_fillet() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    boot();
+
+    let output = evaluate(
+        r#"
+import FreeCAD, Part, FerroCAD
+import ferrocad_parametric as part
+
+# The tests share the bootstrapped Sample document; add uniquely named objects to it
+# rather than switching the active document, which the sibling tests rely on.
+doc = FreeCAD.ActiveDocument
+assert doc is not None, 'the edition bootstrapped a document'
+
+box = part.makeBox(20, 20, 20, name='MultiBase')
+names = [name for name in list(box.Shape.mesh()['parts']) if name.startswith('Edge')]
+# Two edges that share a vertex: the corner case a joint ceiling is about.
+by_vertex = {}
+for name in names:
+    for vertex in box.Shape.getElement(name).Vertexes:
+        point = vertex.Point
+        key = (round(point.x, 6), round(point.y, 6), round(point.z, 6))
+        by_vertex.setdefault(key, []).append(name)
+chosen = next(pair[:2] for pair in by_vertex.values() if len(pair) >= 2)
+assert len(chosen) == 2, chosen
+
+applied = part._apply_dress_up(box, 'Fillet', chosen, 2.0, 0.0)
+assert applied['ok'], applied
+fillet = doc.getObject(applied['feature'])
+linked = part._link_sub(fillet)
+assert linked is not None and linked[1] == chosen, linked
+
+rounds = part._fillet_rounds(fillet, linked[0], linked[1], fillet.Radius)
+assert rounds, 'the fillet has a round'
+bounds = FerroCAD.manipulator_probe(fillet, rounds[0], 'dress_up')
+assert bounds['values'] == [2.0], bounds
+assert bounds['max'] is not None and bounds['max'] > 2.0, bounds
+
+# The answer is the ceiling the whole selection completes, not one edge's.
+shape = linked[0].Shape
+edges = [shape.getElement(name) for name in linked[1]]
+shape.makeFillet(bounds['max'], edges)
+try:
+    shape.makeFillet(bounds['max'] * 1.25, edges)
+except Exception:
+    pass
+else:
+    raise AssertionError('the joint ceiling is not a boundary: %r' % (bounds,))
+print('joint')
+"#,
+    );
+    assert!(output.contains("joint"), "{output}");
+}
+
+/// A chamfer re-opens with **both** distances. The declared face grip publishes `D1`/`D2`
+/// and seeds both, and a commit edits the same feature instead of stacking a new one.
+#[test]
+fn an_asymmetric_chamfer_reopens_with_both_distances() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    boot();
+
+    let output = evaluate(
+        r#"
+import FreeCAD, Part, FerroCAD
+import ferrocad_parametric as part
+
+# Same shared Sample document as the sibling probe tests.
+doc = FreeCAD.ActiveDocument
+assert doc is not None, 'the edition bootstrapped a document'
+
+box = part.makeBox(10, 10, 10, name='ChamferBase')
+edge = next(name for name in list(box.Shape.mesh()['parts']) if name.startswith('Edge'))
+applied = part._apply_dress_up(box, 'Chamfer', [edge], 2.0, 1.0)
+assert applied['ok'], applied
+chamfer = doc.getObject(applied['feature'])
+assert abs(chamfer.Distance - 2.0) < 1e-9 and abs(chamfer.Distance2 - 1.0) < 1e-9
+
+base = box.Shape.Edges
+parts = list(chamfer.Shape.mesh()['parts'])
+band = next(
+    name
+    for name in parts
+    if name.startswith('Face')
+    and chamfer.Shape.getElement(name).Edges
+    and all(
+        not any(edge.isSame(other) for other in base)
+        for edge in chamfer.Shape.getElement(name).Edges
+    )
+)
+probe = FerroCAD.manipulator_probe(chamfer, band, 'dress_up')
+assert probe['mode'] == 'chamfer', probe
+assert probe['values'] == [2.0, 1.0], probe
+
+specs = FerroCAD.manipulator_specs(chamfer, band)
+assert specs and specs[0]['label'] == 'D1', specs
+assert specs[0]['value'] == 2.0 and specs[0]['value_v'] == 1.0, specs[0]
+assert specs[0]['second_label'] == 'D2', specs[0]
+
+before = len(doc.Objects)
+edited = part._interaction(chamfer, 'dress_up', 'chamfer', band, [3.0, 0.5])
+assert edited['ok'], edited
+assert abs(chamfer.Distance - 3.0) < 1e-9 and abs(chamfer.Distance2 - 0.5) < 1e-9
+assert len(doc.Objects) == before, 'the chamfer was edited, not stacked'
+print('asymmetric')
+"#,
+    );
+    assert!(output.contains("asymmetric"), "{output}");
+}
+
 #[test]
 fn an_applied_feature_is_reopened_not_stacked() {
     let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -135,7 +248,7 @@ assert len(doc.Objects) == count, 'a round edge edits the feature too'
 # about to add. Getting this wrong silently removed the range for every edge of an
 # already-filleted body.
 round_shape, round_base_edge = part._fillet_shape_and_edge(fillet, round_edge)
-assert round_base_edge == 'Edge1', round_base_edge
+assert round_base_edge == ['Edge1'], round_base_edge
 assert round_shape.isSame(fillet.Base[0].Shape), 'the round is measured on its base'
 other = next(
     name
@@ -151,7 +264,7 @@ assert other_bounds is not None, other
 assert other_bounds['max'] > 0, other_bounds
 assert 'values' not in other_bounds, 'a plain edge is a new fillet, not an edit'
 other_shape, other_edge = part._fillet_shape_and_edge(fillet, other)
-assert other_edge == other, other_edge
+assert other_edge == [other], other_edge
 assert other_shape.isSame(fillet.Shape), 'the plain edge is measured on the body'
 
 # A fillet the kernel refuses must leave the model alone, not empty the viewport: the

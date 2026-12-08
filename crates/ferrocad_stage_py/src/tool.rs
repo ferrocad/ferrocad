@@ -166,6 +166,8 @@ impl fs::Tool for PyTool {
                 // native tools' surface, and a Python tool that wants fields reports them
                 // through its own status dict once that seam exists.
                 fields: Vec::new(),
+                mode: None,
+                mode_switchable: false,
             }
         })
     }

@@ -1176,6 +1176,33 @@ mod tests {
         assert_eq!(commit.values, vec![1.5, 0.5]);
     }
 
+    /// A seeded handle opens at the feature's value instead of the scrub's default. For a
+    /// chamfer both distances come with it; a fillet ignores the extra number. The swath
+    /// preview is then drawn at that radius, which is the *edit* ghost on an existing
+    /// round edge rather than a new-fillet one.
+    #[test]
+    fn seeding_takes_both_chamfer_distances_and_previews_the_edit() {
+        let mut chamfer = scrubber(DressUpMode::Chamfer);
+        assert!(chamfer.seed_values(&[1.5, 0.75]));
+        assert!((chamfer.value() - 1.5).abs() < 1e-12);
+        assert!((chamfer.second() - 0.75).abs() < 1e-12);
+        assert!(!chamfer.is_pending(), "a seed is not an edit");
+
+        let mut fillet = scrubber(DressUpMode::Fillet);
+        assert!(fillet.seed_values(&[2.0, 9.0]));
+        assert!((fillet.value() - 2.0).abs() < 1e-12, "a fillet has one radius");
+
+        let camera = camera(5.0);
+        let mut preview = scrubber(DressUpMode::Fillet);
+        assert!(preview.seed_values(&[1.0]));
+        assert!(preview.update(&camera));
+        let width = band_width(&preview.preview_items()[0]);
+        assert!(
+            (width - 2.0).abs() < 0.05,
+            "the swath previews the seeded radius as its half-width: {width}"
+        );
+    }
+
     /// A release is not a cancel: the swath stays at the pending radius and the scrubber
     /// reports itself pending, so the viewport keeps drawing it until `✓`/`✗`.
     #[test]

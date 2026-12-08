@@ -203,6 +203,8 @@ impl StatusSpec {
                 .unwrap_or(0),
             hint: self.hint,
             fields: self.fields.into_iter().map(FieldSpec::into_field).collect(),
+            mode: None,
+            mode_switchable: false,
         }
     }
 }

@@ -30,6 +30,10 @@
 //! }
 //! ```
 //!
+//! An axis handle that publishes **two** numbers names the second one with
+//! `"second_label"` and carries it in `value_v`; that is how an edition declares a
+//! face-level chamfer grip showing `D1`/`D2`. A one-scalar handle leaves both alone.
+//!
 //! Unknown keys are ignored and every optional key has the default shown above or
 //! documented on [`DeclarativeHandle`]. Validation is total: a bad declaration
 //! fails before any geometry is built, with an error naming the field and the
@@ -86,6 +90,9 @@ struct HandleSpec {
     color: Option<String>,
     readout: Option<String>,
     label: Option<String>,
+    /// The label of a second scalar carried in `value_v` (`D2`). Absent for the usual
+    /// one-scalar handle.
+    second_label: Option<String>,
 }
 
 /// The world frame the handle lives in. The default is the identity at the origin.
@@ -240,6 +247,10 @@ fn convert(spec: HandleSpec, target: u32) -> Result<(u32, DeclarativeHandle), St
         .map(|label| label.trim().to_string())
         .filter(|label| !label.is_empty())
         .unwrap_or_else(|| "value".to_string());
+    handle.second_label = spec
+        .second_label
+        .map(|label| label.trim().to_string())
+        .filter(|label| !label.is_empty());
 
     Ok((spec.target.unwrap_or(target), handle))
 }
@@ -524,6 +535,21 @@ mod tests {
         assert_eq!(handle.kind, DeclarativeKind::Plane);
         assert_close(handle.value, 3.5, "value");
         assert_close(handle.value_v, -1.25, "value_v");
+    }
+
+    #[test]
+    fn an_axis_handle_can_declare_a_second_scalar() {
+        let mut value = minimal();
+        value["label"] = serde_json::json!("D1");
+        value["second_label"] = serde_json::json!("D2");
+        value["value"] = serde_json::json!(2.0);
+        value["value_v"] = serde_json::json!(1.0);
+        let (_, handle) = handle_from_value(&value, 1).expect("a two-scalar axis handle");
+        assert_eq!(handle.kind, DeclarativeKind::Axis);
+        assert_eq!(handle.label, "D1");
+        assert_eq!(handle.second_label.as_deref(), Some("D2"));
+        assert_close(handle.value, 2.0, "value");
+        assert_close(handle.value_v, 1.0, "value_v");
     }
 
     #[test]

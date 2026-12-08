@@ -24,8 +24,8 @@ the kernel safety items.
 - [operation-failure-modelling.md](operation-failure-modelling.md) — **typed, recoverable
   failures.** `OperationFailure::{InvalidGeometry, Kernel}` at the geometry seam, the
   `FilletRef`/`Recovery` affordances, the `SESSION_HOLD(failure)` payload and the
-  never-report rule for domain errors. **F1–F4 landed** (F1 2026-11-01; F2–F4
-  2026-12-07); F5 open. **F6** (filed 2026-12-01,
+  never-report rule for domain errors. **F1–F5 landed** (F1 2026-11-01; F2–F4
+  2026-12-07; F5 2026-12-08). **F6** (filed 2026-12-01,
   [#40](https://github.com/ferrocad/ferrocad/issues/40)) is the kernel-abort guard: a
   degenerate revolve currently `SIGSEGV`s instead of returning an error.
 

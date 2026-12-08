@@ -1142,6 +1142,9 @@ fn is_closing_face(face: &TopoDS_Shape, closing: &TopTools_ListOfShape) -> bool 
 
 impl GeometryBackend for OcctBackend {
     fn make_box(&self, length: f64, width: f64, height: f64) -> Result<Shape, GeomError> {
+        positive(length, "box length must be positive and finite")?;
+        positive(width, "box width must be positive and finite")?;
+        positive(height, "box height must be positive and finite")?;
         let origin = ffi::gp::new_point(0.0, 0.0, 0.0);
         let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, length, width, height);
         let shape = erase(make.pin_mut().Shape());
@@ -1161,6 +1164,8 @@ impl GeometryBackend for OcctBackend {
         base: Vector3,
         direction: Vector3,
     ) -> Result<Shape, GeomError> {
+        positive(radius, "cylinder radius must be positive and finite")?;
+        positive(height, "cylinder height must be positive and finite")?;
         let axis = axis_from(base, direction)?;
         let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeCylinder_new(&axis, radius, height);
         let shape = erase(make.pin_mut().Shape());
@@ -1174,6 +1179,7 @@ impl GeometryBackend for OcctBackend {
     }
 
     fn make_sphere(&self, radius: f64, center: Vector3) -> Result<Shape, GeomError> {
+        positive(radius, "sphere radius must be positive and finite")?;
         let origin = point(center);
         let direction = ffi::gp::gp_Dir_new(0.0, 0.0, 1.0);
         let axis = ffi::gp::gp_Ax2_new(&origin, &direction);
@@ -1197,6 +1203,19 @@ impl GeometryBackend for OcctBackend {
         base: Vector3,
         direction: Vector3,
     ) -> Result<Shape, GeomError> {
+        positive(height, "cone height must be positive and finite")?;
+        if !radius1.is_finite() || !radius2.is_finite() || radius1 < 0.0 || radius2 < 0.0 {
+            return Err(OcctError::InvalidInput {
+                what: "cone radii must be finite and not negative",
+            }
+            .into());
+        }
+        if radius1 == 0.0 && radius2 == 0.0 {
+            return Err(OcctError::InvalidInput {
+                what: "cone radii cannot both be zero",
+            }
+            .into());
+        }
         let axis = axis_from(base, direction)?;
         let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeCone_new(
             &axis,
@@ -2522,6 +2541,12 @@ impl GeometryBackend for OcctBackend {
         if !angle.is_finite() {
             return Err(OcctError::InvalidInput {
                 what: "revolving needs a finite angle",
+            }
+            .into());
+        }
+        if angle == 0.0 {
+            return Err(OcctError::InvalidInput {
+                what: "revolving needs a non-zero angle",
             }
             .into());
         }
@@ -5210,15 +5235,32 @@ fn parse_sub_name(name: &str) -> Option<(TopAbs_ShapeEnum, i32)> {
 
 /// A `gp_Pnt` from a [`Vector3`].
 fn axis_from(base: Vector3, direction: Vector3) -> Result<UniquePtr<ffi::gp::gp_Ax2>, GeomError> {
-    if direction.x == 0.0 && direction.y == 0.0 && direction.z == 0.0 {
+    if !direction.x.is_finite()
+        || !direction.y.is_finite()
+        || !direction.z.is_finite()
+        || (direction.x == 0.0 && direction.y == 0.0 && direction.z == 0.0)
+    {
         return Err(OcctError::InvalidInput {
-            what: "a primitive needs a non-zero direction",
+            what: "a primitive needs a finite, non-zero direction",
         }
         .into());
     }
     let origin = point(base);
     let direction = ffi::gp::gp_Dir_new(direction.x, direction.y, direction.z);
     Ok(ffi::gp::gp_Ax2_new(&origin, &direction))
+}
+
+/// Refuse a dimension an OCCT primitive constructor raises on.
+///
+/// The `BRepPrimAPI_Make*_new` shims are not `Result`-returning: a
+/// `Standard_ConstructionError` inside them crosses a `noexcept` boundary and
+/// aborts the process. The seam therefore refuses a non-positive or non-finite
+/// dimension itself (F6).
+fn positive(value: f64, what: &'static str) -> Result<(), GeomError> {
+    if !value.is_finite() || value <= 0.0 {
+        return Err(OcctError::InvalidInput { what }.into());
+    }
+    Ok(())
 }
 
 fn point(vector: Vector3) -> UniquePtr<ffi::gp::gp_Pnt> {
@@ -7015,6 +7057,171 @@ mod tessellation_tests {
                 },
             );
             assert!(result.is_err(), "angular {angular} must be rejected");
+        }
+    }
+}
+
+#[cfg(test)]
+mod primitive_guard_tests {
+    //! F6: degenerate primitive input is refused at the seam, before an OCCT
+    //! constructor that raises (and, through the un-checked `_new` shims, aborts
+    //! the process) can see it.
+
+    use ferrocad_curves::LineSegment;
+    use ferrocad_geom::InvalidReason;
+
+    use super::*;
+
+    fn origin() -> Vector3 {
+        Vector3::new(0.0, 0.0, 0.0)
+    }
+
+    fn up() -> Vector3 {
+        Vector3::new(0.0, 0.0, 1.0)
+    }
+
+    fn assert_refused(label: &str, backend: &OcctBackend, result: Result<Shape, GeomError>) {
+        let error = match result {
+            Ok(_) => panic!("{label} was accepted; the kernel constructor would have aborted"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(
+                backend.classify(&error),
+                FailureKind::Invalid {
+                    reason: InvalidReason::NonPositiveValue,
+                    ..
+                }
+            ),
+            "{label} must be a domain refusal, got {error}"
+        );
+    }
+
+    #[test]
+    fn degenerate_box_dimensions_are_refused() {
+        let backend = OcctBackend::new();
+        for (label, result) in [
+            ("zero length", backend.make_box(0.0, 10.0, 10.0)),
+            ("negative width", backend.make_box(10.0, -1.0, 10.0)),
+            (
+                "infinite height",
+                backend.make_box(10.0, 10.0, f64::INFINITY),
+            ),
+            ("NaN length", backend.make_box(f64::NAN, 10.0, 10.0)),
+        ] {
+            assert_refused(label, &backend, result);
+        }
+    }
+
+    #[test]
+    fn degenerate_cylinder_inputs_are_refused() {
+        let backend = OcctBackend::new();
+        for (label, result) in [
+            (
+                "zero radius",
+                backend.make_cylinder(0.0, 10.0, origin(), up()),
+            ),
+            (
+                "negative radius",
+                backend.make_cylinder(-2.0, 10.0, origin(), up()),
+            ),
+            (
+                "zero height",
+                backend.make_cylinder(2.0, 0.0, origin(), up()),
+            ),
+            (
+                "non-finite direction",
+                backend.make_cylinder(2.0, 10.0, origin(), Vector3::new(f64::NAN, 0.0, 1.0)),
+            ),
+        ] {
+            assert_refused(label, &backend, result);
+        }
+    }
+
+    #[test]
+    fn degenerate_sphere_and_cone_inputs_are_refused() {
+        let backend = OcctBackend::new();
+        for (label, result) in [
+            ("zero sphere", backend.make_sphere(0.0, origin())),
+            ("negative sphere", backend.make_sphere(-1.0, origin())),
+            (
+                "zero cone height",
+                backend.make_cone(2.0, 2.0, 0.0, origin(), up()),
+            ),
+            (
+                "negative cone radius",
+                backend.make_cone(-1.0, 2.0, 10.0, origin(), up()),
+            ),
+            (
+                "two zero cone radii",
+                backend.make_cone(0.0, 0.0, 10.0, origin(), up()),
+            ),
+        ] {
+            assert_refused(label, &backend, result);
+        }
+    }
+
+    #[test]
+    fn a_zero_angle_revolve_is_refused_but_a_real_sweep_builds() {
+        let backend = OcctBackend::new();
+        let segment = LineSegment::new(Vector3::new(0.0, 5.0, 0.0), Vector3::new(10.0, 5.0, 0.0))
+            .expect("a non-degenerate segment");
+        let edge = backend
+            .make_edge(&EdgeCurve::LineSegment(segment))
+            .expect("the seam builds a line edge");
+        let axis = Vector3::new(1.0, 0.0, 0.0);
+
+        assert_refused(
+            "zero angle",
+            &backend,
+            backend.revolve(&edge, origin(), axis, 0.0),
+        );
+        assert!(
+            backend
+                .revolve(&edge, origin(), axis, std::f64::consts::TAU)
+                .is_ok(),
+            "the non-degenerate sweep still builds"
+        );
+    }
+
+    #[test]
+    fn the_guards_do_not_reject_valid_primitives() {
+        let backend = OcctBackend::new();
+        assert!(backend.make_box(1.0, 2.0, 3.0).is_ok());
+        assert!(backend.make_cylinder(1.0, 2.0, origin(), up()).is_ok());
+        assert!(backend.make_sphere(1.0, origin()).is_ok());
+        assert!(
+            backend.make_cone(0.0, 2.0, 3.0, origin(), up()).is_ok(),
+            "a cone may taper to a point"
+        );
+        assert!(
+            backend.make_cone(2.0, 0.0, 3.0, origin(), up()).is_ok(),
+            "or open to one"
+        );
+    }
+
+    #[test]
+    fn a_non_finite_offset_is_refused() {
+        let backend = OcctBackend::new();
+        let cube = backend.make_box(10.0, 10.0, 10.0).expect("a box");
+        for (label, offset, tolerance) in [
+            ("NaN distance", f64::NAN, 1e-7),
+            ("infinite distance", f64::INFINITY, 1e-7),
+            ("zero tolerance", 1.0, 0.0),
+        ] {
+            let error =
+                crate::part_ops::offset_shape(&cube, offset, tolerance, false, false, 0, 0, false)
+                    .expect_err(label);
+            assert!(
+                matches!(
+                    backend.classify(&error),
+                    FailureKind::Invalid {
+                        reason: InvalidReason::NonPositiveValue,
+                        ..
+                    }
+                ),
+                "{label} must be a domain refusal, got {error}"
+            );
         }
     }
 }

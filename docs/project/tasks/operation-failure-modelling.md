@@ -274,8 +274,9 @@ pins both the non-degenerate and the refused case on both engines.
   `degenerate revolve refused`, so both CPython and RustPython pin the typed error.
 
 Still open under F6: the checked C++ wrapper for a degenerate case the sampling
-misses (on the `ferrocad_occt_cxx` fork). The `BRepPrimAPI_*`/offset builder audit
-landed 2026-12-08 (§5.10).
+misses (on the `ferrocad_occt_cxx` fork; see
+[#40](https://github.com/ferrocad/ferrocad/issues/40)). The `BRepPrimAPI_*`/offset
+builder audit landed 2026-12-08 (§5.10).
 
 ## 5.4 What landed (F2, 2026-12-07)
 
@@ -476,8 +477,14 @@ per builder, a zero-angle revolve, a non-finite offset, and that valid primitive
 -p ferrocad_occt_conformance -p ferrocad_part -p ferrocad_part_py
 -p ferrocad_shell_pywasm` is green.
 
-Still on the fork: the general checked C++ wrapper for a throw the sampling
-misses. That is the one remaining F6 item, so the stage stays ◐.
+Still on the fork: the checked wrapper for the **constructors** (and their
+`Shape()`/`Build()`), not just the audit above. `ferrocad_occt_cxx` 0.4.8 returns
+`UniquePtr` for `BRepPrimAPI_MakeRevol_new`, `MakeBox_new`, `MakeCylinder_new`,
+`MakeSphere_new` and `MakeCone_new`; only the angle forms are `Result`. #2's
+raw-binding sweep covers `Build`/`Perform`/`Init`/`Check`/`Shape` on the reachable
+call sites, not these constructors, so the pre-checks above are the in-repo
+mitigation and the sampling can still miss a case. That is the one remaining F6
+item, so the stage stays ◐.
 
 ---
 

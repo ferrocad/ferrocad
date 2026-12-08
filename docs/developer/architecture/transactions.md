@@ -19,6 +19,11 @@ it keeps derived state in sync without a recompute:
 | `Shape = s` on a `Part::Feature` with a placement | either the object adopts `s`'s own placement, or `s` is re-baked by the object's |
 | `Placement = p` on a `Mesh::Feature` | the mesh transform follows, so `obj.Mesh.BoundBox` moves with it |
 
+The two placement mirrors above are one instance of a broader rule: a **computed** object's
+`execute` places the result it stores, while an object holding an *assigned* shape re-bakes
+incrementally. Which space a stored shape lives in — and why a boolean needs both operands
+there — is [`placement-model.md`](placement-model.md).
+
 The mirror must go through `Document::set_property_derived`. It records the change in the
 same transaction but does not touch the object, fire observers, or call the hook again — so
 the pair cannot recurse and one undo restores both halves.

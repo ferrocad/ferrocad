@@ -1,10 +1,12 @@
 # Kernel conformance, tier 2: the black-box B-rep robustness benchmark
 
-Status: task spec (2026-12-05, updated 2026-12-08 for the r3 hardening gate). Extends
-[`occt-backend-parity-status.md`](../occt-backend-parity-status.md) and the shared suite in
+Status: **complete (2026-12-08); archived 2026-12-08.** K0–K6, the r3 hardening gate
+(§8.8) and the WIT door (§8.9) are built and shipped: native, the raw wasm host and the
+WIT component door each run tier 1 plus the 18 tier-2 cases at **18 / 18**. Extends
+[`occt-backend-parity-status.md`](../../occt-backend-parity-status.md) and the shared suite in
 `crates/ferrocad_occt_conformance`. Companion to
-[`occt-integration.md`](../../developer/architecture/occt-integration.md) (the seam) and
-[`host-backends.md`](../../developer/architecture/host-backends.md) (the five doorways).
+[`occt-integration.md`](../../../developer/architecture/occt-integration.md) (the seam) and
+[`host-backends.md`](../../../developer/architecture/host-backends.md) (the five doorways).
 
 The existing conformance suite answers **does each verb work**: 129 per-operation checks,
 one fixture, `run(&dyn GeometryBackend) -> Report`, full on native and over the wasm ABI.

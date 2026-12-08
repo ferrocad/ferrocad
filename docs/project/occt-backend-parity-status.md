@@ -138,7 +138,7 @@ compute-heavy booleans are close to native.
 chains (booleans, fillets, shells, lofts) with four stages each: build,
 analytic invariants, a downstream edit, and a STEP round-trip. The full
 contract is in
-[`brep-kernel-benchmark.md`](../project/tasks/brep-kernel-benchmark.md).
+[`brep-kernel-benchmark.md`](record/tasks/brep-kernel-benchmark.md).
 
 | Measure | Value |
 | --- | --- |

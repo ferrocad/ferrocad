@@ -185,7 +185,7 @@ fn conformance_slice() {
 /// Measured 2026-12-06 against the 8.0.2 artifact: 18 of 18. The typed guest
 /// error keeps each refusal's operation, so the `MayRefuse` cases (F-02…F-05,
 /// S-01, S-03, N-02) arrive as `Refused` rather than `FAIL`. See §8.7 of
-/// `docs/project/tasks/brep-kernel-benchmark.md`.
+/// `docs/project/record/tasks/brep-kernel-benchmark.md`.
 const BENCH_BASELINE: &[&str] = &[
     "B-01", "B-02", "B-03", "B-04", "B-05", "B-06", "F-01", "F-02", "F-03", "F-04", "F-05", "S-01",
     "S-02", "S-03", "N-01", "N-02", "N-03", "N-04",

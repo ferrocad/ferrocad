@@ -183,7 +183,7 @@ Both checks are cheap, so they run before anything that compiles or downloads.
 The order is:
 
 ```text
-preflight -> headless -> geometry
+preflight -> headless -> geometry, geometry-shell, geometry-scripting, geometry-python
 ```
 
 - **preflight** runs `python3 tools/run_tests.py --check` and
@@ -192,14 +192,27 @@ preflight -> headless -> geometry
 - **headless** builds the primary App extension and runs
   `python3 tools/run_tests.py --extension base`. This is where a test that needs
   the kernel shows up.
-- **geometry** fetches the pinned OCCT 8.0.2 prefix (`tools/occt-prepare.sh`),
-  builds and tests the OCCT-backed crates, builds
-  `ferrocad_combined_py`, and runs the `workbenches` suite with the modules that
-  build provides (`--extension Part --extension Mesh --extension MeshPart`).
+- **geometry** is the kernel lane, split into four jobs that run in parallel off one
+  shared dependency cache. Each fetches the pinned OCCT 8.0.2 prefix
+  (`tools/occt-prepare.sh`):
+  - `geometry` — the OCCT-backed crates (`ferrocad_occt`, the conformance suite,
+    `ferrocad_part`, `ferrocad_part_py`, `ferrocad_parametric`, `ferrocad_sculpt`)
+    and the optional drift audits.
+  - `geometry-shell` — the Rust document backend (S5), the wasm-Python shell (S8),
+    the shared document doorway, and the wasm bundle logic.
+  - `geometry-scripting` — the bundles the page loads, the browser runtime switch,
+    and the desktop script halves (QuickJS, RustPython, wasm addons).
+  - `geometry-python` — the combined extension, the kernel Python suites
+    (`--extension Part --extension Mesh --extension MeshPart`), and the edition
+    boot (`--check-init`).
 
-The order is not only about speed. Each stage is allowed to need strictly more
-than the one before, so a preflight failure means the later stages would have been
-testing the wrong artifact.
+  Only `geometry` saves the shared cache (on `main`), so the four do not race to
+  write it.
+
+The order is not only about speed. Each earlier stage may assume only what the ones
+before it provide, so a preflight failure means the later stages would have been
+testing the wrong artifact. The four `geometry*` jobs are peers: all of them need
+the kernel, so they split the work instead of sequencing it.
 
 ## 5. Where the rules live
 

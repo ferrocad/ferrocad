@@ -2261,11 +2261,20 @@ fn null_shape(backend: &dyn GeometryBackend, _fixture: &Fixture) -> Outcome {
     let Some(shape) = backend.null_shape() else {
         return Outcome::Unsupported;
     };
-    if backend.elements(&shape, ElementKind::Face).is_empty() {
-        Outcome::Pass
-    } else {
-        Outcome::Fail("the null shape reports faces".to_string())
+    // The boundary must answer for a null shape without forwarding the empty
+    // handle to a kernel accessor: after `occt-dist` r3 a null `ShapeType()`
+    // raises `Standard_NullObject`, so a backend that forgot its `IsNull()`
+    // check would abort here instead of returning `None`/`false`.
+    if !backend.elements(&shape, ElementKind::Face).is_empty() {
+        return Outcome::Fail("the null shape reports faces".to_string());
     }
+    if backend.shape_type(&shape).is_some() {
+        return Outcome::Fail("the null shape reports a shape type".to_string());
+    }
+    if backend.is_valid(&shape) {
+        return Outcome::Fail("the null shape reports itself valid".to_string());
+    }
+    Outcome::Pass
 }
 
 fn limit_tolerance(backend: &dyn GeometryBackend, fixture: &Fixture) -> Outcome {

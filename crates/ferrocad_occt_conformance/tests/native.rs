@@ -22,9 +22,12 @@ fn native_backend_satisfies_the_full_conformance_suite() {
 }
 
 /// Cases that still abort the native process and must run in a child. S-01 and
-/// S-03 used to be here because OCCT 8.0.1 returns a done-but-null shape from the
-/// offset; the `IsNull()` guards now turn both into typed refusals, so they run
-/// in-process. Keep the mechanism for future kernel crashes.
+/// S-03 used to be here because OCCT 8.0.1 returned a done-but-null shape from
+/// the offset; the `IsNull()` guards (and, from `occt-dist` r3, the kernel-side
+/// `SelectShells`/`MakeSolid` fix with exceptions enabled) turn both into typed
+/// refusals, so they run in-process. Keep the mechanism for future kernel
+/// crashes: a signal is reported as `Aborted`, which now fails even a
+/// `MayRefuse` case rather than being accepted as a refusal.
 const CRASH_ISOLATED: &[(&str, &str)] = &[];
 
 const BENCH_TEST: &str = "native_backend_passes_the_tier_two_benchmark";
@@ -53,7 +56,8 @@ fn native_backend_passes_the_tier_two_benchmark() {
 
 /// Re-exec the test binary for one crash-prone case and convert its exit status
 /// into a `CaseResult`: a clean exit is a pass, a normal test failure is a
-/// `Fail`, and a signal is an `Aborted`.
+/// `Fail`, and a signal is an `Aborted` (which fails the case: a kernel abort is
+/// a regression, not an acceptable refusal).
 fn probe_case(id: &'static str, title: &'static str) -> CaseResult {
     let executable = std::env::current_exe().expect("the current test executable");
     let status = std::process::Command::new(executable)

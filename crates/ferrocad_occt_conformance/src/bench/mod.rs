@@ -29,6 +29,7 @@ pub enum Expectation {
     /// Every stage must pass.
     MustSucceed,
     /// A typed domain refusal (`FailureKind::Invalid`) is an acceptable result.
+    /// A crash or an abort is not: `CaseResult::passes` fails on `Aborted`.
     MayRefuse,
     /// A valid compound of touching solids is acceptable where one solid is
     /// impossible (a tangency that cannot be a manifold solid).
@@ -45,6 +46,8 @@ pub enum StepOutcome {
     /// The kernel refused the input with a typed domain error.
     Refused(String),
     /// The kernel aborted the process (a native `SIGSEGV` or a guest trap).
+    /// Never an acceptable outcome: `CaseResult::passes` fails on it even for a
+    /// `MayRefuse` case.
     Aborted(String),
     /// The stage answered, but wrongly.
     Fail(String),
@@ -67,6 +70,11 @@ impl StepOutcome {
 
     fn is_pass(&self) -> bool {
         matches!(self, Self::Pass)
+    }
+
+    /// Whether the process (or guest) aborted instead of returning an error.
+    fn is_aborted(&self) -> bool {
+        matches!(self, Self::Aborted(_))
     }
 }
 
@@ -184,24 +192,31 @@ impl CaseResult {
 
     /// Whether the case reached its declared expectation.
     pub fn passes(&self) -> bool {
+        // A kernel abort is never acceptable, for any expectation. The L1–L3
+        // boundary must turn a failed operation into a typed `Refused`/`Fail`,
+        // and the L5 wasm hosts must return an error rather than take the host
+        // down. `Aborted` is how the suite records the old failure mode (a
+        // native `SIGSEGV` or a guest trap), so it now fails `MayRefuse` as
+        // well as `MustSucceed`; the child-process probe still reports it with
+        // a diagnostic instead of killing the run.
+        if self.stages().iter().any(|step| step.outcome.is_aborted()) {
+            return false;
+        }
         match self.expectation {
             Expectation::MustSucceed | Expectation::CompoundAllowed => {
                 self.stages().iter().all(|step| step.outcome.is_pass())
             }
             Expectation::MayRefuse => {
-                if matches!(
-                    self.build.outcome,
-                    StepOutcome::Refused(_) | StepOutcome::Aborted(_)
-                ) {
+                if matches!(self.build.outcome, StepOutcome::Refused(_)) {
                     return true;
                 }
                 if !self.build.outcome.is_pass() || !self.invariants.outcome.is_pass() {
                     return false;
                 }
                 match &self.downstream.outcome {
-                    // A refusal or an abort of the follow-up edit is the
-                    // acceptable outcome; there is no edited shape to round-trip.
-                    StepOutcome::Refused(_) | StepOutcome::Aborted(_) => true,
+                    // A refusal of the follow-up edit is the acceptable
+                    // outcome; there is no edited shape to round-trip.
+                    StepOutcome::Refused(_) => true,
                     StepOutcome::Pass => self.round_trip.outcome.is_pass(),
                     _ => false,
                 }

@@ -7,7 +7,7 @@ Status: task spec (2026-11-01). Tracks
 [`topology-selection.md`](../../developer/interaction/topology-selection.md) (the F0 seam)
 and [`visual-language.md`](../../developer/interaction/visual-language.md) §5 (the state
 model) and §7 (one token source). `F1` landed 2026-11-01; `F2`, `F3` and `F4`
-landed 2026-12-07; `F5` is open, and `F6`
+landed 2026-12-07; `F5` landed 2026-12-08, and `F6`
 (filed 2026-12-01) is the first item here that is a crash rather than a misleading
 message.
 
@@ -42,8 +42,8 @@ Facts that constrain the design:
   `PyDocumentObject::getStatusString` renders `Invalid: <reason>`. Only the *class* of
   failure is missing, not the text.
 - **`dress_up::store` keeps the last good shape** as of 2026-11-01 and records the
-  reason; `containers::store` still blanks the output. That asymmetry is deliberate for
-  now (§4).
+  reason; `containers::store` does the same since F5 (2026-12-08), so a failed
+  boolean or compound no longer blanks the output (§4).
 
 So the current state is: the user is told *that* it failed and (for fillets, chamfers and
 a few patterns) *why*, in words. Nothing in the model knows whether the user asked for
@@ -167,11 +167,11 @@ in §6 before implementing `F3`.
    Python surface changes on day one.
 2. **`mark_failed(id, OperationFailure)`** joins `mark_invalid` / `mark_invalid_with`.
    The workbench calls it; `mark_invalid_with` stays for callers that only have prose.
-3. **Stale geometry is the failsafe.** A failed rebuild keeps the last good shape (done
-   for `dress_up`). The document already treats a persisted `Shape` as a cache: `from_saved`
-   marks registered objects `must_execute`, so the failure is re-derived at open and the
-   cached body stays visible instead of blanking at load. Extend the same rule to
-   `containers::store` as part of `F5`.
+3. **Stale geometry is the failsafe.** A failed rebuild keeps the last good shape
+   (done for `dress_up`, and for `containers::store` since F5). The document already
+   treats a persisted `Shape` as a cache: `from_saved` marks registered objects
+   `must_execute`, so the failure is re-derived at open and the cached body stays
+   visible instead of blanking at load.
 4. **Session state.** The visual-language §5 `SESSION_HOLD` gains a payload:
    `SESSION_HOLD(failure: OperationFailure)`. The status-bar segment, the radial-menu arc
    and the 3-D edge badge all read that one value (the §7 single-source rule).
@@ -200,8 +200,8 @@ in §6 before implementing `F3`.
 | **F2** ✅ | `OperationFailure`, `mark_failed`, `DocumentObject.failure`; `getStatusString` unchanged | a failed fillet stores `InvalidGeometry`; a throwing `Build` stores `Kernel`; both still render `Invalid: …` |
 | **F3** ✅ | Fillet/chamfer reasons and recoveries: `NonPositiveValue`, `EmptySelection`, `EdgeNotOnShape`, `RadiusExceedsLocalCurvature`; `max_fillet_radius` for `ReduceRadius` | each bad input produces its reason and, where possible, a working `max`; `AdjustExistingFillet` is produced when the edge is already filleted |
 | **F4** ✅ | UI: `SESSION_HOLD(failure)`, `!` glyph, clickable recovery, report path for `Kernel` only | a test asserts a domain failure has no report affordance; a kernel failure does |
-| **F5** | `containers::store` parity (boolean/compound keep the last good shape and a typed failure) | a failed `Cut` keeps the previous body and reports `InvalidGeometry` |
-| **F6** ◐ | A kernel-abort guard at the seam: a degenerate input that OCCT aborts on is refused before the call (or the abort is caught), never presented as a host crash. The pre-check landed 2026-12-01 (`InvalidReason::DegenerateProfile`); the checked C++ wrapper for a case the sampling misses is still on the fork | a test revolves an edge lying on its own axis and gets `InvalidGeometry`, not a `SIGSEGV`; the process survives and an offset edge still revolves |
+| **F5** ✅ | `containers::store` parity (boolean/compound keep the last good shape and a typed failure) | a failed `Cut` keeps the previous body and reports `InvalidGeometry` |
+| **F6** ◐ | A kernel-abort guard at the seam: a degenerate input that OCCT aborts on is refused before the call (or the abort is caught), never presented as a host crash. The pre-check landed 2026-12-01 (`InvalidReason::DegenerateProfile`); the `BRepPrimAPI_*`/offset builder sweep landed 2026-12-08 (§5.10); the checked C++ wrapper for a case the sampling misses is still on the fork | a test revolves an edge lying on its own axis and gets `InvalidGeometry`, not a `SIGSEGV`; the process survives and an offset edge still revolves |
 
 `F1` and `F2` are cheap and unblock everything. `F3` is where the real domain work is:
 `RadiusExceedsLocalCurvature` and `AdjustExistingFillet` need kernel queries, not string
@@ -273,8 +273,9 @@ pins both the non-degenerate and the refused case on both engines.
 - **The cross-engine contract gains the refusal**: `part_class.py` prints
   `degenerate revolve refused`, so both CPython and RustPython pin the typed error.
 
-Still open under F6: the checked C++ wrapper for a degenerate case the sampling misses,
-and the `BRepPrimAPI_*` sweep (pipe/loft/thickness/offset) recorded in #2.
+Still open under F6: the checked C++ wrapper for a degenerate case the sampling
+misses (on the `ferrocad_occt_cxx` fork). The `BRepPrimAPI_*`/offset builder audit
+landed 2026-12-08 (§5.10).
 
 ## 5.4 What landed (F2, 2026-12-07)
 
@@ -427,6 +428,56 @@ document model look like it knew the kernel. The F4 follow-up reversed it:
   `ferrocad_types` (a dev-dependency), not the seam.
 - The crates.io publish order no longer constrains `core` to follow `geom`;
   `ferrocad_types` already precedes both.
+
+## 5.9 What landed (F5, 2026-12-08)
+
+- **`containers::store` matches `dress_up::store`.** A failed boolean or compound
+  keeps the last good `Shape` and calls `Document::mark_failed` with the typed
+  failure and the prose reason; it no longer blanks the output. A feature that
+  never built still has no shape to keep, so its output stays empty.
+- **Document-level rejections are `InvalidGeometry`.** A missing or empty
+  `Base`/`Tool`/`Shapes`/`Links`, a multi-fuse with fewer than two shapes, and a
+  linked object with no shape map to `EmptySelection`, `NullShape` or `Other` (the
+  dangling name, verbatim). Kernel refusals still classify through
+  `GeometryBackend::classify`, so a kernel defect stays `Kernel`.
+- **Tests split out of `lib.rs`** into `crates/ferrocad_part/src/tests.rs` (the
+  same shape as `ferrocad_geom`'s), and the new cases pin F5: a failed `Cut` keeps
+  its previous body and reports `InvalidGeometry`; a failed compound keeps its
+  solids; a refused multi-fuse and a tool-less boolean report `EmptySelection`
+  with an empty output. `cargo test -p ferrocad_part --lib` → **174 passed**.
+
+## 5.10 F6's builder audit (2026-12-08)
+
+The `revolve` pre-check stays; the rest of the `BRepPrimAPI_*` surface is now
+guarded at the seam too. The `_new` shims are not `Result`-returning, so an OCCT
+`Standard_ConstructionError` inside one crosses a `noexcept` boundary and aborts
+the process instead of leaving `IsDone()` false.
+
+- **`make_box`**: length/width/height must be positive and finite.
+- **`make_cylinder`**: radius and height positive and finite; the direction is
+  finite and non-zero (`axis_from`, shared with `make_cone`).
+- **`make_sphere`**: radius positive and finite.
+- **`make_cone`**: height positive and finite; radii finite and non-negative, and
+  not both zero (a cone may taper to a point at either end).
+- **`revolve`**: a zero angle is refused alongside the zero/non-finite axis and
+  the on-axis profile.
+- **`offset_shape`** (`Shape.makeOffsetShape`, also the thickness path): a
+  non-finite distance or a non-positive/non-finite tolerance is refused before
+  `PerformByJoin`.
+
+Pipe (`shape_ops::pipe`) and loft already used safe `Option`/checked shims, so
+they needed no guard. Every new message maps to
+`InvalidReason::NonPositiveValue` (the mapping gained `negative` and
+`both be zero`).
+
+Tests: `ferrocad_occt`'s `primitive_guard_tests` (95 in the crate) pin one refusal
+per builder, a zero-angle revolve, a non-finite offset, and that valid primitives
+(including cones tapering to a point) still build. `cargo test -p ferrocad_occt
+-p ferrocad_occt_conformance -p ferrocad_part -p ferrocad_part_py
+-p ferrocad_shell_pywasm` is green.
+
+Still on the fork: the general checked C++ wrapper for a throw the sampling
+misses. That is the one remaining F6 item, so the stage stays ◐.
 
 ---
 

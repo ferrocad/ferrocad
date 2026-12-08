@@ -117,6 +117,8 @@ fn invalid_reason(what: &'static str) -> InvalidReason {
             || w.contains("is a finite")
             || w.contains("are finite")
             || w.contains("is a positive")
+            || w.contains("negative")
+            || w.contains("both be zero")
             || w.contains("non-zero")
             || w.contains("too small")
             || w.contains("must be in (0")

@@ -2020,6 +2020,19 @@ pub(crate) fn offset_shape(
             operation: "offset_shape",
         });
     }
+    // A non-finite distance/tolerance reaches `PerformByJoin`, whose raise would
+    // cross the checked shim as an exception only if the binding wraps it; refuse
+    // the values the seam can name as domain errors first (F6).
+    if !offset.is_finite() {
+        return Err(OcctError::InvalidInput {
+            what: "offset distance must be finite",
+        });
+    }
+    if !tolerance.is_finite() || tolerance <= 0.0 {
+        return Err(OcctError::InvalidInput {
+            what: "offset tolerance must be positive and finite",
+        });
+    }
     let mode = match offset_mode {
         1 => ffi::b_rep_offset_api::BRepOffset_Mode::BRepOffset_Pipe,
         2 => ffi::b_rep_offset_api::BRepOffset_Mode::BRepOffset_RectoVerso,

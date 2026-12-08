@@ -315,8 +315,8 @@ The extraction is a refactor with its own tests, so it lands in stages:
     kernel (`ferrocad_part`/OCCT remain Python-side), and the base app links neither.
 
 `ferrocad_occt` is deliberately **not** in `default-members`, so an ordinary
-`cargo build`/`cargo test` needs no kernel; only the `geometry` CI job (and geometry
-work) sets `OCCT_INCLUDE_DIR` / `OpenCASCADE_DIR` / `LD_LIBRARY_PATH` from a fetched
+`cargo build`/`cargo test` needs no kernel; only the `geometry` CI jobs (and geometry
+work) set `OCCT_INCLUDE_DIR` / `OpenCASCADE_DIR` / `LD_LIBRARY_PATH` from a fetched
 OCCT prefix.
 
 Naming follows the existing snake_case crates (`ferrocad_core`, `ferrocad_py`); the

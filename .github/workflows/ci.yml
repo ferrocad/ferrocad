@@ -248,11 +248,15 @@ jobs:
           timeout 30 xvfb-run -a ./target/debug/ferrocad_parametric || code=$?
           if [ "$code" != "124" ]; then exit "$code"; fi
 
-  # Geometry: the OCCT backend (`ferrocad_occt`) and the Part bindings that sit on
-  # it (`ferrocad_part`, `ferrocad_part_py`). They need a kernel, so the pinned
-  # OCCT 8.0.2 `occt-dist` prefix is fetched into `.occt/prefix` and built against.
-  # This is the only job that needs OCCT; the fast jobs above do not, because these
-  # crates are not in `default-members`.
+  # Geometry: the OCCT backend (`ferrocad_occt`) and everything that links the
+  # kernel (Part, the editions and the script halves). Each job fetches the
+  # pinned OCCT 8.0.2 `occt-dist` prefix into `.occt/prefix`.
+  #
+  # The lane is split by kind of check so the long e2e boots overlap instead of
+  # queueing: the kernel tests, the shell/document-and-Python hosting checks, the
+  # scripting halves, and the combined extension. All four restore one shared
+  # dependency cache; only `geometry` saves it, so the jobs do not race. Keep
+  # that job's name: it is a required check.
   geometry:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -261,8 +265,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: geometry-occt
           key: ${{ hashFiles('tools/occt-prepare.sh') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.job == 'geometry' && github.ref == 'refs/heads/main' }}
       - name: Install CPython headers + GPUI system libraries (the edition links GPUI)
         uses: ./.github/actions/linux-desktop-deps
         with:
@@ -283,6 +288,53 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH"
           cargo test -p ferrocad_occt -p ferrocad_occt_conformance -p ferrocad_part -p ferrocad_part_py -p ferrocad_parametric -p ferrocad_sculpt
 
+      - name: SimpleCAD S0 static audit (optional; needs a sibling checkout)
+        # S0 is measurement only. PR CI does not clone SimpleCAD, so this is a
+        # no-op there; a developer image or a future scheduled job that checks
+        # out the pinned revision gets the drift alarm. See
+        # docs/project/research/simplecad-bringup.md §7 (S0).
+        run: |
+          if [ -d ../simplecad ]; then
+            python3 tools/simplecad_audit.py --check
+          else
+            echo "SimpleCAD checkout not present; skipping S0 audit"
+          fi
+
+      - name: Part/OCCT API audit (optional; needs a sibling checkout)
+        # Measurement only: compares crates/ferrocad_part_py with upstream's
+        # Part/App surface. PR CI does not clone freecad-upstream, so this is a
+        # no-op there; a developer image gets the drift alarm. See
+        # docs/developer/workbenches/part-api-audit.md.
+        run: |
+          if [ -d ../freecad-upstream ]; then
+            python3 tools/part_api_audit.py --check
+          else
+            echo "freecad-upstream checkout not present; skipping Part API audit"
+          fi
+
+
+  # The shell, document-doorway and wasm-addon checks (no edition build).
+  geometry-shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: geometry-occt
+          key: ${{ hashFiles('tools/occt-prepare.sh') }}
+          save-if: ${{ github.job == 'geometry' && github.ref == 'refs/heads/main' }}
+      - name: Install CPython headers + GPUI system libraries (the edition links GPUI)
+        uses: ./.github/actions/linux-desktop-deps
+        with:
+          extra: python3-dev
+      - name: Fetch the pinned OCCT prefix (occt-dist)
+        run: sh tools/occt-prepare.sh
+      # The shell halves and the doorway tests link the kernel too, so put the
+      # toolkit on the loader path once for every later step.
+      - name: Put the OCCT libraries on the loader path
+        run: echo "LD_LIBRARY_PATH=$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
       - name: The Rust document backend builds and boots without a host (S5)
         # `ferrocad_shell_rust` is the one backend both hosts install, so it must be
         # platform-neutral: no gpui, no CPython, no wasm-bindgen. The example boots
@@ -317,6 +369,44 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH"
           cargo test -p ferrocad_shell_pywasm
 
+      - name: The document doorway a script runtime shares
+        # `ferrocad_doc_api` is what a JS or wasm addon calls: JSON requests over the
+        # process-wide document. The test registers Part itself, so a `Part::Box`
+        # created through the doorway must come back with a real `Shape` — that is the
+        # core + part wiring, not a stub. The crate itself must stay core-only; the
+        # wasm lane checks that in the dependency graph.
+        run: cargo test -p ferrocad_doc_api
+
+      - name: The wasm bundle's logic (shape B, no browser)
+        # `ferrocad_addon_toy` and `ferrocad_addon_spring` are workbenches compiled to
+        # wasm; their logic is plain Rust with the doorway as a closure, so the commands
+        # and the display hook are tested here against the real `DocApi`. The ABI half
+        # runs under Node (wasm-kernel job) and in `shell_wasm`'s `spring` test.
+        run: cargo test -p ferrocad_addon_toy -p ferrocad_addon_spring
+
+
+  # The scripting halves and the wasm bundles the page loads.
+  geometry-scripting:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: geometry-occt
+          key: ${{ hashFiles('tools/occt-prepare.sh') }}
+          save-if: ${{ github.job == 'geometry' && github.ref == 'refs/heads/main' }}
+      - name: Install CPython headers + GPUI system libraries (the edition links GPUI)
+        uses: ./.github/actions/linux-desktop-deps
+        with:
+          extra: python3-dev
+      - name: Fetch the pinned OCCT prefix (occt-dist)
+        run: sh tools/occt-prepare.sh
+      # The shell halves and the doorway tests link the kernel too, so put the
+      # toolkit on the loader path once for every later step.
+      - name: Put the OCCT libraries on the loader path
+        run: echo "LD_LIBRARY_PATH=$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
       - name: The desktop runs the bundle the browser ships
         # The same artifact `www/addons/toy.wasm` is copied from, instantiated by `wasmi`
         # instead of by the browser. `shipped.rs` skips without the path, so this step is
@@ -358,21 +448,29 @@ jobs:
           cargo test -p ferrocad_shell_wasm
           cargo test -p ferrocad_shell_python --features js,pywasm,addons
 
-      - name: The document doorway a script runtime shares
-        # `ferrocad_doc_api` is what a JS or wasm addon calls: JSON requests over the
-        # process-wide document. The test registers Part itself, so a `Part::Box`
-        # created through the doorway must come back with a real `Shape` — that is the
-        # core + part wiring, not a stub. The crate itself must stay core-only; the
-        # wasm lane checks that in the dependency graph.
-        run: cargo test -p ferrocad_doc_api
 
-      - name: The wasm bundle's logic (shape B, no browser)
-        # `ferrocad_addon_toy` and `ferrocad_addon_spring` are workbenches compiled to
-        # wasm; their logic is plain Rust with the doorway as a closure, so the commands
-        # and the display hook are tested here against the real `DocApi`. The ABI half
-        # runs under Node (wasm-kernel job) and in `shell_wasm`'s `spring` test.
-        run: cargo test -p ferrocad_addon_toy -p ferrocad_addon_spring
-
+  # The combined extension, its Python suites and the edition boot.
+  geometry-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: geometry-occt
+          key: ${{ hashFiles('tools/occt-prepare.sh') }}
+          save-if: ${{ github.job == 'geometry' && github.ref == 'refs/heads/main' }}
+      - name: Install CPython headers + GPUI system libraries (the edition links GPUI)
+        uses: ./.github/actions/linux-desktop-deps
+        with:
+          extra: python3-dev
+      - name: Fetch the pinned OCCT prefix (occt-dist)
+        run: sh tools/occt-prepare.sh
+      # The shell halves and the doorway tests link the kernel too, so put the
+      # toolkit on the loader path once for every later step.
+      - name: Put the OCCT libraries on the loader path
+        run: echo "LD_LIBRARY_PATH=$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
       - name: Build the combined Python extension module and import it from a host interpreter
         # `ferrocad_combined.abi3.so` is the one extension that links App + Part +
         # Mesh, so a plain host CPython can `import Part`/`import Mesh` and they
@@ -421,30 +519,6 @@ jobs:
           cargo build -p ferrocad_parametric -p ferrocad_sculpt
           target/debug/ferrocad_parametric --check-init
           target/debug/ferrocad_sculpt --check-init
-
-      - name: SimpleCAD S0 static audit (optional; needs a sibling checkout)
-        # S0 is measurement only. PR CI does not clone SimpleCAD, so this is a
-        # no-op there; a developer image or a future scheduled job that checks
-        # out the pinned revision gets the drift alarm. See
-        # docs/project/research/simplecad-bringup.md §7 (S0).
-        run: |
-          if [ -d ../simplecad ]; then
-            python3 tools/simplecad_audit.py --check
-          else
-            echo "SimpleCAD checkout not present; skipping S0 audit"
-          fi
-
-      - name: Part/OCCT API audit (optional; needs a sibling checkout)
-        # Measurement only: compares crates/ferrocad_part_py with upstream's
-        # Part/App surface. PR CI does not clone freecad-upstream, so this is a
-        # no-op there; a developer image gets the drift alarm. See
-        # docs/developer/workbenches/part-api-audit.md.
-        run: |
-          if [ -d ../freecad-upstream ]; then
-            python3 tools/part_api_audit.py --check
-          else
-            echo "freecad-upstream checkout not present; skipping Part API audit"
-          fi
 
   # WASM BUILD + SHELL. The model side is kernel-free (`wasm-example`); the
   # OCCT-backed Part layer compiles and links against a prebuilt wasm kernel. The

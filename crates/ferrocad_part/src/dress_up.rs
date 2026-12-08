@@ -245,7 +245,13 @@ fn placement_property() -> (String, Property, u32) {
 }
 
 /// Apply the feature's own `Placement` to a rebuilt shape.
-fn placed(doc: &Document, id: ObjectId, shape: Shape) -> Shape {
+/// `shape` placed by the object's own `Placement`, when it has one.
+///
+/// Every shape a feature stores is expressed in **document coordinates**: a primitive's
+/// `execute` builds its box and then places it, and a dress-up places the kernel's result
+/// the same way. The placement stays on the object as the record of what was applied, so
+/// moving the object moves its shape on the next recompute instead of being ignored.
+pub(crate) fn placed(doc: &Document, id: ObjectId, shape: Shape) -> Shape {
     match doc
         .object(id)
         .and_then(|object| object.properties.get("Placement"))

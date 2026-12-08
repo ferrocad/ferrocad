@@ -378,3 +378,61 @@ print("frame")
 "#,
     );
 }
+
+/// A hosted box on a **moved** body fuses/cuts where the preview showed.
+///
+/// Every stored shape is in document coordinates (each object's `execute` applies its
+/// `Placement`), so a boolean composes placed operands. The hosted path used to convert
+/// the tool into the host's *local* frame and copy the host's placement onto the result,
+/// which double-counted the move: on a body at x = 50 the added cube landed at x = 5
+/// (detached) and the cut removed nothing. Identity-placed hosts hid it.
+#[test]
+fn a_hosted_box_on_a_moved_body_lands_at_the_world_frame() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    boot();
+    evaluate(
+        r#"
+if FreeCAD.getDocument("BoxToolMoved"):
+    FreeCAD.closeDocument("BoxToolMoved")
+doc = FreeCAD.newDocument("BoxToolMoved")
+FreeCAD.setActiveDocument("BoxToolMoved")
+import ferrocad_parametric as part
+
+add_host = part.makeBox(20, 20, 20, name="MovedAdd")
+add_host.Placement = FreeCAD.Placement(FreeCAD.Vector(50, 0, 0))
+doc.recompute()
+add_base = add_host.Shape.copy()
+add = part._create_box(
+    [5.0, 5.0, 5.0, 55.0, 5.0, 20.0,
+     1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    host={'object': add_host, 'element': 'Face6'},
+)
+assert add['ok'], add
+fuse = doc.getObject(add['feature'])
+assert abs(fuse.Shape.Volume - (20**3 + 5**3)) < 1e-6, fuse.Shape.Volume
+added = fuse.Shape.cut(add_base)
+bb = added.BoundBox
+assert abs(bb.XMin - 55.0) < 1e-6 and abs(bb.XMax - 60.0) < 1e-6, (bb.XMin, bb.XMax)
+assert abs(bb.ZMin - 20.0) < 1e-6 and abs(bb.ZMax - 25.0) < 1e-6, (bb.ZMin, bb.ZMax)
+
+cut_host = part.makeBox(20, 20, 20, name="MovedCut")
+cut_host.Placement = FreeCAD.Placement(FreeCAD.Vector(50, 0, 0))
+doc.recompute()
+cut_base = cut_host.Shape.copy()
+cut = part._create_box(
+    [5.0, 5.0, -5.0, 55.0, 5.0, 20.0,
+     1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    host={'object': cut_host, 'element': 'Face6'},
+    cut=True,
+)
+assert cut['ok'], cut
+pocket = doc.getObject(cut['feature'])
+assert abs(pocket.Shape.Volume - (20**3 - 5**3)) < 1e-6, pocket.Shape.Volume
+removed = cut_base.cut(pocket.Shape)
+bb = removed.BoundBox
+assert abs(bb.XMin - 55.0) < 1e-6 and abs(bb.XMax - 60.0) < 1e-6, (bb.XMin, bb.XMax)
+assert abs(bb.ZMin - 15.0) < 1e-6 and abs(bb.ZMax - 20.0) < 1e-6, (bb.ZMin, bb.ZMax)
+print("moved")
+"#,
+    );
+}

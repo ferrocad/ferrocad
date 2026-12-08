@@ -621,6 +621,37 @@ fn writing_a_placement_moves_a_part_features_shape() {
     assert_eq!(stored_property(&doc, id).placement(), moved);
 }
 
+/// A boolean is a Part feature too: its own `Placement` moves the result.
+///
+/// `Part::Fuse`/`Cut` composed their operands (whose stored shapes already carry their
+/// own placements) but never applied their own `Placement`, so moving a boolean result
+/// recorded the datum and left the geometry behind — unlike primitives, dress-ups and
+/// compounds. The fold now places what it stores.
+#[test]
+fn a_boolean_applies_its_own_placement() {
+    setup();
+    let mut doc = Document::new();
+    two_boxes_at(&mut doc, 5.0, 0.0);
+
+    for (type_id, name) in [(FUSE_TYPE, "Fuse"), (CUT_TYPE, "Cut")] {
+        let id = boolean(&mut doc, name, type_id);
+        let before = backend().bounds(&stored_shape(&doc, id)).expect("bounds");
+        let moved = Placement::new(
+            Vector3::new(100.0, 0.0, 0.0),
+            ferrocad_types::Rotation::identity(),
+        );
+        doc.set_property(id, "Placement", Property::Placement(moved))
+            .unwrap();
+        doc.recompute().unwrap();
+        let after = backend().bounds(&stored_shape(&doc, id)).expect("bounds");
+
+        assert!(
+            (after.0.x - before.0.x - 100.0).abs() < 1e-6,
+            "{name}: the placement moved the geometry: {before:?} -> {after:?}"
+        );
+    }
+}
+
 fn object_placement(doc: &Document, id: ObjectId) -> Placement {
     match doc
         .object(id)

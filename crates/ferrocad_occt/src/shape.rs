@@ -57,6 +57,20 @@ pub(crate) fn erase(shape: &TopoDS_Shape) -> Shape {
     Shape::new(OcctShape::from_ref(shape))
 }
 
+/// Wrap `shape` as an owned [`ferrocad_geom::Shape`], rejecting a null handle.
+///
+/// The checked OCCT builders already reject a null result; this is the last
+/// guard at the seam, where the next `ShapeType()` query would dereference the
+/// empty handle and fault.
+pub(crate) fn erase_checked(shape: &TopoDS_Shape) -> Result<Shape, OcctError> {
+    if shape.IsNull() {
+        return Err(OcctError::NotDone {
+            operation: "shape construction",
+        });
+    }
+    Ok(erase(shape))
+}
+
 /// A fresh, empty `TopTools_IndexedMapOfShape`.
 pub(crate) fn new_map() -> UniquePtr<TopTools_IndexedMapOfShape> {
     ffi::top_tools::new_indexed_map_of_shape()

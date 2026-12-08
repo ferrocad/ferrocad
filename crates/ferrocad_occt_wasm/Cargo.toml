@@ -41,7 +41,7 @@ geometry-wit = ["dep:wit-bindgen"]
 ferrocad_curves.workspace = true
 ferrocad_geom.workspace = true
 ferrocad_occt.workspace = true
-ferrocad_occt_cxx = "0.5"
+ferrocad_occt_cxx = "0.5.1"
 # The raw `Op` wire protocol, only for the raw guest/host harness (`raw-abi`).
 ferrocad_occt_wasm_abi = { workspace = true, optional = true }
 ferrocad_types.workspace = true

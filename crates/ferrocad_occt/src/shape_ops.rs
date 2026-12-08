@@ -56,25 +56,21 @@ pub(crate) fn offset(
     } else {
         ffi::b_rep_offset_api::BRepOffsetAPI_MakeOffset_wire_new(TopoDS::Wire(shape), join)
     };
-    if ffi::b_rep_offset_api::BRepOffsetAPI_MakeOffset_perform(op.pin_mut(), distance, 0.0).is_err() {
-        return None;
-    }
-    // OCCT can report `IsDone()` while returning a null shape; `ShapeType()` on
-    // that shape dereferences the empty handle and faults.
-    if !op.IsDone() || op.pin_mut().Shape().IsNull() {
-        return None;
-    }
+    // The checked twin refuses a raise, a not-done perform and a null shape.
+    let offset = ffi::b_rep_offset_api::BRepOffsetAPI_MakeOffset_perform_shape(
+        op.pin_mut(),
+        distance,
+        0.0,
+    )
+    .ok()?;
     if shape_type != TopAbs_ShapeEnum::TopAbs_FACE {
-        return Some(owned(op.pin_mut().Shape()));
+        return Some(offset);
     }
 
     // The face constructor returns the offset boundary; rebuild the face from
     // those wires, taking the first as the outer boundary and the rest as holes.
     let mut wires = Vec::new();
-    let mut explorer = ffi::top_exp::TopExp_Explorer_new(
-        op.pin_mut().Shape(),
-        TopAbs_ShapeEnum::TopAbs_WIRE,
-    );
+    let mut explorer = ffi::top_exp::TopExp_Explorer_new(&offset, TopAbs_ShapeEnum::TopAbs_WIRE);
     while explorer.More() {
         wires.push(ffi::topo_ds::TopoDS_Wire_to_owned(TopoDS::Wire(
             explorer.Current(),
@@ -114,29 +110,24 @@ pub(crate) fn thick_solid(
     }
     let mut op = ffi::b_rep_offset_api::BRepOffsetAPI_MakeThickSolid_new();
     let progress = ffi::message::Message_ProgressRange_new();
-    if ffi::b_rep_offset_api::BRepOffsetAPI_MakeThickSolid_make_thick_solid_by_join(
-        op.pin_mut(),
-        shape,
-        closing_faces,
-        offset,
-        tolerance,
-        ffi::b_rep_offset_api::BRepOffset_Mode::BRepOffset_Skin,
-        false,
-        false,
-        GeomAbs_JoinType::GeomAbs_Arc,
-        false,
-        &progress,
-    )
-    .is_err()
-    {
-        return None;
-    }
-    // OCCT can report `IsDone()` while returning a null shape; `ShapeType()` on
-    // that shape dereferences the empty handle and faults.
-    if !op.IsDone() || op.pin_mut().Shape().IsNull() {
-        return None;
-    }
-    Some(owned(op.pin_mut().Shape()))
+    // The checked twin refuses a raise, a not-done build and a null shape (an
+    // offset that collapses every shell reports `IsDone()` with no result).
+    let thickened =
+        ffi::b_rep_offset_api::BRepOffsetAPI_MakeThickSolid_make_thick_solid_by_join_shape(
+            op.pin_mut(),
+            shape,
+            closing_faces,
+            offset,
+            tolerance,
+            ffi::b_rep_offset_api::BRepOffset_Mode::BRepOffset_Skin,
+            false,
+            false,
+            GeomAbs_JoinType::GeomAbs_Arc,
+            false,
+            &progress,
+        )
+        .ok()?;
+    Some(thickened)
 }
 
 /// The intersection of two shapes (`BRepAlgoAPI_Section`).

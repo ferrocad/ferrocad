@@ -8,6 +8,8 @@ interface types {
         edge-not-on-shape,
         unresolvable-element,
         degenerate-profile,
+        fillet-on-fillet-edge,
+        radius-exceeds-local-curvature,
         other,
     }
 
@@ -513,6 +515,9 @@ interface backend {
         /// Queries: unbounded / empty shapes return none, not an error.
         bounds: func() -> result<option<bounds>, error>;
         mass-properties: func() -> result<option<mass-properties>, error>;
+        /// The shape-aware centre of mass: a face measures its surface, not a
+        /// zero-volume solid whose centre is the origin.
+        center-of-mass: func() -> result<option<vec3>, error>;
         shape-tolerance: func() -> result<f64, error>;
 
         // BEGIN GENERATED: wit-backend (tools/gen_geometry_wit.py)

@@ -102,13 +102,10 @@
     ],
     "ferrocad_py": [
       "ferrocad_core",
-      "ferrocad_curves",
       "ferrocad_doc_api",
-      "ferrocad_geom",
       "ferrocad_graphics",
       "ferrocad_inventor",
       "ferrocad_inventor_py",
-      "ferrocad_lineage",
       "ferrocad_protocol",
       "ferrocad_py",
       "ferrocad_theme",

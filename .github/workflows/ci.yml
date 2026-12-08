@@ -752,6 +752,11 @@ jobs:
         env:
           FERROCAD_GEOMETRY_WASM: "1"
         run: cargo test -p ferrocad_occt_wasm_host_wit --features component-model --test geometry -- --test-threads=1
+      - name: Fast fixture host tests
+        # The checked-in geometry fixture is built from the same WIT; running it
+        # here keeps it from going stale when the contract changes (it is not a
+        # default workspace member, so `headless` does not see it).
+        run: cargo test -p ferrocad_geom_wasm_host --features component-model
 
   # Required-check gate. The work is split across `wasm-kernel`, `wasm-host` and
   # `wasm-wit`; keeping this job named `wasm` preserves the branch-protection

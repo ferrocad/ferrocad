@@ -4401,26 +4401,27 @@ impl GeometryBackend for WasmGeometryHost {
         shapes: &[Shape],
         tolerance: f64,
     ) -> Result<(Shape, Vec<Vec<Shape>>), ferrocad_geom::GeomError> {
-        let mut leases = Vec::with_capacity(shapes.len());
+        let mut accesses = Vec::with_capacity(shapes.len());
         for shape in shapes {
-            leases.push(owned(shape)?);
+            accesses.push(shape_access(shape)?);
         }
-        let groups = leases.len();
+        let groups = accesses.len();
         let shape = self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
             let live = inner.live.as_mut().expect("ensure_live made one");
-            let mut resources = Vec::with_capacity(leases.len());
-            for lease in &leases {
-                resources.push(lookup_or_return!(live, token, generation, *lease));
-            }
+            let (resources, temporaries) = match resolve_all(live, token, generation, accesses)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
             let result = live.world.ferrocad_geometry_backend().call_general_fuse(
                 &mut live.store,
                 &resources,
                 tolerance,
-            )?;
-            Ok(result
+            );
+            drop_temporaries(live, temporaries);
+            Ok(result?
                 .map_err(CallError::Guest)
                 .map(|resource| keep_shape(live, token, resource, None, drops)))
         })?;
@@ -4428,24 +4429,25 @@ impl GeometryBackend for WasmGeometryHost {
     }
 
     fn make_compound(&self, shapes: &[Shape]) -> Result<Shape, ferrocad_geom::GeomError> {
-        let mut leases = Vec::with_capacity(shapes.len());
+        let mut accesses = Vec::with_capacity(shapes.len());
         for shape in shapes {
-            leases.push(owned(shape)?);
+            accesses.push(shape_access(shape)?);
         }
         Ok(self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
             let live = inner.live.as_mut().expect("ensure_live made one");
-            let mut resources = Vec::with_capacity(leases.len());
-            for lease in &leases {
-                resources.push(lookup_or_return!(live, token, generation, *lease));
-            }
+            let (resources, temporaries) = match resolve_all(live, token, generation, accesses)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
             let result = live
                 .world
                 .ferrocad_geometry_backend()
-                .call_make_compound(&mut live.store, &resources)?;
-            Ok(result
+                .call_make_compound(&mut live.store, &resources);
+            drop_temporaries(live, temporaries);
+            Ok(result?
                 .map_err(CallError::Guest)
                 .map(|resource| keep_shape(live, token, resource, None, drops)))
         })?)

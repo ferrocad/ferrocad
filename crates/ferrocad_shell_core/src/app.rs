@@ -268,6 +268,11 @@ pub fn set_property(
         .unwrap_or_else(|| Err(no_backend()))
 }
 
+/// The typed rebuild failure an object carries, as the UI view.
+pub fn object_failure(cx: &App, object: &str) -> Option<crate::types::FailureView> {
+    with_backend(cx, |backend| backend.object_failure(object)).flatten()
+}
+
 pub fn run_command(cx: &mut App, id: &str) -> Result<CommandOutcome, String> {
     with_backend_mut(cx, |backend| backend.run_command(id)).unwrap_or_else(|| Err(no_backend()))
 }
@@ -324,6 +329,7 @@ pub fn apply_interaction(
         Ok(ApplyResult {
             ok: false,
             error: no_backend(),
+            failure: None,
         })
     })
 }

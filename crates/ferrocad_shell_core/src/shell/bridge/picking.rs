@@ -22,7 +22,7 @@ pub(in crate::shell) fn click_target(reference: &SelectionRef, click_count: usiz
 
 impl Shell {
     /// Replace the selection with one whole object (a plain click).
-    pub(in crate::shell) fn select(&mut self, name: &str, cx: &mut Context<Self>) {
+    pub(crate) fn select(&mut self, name: &str, cx: &mut Context<Self>) {
         self.replace_selection(vec![SelectionItem::new(name)], cx);
     }
 

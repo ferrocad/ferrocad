@@ -367,6 +367,17 @@ The creation pill's post-commit window is **not** this state: it holds zero unco
 state, so it is `PILL_HOLD` and gates nothing — see
 [`creation-pill-loadout.md`](creation-pill-loadout.md) §3.2.
 
+**The failure hold is `SESSION_HOLD(failure)`.** A rebuild that fails leaves one typed
+value on the shell (`ShellModel::status_failure`, `OperationFailure` reduced by
+`FailureView`) and holds a sticky card in the toast corner. The card shows the one glyph
+`!` in `SUBTRACT_COLOR` and the class's actions: a domain error steers (`Adjust fillet`,
+`Use <max> mm`, `Roll back`) and a kernel anomaly offers `Report`. It never parses the
+status text to decide the class, and a non-failure status clears the value. The value
+arrives when the backend can hand it over (the Rust engine does; the RustPython script
+half's abort path still shows the plain sentence — see
+`operation-failure-modelling.md` §5.6). The radial arc and the 3-D edge badge are the same
+value's other two readers; they are not built yet.
+
 | Constant | Value | Notes |
 | --- | --- | --- |
 | `HOVER_RADIUS` | 12 px | visual bloom only |
@@ -484,6 +495,10 @@ V0 is the only cross-cutting slice; V1–V4 are independent afterwards.
 - No theme editor or user-defined palettes yet; tokens are compile-time.
 - No GPU text; labels and pills stay gpui layers.
 - No per-workbench redefinition of chrome tokens.
+- **Never a "report" affordance for a domain error.** `InvalidGeometry` means the user
+  asked for something invalid and is steered to a working input; only a `Kernel`
+  failure is reportable. The UI never infers the class from the status text — the typed
+  value decides (`operation-failure-modelling.md` §4.1).
 
 ---
 

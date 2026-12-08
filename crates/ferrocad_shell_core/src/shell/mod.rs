@@ -58,7 +58,8 @@ use crate::runtime::render_view::ShellView;
 use crate::selection::{self, SelectionItem};
 use crate::shortcuts::Accelerator;
 use crate::types::{
-    AxisSummary, Bootstrap, Composition, DocumentNode, GridSummary, PropRow, WorkbenchReport,
+    AxisSummary, Bootstrap, Composition, DocumentNode, FailureView, GridSummary, PropRow,
+    WorkbenchReport,
 };
 use crate::view::{ProjectionName, ViewRequest, ViewState, WorkplaneAction};
 
@@ -421,6 +422,11 @@ pub struct ShellModel {
     /// Bumped by every [`ShellModel::note_status`] call. The toast uses it to tell a
     /// repeated message ("moved 1 object" twice) from no update at all.
     pub status_revision: u64,
+    /// The typed failure behind the current status, when there is one.
+    ///
+    /// This is the single value the failure surfaces read (`operation-failure-modelling.md`
+    /// §4.1). A plain status clears it, so a stale card cannot outlive the message.
+    pub status_failure: Option<FailureView>,
     /// The newest undo-stack entry, for the Undo tooltip and the toast's inline Undo.
     pub undo_label: String,
     /// The number of entries on the undo stack. A toast compares this before and after
@@ -452,7 +458,25 @@ impl ShellModel {
     pub(crate) fn note_status(&mut self, text: impl Into<String>) {
         self.status = text.into();
         self.status_kind = toast::classify(&self.status);
+        self.status_failure = None;
         self.status_revision = self.status_revision.wrapping_add(1);
+    }
+
+    /// Record a status that carries a typed failure.
+    ///
+    /// The class, reason and recovery come from `failure`; the status text is the
+    /// user-facing sentence the workbench wrote. The toast is always an error and is
+    /// sticky, because the user has a decision to take.
+    pub(crate) fn note_failure(&mut self, text: impl Into<String>, failure: FailureView) {
+        self.status = text.into();
+        self.status_kind = toast::StatusKind::Error;
+        self.status_failure = Some(failure);
+        self.status_revision = self.status_revision.wrapping_add(1);
+    }
+
+    /// The typed failure the current status carries, if any.
+    pub fn failure(&self) -> Option<&FailureView> {
+        self.status_failure.as_ref()
     }
 }
 
@@ -1014,6 +1038,7 @@ impl Shell {
             console,
             status_kind: toast::classify(&status),
             status_revision: u64::from(!status.is_empty()),
+            status_failure: None,
             undo_label,
             undo_depth,
             redo_label,
@@ -1058,7 +1083,7 @@ impl Shell {
     /// visible. A confirmation schedules its own fade; a warning or error stays until it
     /// is dismissed, undone, or replaced by the next status.
     fn sync_toast(&mut self, cx: &mut Context<Self>) {
-        let (revision, text, kind, document, depth, label) = {
+        let (revision, text, kind, document, depth, label, failure) = {
             let model = self.model.lock().unwrap();
             (
                 model.status_revision,
@@ -1067,6 +1092,7 @@ impl Shell {
                 model.document.clone(),
                 model.undo_depth,
                 model.undo_label.clone(),
+                model.status_failure.clone(),
             )
         };
         let history = (depth, label);
@@ -1121,10 +1147,11 @@ impl Shell {
         {
             newest.id = revision;
             newest.shown_at = now;
+            newest.failure = failure;
             self.status_toasts.len() - 1
         } else {
             self.status_toasts
-                .push(toast::Toast::new(revision, text, kind, now));
+                .push(toast::Toast::new(revision, text, kind, now).with_failure(failure));
             toast::trim_to_cap(&mut self.status_toasts, MAX_STATUS_TOASTS);
             self.status_toasts.len() - 1
         };
@@ -2151,6 +2178,45 @@ impl Shell {
         let transcript = transcript_of(&self.model);
         self.console
             .update(cx, |area, cx| area.set_transcript(transcript, cx));
+    }
+
+    /// Apply a failure card's `ReduceRadius` recovery: write the radius the edge
+    /// survives and rebuild.
+    pub(crate) fn apply_reduce_radius(&mut self, object: &str, max: f64, cx: &mut Context<Self>) {
+        let text = format!("{max}");
+        let status = match crate::app::set_property(cx, object, "Radius", &text) {
+            Ok(result) if result.ok => {
+                self.after_document_edit(cx);
+                format!("{object}.Radius = {max:.3}")
+            }
+            Ok(result) => result.error,
+            Err(error) => format!("radius: {error}"),
+        };
+        self.model.lock().unwrap().note_status(status.clone());
+        self.console_line(status, cx);
+        cx.notify();
+    }
+
+    /// Copy a kernel failure's record for a bug report.
+    ///
+    /// Only a `Kernel` failure offers this; a domain failure must never look like a
+    /// bug, so the action is refused here as well as absent from the card.
+    pub(crate) fn report_failure(
+        &mut self,
+        failure: &crate::types::FailureView,
+        cx: &mut Context<Self>,
+    ) {
+        if !failure.offers_report() {
+            return;
+        }
+        let report = failure.report();
+        cx.write_to_clipboard(ClipboardItem::new_string(report.clone()));
+        self.console_line(format!("failure report: {report}"), cx);
+        self.model
+            .lock()
+            .unwrap()
+            .note_status("failure report copied to the clipboard");
+        cx.notify();
     }
 
     /// Run a console snippet, refresh the tree (the model may have changed), and

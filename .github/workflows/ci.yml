@@ -713,16 +713,57 @@ jobs:
           OCCT_WASM_MANIFEST="$PWD/target/kernel/manifest-kernel-wasm32-unknown-unknown.json" \
             cargo test --release -p ferrocad_occt_wasm_host --test kernel -- --test-threads=1
 
-  # Required-check gate. The work is split across `wasm-kernel` and
-  # `wasm-host`; keeping this job named `wasm` preserves the branch-protection
-  # check while still failing if either half fails or is skipped.
+  # The WIT component door. This is the surface the shell is moving to, so the
+  # product geometry guest is built here and the shared tier-1 + tier-2 suite is
+  # graded through the generic `WasmGeometryHost`. The component build reuses the
+  # same wasi-sdk/OCCT prefix and rust target cache as `wasm-kernel`; it never
+  # saves the cache itself, so the two jobs cannot race on the same key.
+  wasm-wit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: wasm-kernel
+          key: ${{ hashFiles('tools/wasm-prepare.sh') }}
+          save-if: false
+      - name: Cache the wasi-sdk and occt-dist prefix
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/wasi-sdk
+            .occt-wasm
+          key: wasm-prefix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/wasm-prepare.sh') }}
+      - name: Install wasm-tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-tools@1.264.0
+      - name: Build the component and check its imports
+        # `WIT_GUEST_TARGET_DIR=target` reuses the C++ bridge objects the
+        # `wasm-kernel` cache restored instead of a separate `target/wasm-cargo`.
+        env:
+          WIT_GUEST_TARGET_DIR: target
+        run: sh crates/ferrocad_occt_wasm_host_wit/gate-geometry.sh
+      - name: Tier 1 + tier 2 through the generic host
+        env:
+          FERROCAD_GEOMETRY_WASM: "1"
+        run: cargo test -p ferrocad_occt_wasm_host_wit --features component-model --test geometry -- --test-threads=1
+
+  # Required-check gate. The work is split across `wasm-kernel`, `wasm-host` and
+  # `wasm-wit`; keeping this job named `wasm` preserves the branch-protection
+  # check while still failing if any half fails or is skipped.
   wasm:
-    needs: [wasm-kernel, wasm-host]
+    needs: [wasm-kernel, wasm-host, wasm-wit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require the wasm build and host tests
+      - name: Require the wasm build, host tests and WIT component
         run: |
           test "${{ needs['wasm-kernel'].result }}" = "success"
           test "${{ needs['wasm-host'].result }}" = "success"
+          test "${{ needs['wasm-wit'].result }}" = "success"

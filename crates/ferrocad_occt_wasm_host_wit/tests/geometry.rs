@@ -635,3 +635,44 @@ fn wit_desktop_conformance() {
     println!("{}", report.render());
     report.assert_baseline("wit desktop", WIT_BASELINE);
 }
+
+#[test]
+fn a_solid_view_enumerates_its_faces() {
+    let Some(host) = geometry() else {
+        eprintln!("skipping: build target/ferrocad_geometry.component.wasm");
+        return;
+    };
+    let block = host.make_box(10.0, 10.0, 10.0).expect("make_box");
+    let solids = host.elements(&block, ElementKind::Solid);
+    assert_eq!(solids.len(), 1, "one solid in the box");
+    let faces = host.elements(&solids[0].shape, ElementKind::Face);
+    assert_eq!(faces.len(), 6, "the solid view enumerates all six faces");
+    assert!(
+        host.center_of_mass(&faces[0].shape).is_some(),
+        "a face view has a centroid"
+    );
+    assert!(
+        host.planar_normal(&faces[0].shape).is_some(),
+        "a face view has a normal"
+    );
+}
+
+/// Tier 2 over the component doorway: the same 18-case chain benchmark as native
+/// and the raw host. This is the door the shell is moving to, so it is pinned
+/// here too; a case that cannot yet reach its expectation over WIT stays out of
+/// the baseline until the surface gap is closed, and the baseline may only grow.
+const WIT_BENCH_BASELINE: &[&str] = &[
+    "B-01", "B-02", "B-03", "B-04", "B-05", "B-06", "F-01", "F-02", "F-03", "F-04", "F-05", "S-01",
+    "S-02", "S-03", "N-01", "N-02", "N-03", "N-04",
+];
+
+#[test]
+fn wit_desktop_tier_two_conformance() {
+    let Some(host) = geometry() else {
+        eprintln!("skipping: build target/ferrocad_geometry.component.wasm");
+        return;
+    };
+    let report = ferrocad_occt_conformance::bench::run_bench(&host);
+    println!("{}", report.render());
+    report.assert_baseline("wit desktop tier 2", WIT_BENCH_BASELINE);
+}

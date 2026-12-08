@@ -92,6 +92,10 @@ fn reason_to_wit(reason: GeomInvalidReason) -> WitInvalidReason {
         GeomInvalidReason::EdgeNotOnShape => WitInvalidReason::EdgeNotOnShape,
         GeomInvalidReason::UnresolvableElement => WitInvalidReason::UnresolvableElement,
         GeomInvalidReason::DegenerateProfile => WitInvalidReason::DegenerateProfile,
+        GeomInvalidReason::FilletOnFilletEdge => WitInvalidReason::FilletOnFilletEdge,
+        GeomInvalidReason::RadiusExceedsLocalCurvature => {
+            WitInvalidReason::RadiusExceedsLocalCurvature
+        }
         GeomInvalidReason::Other(_) => WitInvalidReason::Other,
     }
 }
@@ -1290,6 +1294,12 @@ impl GuestShape for ShapeRecord {
         ensure_initialised();
         let shape = arena_get(self.id)?;
         backend().shape_tolerance(&shape).map_err(error_to_wit)
+    }
+
+    fn center_of_mass(&self) -> Result<Option<Vec3>, Error> {
+        ensure_initialised();
+        let shape = arena_get(self.id)?;
+        Ok(backend().center_of_mass(&shape).map(to_vector))
     }
 
     // BEGIN GENERATED: guest-shape (tools/gen_geometry_wit.py)

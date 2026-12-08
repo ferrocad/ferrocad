@@ -100,6 +100,12 @@ takes a resolved handle; `load_shape` is `Option`-shaped), so those two reasons
 remain guest-internal. The compiled component is shared across the tests with a
 `OnceLock`, so the suite pays one Cranelift compile, not one per test.
 
+The same harness also runs **tier 2** (`run_bench`): the shared 18-case chain
+benchmark from `ferrocad_occt_conformance`, pinned by `WIT_BENCH_BASELINE`. The
+`wasm-wit` CI job builds the component (`gate-geometry.sh`) and runs both tiers
+through `WasmGeometryHost`, so the door the shell is moving to is graded on the
+same contract as native and the raw host (18 / 18 on all three).
+
 ## Fanout bench (Slice 2)
 
 `examples/bench_fanout.rs` drives the same component through

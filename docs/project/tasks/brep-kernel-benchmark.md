@@ -585,19 +585,54 @@ failure modes those levels removed.
   the same suite through the r3 artifact, whose `ShapeType`/`IsValid` answer
   `None`/`false` for a null handle, so the new assertions hold over the ABI too.
 
+### 8.9 What landed (WIT door, 2026-12-08)
+
+The component door is now graded on the same contract as native and the raw wasm
+host, because it is the door the shell is moving to.
+
+- **Guest builds again.** `InvalidReason` had grown `FilletOnFilletEdge` and
+  `RadiusExceedsLocalCurvature`, but the WIT `invalid-reason` enum and
+  `geometry_wit::reason_to_wit` were not updated, so `--features geometry-wit`
+  did not compile. Both variants and their mappings are added.
+- **`center-of-mass` is a WIT op.** The door had no shape-aware centroid, so a
+  face fell back to the volume regime (the origin) and every face selector
+  failed. The op is wired through the guest and the generic host, matching the
+  raw host's `CenterOfMass` addition from §8.7.
+- **The generic host classifies guest errors.** `WasmGeometryHost` had no
+  `classify`, so `MayRefuse` cases read as kernel failures. It now maps
+  `invalid`/`not-done`/`unsupported`/`kernel` from the WIT `error` variant onto
+  `FailureKind`, interning the operation names the benchmark treats as refusals.
+- **Sub-shape views are first-class.** `elements` and the binary booleans accept
+  a view (resolving it for the guest call), and `mass_properties`/`center_of_mass`
+  do too. A `Sub` view now holds the parent's `Arc<LeaseHandle>`: previously it
+  held a bare lease, so enumerating a solid's faces and dropping the compound
+  left the view pointing at a released resource (the N-04 failure).
+- **`single_solid` resolves.** The shared chain helper resolves the one solid to
+  an owned shape instead of returning a view, which is what every later stage
+  wants.
+- **CI.** A new `wasm-wit` job builds the component (`gate-geometry.sh`) and runs
+  `--test geometry` (tier 1 + the new tier 2) through `WasmGeometryHost`; the
+  required `wasm` gate now needs `wasm-kernel`, `wasm-host` **and** `wasm-wit`.
+- **Measured.** WIT: 7 tests, tier 1 baseline, tier 2 **18 / 18**
+  (`WIT_BENCH_BASELINE` pins all cases). Native remains tier 1 + tier 2 **18 /
+  18**. The tier-2 report matches the raw host case for case.
+
 ---
 
 ## 9. CI
 
 - The `geometry` job runs `run_bench` on native and requires **all** cases to reach their
   declared expectation (pass, or a typed refusal where allowed).
-- The wasm lane is split into two jobs. `wasm-kernel` builds the kernel, runs the
-  shell/static wasm checks and the freestanding import gate, packages
+- The wasm lane is split into three jobs. `wasm-kernel` builds the kernel, runs
+  the shell/static wasm checks and the freestanding import gate, packages
   `target/kernel`, and uploads it as the `wasm-kernel` artifact. `wasm-host`
   downloads that artifact and runs `ferrocad_occt_wasm_host --lib` plus
   `--test kernel --test-threads=1`; it does not fetch the wasi-sdk/OCCT prefix or
-  rebuild the kernel. The required `wasm` check is an aggregate gate over both,
-  so the branch-protection name stays stable.
+  rebuild the kernel. `wasm-wit` builds the product geometry component
+  (`gate-geometry.sh`) and runs the shared tier-1 + tier-2 suite through
+  `WasmGeometryHost`; it reuses the same wasi-sdk/OCCT prefix and rust target
+  cache as `wasm-kernel` but never saves the cache. The required `wasm` check is
+  an aggregate gate over all three, so the branch-protection name stays stable.
 - The wasm host enables Wasmtime `parallel-compilation`; the cold module compile
   is ~7 minutes instead of ~17. The `~/.cache/wasmtime` AOT cache is keyed on the
   packaged module bytes and `Cargo.lock`, so a kernel rebuild pays that once and

@@ -41,9 +41,9 @@ use wasmtime::component::{Component, Linker, ResourceAny};
 use wasmtime::{Engine, Store};
 
 use ferrocad_geom::{
-    Capabilities, Continuity, ElementKind, ElementRef, GeometryBackend, History, MassProperties,
-    OpResult, PrincipalProperties, Shape, ShapeDistance, Tessellation, TessellationOptions,
-    ToleranceKind, unsupported,
+    Capabilities, Continuity, ElementKind, ElementRef, FailureKind, GeomError, GeometryBackend,
+    History, MassProperties, OpResult, PrincipalProperties, Shape, ShapeDistance, Tessellation,
+    TessellationOptions, ToleranceKind, UnsupportedOperation, unsupported,
 };
 use ferrocad_types::{Matrix4, Placement, Vector3};
 
@@ -102,9 +102,9 @@ impl DropQueue {
 }
 
 /// Where a sub-shape handle came from: its parent and the element name.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct Origin {
-    parent: ShapeLease,
+    parent_handle: Arc<LeaseHandle>,
     name: String,
 }
 
@@ -137,8 +137,13 @@ enum ShapeKind {
         handle: Arc<LeaseHandle>,
         origin: Option<Origin>,
     },
-    /// A named element of `parent`; it owns no guest resource.
-    Sub { parent: ShapeLease, name: String },
+    /// A named element of `parent_handle`; it owns no guest resource of its
+    /// own, but keeps the parent's lease alive so the view outlives the
+    /// `Shape` the caller enumerated it from.
+    Sub {
+        parent_handle: Arc<LeaseHandle>,
+        name: String,
+    },
 }
 
 impl HostShape {
@@ -151,10 +156,10 @@ impl HostShape {
         }
     }
 
-    fn sub(parent: ShapeLease, name: impl Into<String>) -> Self {
+    fn sub(parent_handle: &Arc<LeaseHandle>, name: impl Into<String>) -> Self {
         Self {
             kind: ShapeKind::Sub {
-                parent,
+                parent_handle: Arc::clone(parent_handle),
                 name: name.into(),
             },
         }
@@ -592,12 +597,28 @@ fn owned(shape: &Shape) -> Result<ShapeLease, Error> {
     }
 }
 
+/// The `LeaseHandle` that keeps a shape's resource (or its parent's) alive.
+fn shape_handle(shape: &Shape) -> Result<Arc<LeaseHandle>, Error> {
+    match shape.downcast_ref::<HostShape>() {
+        Some(HostShape {
+            kind: ShapeKind::Owned { handle, .. },
+        }) => Ok(Arc::clone(handle)),
+        Some(HostShape {
+            kind: ShapeKind::Sub { parent_handle, .. },
+        }) => Ok(Arc::clone(parent_handle)),
+        None => Err(Error::ForeignShape),
+    }
+}
+
 /// The element origin of a `Shape`, for `is_degenerate`.
 fn origin(shape: &Shape) -> Option<Origin> {
     match &shape.downcast_ref::<HostShape>()?.kind {
         ShapeKind::Owned { origin, .. } => origin.clone(),
-        ShapeKind::Sub { parent, name } => Some(Origin {
-            parent: *parent,
+        ShapeKind::Sub {
+            parent_handle,
+            name,
+        } => Some(Origin {
+            parent_handle: Arc::clone(parent_handle),
             name: name.clone(),
         }),
     }
@@ -703,19 +724,26 @@ fn principal_from_wit(properties: WitPrincipalProperties) -> Option<PrincipalPro
 /// A shape handle as the generated query methods see it: an owned resource, or a
 /// named sub-shape view that must be resolved inside the worker job.
 enum ShapeAccess {
-    Owned(ShapeLease),
-    Sub { parent: ShapeLease, name: String },
+    Owned(Arc<LeaseHandle>),
+    Sub {
+        parent: Arc<LeaseHandle>,
+        name: String,
+    },
 }
 
 fn shape_access(shape: &Shape) -> Result<ShapeAccess, Error> {
     match shape.downcast_ref::<HostShape>() {
         Some(HostShape {
             kind: ShapeKind::Owned { handle, .. },
-        }) => Ok(ShapeAccess::Owned(handle.lease)),
+        }) => Ok(ShapeAccess::Owned(Arc::clone(handle))),
         Some(HostShape {
-            kind: ShapeKind::Sub { parent, name },
+            kind:
+                ShapeKind::Sub {
+                    parent_handle,
+                    name,
+                },
         }) => Ok(ShapeAccess::Sub {
-            parent: *parent,
+            parent: Arc::clone(parent_handle),
             name: name.clone(),
         }),
         None => Err(Error::ForeignShape),
@@ -735,12 +763,12 @@ fn resolve_in_job(
     access: ShapeAccess,
 ) -> wasmtime::Result<Result<(ResourceAny, bool), CallError>> {
     match access {
-        ShapeAccess::Owned(lease) => match lookup(live, token, generation, lease) {
+        ShapeAccess::Owned(handle) => match lookup(live, token, generation, handle.lease) {
             Ok(resource) => Ok(Ok((resource, false))),
             Err(error) => Ok(Err(CallError::Host(error))),
         },
         ShapeAccess::Sub { parent, name } => {
-            let parent_resource = match lookup(live, token, generation, parent) {
+            let parent_resource = match lookup(live, token, generation, parent.lease) {
                 Ok(resource) => resource,
                 Err(error) => return Ok(Err(CallError::Host(error))),
             };
@@ -1310,7 +1338,85 @@ fn bspline_edit_to_wit(edit: &ferrocad_geom::BsplineEdit) -> wit::BsplineEdit {
     }
 }
 
+/// Map the WIT `invalid-reason` onto the kernel-neutral one.
+fn reason_from_wit(reason: InvalidReason) -> ferrocad_geom::InvalidReason {
+    use ferrocad_geom::InvalidReason as Domain;
+    match reason {
+        InvalidReason::NonPositiveValue => Domain::NonPositiveValue,
+        InvalidReason::EmptySelection => Domain::EmptySelection,
+        InvalidReason::NullShape => Domain::NullShape,
+        InvalidReason::EdgeNotOnShape => Domain::EdgeNotOnShape,
+        InvalidReason::UnresolvableElement => Domain::UnresolvableElement,
+        InvalidReason::DegenerateProfile => Domain::DegenerateProfile,
+        InvalidReason::FilletOnFilletEdge => Domain::FilletOnFilletEdge,
+        InvalidReason::RadiusExceedsLocalCurvature => Domain::RadiusExceedsLocalCurvature,
+        InvalidReason::Other => Domain::Other("other".to_string()),
+    }
+}
+
+/// Intern the operation names a guest refusal can carry. `FailureKind::Kernel`
+/// holds a `&'static str`, while the WIT error carries a `String`; only the
+/// builders/dress-ups the conformance treats as refusals are listed, and
+/// anything else keeps the doorway tag.
+fn intern_operation(operation: &str) -> &'static str {
+    match operation {
+        "" => "",
+        "fillet" => "fillet",
+        "fillet_variable" => "fillet_variable",
+        "chamfer" => "chamfer",
+        "make_thickness" => "make_thickness",
+        "make_offset" => "make_offset",
+        "offset2d" => "offset2d",
+        "offset_2d" => "offset_2d",
+        "make_loft" => "make_loft",
+        "make_thread" => "make_thread",
+        "make_pipe" => "make_pipe",
+        "make_bspline_edge" => "make_bspline_edge",
+        "sew" => "sew",
+        "shape ownership" => "shape ownership",
+        _ => "wasm",
+    }
+}
+
 impl GeometryBackend for WasmGeometryHost {
+    fn classify(&self, error: &GeomError) -> FailureKind {
+        if error.downcast_ref::<UnsupportedOperation>().is_some() {
+            return FailureKind::Invalid {
+                reason: ferrocad_geom::InvalidReason::Other(error.to_string()),
+                message: error.to_string(),
+            };
+        }
+        match error.downcast_ref::<Error>() {
+            Some(Error::Guest(GuestError::Invalid(invalid))) => FailureKind::Invalid {
+                reason: reason_from_wit(invalid.reason),
+                message: invalid.message.clone(),
+            },
+            Some(Error::Guest(GuestError::NotDone(operation))) => FailureKind::Kernel {
+                operation: intern_operation(operation),
+                message: format!("OCCT operation `{operation}` did not complete"),
+            },
+            Some(Error::Guest(GuestError::Unsupported(name))) => FailureKind::Invalid {
+                reason: ferrocad_geom::InvalidReason::Other(name.clone()),
+                message: format!("unsupported: {name}"),
+            },
+            Some(Error::Guest(GuestError::Kernel(error))) => FailureKind::Kernel {
+                operation: intern_operation(&error.operation),
+                message: error.message.clone(),
+            },
+            // A stale/foreign handle is the caller's mistake, matching the raw
+            // host's classification. A trap or lifecycle failure is the kernel.
+            Some(Error::StaleShape) | Some(Error::WrongHost) | Some(Error::ForeignShape) => {
+                FailureKind::Invalid {
+                    reason: ferrocad_geom::InvalidReason::NullShape,
+                    message: error.to_string(),
+                }
+            }
+            _ => FailureKind::Kernel {
+                operation: "wasm",
+                message: error.to_string(),
+            },
+        }
+    }
     fn make_edge(
         &self,
         curve: &ferrocad_curves::EdgeCurve,
@@ -2080,22 +2186,34 @@ impl GeometryBackend for WasmGeometryHost {
         b: &Shape,
         tolerance: f64,
     ) -> Result<OpResult, ferrocad_geom::GeomError> {
-        let a = owned(a)?;
-        let b = owned(b)?;
+        let first = shape_access(a)?;
+        let second = shape_access(b)?;
         let shape = self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
             let live = inner.live.as_mut().expect("ensure_live made one");
-            let a = lookup_or_return!(live, token, generation, a);
-            let b = lookup_or_return!(live, token, generation, b);
+            let (a, a_temporary) = match resolve_in_job(live, token, generation, first)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let (b, b_temporary) = match resolve_in_job(live, token, generation, second)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
             let result = live.world.ferrocad_geometry_backend().shape().call_fuse(
                 &mut live.store,
                 a,
                 b,
                 tolerance,
-            )?;
-            Ok(result
+            );
+            if a_temporary {
+                let _ = a.resource_drop(&mut live.store);
+            }
+            if b_temporary {
+                let _ = b.resource_drop(&mut live.store);
+            }
+            Ok(result?
                 .map_err(CallError::Guest)
                 .map(|resource| keep_shape(live, token, resource, None, drops)))
         })?;
@@ -2108,22 +2226,34 @@ impl GeometryBackend for WasmGeometryHost {
         b: &Shape,
         tolerance: f64,
     ) -> Result<OpResult, ferrocad_geom::GeomError> {
-        let a = owned(a)?;
-        let b = owned(b)?;
+        let first = shape_access(a)?;
+        let second = shape_access(b)?;
         let shape = self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let drops = Arc::clone(&inner.drops);
             let live = inner.live.as_mut().expect("ensure_live made one");
-            let a = lookup_or_return!(live, token, generation, a);
-            let b = lookup_or_return!(live, token, generation, b);
+            let (a, a_temporary) = match resolve_in_job(live, token, generation, first)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let (b, b_temporary) = match resolve_in_job(live, token, generation, second)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
             let result = live.world.ferrocad_geometry_backend().shape().call_cut(
                 &mut live.store,
                 a,
                 b,
                 tolerance,
-            )?;
-            Ok(result
+            );
+            if a_temporary {
+                let _ = a.resource_drop(&mut live.store);
+            }
+            if b_temporary {
+                let _ = b.resource_drop(&mut live.store);
+            }
+            Ok(result?
                 .map_err(CallError::Guest)
                 .map(|resource| keep_shape(live, token, resource, None, drops)))
         })?;
@@ -2259,18 +2389,24 @@ impl GeometryBackend for WasmGeometryHost {
     }
 
     fn mass_properties(&self, shape: &Shape) -> Option<MassProperties> {
-        let lease = owned(shape).ok()?;
+        let access = shape_access(shape).ok()?;
         self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
-            let resource = lookup_or_return!(live, token, generation, lease);
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
             let result = live
                 .world
                 .ferrocad_geometry_backend()
                 .shape()
-                .call_mass_properties(&mut live.store, resource)?;
-            Ok(result.map_err(CallError::Guest).map(|mass| {
+                .call_mass_properties(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|mass| {
                 mass.map(
                     |WitMassProperties {
                          volume,
@@ -2285,6 +2421,32 @@ impl GeometryBackend for WasmGeometryHost {
                     },
                 )
             }))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn center_of_mass(&self, shape: &Shape) -> Option<Vector3> {
+        let access = shape_access(shape).ok()?;
+        self.guest(move |inner| {
+            let token = inner.token;
+            let generation = inner.generation;
+            let live = inner.live.as_mut().expect("ensure_live made one");
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
+            let result = live
+                .world
+                .ferrocad_geometry_backend()
+                .shape()
+                .call_center_of_mass(&mut live.store, resource);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?
+                .map_err(CallError::Guest)
+                .map(|value| value.map(from_wit_vec3)))
         })
         .ok()
         .flatten()
@@ -4338,9 +4500,10 @@ impl GeometryBackend for WasmGeometryHost {
     }
 
     fn ancestors(&self, shape: &Shape, element: &ElementRef, kind: ElementKind) -> Vec<ElementRef> {
-        let Ok(lease) = owned(shape) else {
+        let Ok(handle) = shape_handle(shape) else {
             return Vec::new();
         };
+        let lease = handle.lease;
         let name = element.name.clone();
         let kind = to_wit_element_kind(kind);
         self.guest(move |inner| {
@@ -4357,7 +4520,7 @@ impl GeometryBackend for WasmGeometryHost {
                 names
                     .into_iter()
                     .map(|name| ElementRef {
-                        shape: Shape::new(HostShape::sub(lease, &name)),
+                        shape: Shape::new(HostShape::sub(&handle, &name)),
                         name,
                     })
                     .collect()
@@ -5033,25 +5196,38 @@ impl GeometryBackend for WasmGeometryHost {
     }
 
     fn elements(&self, shape: &Shape, kind: ElementKind) -> Vec<ElementRef> {
-        let Ok(lease) = owned(shape) else {
+        let Ok(access) = shape_access(shape) else {
             return Vec::new();
+        };
+        // The sub-shape views this method hands out stay rooted at the shape the
+        // caller passed, so enumerating the faces of a view (as `single_solid`
+        // does after a fillet) re-roots at the view's parent rather than failing.
+        let parent_handle = match &access {
+            ShapeAccess::Owned(handle) => Arc::clone(handle),
+            ShapeAccess::Sub { parent, .. } => Arc::clone(parent),
         };
         let kind = to_wit_element_kind(kind);
         self.guest(move |inner| {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
-            let resource = lookup_or_return!(live, token, generation, lease);
+            let (resource, temporary) = match resolve_in_job(live, token, generation, access)? {
+                Ok(pair) => pair,
+                Err(error) => return Ok(Err(error)),
+            };
             let result = live
                 .world
                 .ferrocad_geometry_backend()
                 .shape()
-                .call_elements(&mut live.store, resource, kind)?;
-            Ok(result.map_err(CallError::Guest).map(|names| {
+                .call_elements(&mut live.store, resource, kind);
+            if temporary {
+                let _ = resource.resource_drop(&mut live.store);
+            }
+            Ok(result?.map_err(CallError::Guest).map(|names| {
                 names
                     .into_iter()
                     .map(|name| ElementRef {
-                        shape: Shape::new(HostShape::sub(lease, &name)),
+                        shape: Shape::new(HostShape::sub(&parent_handle, &name)),
                         name,
                     })
                     .collect()
@@ -5061,7 +5237,8 @@ impl GeometryBackend for WasmGeometryHost {
     }
 
     fn resolve(&self, shape: &Shape, name: &str) -> Option<Shape> {
-        let lease = owned(shape).ok()?;
+        let handle = shape_handle(shape).ok()?;
+        let lease = handle.lease;
         let name = name.to_string();
         self.guest(move |inner| {
             let token = inner.token;
@@ -5077,7 +5254,7 @@ impl GeometryBackend for WasmGeometryHost {
             Ok(result.map_err(CallError::Guest).map(|resolved| {
                 resolved.map(|resource| {
                     let origin = Origin {
-                        parent: lease,
+                        parent_handle: Arc::clone(&handle),
                         name: name.clone(),
                     };
                     keep_shape(live, token, resource, Some(origin), drops)
@@ -5132,7 +5309,7 @@ impl GeometryBackend for WasmGeometryHost {
             let token = inner.token;
             let generation = inner.generation;
             let live = inner.live.as_mut().expect("ensure_live made one");
-            let parent = lookup_or_return!(live, token, generation, origin.parent);
+            let parent = lookup_or_return!(live, token, generation, origin.parent_handle.lease);
             let result = live
                 .world
                 .ferrocad_geometry_backend()

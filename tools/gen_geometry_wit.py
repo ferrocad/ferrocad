@@ -1807,9 +1807,10 @@ def render_host() -> str:
         elif kind == "element_ref_query":
             lines += [
                 f"    fn {op['rust']}(&self, shape: &Shape{params}) -> Vec<ElementRef> {{",
-                "        let Ok(lease) = owned(shape) else {",
+                "        let Ok(handle) = shape_handle(shape) else {",
                 "            return Vec::new();",
                 "        };",
+                "        let lease = handle.lease;",
                 "        let name = element.name.clone();",
                 "        let kind = to_wit_element_kind(kind);",
                 "        self.guest(move |inner| {",
@@ -1826,7 +1827,7 @@ def render_host() -> str:
                 "                names",
                 "                    .into_iter()",
                 "                    .map(|name| ElementRef {",
-                "                        shape: Shape::new(HostShape::sub(lease, &name)),",
+                "                        shape: Shape::new(HostShape::sub(&handle, &name)),",
                 "                        name,",
                 "                    })",
                 "                    .collect()",

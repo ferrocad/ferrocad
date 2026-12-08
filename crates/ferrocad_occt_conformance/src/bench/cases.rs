@@ -1497,7 +1497,9 @@ fn n04_chain(backend: &dyn GeometryBackend, width: f64) -> Result<N04Chain, Step
     })
     .ok_or_else(|| {
         StepResult::fail(format!(
-            "no top face before the shell; faces:{}",
+            "no top face before the shell; shape={:?} solids={} faces:{}",
+            backend.shape_type(&shape),
+            backend.elements(&shape, ElementKind::Solid).len(),
             describe_faces(backend, &shape)
         ))
     })?;
@@ -1562,7 +1564,13 @@ fn describe_faces(backend: &dyn GeometryBackend, shape: &Shape) -> String {
 fn single_solid(backend: &dyn GeometryBackend, shape: &Shape) -> Result<Shape, StepResult> {
     let mut solids = backend.elements(shape, ElementKind::Solid);
     if solids.len() == 1 {
-        Ok(solids.remove(0).shape)
+        // Resolve the element to an owned shape: the rest of the chain treats it
+        // as a body, and a lightweight sub-shape view is not one (the WIT host's
+        // operations and queries are free to accept owned resources only).
+        let solid = solids.remove(0);
+        backend
+            .resolve(shape, &solid.name)
+            .ok_or_else(|| StepResult::fail("the solid did not resolve to an owned shape"))
     } else {
         Err(StepResult::fail(format!(
             "expected one solid in the chain, got {}",

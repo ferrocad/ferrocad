@@ -1,6 +1,6 @@
 # Kernel conformance, tier 2: the black-box B-rep robustness benchmark
 
-Status: task spec (2026-12-05, updated 2026-12-06 for K6). Extends
+Status: task spec (2026-12-05, updated 2026-12-08 for the r3 hardening gate). Extends
 [`occt-backend-parity-status.md`](../occt-backend-parity-status.md) and the shared suite in
 `crates/ferrocad_occt_conformance`. Companion to
 [`occt-integration.md`](../../developer/architecture/occt-integration.md) (the seam) and
@@ -563,6 +563,27 @@ offset behaviour most likely to regress. K4–K5 are the freeform tail.
   is seconds. The suite itself (18 cases) is ~10 s warm.
 - **Baseline.** The wasm floor is all eighteen cases and may only grow. The
   native run remains **18 / 18**.
+
+### 8.8 What landed (hardening gate, 2026-12-08)
+
+The conformance suite now asserts the L1–L3 guarantees instead of tolerating the
+failure modes those levels removed.
+
+- **An abort is never acceptable.** `CaseResult::passes` returns false when any
+  stage is `StepOutcome::Aborted`, for every `Expectation` (previously a
+  `MayRefuse` case accepted an abort as a refusal). The native child-process probe
+  still turns a signal into `Aborted` with a diagnostic, so a future kernel crash
+  fails the suite instead of being hidden. No case aborts on the r3 kernel, so
+  `CRASH_ISOLATED` stays empty.
+- **The null boundary is pinned.** Tier 1's `null_shape` check now also asserts
+  `shape_type(null) == None` and `is_valid(null) == false`, not just an empty face
+  list. After `occt-dist` r3 a null `ShapeType()` raises `Standard_NullObject`, so
+  a backend that forwards the empty handle without an `IsNull()` check aborts
+  here; the check makes that a visible failure rather than a crash.
+- **Re-run against r3.** Native tier 1 passes and tier 2 is **18 / 18** (F-02…F-05,
+  N-01/N-02 and S-01/S-03 stay typed refusals; no `Aborted`). The wasm lane runs
+  the same suite through the r3 artifact, whose `ShapeType`/`IsValid` answer
+  `None`/`false` for a null handle, so the new assertions hold over the ABI too.
 
 ---
 

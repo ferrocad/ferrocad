@@ -71,6 +71,9 @@ pub struct Toast {
     pub undo_label: String,
     /// When the pill first appeared, for the fade arithmetic.
     pub shown_at: Instant,
+    /// The typed failure behind this status, when the status came from one. The card
+    /// renders its glyph, reason and affordances from this value, never from `text`.
+    pub failure: Option<crate::types::FailureView>,
 }
 
 /// Drop cards until at most `max` remain.
@@ -101,7 +104,25 @@ impl Toast {
             undo_depth: 0,
             undo_label: String::new(),
             shown_at,
+            failure: None,
         }
+    }
+
+    /// Attach the typed failure the status came from, if any.
+    pub(crate) fn with_failure(mut self, failure: Option<crate::types::FailureView>) -> Self {
+        self.failure = failure;
+        self
+    }
+
+    /// The affordances the card offers. A domain failure's actions steer; a kernel
+    /// failure's only action is the report. The set comes from
+    /// [`FailureView::actions`](crate::types::FailureView::actions), so there is one
+    /// product rule rather than one per surface.
+    pub fn actions(&self) -> Vec<crate::types::FailureAction> {
+        self.failure
+            .as_ref()
+            .map(crate::types::FailureView::actions)
+            .unwrap_or_default()
     }
 
     /// Record that this toast's action created an undo entry at `depth`, named `label`.
@@ -278,6 +299,62 @@ mod tests {
     }
 
     #[test]
+    fn a_domain_failure_card_offers_no_report() {
+        use crate::types::FailureAction;
+        use ferrocad_geom::{InvalidReason, OperationFailure, Recovery};
+
+        let failure = OperationFailure::InvalidGeometry {
+            reason: InvalidReason::FilletOnFilletEdge,
+            recover: Recovery::AdjustExistingFillet {
+                fillet: "Fillet".to_string(),
+            },
+        };
+        let view = crate::types::FailureView::from_operation_failure("Fillet001", &failure);
+        let toast = Toast::new(
+            1,
+            "edge already filleted".to_string(),
+            StatusKind::Error,
+            Instant::now(),
+        )
+        .with_failure(Some(view));
+
+        assert!(
+            toast
+                .actions()
+                .iter()
+                .all(|action| !matches!(action, FailureAction::Report)),
+            "a domain error must not look like a bug: {:?}",
+            toast.actions()
+        );
+        assert!(matches!(
+            toast.actions().as_slice(),
+            [FailureAction::AdjustExistingFillet { fillet }] if fillet == "Fillet"
+        ));
+    }
+
+    #[test]
+    fn a_kernel_failure_card_offers_report() {
+        use crate::types::FailureAction;
+        use ferrocad_geom::{OperationFailure, StandardFailureRecord};
+
+        let failure = OperationFailure::Kernel(StandardFailureRecord {
+            operation: "fillet",
+            message: "OCCT raised".to_string(),
+            kernel: "OCCT",
+        });
+        let view = crate::types::FailureView::from_operation_failure("Fillet", &failure);
+        let toast = Toast::new(
+            1,
+            "fillet failed".to_string(),
+            StatusKind::Error,
+            Instant::now(),
+        )
+        .with_failure(Some(view));
+
+        assert_eq!(toast.actions(), vec![FailureAction::Report]);
+    }
+
+    #[test]
     fn unmet_requirements_warn() {
         for text in ["select at least 2 profiles", "fit: nothing to frame"] {
             assert_eq!(classify(text), StatusKind::Warning, "{text}");
@@ -314,7 +391,12 @@ mod tests {
         let now = Instant::now();
         let mut toasts = vec![
             Toast::new(1, "fillet radius too large".into(), StatusKind::Error, now),
-            Toast::new(2, "select at least 2 profiles".into(), StatusKind::Warning, now),
+            Toast::new(
+                2,
+                "select at least 2 profiles".into(),
+                StatusKind::Warning,
+                now,
+            ),
             Toast::new(3, "over-constrained sketch".into(), StatusKind::Error, now),
             Toast::new(4, "sketch needs a lock".into(), StatusKind::Warning, now),
         ];
@@ -350,8 +432,14 @@ mod tests {
         let mut toast = Toast::new(1, "moved Box".into(), StatusKind::Success, now);
         toast.mark_history(2, "Move".into());
         assert!(toast.offers_undo(2, "Move"));
-        assert!(!toast.offers_undo(3, "Fillet"), "a later action owns the chip");
-        assert!(!toast.offers_undo(2, "Fillet"), "a different top owns the chip");
+        assert!(
+            !toast.offers_undo(3, "Fillet"),
+            "a later action owns the chip"
+        );
+        assert!(
+            !toast.offers_undo(2, "Fillet"),
+            "a different top owns the chip"
+        );
         assert!(!toast.offers_undo(1, "Move"), "the entry was undone");
     }
 

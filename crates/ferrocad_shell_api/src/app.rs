@@ -186,6 +186,15 @@ pub trait AppBackend {
         Ok(Vec::new())
     }
 
+    /// The typed rebuild failure an object currently carries, if any.
+    ///
+    /// The shell renders the class, the reason and the recovery from this value; it
+    /// never infers them from a status string. A backend with no typed failures answers
+    /// `None` (the safe default).
+    fn object_failure(&self, _object: &str) -> Option<crate::types::FailureView> {
+        None
+    }
+
     fn stage_meshes(&self) -> Result<Vec<StageMesh>, String> {
         Ok(Vec::new())
     }
@@ -372,6 +381,7 @@ pub trait AppBackend {
         Ok(ApplyResult {
             ok: false,
             error: "not supported".to_string(),
+            failure: None,
         })
     }
 

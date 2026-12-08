@@ -24,10 +24,10 @@ the kernel safety items.
 - [operation-failure-modelling.md](operation-failure-modelling.md) — **typed, recoverable
   failures.** `OperationFailure::{InvalidGeometry, Kernel}` at the geometry seam, the
   `FilletRef`/`Recovery` affordances, the `SESSION_HOLD(failure)` payload and the
-  never-report rule for domain errors. **F1 landed 2026-11-01** (`FailureKind::classify`);
-  F2–F5 open. **F6** (filed 2026-12-01, [#40](https://github.com/ferrocad/ferrocad/issues/40))
-  is the kernel-abort guard: a degenerate revolve currently `SIGSEGV`s instead of returning
-  an error.
+  never-report rule for domain errors. **F1–F4 landed** (F1 2026-11-01; F2–F4
+  2026-12-07); F5 open. **F6** (filed 2026-12-01,
+  [#40](https://github.com/ferrocad/ferrocad/issues/40)) is the kernel-abort guard: a
+  degenerate revolve currently `SIGSEGV`s instead of returning an error.
 
 - [brep-kernel-benchmark.md](brep-kernel-benchmark.md) — **tier 2 of the kernel contract:** 18
   end-to-end B-rep cases (build → measure → downstream edit → STEP round-trip) run through

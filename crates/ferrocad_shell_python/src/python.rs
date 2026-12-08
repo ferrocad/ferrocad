@@ -733,6 +733,7 @@ pub fn apply_interaction(
         None => Ok(ApplyResult {
             ok: false,
             error: format!("no module handles {} {}", commit.manipulator, commit.action),
+            failure: None,
         }),
     }
 }

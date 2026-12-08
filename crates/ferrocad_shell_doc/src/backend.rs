@@ -20,9 +20,9 @@ use ferrocad_shell_api::events::DocumentEvent;
 use ferrocad_shell_api::selection::SelectionItem;
 use ferrocad_shell_api::settings::{MemorySettings, SettingKind, SettingValue, SettingsBackend};
 use ferrocad_shell_api::types::{
-    ApplyResult, AxisSummary, Bootstrap, DocumentNode, EvalResult, GridProvider, GridSummary,
-    ObjectNode, OpenedDocument, PropRow, ProviderFeature, SetResult, VisibilityOutcome,
-    WorkbenchReport,
+    ApplyResult, AxisSummary, Bootstrap, DocumentNode, EvalResult, FailureView, GridProvider,
+    GridSummary, ObjectNode, OpenedDocument, PropRow, ProviderFeature, SetResult,
+    VisibilityOutcome, WorkbenchReport,
 };
 use ferrocad_shell_api::view::{GizmoRequest, ViewRequest, ViewState as ShellViewState};
 use ferrocad_stage::{InteractionCommit, TRANSFORM_ID};
@@ -479,13 +479,30 @@ impl DocumentBackend {
         let feature = format!("{object}_{mode}");
         let transaction = format!("{mode} {object}");
         let edge = edge.to_string();
-        self.edit(|_, document| {
+        let captured: std::cell::RefCell<Option<FailureView>> = std::cell::RefCell::new(None);
+        let result = self.edit(|_, document| {
             if document.get_by_name(object).is_none() {
                 return Ok((apply_refused(format!("no object {object}")), None));
             }
             let executed = match in_transaction(document, &transaction, |document| {
-                self.engine
+                match self
+                    .engine
                     .dress_up(document, object, &feature, &edge, first, second, fillet)
+                {
+                    Ok(executed) => Ok(executed),
+                    Err(error) => {
+                        // `in_transaction` rolls the feature back below, so read the
+                        // typed failure while it still exists.
+                        if let Some(id) = document.get_by_name(&feature)
+                            && let Some(object) = document.object(id)
+                            && let Some(failure) = &object.failure
+                        {
+                            *captured.borrow_mut() =
+                                Some(FailureView::from_operation_failure(&object.name, failure));
+                        }
+                        Err(error)
+                    }
+                }
             }) {
                 Ok(executed) => executed,
                 Err(error) => return Ok((apply_refused(error), None)),
@@ -501,7 +518,14 @@ impl DocumentBackend {
                     Some(object_names(document, &executed)),
                 )),
             ))
-        })
+        });
+        let mut result = result?;
+        if !result.ok
+            && let Some(failure) = captured.into_inner()
+        {
+            result.failure = Some(failure);
+        }
+        Ok(result)
     }
 
     /// The face push/pull commit: extrude the named face and fuse or cut it into the
@@ -863,6 +887,18 @@ impl AppBackend for DocumentBackend {
                 property_rows(object)
             })
             .unwrap_or_default())
+    }
+
+    fn object_failure(&self, object: &str) -> Option<FailureView> {
+        self.with_document(|_, document| {
+            let id = document.get_by_name(object)?;
+            let object = document.object(id)?;
+            object
+                .failure
+                .as_ref()
+                .map(|failure| FailureView::from_operation_failure(&object.name, failure))
+        })
+        .flatten()
     }
 
     fn stage_meshes(&self) -> Result<Vec<StageMesh>, String> {
@@ -1807,12 +1843,14 @@ fn apply_transform(
                 "{} {} is not available in this build",
                 commit.manipulator, commit.action
             ),
+            failure: None,
         });
     }
     let Ok(elements) = <[f64; 16]>::try_from(commit.values.as_slice()) else {
         return Ok(ApplyResult {
             ok: false,
             error: "a transform commit needs 16 matrix values".to_string(),
+            failure: None,
         });
     };
     let result = backend.edit(|_, document| {
@@ -1821,6 +1859,7 @@ fn apply_transform(
                 ApplyResult {
                     ok: false,
                     error: format!("no object {object}"),
+                    failure: None,
                 },
                 None,
             ));
@@ -1830,6 +1869,7 @@ fn apply_transform(
                 ApplyResult {
                     ok: false,
                     error: format!("{object} has no Placement"),
+                    failure: None,
                 },
                 None,
             ));
@@ -1849,6 +1889,7 @@ fn apply_transform(
             ApplyResult {
                 ok: true,
                 error: String::new(),
+                failure: None,
             },
             Some(EditReport::new(
                 "Transform",
@@ -2280,6 +2321,7 @@ fn apply_refused(error: impl Into<String>) -> ApplyResult {
     ApplyResult {
         ok: false,
         error: error.into(),
+        failure: None,
     }
 }
 
@@ -2561,6 +2603,7 @@ mod tests {
             Some(ApplyResult {
                 ok: true,
                 error: String::new(),
+                failure: None,
             })
         }
 

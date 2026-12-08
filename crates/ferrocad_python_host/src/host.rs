@@ -326,6 +326,7 @@ impl<R: PythonRuntime> ScriptHost for PythonHost<R> {
                 return Some(ApplyResult {
                     ok: false,
                     error: error.to_string(),
+                    failure: None,
                 });
             }
         };
@@ -341,7 +342,11 @@ impl<R: PythonRuntime> ScriptHost for PythonHost<R> {
             ],
         ) {
             Ok(result) => result,
-            Err(error) => Some(ApplyResult { ok: false, error }),
+            Err(error) => Some(ApplyResult {
+                ok: false,
+                error,
+                failure: None,
+            }),
         }
     }
 

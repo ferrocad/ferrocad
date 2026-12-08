@@ -6,8 +6,8 @@ Status: task spec (2026-11-01). Tracks
 [#40](https://github.com/ferrocad/ferrocad/issues/40). Companion to
 [`topology-selection.md`](../../developer/interaction/topology-selection.md) (the F0 seam)
 and [`visual-language.md`](../../developer/interaction/visual-language.md) §5 (the state
-model) and §7 (one token source). `F1` landed 2026-11-01, `F2` and `F3` landed
-2026-12-07; `F4` and `F5` are open, and `F6`
+model) and §7 (one token source). `F1` landed 2026-11-01; `F2`, `F3` and `F4`
+landed 2026-12-07; `F5` is open, and `F6`
 (filed 2026-12-01) is the first item here that is a crash rather than a misleading
 message.
 
@@ -195,7 +195,7 @@ in §6 before implementing `F3`.
 | **F1** ✅ | `FailureKind` + `GeometryBackend::classify`; OCCT maps `InvalidInput` → domain and `Exception`/`NotDone` → kernel | A unit test per mapping; no signature changes; existing suites green |
 | **F2** ✅ | `OperationFailure`, `mark_failed`, `DocumentObject.failure`; `getStatusString` unchanged | a failed fillet stores `InvalidGeometry`; a throwing `Build` stores `Kernel`; both still render `Invalid: …` |
 | **F3** ✅ | Fillet/chamfer reasons and recoveries: `NonPositiveValue`, `EmptySelection`, `EdgeNotOnShape`, `RadiusExceedsLocalCurvature`; `max_fillet_radius` for `ReduceRadius` | each bad input produces its reason and, where possible, a working `max`; `AdjustExistingFillet` is produced when the edge is already filleted |
-| **F4** | UI: `SESSION_HOLD(failure)`, `!` glyph, clickable recovery, report path for `Kernel` only | a test asserts a domain failure has no report affordance; a kernel failure does |
+| **F4** ✅ | UI: `SESSION_HOLD(failure)`, `!` glyph, clickable recovery, report path for `Kernel` only | a test asserts a domain failure has no report affordance; a kernel failure does |
 | **F5** | `containers::store` parity (boolean/compound keep the last good shape and a typed failure) | a failed `Cut` keeps the previous body and reports `InvalidGeometry` |
 | **F6** ◐ | A kernel-abort guard at the seam: a degenerate input that OCCT aborts on is refused before the call (or the abort is caught), never presented as a host crash. The pre-check landed 2026-12-01 (`InvalidReason::DegenerateProfile`); the checked C++ wrapper for a case the sampling misses is still on the fork | a test revolves an edge lying on its own axis and gets `InvalidGeometry`, not a `SIGSEGV`; the process survives and an offset edge still revolves |
 
@@ -336,7 +336,47 @@ and the `BRepPrimAPI_*` sweep (pipe/loft/thickness/offset) recorded in #2.
   `ferrocad_occt_conformance` 2, `ferrocad_shell_pywasm` 8. The geom unit tests
   moved to `crates/ferrocad_geom/src/tests.rs`.
 
-## 5.6 FreeCAD conformance check (2026-12-07)
+## 5.6 What landed (F4, 2026-12-07)
+
+- **`FailureView`** in `ferrocad_shell_api` reduces `OperationFailure` to the UI
+  vocabulary: `class` (`Invalid`/`Kernel`), `reason`, `message`, the typed `recovery`
+  and the kernel record. It is the one value the surfaces read; nothing parses the status
+  text to choose a class.
+- **The affordance rule is in the value, not the renderer.**
+  `FailureView::offers_report()` is true only for `Kernel`;
+  `FailureView::actions()` returns a steer for `InvalidGeometry`
+  (`AdjustExistingFillet`, `ReduceRadius`, `RollBack`) and only `Report` for `Kernel`.
+  `FailureView::glyph()` is the visual language's `!`.
+- **`SESSION_HOLD(failure)`** is `ShellModel::status_failure`. `note_failure` records the
+  status, forces the class to `Error` and stores the value; `note_status` clears it, so a
+  later action cannot inherit a stale card. The toast copies it into
+  `Toast::failure`, and `Toast::actions()` is the card's affordance list.
+- **The card.** The status toast renders `!` in `SUBTRACT_COLOR` for a failure (the
+  `✕` stays for an untyped error) and one chip per action. `AdjustExistingFillet`
+  selects the named feature; `ReduceRadius` writes the suggested radius through
+  `AppBackend::set_property`; `RollBack` runs `App_Undo`; `Report` copies the record
+  to the clipboard and the console. There is no report path for a domain error, by
+  construction and by test.
+- **The seam.** `AppBackend::object_failure(object)` (default `None`) lets the shell ask
+  the document for the typed value after a refused interaction, and `ApplyResult.failure`
+  carries one the backend captured before it rolled a feature back. The document backend
+  answers from `DocumentObject.failure`; a backend with no typed failures keeps the
+  old string toast.
+- **Known gap: the script half.** The Rust engine captures the failure before
+  `in_transaction` rolls the feature back, so the browser/plain-host path shows the full
+  card. The Python provider (`_apply_dress_up`) aborts the failed feature and returns only
+  the sentence, so the RustPython editions still show the plain toast. Closing it needs a
+  `Failure` binding on the RustPython/CPython `DocumentObject` and `_apply_dress_up`
+  returning it before the abort; it is the first follow-up, not a hidden assumption of
+  this section.
+- Tests: `ferrocad_shell_api` 79 (the affordance rule: domain → no `Report`, kernel →
+  `Report`), `ferrocad_shell_core` 347 (the toast carries the actions), and the
+  `ferrocad_parametric` suites (the rollback contract still holds). The radial-menu
+  arc and the 3-D edge badge are the same value's remaining readers; they are not built.
+- `visual-language.md` §5 records the failure hold and §10 records the product
+  non-goal: **never** a report affordance for a domain error.
+
+## 5.7 FreeCAD conformance check (2026-12-07)
 
 Checked against upstream's error-state model (`ObjectStatus::Error`,
 `isError`/`isValid`, the recompute log, `getErrorDescription`, queue filtering):

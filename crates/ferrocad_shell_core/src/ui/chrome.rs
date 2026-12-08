@@ -35,11 +35,11 @@ use ferrocad_widgets::scroll::scroll_area;
 
 use ferrocad_theme::ui::{
     CHROME_ACTIVE, CHROME_ACTIVE_BG, CHROME_LINE, DOCK_BG, DOCK_BORDER, FIELD_BG, FIELD_FOCUS,
-    GLASS, INACTIVE_STRUCTURAL, ROW_HOVER, STATUS_ERROR, STATUS_WARNING, TOAST_BG, TOAST_HOVER_BG,
-    WHEEL_GLASS,
+    GLASS, INACTIVE_STRUCTURAL, ROW_HOVER, STATUS_ERROR, STATUS_WARNING, SUBTRACT_COLOR, TOAST_BG,
+    TOAST_HOVER_BG, WHEEL_GLASS,
 };
 use crate::commands::{self, CommandInfo, Surface};
-use crate::types::{AxisSummary, GridSummary, ProviderFeature};
+use crate::types::{AxisSummary, FailureAction, GridSummary, ProviderFeature};
 use crate::shell::{
     ACCENT, CREATION_KEYS, CreationDock, FG, Hand, Loadout, MUTED, PANEL, PANEL_ALT, SelectFilter,
     Shell, ShellModel, Slot,
@@ -2478,11 +2478,17 @@ fn status_toast(
 ) -> AnyElement {
     use crate::shell::toast::StatusKind;
 
-    let (glyph, ink, border) = match toast.kind {
-        StatusKind::Success => ("✓", CHROME_ACTIVE, 0x38bdf840),
-        StatusKind::Warning => ("!", STATUS_WARNING, (STATUS_WARNING << 8) | 0x66),
-        StatusKind::Error => ("✕", STATUS_ERROR, (STATUS_ERROR << 8) | 0x66),
-        StatusKind::Info => ("•", MUTED, 0x38bdf840),
+    let (glyph, ink, border) = if toast.failure.is_some() {
+        // The one failure token: `!` in `SUBTRACT_COLOR`. The class and reason are in the
+        // payload, never inferred from the glyph or the text.
+        ("!", SUBTRACT_COLOR, (SUBTRACT_COLOR << 8) | 0x66)
+    } else {
+        match toast.kind {
+            StatusKind::Success => ("✓", CHROME_ACTIVE, 0x38bdf840),
+            StatusKind::Warning => ("!", STATUS_WARNING, (STATUS_WARNING << 8) | 0x66),
+            StatusKind::Error => ("✕", STATUS_ERROR, (STATUS_ERROR << 8) | 0x66),
+            StatusKind::Info => ("•", MUTED, 0x38bdf840),
+        }
     };
     let sticky = toast.kind.sticky();
     let undo = show_undo;
@@ -2550,6 +2556,60 @@ fn status_toast(
         );
     }
 
+    // A typed failure carries the actions the product rule allows: a domain error
+    // steers (adjust the fillet, use the working radius, roll back) and never reports;
+    // a kernel error reports and never asks the user to change the input.
+    if let Some(failure) = toast.failure.clone() {
+        for action in toast.actions() {
+            match action {
+                FailureAction::AdjustExistingFillet { fillet } => {
+                    let target = fillet.clone();
+                    pill = pill.child(
+                        toast_action_chip(id, "adjust", format!("Adjust {fillet}")).on_click(
+                            cx.listener(move |this, _event, _window, cx| {
+                                this.dismiss_toast(id, cx);
+                                this.select(&target, cx);
+                                cx.notify();
+                            }),
+                        ),
+                    );
+                }
+                FailureAction::ReduceRadius { max } => {
+                    let object = failure.object.clone();
+                    pill = pill.child(
+                        toast_action_chip(id, "reduce", format!("Use {max:.3} mm")).on_click(
+                            cx.listener(move |this, _event, _window, cx| {
+                                this.dismiss_toast(id, cx);
+                                this.apply_reduce_radius(&object, max, cx);
+                            }),
+                        ),
+                    );
+                }
+                FailureAction::RollBack => {
+                    pill = pill.child(
+                        toast_action_chip(id, "rollback", "Roll back".to_string()).on_click(
+                            cx.listener(move |this, _event, _window, cx| {
+                                this.dismiss_toast(id, cx);
+                                this.run_command("App_Undo", cx);
+                            }),
+                        ),
+                    );
+                }
+                FailureAction::Report => {
+                    let report = failure.clone();
+                    pill = pill.child(
+                        toast_action_chip(id, "report", "Report".to_string()).on_click(
+                            cx.listener(move |this, _event, _window, cx| {
+                                this.report_failure(&report, cx);
+                                cx.notify();
+                            }),
+                        ),
+                    );
+                }
+            }
+        }
+    }
+
     // The card itself is the dismiss target. A `×` was a second, tiny hit box on a
     // control that is already a transient overlay, and a click anywhere on the card is the
     // gesture that reads first; the inline `Undo` keeps its own press, so dismissing and
@@ -2562,6 +2622,21 @@ fn status_toast(
 
 /// The status toasts as a notification feed in the bottom-right corner.
 ///
+/// One affordance chip on a failure card, styled like the Undo chip.
+fn toast_action_chip(id: u64, kind: &'static str, label: String) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(SharedString::from(format!("toast-{kind}-{id}")))
+        .debug_selector(move || format!("toast-{kind}-{id}"))
+        .px(px(6.))
+        .py(px(2.))
+        .rounded_sm()
+        .bg(rgba(0xffffff14))
+        .text_color(rgb(FG))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgba(0xffffff24)).text_color(rgb(CHROME_ACTIVE)))
+        .child(SharedString::from(label))
+}
+
 /// The stack is a `column-reverse` feed and the newest toast is its first child, so a new
 /// message lands nearest the corner and pushes the older ones up. It is sized by its cards
 /// (right-aligned, each one fit-content up to [`TOAST_MAX_WIDTH`]) rather than by a fixed

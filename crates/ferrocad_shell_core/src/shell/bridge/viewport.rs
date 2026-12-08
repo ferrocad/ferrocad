@@ -1094,32 +1094,60 @@ impl Shell {
         // makes a separate object instead of imprinting on nothing.
         let hosted = self.resolve_host(commit);
         let commit = hosted.as_ref().unwrap_or(commit);
-        let status = match crate::app::apply_interaction(cx, commit, &object) {
-            Ok(result) if result.ok => {
-                self.after_document_edit(cx);
-                // A creation is `PILL_HOLD`: the pill keeps the tool's accent for a
-                // moment, and this is where the strip's edit state ends (the commit
-                // owns the numbers it was given).
-                if commit.creates {
-                    self.hold_pill();
-                    self.tool_field = None;
-                }
-                Ok(match (commit.element.as_deref(), commit.readout.is_empty()) {
-                    (Some(element), false) => {
-                        format!("{element} {} = {}", commit.action, commit.readout)
-                    }
-                    (Some(element), true) => format!("{element} {}", commit.action),
-                    (None, false) => commit.readout.clone(),
-                    (None, true) => commit.action.clone(),
-                })
-            }
-            Ok(result) if result.error.is_empty() => Err("interaction failed".to_string()),
-            Ok(result) => Err(format!("interaction error: {}", result.error)),
-            Err(error) => Err(format!("interaction error: {error}")),
+        // A dress-up creates `<base>_<Mode>`; both paths name it this way, so a refusal
+        // can be read from the feature it left behind.
+        let feature_name = match commit.action.as_str() {
+            "fillet" => format!("{object}_Fillet"),
+            "chamfer" => format!("{object}_Chamfer"),
+            _ => object.clone(),
         };
-        let status = match status {
-            Ok(status) => status,
-            Err(status) => {
+        let status: Result<String, (String, Option<crate::types::FailureView>)> =
+            match crate::app::apply_interaction(cx, commit, &object) {
+                Ok(result) if result.ok => {
+                    self.after_document_edit(cx);
+                    // A creation is `PILL_HOLD`: the pill keeps the tool's accent for a
+                    // moment, and this is where the strip's edit state ends (the commit
+                    // owns the numbers it was given).
+                    if commit.creates {
+                        self.hold_pill();
+                        self.tool_field = None;
+                    }
+                    Ok(
+                        match (commit.element.as_deref(), commit.readout.is_empty()) {
+                            (Some(element), false) => {
+                                format!("{element} {} = {}", commit.action, commit.readout)
+                            }
+                            (Some(element), true) => format!("{element} {}", commit.action),
+                            (None, false) => commit.readout.clone(),
+                            (None, true) => commit.action.clone(),
+                        },
+                    )
+                }
+                Ok(result) => {
+                    // The workbench refused: prefer the typed failure the backend
+                    // captured, then the feature it left behind, then the base. A
+                    // backend with no typed failures keeps the old string toast.
+                    let failure = result
+                        .failure
+                        .clone()
+                        .or_else(|| crate::app::object_failure(cx, &feature_name))
+                        .or_else(|| crate::app::object_failure(cx, &object));
+                    let status = if result.error.is_empty() {
+                        "interaction failed".to_string()
+                    } else {
+                        format!("interaction error: {}", result.error)
+                    };
+                    Err((status, failure))
+                }
+                Err(error) => {
+                    let failure = crate::app::object_failure(cx, &feature_name)
+                        .or_else(|| crate::app::object_failure(cx, &object));
+                    Err((format!("interaction error: {error}"), failure))
+                }
+            };
+        let (status, failure) = match status {
+            Ok(status) => (status, None),
+            Err((status, failure)) => {
                 // A refused edit wrote nothing, but the handle is still holding the value
                 // it tried to apply (the viewport keeps its pending preview). Re-arm it
                 // from the unchanged stage, or it hangs with a ghost and no `✗`/`✓` pair
@@ -1127,10 +1155,17 @@ impl Shell {
                 self.hud_rect = None;
                 self.hud_lock = None;
                 self.rearm_selection(cx);
-                status
+                (status, failure)
             }
         };
-        self.model.lock().unwrap().note_status(status.clone());
+        match failure {
+            Some(failure) => self
+                .model
+                .lock()
+                .unwrap()
+                .note_failure(status.clone(), failure),
+            None => self.model.lock().unwrap().note_status(status.clone()),
+        }
         self.console_line(status, cx);
         cx.notify();
     }

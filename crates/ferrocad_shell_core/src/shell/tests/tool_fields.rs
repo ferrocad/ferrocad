@@ -55,6 +55,37 @@ fn place_the_box_anchor(model: &Arc<Mutex<ShellModel>>) {
     }
 }
 
+/// The same anchor, but bound to a face: the strip may now offer `⊕ Add` / `⊖ Cut`.
+fn bind_the_box_to_a_face(model: &Arc<Mutex<ShellModel>>) {
+    let mut model = model.lock().unwrap();
+    if let Some(tool) = model.tool.clone() {
+        model.tool = Some(ferrocad_stage::ToolStatus {
+            points: 1,
+            mode: Some(ferrocad_stage::ToolMode::Add),
+            mode_switchable: true,
+            ..tool
+        });
+    }
+}
+
+/// A workplane anchor has no body to boolean against, so the strip shows no mode segment;
+/// a face anchor does.
+#[gpui::test]
+fn only_a_face_hosted_box_offers_the_add_cut_segment(cx: &mut TestAppContext) {
+    let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut cx, _shell, model) = box_window(cx);
+    assert!(
+        cx.debug_bounds("tool-mode").is_none(),
+        "a workplane anchor cannot cut"
+    );
+
+    bind_the_box_to_a_face(&model);
+    draw(&mut cx);
+    assert!(cx.debug_bounds("tool-mode").is_some(), "the segment is painted");
+    assert!(cx.debug_bounds("tool-mode-add").is_some());
+    assert!(cx.debug_bounds("tool-mode-cut").is_some());
+}
+
 /// The armed box's first field value (`W`), as the strip and the tool agree on it.
 fn first_field(shell: &Entity<Shell>, cx: &VisualTestContext) -> Option<String> {
     shell.read_with(cx, |shell, _| {

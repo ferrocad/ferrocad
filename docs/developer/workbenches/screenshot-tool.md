@@ -237,11 +237,13 @@ desktop gestures and writes `ui-<section>.gif`:
 | `tools` | click a body, then `1` (Move/Rotate), `2`, `3`, `0`; each hand re-picks its target |
 | `pick` | Inspect with the `Body \| Face \| Edge` filter, clicking each scope |
 | `create` | click `Create Box` in the action bar; the action toast reports `created Box001` |
+| `box-cut` | arm `⊕ Box`, click a face, size it 4 mm, choose `⊖ Cut`, `Enter` pockets the body |
 | `pending` | drag the Move X arrow, hold the pending row and ✓/✗, then `Esc` rolls back |
 | `move` | select the filleted body, drag the X arrow, release, then ✓; the feature keeps the accepted placement |
 | `move-web` | the same pending Move and ✓ accept gesture in the browser, through CDP |
 | `pushpull` | select a face, drag the amber stem, release |
 | `fillet` | select an edge, drag the radius arc, release |
+| `chamfer` | open a chamfer document, select its band, seed `D1`/`D2`, drag the edit and apply it with `✓` |
 | `wheel` | right-press, flick to Rotate, release, re-pick the rings |
 
 The source is the same Xephyr session as the `*-desktop` stills. The tool synthesises
@@ -251,11 +253,15 @@ an optimised GIF with a shared 128-colour palette. `--keep-frames` also writes t
 processed frames under `target/gif-frames/<section>/` for inspection.
 
 ```sh
-python3 tools/ui_gifs.py                       # all nine GIFs
+python3 tools/ui_gifs.py                       # every GIF
 python3 tools/ui_gifs.py --section pushpull fillet
 python3 tools/ui_gifs.py --section move move-web
 python3 tools/ui_gifs.py --section pick --keep-frames
+python3 tools/ui_gifs.py --section chamfer --open-doc /tmp/ChamferSample.FCStd
 ```
+
+`--open-doc PATH` opens a saved document instead of the packaged sample, so a section can
+start from geometry the sample does not carry (the `chamfer` figure's `Part::Chamfer`).
 
 Like the stills, these are manual artefacts: they depend on the app, the X server and
 the font stack, so `--check` does not pin them. `xwd` can move the X input focus back to

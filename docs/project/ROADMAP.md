@@ -53,8 +53,16 @@ editors that **re-open the feature they produced**. A cap or a fillet round (its
 boundary edge) seeds the handle at the value the feature already has, a kernel bisection
 bounds it, and the commit edits that feature in one transaction — while a refused operation
 rolls back and re-arms instead of leaving a hole in the model or a stuck handle. The
-remaining interaction work is the tail (chamfer re-open, a multi-edge range, previews) and
-the creation pill.
+manipulator tail landed for v0.1.6 (A1): a chamfer re-opens with **both** distances, a
+multi-edge fillet reports a **joint** kernel ceiling, and a round edge previews the edit it
+will make. The Add hand's primitives and the Box's **`⊕ Add` / `⊖ Cut`** mode landed for
+v0.1.6 (A2): a box placed on a face commits `[w, l, h, x, y, z, u, v, n]` plus the body
+and the element, and the edition fuses or pockets that body in one transaction. The
+commit's host now reaches the script through **every** door — the native Python host had
+dropped it, so a face-hosted `⊖ Cut` silently created a separate `Part::Box` instead of
+cutting (the round-trip test only exercised the other bridge entry point); a marshalling
+test in `ferrocad_python_host` pins the six arguments. The remaining creation work is the
+two-tier flyout.
 
 ## The three horizons
 

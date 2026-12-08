@@ -46,8 +46,20 @@ pending, and the fillet is applied when you accept it with `✓`.*
 - An **existing fillet can be changed**: select the round face it produced, or any edge of
   that round, and a small `R` grip (or the edge scrubber) appears already showing the
   current radius. Drag it — or type in the same docked field — and `✓` edits that
-  `Part::Fillet`; it does not stack a second one. Selecting any *other* edge of the body
-  still makes a new fillet, as you would expect.
+  `Part::Fillet`; it does not stack a second one. The swath that appears while you drag
+  previews that **edit** at the radius the feature will take, not a new fillet over it.
+  Selecting any *other* edge of the body still makes a new fillet, as you would expect.
+- An **existing chamfer re-opens with both distances**: select its band (or one of the
+  band's edges) and the grip shows `D1` and `D2` already set to the feature's values.
+  Editing either one and accepting changes that `Part::Chamfer` in place, so an asymmetric
+  chamfer stays asymmetric instead of being squared.
+- A dress-up that selects **several edges** reports a single radius range measured on the
+  whole selection — the largest radius that completes on all of them at once.
+
+![Re-opening a chamfer with D1/D2](../images/ui-chamfer.gif)
+
+*Re-opening a chamfer: selecting its band seeds both distances (`D1`/`D2`); the drag
+previews the edit, and `✓` writes it into the existing `Part::Chamfer` (one undo step).*
 - A fillet the kernel refuses is **rolled back**: the status toast reports it, the model is
   exactly as it was, and the handle returns to its resting value — no ghost is left
   hanging.

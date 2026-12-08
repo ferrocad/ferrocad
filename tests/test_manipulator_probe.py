@@ -40,6 +40,20 @@ class ProbeProviderTests(unittest.TestCase):
     def test_no_provider_means_no_opinion(self):
         self.assertIsNone(FerroCAD.manipulator_probe(None, "Edge1", "dress_up"))
 
+    def test_a_chamfer_can_report_both_distances_and_its_kind(self):
+        # A chamfer seed carries two numbers and the kind; the registry must not
+        # narrow either, because the declared grip publishes `D1`/`D2`.
+        FerroCAD.register_manipulator_probe(
+            lambda obj, element, manipulator: {
+                "values": [2.0, 1.0],
+                "mode": "chamfer",
+                "note": "editing the existing chamfer",
+            }
+        )
+        answer = FerroCAD.manipulator_probe(None, "Face1", "dress_up")
+        self.assertEqual(answer["values"], [2.0, 1.0])
+        self.assertEqual(answer["mode"], "chamfer")
+
     def test_a_raising_provider_is_skipped(self):
         def broken(*_args):
             raise RuntimeError("boom")

@@ -853,6 +853,9 @@ class _DesktopSession:
     def _boot(self, settings):
         app = _app_binary(Path(self.args.app_bin))
         self.workspace, app_args, capture_env = desktop_capture_config(app, settings)
+        open_doc = getattr(self.args, "open_doc", "")
+        if open_doc:
+            app_args = [app_args[0], "--open", open_doc, *app_args[1:]]
         env = dict(os.environ)
         env["DISPLAY"] = self.display
         env["WAYLAND_DISPLAY"] = ""

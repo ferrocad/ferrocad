@@ -101,6 +101,29 @@ GIFS = {
             {"caption": "Box001 is in the document", "key": "Return", "wait": 0.9, "duration": 1.5},
         ],
     },
+    "box-cut": {
+        "mutates": True,
+        "crop": (0, 0, 1600, 1000),
+        "scale": 0.5,
+        "fps": 4,
+        "steps": [
+            {"caption": "⊕ Box, then click a face", "click": (660, 968), "snap": "chrome", "wait": 0.6, "duration": 1.0},
+            {"move": (880, 400), "wait": 0.4, "duration": 0.7},
+            {"click": (880, 400), "wait": 0.8, "duration": 1.2},
+            {"caption": "Size it 4 mm", "click": (120, 925), "anchor": "chrome:tool-field-w", "wait": 0.2, "duration": 0.4},
+            {"key": "4", "wait": 0.3, "duration": 0.3},
+            {"click": (230, 925), "anchor": "chrome:tool-field-l", "wait": 0.2, "duration": 0.3},
+            {"key": "4", "wait": 0.3, "duration": 0.3},
+            {"click": (340, 925), "anchor": "chrome:tool-field-h", "wait": 0.2, "duration": 0.3},
+            {"key": "4", "wait": 0.4, "duration": 0.6},
+            {"caption": "Choose ⊖ Cut", "click": (142, 927), "wait": 0.4, "duration": 1.0},
+            {"wait": 0.4, "duration": 1.4},
+            {"caption": "Cut preview", "wait": 0.4, "duration": 1.2},
+            {"caption": "Enter pockets the body", "key": "Return", "wait": 3.0, "duration": 0.8},
+            {"key": "Return", "wait": 0.6, "duration": 0.8},
+            {"caption": "⊖ 4 mm pocket, one undo", "click": (250, 760), "wait": 1.2, "duration": 2.4},
+        ],
+    },
     "pending": {
         "crop": (0, 300, 1200, 700),
         "scale": 0.6,
@@ -169,6 +192,27 @@ GIFS = {
             {"press": (1080, 357), "snap": "handle", "duration": 0.4},
             {"drag": [(1086, 362), (1092, 367), (1098, 372), (1104, 377)]},
             {"caption": "Release to commit", "release": (1104, 377), "wait": 0.9, "duration": 1.5},
+        ],
+    },
+    "chamfer": {
+        "mutates": True,
+        "crop": (0, 0, 1600, 1000),
+        "scale": 0.5,
+        "fps": 4,
+        "steps": [
+            {"caption": "3 · select the chamfer band", "key": "3", "wait": 0.4, "duration": 0.6},
+            {"click": (405, 57), "wait": 0.3, "duration": 0.4},
+            {"click": (520, 174), "wait": 0.3, "duration": 0.4},
+            {"click": (1062, 340), "wait": 1.0, "duration": 1.6},
+            {"caption": "D1 / D2 seeded from the feature", "wait": 0.6, "duration": 1.4},
+            {"caption": "Drag to edit", "move": (1080, 357), "snap": "handle", "wait": 0.3, "duration": 0.5},
+            {"press": (1080, 357), "snap": "handle", "duration": 0.4},
+            {"drag": [(1086, 362), (1092, 367), (1098, 372)]},
+            {"caption": "Pending: ✓ applies · ✗ discards", "release": (1098, 372), "wait": 1.0, "duration": 2.0},
+            {"move": (1170, 444), "wait": 0.4, "duration": 0.6},
+            {"caption": "Click ✓ to apply", "click": (1170, 444), "wait": 3.0, "duration": 1.4},
+            {"key": "4", "wait": 0.6, "duration": 0.6},
+            {"caption": "Chamfer applied", "click": (300, 760), "wait": 1.2, "duration": 2.4},
         ],
     },
     "wheel": {
@@ -919,6 +963,11 @@ def main(argv: list[str]) -> int:
         help="which GIFs to capture",
     )
     parser.add_argument("--out-dir", default="docs/user/images")
+    parser.add_argument(
+        "--open-doc",
+        default="",
+        help="open a saved document at boot instead of the packaged sample",
+    )
     parser.add_argument("--app-bin", default=str(DEFAULT_APP))
     parser.add_argument("--window", type=int, nargs=2, default=DEFAULT_WINDOW)
     parser.add_argument("--screen", type=int, nargs=2, default=DEFAULT_SCREEN)

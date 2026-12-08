@@ -37,7 +37,7 @@ use ferrocad_stage::{
     AxisStyle, FaceFrame, GizmoMode, GizmoModifiers, GizmoSet, GizmoStyle, GizmoTarget, GizmoValue,
     GridSpec, GridStyle, HoverTarget, InteractionCommit, Manipulator, MouseButton as StageButton,
     NumericField, PointerEvent, PointerKind, RingSweep, ShapeItem, SnapCandidate, SnapContext,
-    SnapKind, Tool, ToolStatus, TransformGizmo, TransformTape, ViewProjection, Workplane, axis,
+    SnapKind, Tool, ToolMode, ToolStatus, TransformGizmo, TransformTape, ViewProjection, Workplane, axis,
     feedback, grid, snap_to_geometry_with,
 };
 use ferrocad_stage::screen::{camera_position, point_segment_distance, project_device, scale_for};
@@ -2017,6 +2017,22 @@ impl<V: InventorView> InventorViewport<V> {
     /// [`ViewportEvent::ToolState`]).
     pub fn take_tool_state(&mut self) -> Option<ToolStatus> {
         self.tool_state.take()
+    }
+
+    /// Switch the active tool's additive/subtractive mode (the strip's `⊕ Add` /
+    /// `⊖ Cut` segment). Returns whether the tool accepted it; the fresh status is
+    /// queued for the host exactly as a field edit is.
+    pub fn set_tool_mode(&mut self, mode: ToolMode) -> bool {
+        let Some(tool) = self.tool.as_mut() else {
+            return false;
+        };
+        if !tool.set_mode(mode) {
+            return false;
+        }
+        let status = tool.status();
+        self.rebuild_transient();
+        self.tool_state = Some(status);
+        true
     }
 
     /// Cancel the active tool (the `Esc` path and the host's Cancel button): clear its

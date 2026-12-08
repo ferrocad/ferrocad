@@ -380,7 +380,7 @@ def _edit_dress_up(obj, mode, first, second):
     return {"ok": True, "feature": obj.Name}
 
 
-def _interaction(obj, manipulator, action, element, values):
+def _interaction(obj, manipulator, action, element, values, host=None):
     """Apply a manipulator commit: a primitive create, a Part dress-up, a push/pull or a
     move.
 
@@ -389,7 +389,8 @@ def _interaction(obj, manipulator, action, element, values):
     * ``box`` / ``cylinder`` / ``sphere`` / ``cone`` with ``create`` — a primitive
       tool's commit: the parameters, then the base point (a sphere's centre) and, for the
       two solids with an axis, the placement frame's normal. Nothing is named, so the
-      object is new in every case.
+      object is new in every case. A ``box`` anchored on a face also carries ``host``
+      (the body and face) and may commit ``cut`` instead of ``create``.
     * ``dress_up`` / ``fillet``/``chamfer`` — the Rust edge scrubber; ``values`` are
       the radius and the second distance.
     * ``push_pull`` / ``extrude``/``pocket`` — the Rust face stem; ``values[0]`` is the
@@ -409,9 +410,14 @@ def _interaction(obj, manipulator, action, element, values):
         # A creating commit: there is no target object, the points are the input.
         return _create_polyline([float(value) for value in values])
 
-    if manipulator == "box" and action == "create":
-        # The Box tool's row committed: size and corner, nothing else.
-        return _create_box([float(value) for value in values])
+    if manipulator == "box" and action in ("create", "cut"):
+        # The Box tool's row committed: size, corner, and the anchor frame. A face-hosted
+        # box also names the host body and may cut into it instead of adding a body.
+        return _create_box(
+            [float(value) for value in values],
+            host=host,
+            cut=action == "cut",
+        )
 
     if manipulator in _SOLID_COMMITS and action == "create":
         # Cylinder / Sphere / Cone: the tool's numbers, then its base (or centre) and — for
@@ -599,7 +605,15 @@ def _fillet_rounds(obj, base_obj, edges, radius):
     A round is the cylinder of the feature's own radius whose axis runs parallel to a
     filleted edge. Geometry identifies it, so this answers on a document saved before the
     kernel recorded provenance; the surface type keeps a coincidental cylinder out.
+
+    ``radius`` is coerced: a caller may hand over the feature's own ``Radius`` property,
+    which is a ``Quantity`` (``2 mm``) rather than a float, and mixing the two makes the
+    tolerance comparison raise — silently skipping every face.
     """
+    try:
+        radius = float(radius)
+    except Exception:  # noqa: BLE001 - a value with no magnitude cannot match a surface
+        return []
     shape = getattr(obj, "Shape", None)
     if shape is None:
         return []
@@ -640,12 +654,11 @@ def _dress_up_target(obj, element):
     face itself (`Face.Edges`), so the test is exact rather than positional.
 
     A fillet answers `("Fillet", radius, 0)`. A chamfer answers
-    `("Chamfer", d1, d1)` **only when it is symmetric**: the declared handle publishes one
-    numeric field, so an asymmetric chamfer's two distances cannot both survive an edit
-    and is declined rather than silently squared. A fillet's round is a cylinder at
-    `Radius`; a chamfer's is a band of planes, so it is recognised by the edges the
-    feature **added** to its base (its own boundary edges), which is exact and needs no
-    radius.
+    `("Chamfer", d1, d2)`: the declared handle now carries **both** distances (its
+    second is `value_v` labelled `D2`), so an asymmetric chamfer re-opens instead of
+    being declined. A fillet's round is a cylinder at `Radius`; a chamfer's is a band of
+    planes, so it is recognised by the edges the feature **added** to its base (its own
+    boundary edges), which is exact and needs no radius.
     """
     type_id = str(getattr(obj, "TypeId", ""))
     if type_id not in ("Part::Fillet", "Part::Chamfer"):
@@ -682,7 +695,7 @@ def _dress_up_target(obj, element):
     # A chamfer: the picked element must be the band the feature added over its base.
     distance = float(getattr(obj, "Distance", 0.0) or 0.0)
     second = float(getattr(obj, "Distance2", distance) or distance)
-    if distance <= 0.0 or abs(distance - second) > 1e-9:
+    if distance <= 0.0:
         return None
     try:
         base_edges = base_obj.Shape.Edges
@@ -979,8 +992,10 @@ def _manipulator_specs(obj, element):
       declared grip at the face's centroid, seeded with the value the feature holds,
       re-opens it — and its commit is the same ``dress_up``/``fillet`` or
       ``dress_up``/``chamfer`` the compiled scrubber sends, so the edit path is shared. A
-      round *edge* needs no grip: the compiled scrubber arms there and its commit edits
-      the feature (see :func:`_dress_up_target`).
+      chamfer grip publishes **two** scalars (`D1`/`D2`) so an asymmetric chamfer's two
+      distances both survive the edit. A round *edge* needs no grip: the compiled
+      scrubber arms there and its commit edits the feature (see
+      :func:`_dress_up_target`).
     """
     sketch = _sketch_vertex_specs(obj, element)
     if sketch:
@@ -990,74 +1005,91 @@ def _manipulator_specs(obj, element):
     target = _dress_up_target(obj, element)
     if target is None:
         return None
-    mode, value, _second = target
+    mode, value, second = target
     frame = _face_frame(obj, element)
     if frame is None:
         return None
-    linked = _link_sub(obj)
-    label = "R" if mode == "Fillet" else "D"
-    return [
-        {
-            "id": "dress_up",
-            "action": mode.lower(),
-            "element": linked[1][0] if linked and linked[1] else element,
-            "frame": frame,
-            "axis": "z",
-            "kind": "axis",
-            "value": value,
-            "min": _PROBE_FLOOR,
-            "decimals": 3,
-            "label": label,
-            "size": 42.0,
-            "shape": _GRIP_SHAPE,
-            "readout": "%s {value} mm" % label,
-        }
-    ]
+    label = "R" if mode == "Fillet" else "D1"
+    spec = {
+        "id": "dress_up",
+        "action": mode.lower(),
+        # The grip rides the face the user picked, which is also the element the edit
+        # resolves back to the feature through.
+        "element": element,
+        "frame": frame,
+        "axis": "z",
+        "kind": "axis",
+        "value": value,
+        "min": _PROBE_FLOOR,
+        "decimals": 3,
+        "label": label,
+        "size": 42.0,
+        "shape": _GRIP_SHAPE,
+        "readout": "%s {value} mm" % label,
+    }
+    if mode == "Chamfer":
+        # The second distance is a live scalar, not decoration: the declared handle
+        # publishes it as `D2`, seeds it from the probe and commits both.
+        spec["value_v"] = second
+        spec["second_label"] = "D2"
+        spec["readout"] = "D1 {value} × {value_v} mm"
+    return [spec]
 
 
 def _fillet_shape_and_edge(obj, element):
-    """The shape and edge name a dress-up radius is measured against.
+    """The shape and edge names a dress-up radius is measured against.
 
     A selection that belongs to an existing ``Part::Fillet`` — its round, or one of the
     round's edges — is the feature's own result, so the trial fillets run on its *base*
-    shape and the edge the feature names. Any other edge, **including another edge of a
-    filleted body**, is an edge of the shape on screen: the trial fillets run on that
-    shape. A feature selecting several edges gets no range, because one bisection per
-    edge over-states the ceiling the combined feature survives.
+    shape and **every** edge the feature names. That list is what makes a multi-edge
+    fillet report a joint ceiling: one bisection over the whole selection cannot
+    over-state what the combined feature survives. Any other edge, **including another
+    edge of a filleted body**, is an edge of the shape on screen: the trial fillets run
+    on that shape with that single edge.
+
+    A chamfer is not measured here at all: its distances are not a fillet radius, so it
+    would need its own search. Returning ``None`` keeps the probe from publishing a
+    fillet range for a re-opened chamfer.
     """
     if not element:
         return None
-    if str(getattr(obj, "TypeId", "")) == "Part::Fillet" and (
+    type_id = str(getattr(obj, "TypeId", ""))
+    if type_id == "Part::Chamfer":
+        return None
+    if type_id == "Part::Fillet" and (
         _dress_up_target(obj, element) is not None
     ):
         linked = _link_sub(obj)
-        if linked is None or len(linked[1]) != 1:
+        if linked is None or not linked[1]:
             return None
         base_obj, edges = linked
         shape = getattr(base_obj, "Shape", None)
         if shape is None:
             return None
-        return shape, edges[0]
+        return shape, list(edges)
     if not element.startswith("Edge"):
         return None
     shape = getattr(obj, "Shape", None)
     if shape is None:
         return None
-    return shape, element
+    return shape, [element]
 
 
-def _largest_fillet(shape, edge, floor, guess, cap):
-    """The largest radius ``shape.makeFillet`` completes on ``edge``, or ``None``.
+def _largest_fillet(shape, edges, floor, guess, cap):
+    """The largest radius ``shape.makeFillet`` completes on ``edges``, or ``None``.
 
     ``floor`` is assumed (and verified) to fit. The search grows from ``guess``,
     doubling until something fails, then bisects; past ``cap`` it gives up and reports
     that no ceiling was found rather than inventing one. Every step is a real kernel call
     on the current shape: the document is never touched.
+
+    ``edges`` is the whole selection the feature names, so a joint fillet is measured as
+    the kernel completes it rather than edge by edge.
     """
 
     def fits(radius):
         try:
-            filleted = shape.makeFillet(radius, [edge])
+            filleted = shape.makeFillet(radius, edges)
         except Exception:  # noqa: BLE001 - a trial that fails is the answer
             return False
         # OCC can return an invalid solid without raising; that is a failure too.
@@ -1093,17 +1125,19 @@ def _fillet_bounds(obj, element):
     The shell can prove only the floor from the tessellation — half a body's extent is
     *not* a ceiling, because a single edge of a cube takes a fillet larger than that.
     This asks the kernel instead: ``Shape.makeFillet`` for a series of radii on the
-    current shape, so the ceiling is the value that stops working.
+    current shape, so the ceiling is the value that stops working. When the feature
+    selects several edges the whole selection is trialled at each radius, so the answer
+    is the joint ceiling.
 
     It runs once per arming (the host caches the answer until the shape changes). The
-    factory arms fillets only; a chamfer manipulator would need its own probe.
+    factory arms fillets only; a chamfer would need its own search and reports none.
     """
     target = _fillet_shape_and_edge(obj, element)
     if target is None:
         return None
-    shape, edge_name = target
+    shape, edge_names = target
     try:
-        edge = shape.getElement(edge_name)
+        edges = [shape.getElement(name) for name in edge_names]
         box = shape.BoundBox
     except Exception:
         return None
@@ -1114,7 +1148,7 @@ def _fillet_bounds(obj, element):
     # is meaningless, so "no failure found" is the honest answer.
     guess = max(min(lengths) / 8.0, _PROBE_FLOOR * 2.0)
     cap = 2.0 * max(lengths)
-    top = _largest_fillet(shape, edge, _PROBE_FLOOR, guess, cap)
+    top = _largest_fillet(shape, edges, _PROBE_FLOOR, guess, cap)
     if top is None:
         return None
     return {
@@ -1128,10 +1162,11 @@ def _manipulator_probe(obj, element, manipulator):
     """What this selection already carries, and the range the kernel completes.
 
     Push/pull seeds from the extrusion whose cap was picked; a dress-up seeds from the
-    fillet whose round (face or edge) was picked. The range is the fillet bisection — the
-    only operation here with a ceiling the kernel can prove. When a seed is present its
-    note is the user-facing one, because the row prints it: it is how "this edits what
-    you already have" is said without a modal.
+    fillet or chamfer whose round/band (face or edge) was picked — a chamfer seeds both
+    distances. The range is the fillet bisection — the only operation here with a ceiling
+    the kernel can prove, and a joint one when the feature selects several edges. When a
+    seed is present its note is the user-facing one, because the row prints it: it is how
+    "this edits what you already have" is said without a modal.
     """
     if not element:
         # A whole-object selection has no sub-element to follow.
@@ -1146,7 +1181,9 @@ def _manipulator_probe(obj, element, manipulator):
     answer = {}
     target = _dress_up_target(obj, element)
     if target is not None:
-        answer["values"] = [target[1]]
+        # A chamfer re-opens both distances (the declared grip carries `D1`/`D2`); a
+        # fillet has one radius.
+        answer["values"] = [target[1], target[2]] if target[0] == "Chamfer" else [target[1]]
         # The kind, not just the number: Slot 3 opens `Fillet` or `Chamfer` from this,
         # so a picked chamfer band is edited as a chamfer instead of a fillet.
         answer["mode"] = target[0].lower()
@@ -1352,24 +1389,194 @@ def add_datum_plane(payload: str) -> str:
     return json.dumps({"ok": True, "object": obj.Name})
 
 
-def _create_box(values):
-    """One `box` commit: width, length, height and the corner, one transaction.
+def _box_basis(values):
+    """The placement frame `(u, v, n)` a box commit carries, or the world axes.
+
+    The tool sends `[w, l, h, x, y, z, u, v, n]`; an older/short commit (a script or a
+    test) falls back to the world axes, which is exactly `Part.makeBox`'s own frame.
+    """
+    if len(values) >= 15:
+        return (
+            tuple(values[6:9]),
+            tuple(values[9:12]),
+            tuple(values[12:15]),
+        )
+    return (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+
+
+def _local_box(w, l, h, x, y, z, basis, placement):
+    """A box built in `placement`'s **shape-local** frame, from a world-space frame.
+
+    The boolean operands are shape-local (`_push_pull` builds its extrusion the same way)
+    and the fuse/cut result carries the body's placement, so converting the tool's world
+    frame through the inverse placement is what makes the two agree on a moved body.
+    """
+    u, v, n = basis
+    if placement is not None:
+        inverse = placement.inverse()
+        origin = inverse.multVec(FreeCAD.Vector(x, y, z))
+        axes = [
+            inverse.Rotation.multVec(FreeCAD.Vector(*axis)) for axis in (u, v, n)
+        ]
+    else:
+        origin = FreeCAD.Vector(x, y, z)
+        axes = [FreeCAD.Vector(*axis) for axis in (u, v, n)]
+    u, v, n = axes
+    # Row-major with the translation in slots 3/7/11, the layout `transformGeometry`
+    # documents. The columns are the frame's axes, so local `(a, b, c)` maps to
+    # `origin + a·u + b·v + c·n`.
+    matrix = [
+        u.x, v.x, n.x, origin.x,
+        u.y, v.y, n.y, origin.y,
+        u.z, v.z, n.z, origin.z,
+        0.0, 0.0, 0.0, 1.0,
+    ]
+    return Part.makeBox(w, l, h).transformGeometry(FreeCAD.Matrix(*matrix))
+
+
+def _hosted_box(host, w, l, h, x, y, z, basis, cut):
+    """Fuse or cut a box into `host` in one transaction.
+
+    The box is a hidden `Part::Feature` and the operation is a `Part::Fuse`/`Part::Cut`
+    over `host`, the same feature shape `_push_pull` uses. The engine stops drawing a
+    body consumed as a boolean's `Base`, so the result replaces the host on stage.
+    """
+    doc = host.Document
+    placement = getattr(host, "Placement", None)
+    try:
+        tool_shape = _local_box(w, l, h, x, y, z, basis, placement)
+    except Exception as exc:  # noqa: BLE001 - one bad commit must not break the shell
+        return {"ok": False, "error": str(exc)}
+    label = "Cut" if cut else "Add"
+    doc.openTransaction(f"{label} {host.Name}")
+    try:
+        tool = doc.getObject(f"{host.Name}_Box")
+        if tool is None:
+            tool = doc.addObject("Part::Feature", f"{host.Name}_Box")
+        tool.Shape = tool_shape
+        # The box is the operation's history, not a body of its own.
+        tool.Visibility = False
+
+        kind = "Part::Cut" if cut else "Part::Fuse"
+        feature_name = f"{host.Name}_{label}"
+        feature = doc.getObject(feature_name)
+        if feature is None:
+            feature = doc.addObject(kind, feature_name)
+        feature.Base = host
+        feature.Tool = tool
+        if placement is not None:
+            if not hasattr(feature, "Placement"):
+                feature.addProperty(
+                    "App::PropertyPlacement",
+                    "Placement",
+                    "Base",
+                    "Placement of the combined solid",
+                )
+            feature.Placement = placement
+        doc.recompute()
+        if _invalid(feature):
+            doc.abortTransaction()
+            return {
+                "ok": False,
+                "error": f"{label.lower()} on {host.Name} failed; the body is unchanged",
+            }
+        doc.commitTransaction()
+    except Exception as exc:  # noqa: BLE001 - one bad commit must not break the shell
+        doc.abortTransaction()
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, "feature": feature_name}
+
+
+def _create_box(values, host=None, cut=False):
+    """One `box` commit: width, length, height, the corner and the anchor frame.
 
     The tool's `W` runs along the placement frame's `u` (world X for the workplane),
     `L` along `v` and `H` along the normal, which is `Part.makeBox`'s own (X, Y, Z)
     order — so the numbers go in unchanged and the box the strip showed is the box
     that lands.
+
+    A **negative** height is a box that grows the other way along the normal: the
+    face-hosted `⊖ Cut` sends `-H` so the pocket goes *into* the body instead of out of
+    it. The box itself is always built from positive numbers, so the corner simply
+    moves by `n·H` and the depth becomes `|H|`.
+
+    With a ``host`` (a face the press anchored on), the box is fused into the body
+    (`Add`) or cut out of it (`cut=True`) instead of becoming a separate body. Both are
+    one transaction; the host is consumed by the boolean, so the result is the only body
+    drawn.
     """
     if len(values) < 6:
         return {"ok": False, "error": "a box needs a size and a corner"}
     w, l, h, x, y, z = (float(value) for value in values[:6])
-    if min(w, l, h) <= 0.0:
+    if min(w, l) <= 0.0 or h == 0.0:
         return {"ok": False, "error": "a box needs a positive size"}
+    host_object = (host or {}).get("object")
+    basis = _box_basis(values)
+    if h < 0.0:
+        # `-H` grows along `-n`: keep the frame, move the corner. A hosted negative box is
+        # a pocket whatever the action says (the tool already sends `cut` too).
+        u, v, n = basis
+        x, y, z = (x + n[0] * h, y + n[1] * h, z + n[2] * h)
+        h = -h
+        if host_object is not None:
+            cut = True
+    if host_object is not None:
+        return _hosted_box(
+            host_object,
+            w,
+            l,
+            h,
+            x,
+            y,
+            z,
+            basis,
+            cut,
+        )
     try:
-        box = makeBox(w, l, h, x, y, z=z)
+        if _is_world_frame(basis):
+            box = makeBox(w, l, h, x, y, z=z)
+        else:
+            box = _add_oriented_box(w, l, h, x, y, z, basis)
     except Exception as exc:  # noqa: BLE001 - one bad commit must not break the shell
         return {"ok": False, "error": str(exc)}
     return {"ok": True, "feature": box.Name}
+
+
+#: The placement frame `Part.makeBox` already builds in.
+_WORLD_FRAME = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+
+
+def _is_world_frame(basis):
+    """Whether `basis` is the world `(X, Y, Z)` frame the free-box fast path assumes."""
+    return all(
+        abs(component - world) <= 1e-12
+        for axis, world_axis in zip(basis, _WORLD_FRAME)
+        for component, world in zip(axis, world_axis)
+    )
+
+
+def _add_oriented_box(w, l, h, x, y, z, basis):
+    """A free box built in a rotated placement frame (an `XZ`, `YZ` or datum workplane).
+
+    `makeBox` is axis-aligned, so it cannot honour the tool's `u`/`v`/`n` when the active
+    workplane is not `XY`. The frame is baked into the shape — the same `Part::Feature`
+    `makeBox` adds, with an identity placement — so the committed box is the one the strip
+    and the ghost showed, on any workplane.
+    """
+    doc = FreeCAD.ActiveDocument
+    if doc is None:
+        doc = FreeCAD.newDocument("Unnamed")
+    doc.openTransaction("Create Box")
+    try:
+        box = doc.addObject("Part::Feature", "Box")
+        box.Shape = _local_box(w, l, h, x, y, z, basis, None)
+        _add_appearance(box)
+        doc.recompute()
+        doc.commitTransaction()
+    except Exception:
+        doc.abortTransaction()
+        raise
+    return box
 
 
 class _MakeBoxCommand:

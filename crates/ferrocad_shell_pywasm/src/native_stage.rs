@@ -2125,6 +2125,8 @@ mod stage {
             // A scripted tool's fields are not parsed here: the strip is the native
             // tools' surface until a script can report fields of its own.
             fields: Vec::new(),
+            mode: None,
+            mode_switchable: false,
         }
     }
 

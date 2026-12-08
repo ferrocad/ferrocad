@@ -1,6 +1,6 @@
 # Closed task specs
 
-Status: index (2026-11-13). These are the task specs whose implementation is recorded as
+Status: index (2026-12-08). These are the task specs whose implementation is recorded as
 closed. They moved here from [`../../tasks/`](README.md) when their work
 landed, so `tasks/` holds only active specs. The compact history is
 [`../milestones.md`](../milestones.md); the backlogs that closed them are the
@@ -23,6 +23,7 @@ the active backlog or listed below, not kept as an open task.
 | [`script-api.md`](script-api.md) | Script API `A–D` | 2026-12-01 | One doorway for four runtimes: the namespace router and `Part.call` alias, the `dispatch` value path, the `ferrocad_protocol` leaf (the `ferrocad_py` closure fell 12 → 9), and the schema/manifest/JS-facade generation checked in CI. Design: [`../../../developer/architecture/script-api.md`](../../../developer/architecture/script-api.md). |
 | [`links.md`](links.md) | Links `L0–L5` | 2026-10-24 | `App::Link`, link arrays, sub-element references and the lineage/format interlocks. Copy-on-change semantics remain a non-goal. |
 | [`mesh-module.md`](mesh-module.md) | Mesh `M1/M1b` | 2026-10-26 | `ferrocad_mesh`, `ferrocad_mesh_py`, `Part.Shape.tessellate`, facet groups, `.bms` and the `.FCStd` mesh member. |
+| [`operation-failure-modelling.md`](operation-failure-modelling.md) | Failures `F1–F6` | 2026-12-08 | The typed `OperationFailure` model: `FailureKind`/`classify`, the document record, fillet reasons and recoveries, the UI hold fed by all three doors, containers keeping the last good body, and the kernel-abort class (builder guards plus the checked `ferrocad_occt_cxx` 0.5.0 constructors and null-shape rejection). |
 | [`p2-architecture.md`](p2-architecture.md) | Architecture `P2.1–P2.5` | 2026-10-22 | `ferrocad_curves`, the Part/Draft seam, the factory order and the SimpleCAD decision. The gated Qt-split-plane and optional `QtSvg` notes are retained as decisions. |
 | [`part-feature-proxies.md`](part-feature-proxies.md) | Proxies `P2a–P2e` | 2026-10-24 | `Part::FeaturePython` and `Part::Part2DObjectPython` execute, change, attach, persist and restore; the Draft M2 modules run green. |
 | [`qt-reduction.md`](qt-reduction.md) | Qt `Q0–Q5` | 2026-10-24 | The measured Qt surface, the `.ui` reader and micro-shim, the gpui forms and the native Draft tool layer. The remaining Qt-only GUI paths are documented in `draft-tools.md`. |

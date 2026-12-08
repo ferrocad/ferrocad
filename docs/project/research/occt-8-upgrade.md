@@ -266,7 +266,7 @@ theory, so do not treat the Windows build as verified until that leg is green.
 self-contained 8.0.1 build is needed.
 
 The error-modelling work
-([`../tasks/operation-failure-modelling.md`](../tasks/operation-failure-modelling.md))
+([`../record/tasks/operation-failure-modelling.md`](../record/tasks/operation-failure-modelling.md))
 does not depend on this and should not wait for it. The one place they touch: on 8.x
 `OcctError::Exception` can be produced by a stock `Result` binding, but the
 domain/kernel *classification* is still the same problem on both versions.

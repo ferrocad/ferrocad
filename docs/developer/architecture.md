@@ -1,7 +1,9 @@
 # Architecture: layers, call paths, and the C-ABI question
 
 Status: reference (2026-10-05). Companion to
-[`python-bindings.md`](architecture/python-bindings.md), [`milestones.md`](../project/record/milestones.md) and
+[`python-bindings.md`](architecture/python-bindings.md),
+[`placement-model.md`](architecture/placement-model.md),
+[`milestones.md`](../project/record/milestones.md) and
 [`releasing.md`](architecture/releasing.md).
 
 This note answers three questions that the crate list alone does not make

@@ -138,6 +138,7 @@ here.
 - [developer/architecture/occt-bundling.md](developer/architecture/occt-bundling.md) — shipping OCCT like CPython: closure, payload layout, launcher and licensing.
 - [developer/architecture/occt-integration.md](developer/architecture/occt-integration.md) — the `ferrocad_geom` seam, the `ferrocad_occt` backend and where Part sits.
 - [developer/architecture/part-draft-layering.md](developer/architecture/part-draft-layering.md) — the Part/Draft/BIM layers and the analytic/B-Rep split.
+- [developer/architecture/placement-model.md](developer/architecture/placement-model.md) — local vs placed geometry: where the transform lives, why a boolean needs one frame, and the rules that follow from FerroCAD baking placements into the stored shape.
 - [developer/architecture/property-types.md](developer/architecture/property-types.md) — the C++ property registry and what it demands of the document-object SPI.
 - [developer/architecture/property-value-extension.md](developer/architecture/property-value-extension.md) — how a module holds its own property value.
 - [developer/architecture/python-bindings.md](developer/architecture/python-bindings.md) — the PyO3 binding design.

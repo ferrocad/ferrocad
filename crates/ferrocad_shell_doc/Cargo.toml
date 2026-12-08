@@ -33,4 +33,4 @@ log = "0.4"
 ferrocad_inventor.workspace = true
 # `tests/failure_view.rs` builds an `OperationFailure` to pin the JSON shape the Python
 # bindings hand to the shell.
-ferrocad_geom.workspace = true
+ferrocad_types.workspace = true

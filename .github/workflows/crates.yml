@@ -103,8 +103,9 @@ jobs:
           # ferrocad_wgpu needs ferrocad_stage. `ferrocad_gen` (a wheel-only
           # cdylib), `xtask` and the edition binary set `publish = false`.
           #
-          # `ferrocad_core` depends on `ferrocad_geom` for the typed operation
-          # failure (`OperationFailure`), so geom publishes before core.
+          # `ferrocad_types` holds the typed operation failure (`OperationFailure`),
+          # so `ferrocad_core` stores it without a `ferrocad_geom` dependency.
+          # `ferrocad_geom` re-exports it for the seam's own callers.
           #
           # `ferrocad_shell_doc` is a normal dependency of `ferrocad_shell_rust`
           # and `ferrocad_shell_python`, so it publishes before both.

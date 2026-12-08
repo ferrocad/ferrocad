@@ -269,7 +269,7 @@ fn recompute_keeps_an_object_invalid_when_execute_fails() {
 
 #[test]
 fn a_typed_failure_is_kept_and_cleared() {
-    use ferrocad_geom::{InvalidReason, OperationFailure, Recovery};
+    use ferrocad_types::{InvalidReason, OperationFailure, Recovery};
 
     let mut doc = Document::new();
     let id = doc.add_object("Fillet", "App::FeatureTest");

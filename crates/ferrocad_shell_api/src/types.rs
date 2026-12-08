@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use ferrocad_geom::{OperationFailure, Recovery};
+use ferrocad_types::{OperationFailure, Recovery};
 
 /// Shell status returned by [`AppBackend::bootstrap`](crate::app::AppBackend::bootstrap).
 #[derive(Debug, Clone, Deserialize)]
@@ -500,7 +500,7 @@ pub struct ProviderSkin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ferrocad_geom::{InvalidReason, StandardFailureRecord};
+    use ferrocad_types::{InvalidReason, StandardFailureRecord};
 
     #[test]
     fn a_domain_failure_never_offers_report() {

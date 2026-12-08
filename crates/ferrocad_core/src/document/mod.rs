@@ -12,7 +12,7 @@ use petgraph::stable_graph::StableGraph;
 use petgraph::visit::{EdgeRef, IntoEdgeReferences};
 use serde::{Deserialize, Serialize};
 
-use ferrocad_geom::OperationFailure;
+use ferrocad_types::OperationFailure;
 
 use crate::expr;
 use crate::geometry::{Rotation, Vector3};

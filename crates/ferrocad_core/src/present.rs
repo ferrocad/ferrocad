@@ -13,7 +13,7 @@ use crate::document::Color;
 use crate::geometry::{Placement, Rotation, Vector3};
 use crate::property::Property;
 use crate::quantity::Quantity;
-use ferrocad_geom::{OperationFailure, Recovery};
+use ferrocad_types::{OperationFailure, Recovery};
 
 /// The control the property pane shows for a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

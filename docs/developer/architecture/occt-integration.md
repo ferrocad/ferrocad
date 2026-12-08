@@ -28,7 +28,9 @@ re-exports them so nothing above notices.
 
 ## 2. The seam (from `geometry-and-topology.md` §6, made concrete)
 
-A **`ferrocad_geom`** leaf crate holds the kernel-independent vocabulary and the trait:
+A **`ferrocad_geom`** leaf crate holds the kernel-independent vocabulary and the trait
+(the failure types are re-exported from `ferrocad_types`, which the document core also
+uses, so `ferrocad_core` never names this seam):
 
 ```rust
 pub struct Shape(/* opaque, kernel-owned handle */);

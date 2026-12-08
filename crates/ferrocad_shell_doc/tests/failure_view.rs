@@ -6,7 +6,7 @@
 //! pin that keeps their shapes in step.
 
 use ferrocad_core::present;
-use ferrocad_geom::{InvalidReason, OperationFailure, Recovery, StandardFailureRecord};
+use ferrocad_types::{InvalidReason, OperationFailure, Recovery, StandardFailureRecord};
 use ferrocad_shell_api::types::{FailureAction, FailureView};
 
 #[test]

@@ -48,23 +48,21 @@ export const readBytes = async (response, onProgress) => {
   return bytes;
 };
 
-const finishWasm = async (bytes, onProgress, onStage) => {
-  if (looksLikeWasm(bytes)) {
-    onProgress?.(bytes.byteLength, bytes.byteLength);
-    return bytes;
-  }
-  onStage?.("decompressing");
+const finishWasm = async (bytes, { onStage, onUnpack } = {}) => {
+  if (looksLikeWasm(bytes)) return bytes;
+  onStage?.("unpack");
+  onUnpack?.(0, 0);
   // Let the boot status paint before the synchronous decode of the large module.
   await new Promise((resolve) => requestAnimationFrame(() => resolve()));
   const decoded = (await brotli()).decompress(bytes);
-  onProgress?.(decoded.byteLength, decoded.byteLength);
+  onUnpack?.(decoded.byteLength, decoded.byteLength);
   return decoded;
 };
 
 // Fetch `url` as wasm bytes, preferring its `.br` sibling.
 export const loadWasmBytes = async (
   url,
-  { onProgress, onStage, fetchImpl, init } = {},
+  { onProgress, onStage, onUnpack, fetchImpl, init } = {},
 ) => {
   const doFetch = fetchImpl ?? nativeFetch;
   const href = typeof url === "string" ? url : url.href;
@@ -73,8 +71,7 @@ export const loadWasmBytes = async (
     if (compressed.ok) {
       return await finishWasm(
         await readBytes(compressed, onProgress),
-        onProgress,
-        onStage,
+        { onStage, onUnpack },
       );
     }
   } catch (error) {
@@ -82,7 +79,10 @@ export const loadWasmBytes = async (
   }
   const response = await doFetch(href, init);
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-  return await finishWasm(await readBytes(response, onProgress), onProgress, onStage);
+  return await finishWasm(
+    await readBytes(response, onProgress),
+    { onStage, onUnpack },
+  );
 };
 
 export const wasmResponse = (bytes) =>
@@ -92,7 +92,7 @@ export const wasmResponse = (bytes) =>
 // that calls `fetch(url).then(WebAssembly.compileStreaming)` — the jco kernel —
 // gets the smaller `.br` on a host that cannot negotiate it. Installing twice
 // is a no-op.
-export const installBrotliFetch = (prefix, { onProgress, onStage } = {}) => {
+export const installBrotliFetch = (prefix, { onProgress, onStage, onUnpack } = {}) => {
   const original = globalThis.fetch;
   if (original.__ferrocadBrotli) return;
   const wrapped = async (input, init) => {
@@ -103,7 +103,13 @@ export const installBrotliFetch = (prefix, { onProgress, onStage } = {}) => {
       return original(input, init);
     }
     return wasmResponse(
-      await loadWasmBytes(href, { onProgress, onStage, fetchImpl: original, init }),
+      await loadWasmBytes(href, {
+        onProgress,
+        onStage,
+        onUnpack,
+        fetchImpl: original,
+        init,
+      }),
     );
   };
   wrapped.__ferrocadBrotli = true;

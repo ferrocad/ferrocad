@@ -1,12 +1,16 @@
 name: CI
 
 on:
-  # Branch pushes and PRs only: a `v*` tag is validated by `release.yml`'s `verify`
-  # job and by `crates.yml`'s `Tests` step, so matching tags here would run the
-  # whole CI matrix a second time for the same commit.
+  # `push` is main only: a branch with an open PR already runs the matrix through
+  # `pull_request`, and running both events for one commit executed everything
+  # twice (their concurrency groups differ, so neither cancels the other). A
+  # branch without a PR can be checked on demand with `workflow_dispatch`.
+  # A `v*` tag is validated by `release.yml`'s `verify` job and by `crates.yml`'s
+  # `Tests` step, so matching tags here would run the matrix a second time.
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # A new push to the same branch or PR supersedes the previous run. This is the
 # cheapest CI saving: the wasm lane is long, and a stale run is pure spend.
@@ -47,6 +51,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      # Restore the dependency build from main. The workspace crates change every
+      # commit, but gpui/OCCT and the rest of the graph do not; PRs restore only,
+      # so a PR run cannot shadow main's cache.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Pin the interpreter: `tools/api_docs.py` reads signatures from the live
       # modules, and CPython point releases report inherited builtins differently
       # (the generator now ignores those, but pinning keeps the whole facade and
@@ -156,6 +166,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -200,6 +213,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('tools/occt-prepare.sh') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Xvfb + software Vulkan (lavapipe) + CPython headers + GPUI libs
         uses: ./.github/actions/linux-desktop-deps
         with:
@@ -238,9 +255,14 @@ jobs:
   # crates are not in `default-members`.
   geometry:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('tools/occt-prepare.sh') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install CPython headers + GPUI system libraries (the edition links GPUI)
         uses: ./.github/actions/linux-desktop-deps
         with:

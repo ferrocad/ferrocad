@@ -2188,9 +2188,11 @@ mod tests {
 
     fn make_box(size: f64) -> UniquePtr<TopoDS_Shape> {
         let origin = ffi::gp::new_point(0.0, 0.0, 0.0);
-        let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, size, size, size);
-        let mut copier =
-            ffi::b_rep_builder_api::BRepBuilderAPI_Copy_new(make.pin_mut().Shape(), true, false);
+        let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, size, size, size)
+            .expect("a box constructor");
+        let shape =
+            ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_shape(make.pin_mut()).expect("a box shape");
+        let mut copier = ffi::b_rep_builder_api::BRepBuilderAPI_Copy_new(&shape, true, false);
         assert!(copier.IsDone(), "a box copy");
         let shape = ffi::topo_ds::TopoDS_Shape_to_owned(copier.pin_mut().Shape());
         assert!(!shape.is_null(), "a box copy");

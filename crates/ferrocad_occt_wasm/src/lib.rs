@@ -112,12 +112,16 @@ pub extern "C" fn safe_foreign_edge_error() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn foreign_edge_error() -> u32 {
     let origin = ffi::gp::new_point(0.0, 0.0, 0.0);
-    let mut cube = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, 10.0, 10.0, 10.0);
-    let cube_shape = ffi::topo_ds::TopoDS_Shape_to_owned(cube.pin_mut().Shape());
+    let mut cube = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, 10.0, 10.0, 10.0)
+        .expect("a box constructor");
+    let cube_shape =
+        ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_shape(cube.pin_mut()).expect("a box shape");
 
-    let mut other = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, 5.0, 5.0, 5.0);
-    let explorer =
-        ffi::top_exp::TopExp_Explorer_new(other.pin_mut().Shape(), TopAbs_ShapeEnum::TopAbs_EDGE);
+    let mut other = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, 5.0, 5.0, 5.0)
+        .expect("a box constructor");
+    let other_shape =
+        ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_shape(other.pin_mut()).expect("a box shape");
+    let explorer = ffi::top_exp::TopExp_Explorer_new(&other_shape, TopAbs_ShapeEnum::TopAbs_EDGE);
     if !explorer.More() {
         return 2;
     }

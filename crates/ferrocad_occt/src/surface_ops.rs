@@ -247,7 +247,9 @@ pub fn make_cylinder_slice(
     let axis = occt::gp::gp_Ax2_new(&origin, &axis_dir);
     let mut make = occt::b_rep_prim_api::BRepPrimAPI_MakeCylinder_angle(&axis, radius, height, angle)
         .map_err(|_| not_done("makeCylinder"))?;
-    wrap(make.pin_mut().Shape(), "makeCylinder")
+    let shape = occt::b_rep_prim_api::BRepPrimAPI_MakeCylinder_shape(make.pin_mut())
+        .map_err(|_| not_done("makeCylinder"))?;
+    wrap(&shape, "makeCylinder")
 }
 
 /// A sphere, or a slice of one, of `radius` centred at `center`.
@@ -307,13 +309,8 @@ pub fn make_sphere_slice(
         radians(u2 - u1),
     )
     .map_err(|_| not_done("make_sphere_slice"))?;
-    let mut shape = occt::topo_ds::TopoDS_Shape_to_owned(make.pin_mut().Shape());
-    if shape.IsNull() {
-        return Err(OcctError::NotDone {
-            operation: "make_sphere_slice",
-        }
-        .into());
-    }
+    let mut shape = occt::b_rep_prim_api::BRepPrimAPI_MakeSphere_shape(make.pin_mut())
+        .map_err(|_| not_done("make_sphere_slice"))?;
 
     if u1.abs() > 1e-12 {
         let axis1 = occt::gp::gp_Ax1_new(&origin, &z);

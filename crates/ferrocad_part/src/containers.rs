@@ -18,11 +18,18 @@
 //! - **Arity**: a multi-fuse needs two shapes after flattening, a multi-common
 //!   needs one.
 //!
+//! A failed rebuild keeps the last good shape and a typed [`OperationFailure`],
+//! matching the dress-up features (`docs/project/tasks/operation-failure-modelling.md` §5,
+//! F5). The object is marked invalid, so the stale output is never mistaken for a
+//! fresh one.
+//!
 //! The design note is `docs/developer/workbenches/part-containers.md`.
 
 use ferrocad_core::object_registry::ObjectType;
 use ferrocad_core::{Document, ObjectId, Property, prop_status};
-use ferrocad_geom::{AUTO_FUZZY, History, Lineage, MapVersion, Shape};
+use ferrocad_geom::{
+    AUTO_FUZZY, History, InvalidReason, Lineage, MapVersion, OperationFailure, Recovery, Shape,
+};
 use ferrocad_types::Placement;
 
 use crate::shape_property::{ShapeProperty, make_shape_property, shape_of};
@@ -150,17 +157,25 @@ impl ObjectType for Boolean {
     }
 
     fn execute(&self, doc: &mut Document, id: ObjectId) {
-        let result = (|| -> Result<(Shape, Lineage), String> {
-            let base = link(doc, id, "Base")
-                .ok_or_else(|| "the boolean has no Base link".to_string())?;
+        let result = (|| -> Result<(Shape, Lineage), (OperationFailure, String)> {
+            let base = link(doc, id, "Base").ok_or_else(|| {
+                invalid_input(
+                    InvalidReason::EmptySelection,
+                    "the boolean has no Base link",
+                )
+            })?;
             let shape = linked_shape(doc, &base)?;
-            let tool = link(doc, id, "Tool")
-                .ok_or_else(|| "the boolean has no Tool link".to_string())?;
+            let tool = link(doc, id, "Tool").ok_or_else(|| {
+                invalid_input(
+                    InvalidReason::EmptySelection,
+                    "the boolean has no Tool link",
+                )
+            })?;
             let other = linked_shape(doc, &tool)?;
             let out = self
                 .kind
                 .operation(&shape, &other)
-                .map_err(|error| error.to_string())?;
+                .map_err(kernel_failure)?;
             let mut lineage = lineage_from(&out.history);
             let shape = refine_result(doc, id, out.shape, &mut lineage);
             Ok((shape, lineage))
@@ -219,10 +234,13 @@ impl ObjectType for Multi {
     }
 
     fn execute(&self, doc: &mut Document, id: ObjectId) {
-        let result = (|| -> Result<(Shape, Lineage), String> {
+        let result = (|| -> Result<(Shape, Lineage), (OperationFailure, String)> {
             let names = links(doc, id, "Shapes");
             if names.is_empty() {
-                return Err("the boolean has no Shapes".to_string());
+                return Err(invalid_input(
+                    InvalidReason::EmptySelection,
+                    "the boolean has no Shapes",
+                ));
             }
             let linked = names
                 .iter()
@@ -233,12 +251,15 @@ impl ObjectType for Multi {
             // flattening ("Not enough shape objects linked"); `MultiCommon` takes
             // a single shape as the common of it with itself, so one is fine.
             if shapes.len() < 2 && !matches!(self.kind, BooleanKind::Common) {
-                return Err("not enough shape objects linked".to_string());
+                return Err(invalid_input(
+                    InvalidReason::EmptySelection,
+                    "not enough shape objects linked",
+                ));
             }
             let mut shapes = shapes.into_iter();
-            let mut shape = shapes
-                .next()
-                .ok_or_else(|| "the boolean has no Shapes".to_string())?;
+            let mut shape = shapes.next().ok_or_else(|| {
+                invalid_input(InvalidReason::EmptySelection, "the boolean has no Shapes")
+            })?;
             let mut lineage = Lineage::default();
             // Each fold is one operation with its own history; fold them forward into
             // one lineage, the same way the geometry is folded.
@@ -246,7 +267,7 @@ impl ObjectType for Multi {
                 let out = self
                     .kind
                     .operation(&shape, &other)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(kernel_failure)?;
                 lineage.apply(&out.history);
                 shape = out.shape;
             }
@@ -275,10 +296,13 @@ impl ObjectType for Compound {
     }
 
     fn execute(&self, doc: &mut Document, id: ObjectId) {
-        let result = (|| -> Result<(Shape, Lineage), String> {
+        let result = (|| -> Result<(Shape, Lineage), (OperationFailure, String)> {
             let names = links(doc, id, "Links");
             if names.is_empty() {
-                return Err("the compound has no Links".to_string());
+                return Err(invalid_input(
+                    InvalidReason::EmptySelection,
+                    "the compound has no Links",
+                ));
             }
             let shapes = names
                 .iter()
@@ -288,7 +312,7 @@ impl ObjectType for Compound {
             // than inventing names for sub-shapes the kernel did not relate.
             let shape = crate::backend()
                 .make_compound(&shapes)
-                .map_err(|error| error.to_string())?;
+                .map_err(kernel_failure)?;
             Ok((shape, Lineage::default()))
         })();
         store(doc, id, result);
@@ -312,15 +336,44 @@ fn links(doc: &Document, id: ObjectId, name: &str) -> Vec<String> {
 }
 
 /// The shape a linked object currently holds.
-fn linked_shape(doc: &Document, name: &str) -> Result<Shape, String> {
-    let id = doc
-        .get_by_name(name)
-        .ok_or_else(|| format!("no object named {name}"))?;
+fn linked_shape(doc: &Document, name: &str) -> Result<Shape, (OperationFailure, String)> {
+    let Some(id) = doc.get_by_name(name) else {
+        let message = format!("no object named {name}");
+        return Err(invalid_input(
+            InvalidReason::Other(message.clone()),
+            message,
+        ));
+    };
     doc.object(id)
         .and_then(|object| object.properties.get(SHAPE))
         .and_then(shape_of)
         .and_then(|property| property.shape())
-        .ok_or_else(|| format!("object {name} has no shape"))
+        .ok_or_else(|| {
+            invalid_input(
+                InvalidReason::NullShape,
+                format!("object {name} has no shape"),
+            )
+        })
+}
+
+/// The failure for input this workbench rejected before the kernel ran.
+fn input_failure(reason: InvalidReason) -> OperationFailure {
+    OperationFailure::InvalidGeometry {
+        reason,
+        recover: Recovery::RollBackOnly,
+    }
+}
+
+/// A document-level rejection paired with the prose `getStatusString` renders.
+fn invalid_input(reason: InvalidReason, message: impl Into<String>) -> (OperationFailure, String) {
+    (input_failure(reason), message.into())
+}
+
+/// Classify a kernel error through the active backend and keep its message.
+fn kernel_failure(error: ferrocad_geom::GeomError) -> (OperationFailure, String) {
+    let backend = crate::backend();
+    let failure = OperationFailure::from_kind(backend.classify(&error), backend.kernel_name());
+    (failure, error.to_string())
 }
 
 /// Fold one operation's history into a fresh lineage under the default rules.
@@ -399,9 +452,19 @@ fn flatten(shapes: Vec<Shape>, kind: BooleanKind, behavior: usize) -> Vec<Shape>
     current
 }
 
-/// Store a rebuild's outcome: the shape (and its lineage), or an empty output plus
-/// the invalid flag.
-fn store(doc: &mut Document, id: ObjectId, result: Result<(Shape, Lineage), String>) {
+/// Store a rebuild's outcome: the shape and its lineage, or the invalid flag plus
+/// its typed failure.
+///
+/// A failed rebuild keeps the last good shape, as `dress_up` does: blanking it made
+/// the body vanish from the viewport, which is the failure mode this workbench
+/// exists to avoid. The object is `invalid` and carries the typed class, so the
+/// stale output is never mistaken for a fresh one. A feature that never built has no
+/// earlier shape to keep; its output stays empty.
+fn store(
+    doc: &mut Document,
+    id: ObjectId,
+    result: Result<(Shape, Lineage), (OperationFailure, String)>,
+) {
     match result {
         Ok((shape, lineage)) => {
             doc.set_property_raw(
@@ -410,9 +473,8 @@ fn store(doc: &mut Document, id: ObjectId, result: Result<(Shape, Lineage), Stri
                 make_shape_property(ShapeProperty::with_lineage(shape, lineage)),
             );
         }
-        Err(_) => {
-            doc.mark_invalid(id);
-            doc.set_property_raw(id, SHAPE, output_shape());
-        }
+        // Keep `Shape` as it was: the last successful rebuild, or empty if there
+        // never was one. The typed class and the reason survive for the host.
+        Err((failure, reason)) => doc.mark_failed(id, failure, reason),
     }
 }

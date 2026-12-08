@@ -47,7 +47,7 @@ use ffi::topo_ds::{TopoDS, TopoDS_Shape};
 use crate::error::{OcctError, occt_exception};
 use crate::history;
 use crate::policy;
-use crate::shape::{downcast, erase, find_index_same, new_map, sub_shape_map};
+use crate::shape::{downcast, erase, erase_checked, find_index_same, new_map, sub_shape_map};
 use crate::topology;
 
 type Map = TopTools_IndexedMapOfShape;
@@ -2320,17 +2320,10 @@ impl GeometryBackend for OcctBackend {
         // reorder them to match a common origin.
         make.pin_mut().CheckCompatibility(false);
         let progress = ffi::message::Message_ProgressRange_new();
-        ffi::b_rep_offset_api::BRepOffsetAPI_ThruSections_build(make.pin_mut(), &progress)
-            .map_err(|e| occt_exception("make_loft", e))?;
-        // OCCT can report `IsDone()` with a null shape; querying `ShapeType()`
-        // on it faults because the documented `Standard_NullObject` is not thrown.
-        if !make.IsDone() || make.pin_mut().Shape().IsNull() {
-            return Err(OcctError::NotDone {
-                operation: "make_loft",
-            }
-            .into());
-        }
-        Ok(erase(make.pin_mut().Shape()))
+        let shape =
+            ffi::b_rep_offset_api::BRepOffsetAPI_ThruSections_build_shape(make.pin_mut(), &progress)
+                .map_err(|e| occt_exception("make_loft", e))?;
+        Ok(erase_checked(&shape)?)
     }
 
     fn make_ruled_surface(&self, first: &Shape, second: &Shape) -> Result<Shape, GeomError> {
@@ -2377,7 +2370,7 @@ impl GeometryBackend for OcctBackend {
             }
             .into());
         };
-        Ok(erase(piped))
+        Ok(erase_checked(piped)?)
     }
 
     fn intrinsic_lineage(&self, shape: &Shape) -> Result<Lineage, GeomError> {
@@ -2754,7 +2747,7 @@ impl GeometryBackend for OcctBackend {
             }
             .into());
         };
-        Ok(erase(offset))
+        Ok(erase_checked(offset)?)
     }
 
     fn offset_2d(
@@ -2844,13 +2837,7 @@ impl GeometryBackend for OcctBackend {
             }
             .into());
         };
-        if thickened.IsNull() {
-            return Err(OcctError::NotDone {
-                operation: "make_thickness",
-            }
-            .into());
-        }
-        Ok(erase(thickened))
+        Ok(erase_checked(thickened)?)
     }
 
     fn section(&self, a: &Shape, b: &Shape) -> Result<Shape, GeomError> {
@@ -4008,13 +3995,9 @@ impl GeometryBackend for OcctBackend {
             profile_on_spine,
             tolerance,
         );
-        if !maker.IsDone() {
-            return Err(OcctError::NotDone {
-                operation: "make_evolved",
-            }
-            .into());
-        }
-        Ok(erase(maker.pin_mut().Shape()))
+        let shape = ffi::b_rep_offset_api::BRepOffsetAPI_MakeEvolved_shape(maker.pin_mut())
+            .map_err(|e| occt_exception("make_evolved", e))?;
+        Ok(erase_checked(&shape)?)
     }
 
     #[allow(clippy::too_many_arguments)]

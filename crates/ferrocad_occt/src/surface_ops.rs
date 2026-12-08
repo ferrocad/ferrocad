@@ -720,19 +720,28 @@ pub fn make_pipe_shell(
             message: e.what().to_string(),
         },
     )?;
-    if solid && !make.pin_mut().MakeSolid() {
-        return Err(OcctError::NotDone {
-            operation: "make_pipe_shell",
+    if solid {
+        // `MakeSolid` raises when the pipe was not built; the checked twin
+        // delivers that as an error rather than terminating.
+        let closed =
+            occt::b_rep_offset_api::BRepOffsetAPI_MakePipeShell_make_solid(make.pin_mut()).map_err(
+                |e| OcctError::Exception {
+                    operation: "make_pipe_shell",
+                    message: e.what().to_string(),
+                },
+            )?;
+        if !closed {
+            return Err(OcctError::NotDone {
+                operation: "make_pipe_shell",
+            }
+            .into());
         }
-        .into());
     }
-    let mut result = occt::topo_ds::TopoDS_Shape_to_owned(make.pin_mut().Shape());
-    if result.IsNull() {
-        return Err(OcctError::NotDone {
+    let mut result = occt::b_rep_offset_api::BRepOffsetAPI_MakePipeShell_shape(make.pin_mut())
+        .map_err(|e| OcctError::Exception {
             operation: "make_pipe_shell",
-        }
-        .into());
-    }
+            message: e.what().to_string(),
+        })?;
 
     // The builder may wrap the solid in a one-child compound; return the solid
     // itself so `Shape.ShapeType` is stable.
@@ -857,19 +866,15 @@ pub fn make_thread(pitch: f64, depth: f64, height: f64, radius: f64) -> Result<S
     loft.pin_mut().AddWire(outer_wire.pin_mut().Wire());
     loft.pin_mut().CheckCompatibility(false);
     let progress = occt::message::Message_ProgressRange_new();
-    occt::b_rep_offset_api::BRepOffsetAPI_ThruSections_build(loft.pin_mut(), &progress).map_err(
-        |e| OcctError::Exception {
-            operation: "make_thread",
-            message: e.what().to_string(),
-        },
-    )?;
-    if !loft.IsDone() {
-        return Err(OcctError::NotDone {
-            operation: "make_thread",
-        }
-        .into());
-    }
-    wrap(loft.pin_mut().Shape(), "make_thread")
+    let shape = occt::b_rep_offset_api::BRepOffsetAPI_ThruSections_build_shape(
+        loft.pin_mut(),
+        &progress,
+    )
+    .map_err(|e| OcctError::Exception {
+        operation: "make_thread",
+        message: e.what().to_string(),
+    })?;
+    wrap(&shape, "make_thread")
 }
 
 #[cfg(test)]

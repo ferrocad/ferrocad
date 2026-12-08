@@ -2039,28 +2039,19 @@ pub(crate) fn offset_shape(
         _ => ffi::b_rep_offset_api::BRepOffset_Mode::BRepOffset_Skin,
     };
     let mut mk = ffi::b_rep_offset_api::BRepOffsetAPI_MakeOffsetShape_new();
-    ffi::b_rep_offset_api::BRepOffsetAPI_MakeOffsetShape_PerformByJoin(
-        mk.pin_mut(),
-        shape,
-        offset,
-        tolerance,
-        mode,
-        inter,
-        self_inter,
-        join_type(join),
-    )
-    .map_err(|e| occt_exception("offset_shape", e))?;
-    if !mk.IsDone() {
-        return Err(OcctError::NotDone {
-            operation: "offset_shape",
-        });
-    }
-    let mut result = ffi::topo_ds::TopoDS_Shape_to_owned(mk.pin_mut().Shape());
-    if result.IsNull() {
-        return Err(OcctError::NotDone {
-            operation: "offset_shape",
-        });
-    }
+    // The checked twin refuses a raise, a not-done perform and a null shape.
+    let mut result =
+        ffi::b_rep_offset_api::BRepOffsetAPI_MakeOffsetShape_perform_by_join_shape(
+            mk.pin_mut(),
+            shape,
+            offset,
+            tolerance,
+            mode,
+            inter,
+            self_inter,
+            join_type(join),
+        )
+        .map_err(|e| occt_exception("offset_shape", e))?;
 
     if has_type(shape, TopAbs_ShapeEnum::TopAbs_SOLID) && !has_type(&result, TopAbs_ShapeEnum::TopAbs_SOLID) {
         let mut sewn = ffi::b_rep_builder_api::BRepBuilderAPI_Sewing_new_default();
@@ -2145,17 +2136,12 @@ pub(crate) fn offset_shape(
         let mut generator = ffi::b_rep_offset_api::BRepOffsetAPI_ThruSections_new(false);
         generator.pin_mut().AddWire(&original);
         generator.pin_mut().AddWire(&offset_wire);
-        ffi::b_rep_offset_api::BRepOffsetAPI_ThruSections_build(
+        let wall = ffi::b_rep_offset_api::BRepOffsetAPI_ThruSections_build_shape(
             generator.pin_mut(),
             &ffi::message::Message_ProgressRange_new(),
         )
         .map_err(|e| occt_exception("offset_shape", e))?;
-        if !generator.IsDone() {
-            return Err(OcctError::NotDone {
-                operation: "offset_shape",
-            });
-        }
-        builder_upcast.Add(perimeter_shape.pin_mut(), generator.pin_mut().Shape());
+        builder_upcast.Add(perimeter_shape.pin_mut(), &wall);
     }
 
     let mut sew = ffi::b_rep_builder_api::BRepBuilderAPI_Sewing_new_default();

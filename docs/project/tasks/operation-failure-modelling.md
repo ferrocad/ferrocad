@@ -7,9 +7,9 @@ Status: task spec (2026-11-01). Tracks
 [`topology-selection.md`](../../developer/interaction/topology-selection.md) (the F0 seam)
 and [`visual-language.md`](../../developer/interaction/visual-language.md) §5 (the state
 model) and §7 (one token source). `F1` landed 2026-11-01; `F2`, `F3` and `F4`
-landed 2026-12-07; `F5` landed 2026-12-08, and `F6`
-(filed 2026-12-01) is the first item here that is a crash rather than a misleading
-message.
+landed 2026-12-07; `F5` and `F6` landed 2026-12-08. `F6`
+(filed 2026-12-01) was the first item here that was a crash rather than a misleading
+message; its checked bindings shipped in `ferrocad_occt_cxx` 0.5.0 (§5.11).
 
 The premise is the project's standing bar: **with good UX the user should not have to be
 careful.** A fillet that fails today is reported as a sentence in the action toast, if at
@@ -201,7 +201,7 @@ in §6 before implementing `F3`.
 | **F3** ✅ | Fillet/chamfer reasons and recoveries: `NonPositiveValue`, `EmptySelection`, `EdgeNotOnShape`, `RadiusExceedsLocalCurvature`; `max_fillet_radius` for `ReduceRadius` | each bad input produces its reason and, where possible, a working `max`; `AdjustExistingFillet` is produced when the edge is already filleted |
 | **F4** ✅ | UI: `SESSION_HOLD(failure)`, `!` glyph, clickable recovery, report path for `Kernel` only | a test asserts a domain failure has no report affordance; a kernel failure does |
 | **F5** ✅ | `containers::store` parity (boolean/compound keep the last good shape and a typed failure) | a failed `Cut` keeps the previous body and reports `InvalidGeometry` |
-| **F6** ◐ | A kernel-abort guard at the seam: a degenerate input that OCCT aborts on is refused before the call (or the abort is caught), never presented as a host crash. The pre-check landed 2026-12-01 (`InvalidReason::DegenerateProfile`); the `BRepPrimAPI_*`/offset builder sweep landed 2026-12-08 (§5.10); the checked C++ wrapper for a case the sampling misses is still on the fork | a test revolves an edge lying on its own axis and gets `InvalidGeometry`, not a `SIGSEGV`; the process survives and an offset edge still revolves |
+| **F6** ✅ | A kernel-abort guard at the seam: a degenerate input that OCCT aborts on is refused before the call (or the abort is caught), never presented as a host crash. The pre-check landed 2026-12-01 (`InvalidReason::DegenerateProfile`); the `BRepPrimAPI_*`/offset builder sweep landed 2026-12-08 (§5.10); the checked constructors and null-shape rejection shipped in `ferrocad_occt_cxx` 0.5.0 and are adopted here (§5.11) | a test revolves an edge lying on its own axis and gets `InvalidGeometry`, not a `SIGSEGV`; the process survives and an offset edge still revolves |
 
 `F1` and `F2` are cheap and unblock everything. `F3` is where the real domain work is:
 `RadiusExceedsLocalCurvature` and `AdjustExistingFillet` need kernel queries, not string
@@ -273,10 +273,9 @@ pins both the non-degenerate and the refused case on both engines.
 - **The cross-engine contract gains the refusal**: `part_class.py` prints
   `degenerate revolve refused`, so both CPython and RustPython pin the typed error.
 
-Still open under F6: the checked C++ wrapper for a degenerate case the sampling
-misses (on the `ferrocad_occt_cxx` fork; see
-[#40](https://github.com/ferrocad/ferrocad/issues/40)). The `BRepPrimAPI_*`/offset
-builder audit landed 2026-12-08 (§5.10).
+The `BRepPrimAPI_*`/offset builder audit landed 2026-12-08 (§5.10), and the checked
+bindings that remove the last sampling gap shipped in `ferrocad_occt_cxx` 0.5.0
+(§5.11).
 
 ## 5.4 What landed (F2, 2026-12-07)
 
@@ -477,14 +476,34 @@ per builder, a zero-angle revolve, a non-finite offset, and that valid primitive
 -p ferrocad_occt_conformance -p ferrocad_part -p ferrocad_part_py
 -p ferrocad_shell_pywasm` is green.
 
-Still on the fork: the checked wrapper for the **constructors** (and their
-`Shape()`/`Build()`), not just the audit above. `ferrocad_occt_cxx` 0.4.8 returns
-`UniquePtr` for `BRepPrimAPI_MakeRevol_new`, `MakeBox_new`, `MakeCylinder_new`,
-`MakeSphere_new` and `MakeCone_new`; only the angle forms are `Result`. #2's
-raw-binding sweep covers `Build`/`Perform`/`Init`/`Check`/`Shape` on the reachable
-call sites, not these constructors, so the pre-checks above are the in-repo
-mitigation and the sampling can still miss a case. That is the one remaining F6
-item, so the stage stays ◐.
+The constructors and `Shape()` were still unchecked on the fork at that point, which
+is why the pre-checks above were mitigation rather than a guarantee. That gap closed
+in `ferrocad_occt_cxx` 0.5.0 (§5.11).
+
+## 5.11 Checked primitive bindings, adopted (2026-12-08)
+
+`ferrocad_occt_cxx` 0.5.0 (fork PR
+[#3](https://github.com/ferrocad/ferrocad_occt_cxx/pull/3), tagged `v0.5.0`) closes
+the last sampling gap:
+
+- `BRepPrimAPI_Make{Box,Cylinder,Sphere,Cone,Revol,Prism,Torus}_new` return
+  `Result<UniquePtr<…>>` through `construct_unique_checked`, so a constructor raise
+  arrives as `cxx::Exception` instead of `std::terminate`.
+- `Shape()` became `BRepPrimAPI_Make*_shape`: it builds under `occt_guarded`,
+  requires `IsDone()` and returns `Err` for a null shape. The null case is what F6
+  actually hit — an on-axis revolve reports a *done* build with a null shape, and the
+  fault happened in the downstream `ShapeType()`.
+- `ferrocad_occt` (and `ferrocad_occt_wasm`) pin 0.5.0, and every primitive call
+  site uses the checked pair, mapping the error through
+  `occt_exception(operation, …)`. The domain pre-checks stay: they turn the same
+  input into `InvalidReason::DegenerateProfile`/`NonPositiveValue` instead of a
+  `Kernel` exception.
+- Tests: `ferrocad_occt` 95, the conformance suite, `ferrocad_part` 174, the
+  `ferrocad_part_py` and `ferrocad_shell_pywasm` suites and `ferrocad_parametric`
+  are green. (`ferrocad_shell_pywasm`'s `mods` suite has a pre-existing race on the
+  process-global overlay registry; it passes with `--test-threads=1`.)
+
+The fork release closes #79, and this adoption closes #40.
 
 ---
 

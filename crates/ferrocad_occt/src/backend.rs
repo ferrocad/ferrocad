@@ -1004,11 +1004,14 @@ fn is_face(shape: &TopoDS_Shape) -> bool {
 /// Whether `shape` has any geometry away from the axis through `center` along `axis`.
 ///
 /// `revolve` uses this to refuse a profile that lies on its own axis: OCCT's
-/// `BRepPrimAPI_MakeRevol` aborts the process for that input instead of leaving
-/// `IsDone() == false`, so it must never reach the kernel. Vertices are checked
-/// first, then each edge's curve is sampled, so an arc whose endpoints happen to sit
-/// on the axis is not mistaken for a degenerate profile. `None` when there is no
-/// vertex and no bounded edge to sample; the caller then leaves the decision to OCCT.
+/// `BRepPrimAPI_MakeRevol` reports `IsDone() == true` with a **null** shape for
+/// that input, which would fault downstream. The checked binding rejects the
+/// null (ferrocad_occt_cxx 0.5), but the pre-check gives the user a domain
+/// reason (`DegenerateProfile`) instead of a kernel exception. Vertices are
+/// checked first, then each edge's curve is sampled, so an arc whose endpoints
+/// happen to sit on the axis is not mistaken for a degenerate profile. `None`
+/// when there is no vertex and no bounded edge to sample; the caller then leaves
+/// the decision to OCCT.
 fn profile_leaves_axis(
     backend: &dyn GeometryBackend,
     shape: &TopoDS_Shape,
@@ -1146,15 +1149,11 @@ impl GeometryBackend for OcctBackend {
         positive(width, "box width must be positive and finite")?;
         positive(height, "box height must be positive and finite")?;
         let origin = ffi::gp::new_point(0.0, 0.0, 0.0);
-        let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, length, width, height);
-        let shape = erase(make.pin_mut().Shape());
-        if !make.IsDone() {
-            return Err(OcctError::NotDone {
-                operation: "make_box",
-            }
-            .into());
-        }
-        Ok(shape)
+        let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_new(&origin, length, width, height)
+            .map_err(|e| occt_exception("make_box", e))?;
+        let shape = ffi::b_rep_prim_api::BRepPrimAPI_MakeBox_shape(make.pin_mut())
+            .map_err(|e| occt_exception("make_box", e))?;
+        Ok(erase(&shape))
     }
 
     fn make_cylinder(
@@ -1167,15 +1166,11 @@ impl GeometryBackend for OcctBackend {
         positive(radius, "cylinder radius must be positive and finite")?;
         positive(height, "cylinder height must be positive and finite")?;
         let axis = axis_from(base, direction)?;
-        let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeCylinder_new(&axis, radius, height);
-        let shape = erase(make.pin_mut().Shape());
-        if !make.IsDone() {
-            return Err(OcctError::NotDone {
-                operation: "make_cylinder",
-            }
-            .into());
-        }
-        Ok(shape)
+        let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeCylinder_new(&axis, radius, height)
+            .map_err(|e| occt_exception("make_cylinder", e))?;
+        let shape = ffi::b_rep_prim_api::BRepPrimAPI_MakeCylinder_shape(make.pin_mut())
+            .map_err(|e| occt_exception("make_cylinder", e))?;
+        Ok(erase(&shape))
     }
 
     fn make_sphere(&self, radius: f64, center: Vector3) -> Result<Shape, GeomError> {
@@ -1184,15 +1179,11 @@ impl GeometryBackend for OcctBackend {
         let direction = ffi::gp::gp_Dir_new(0.0, 0.0, 1.0);
         let axis = ffi::gp::gp_Ax2_new(&origin, &direction);
         let mut make =
-            ffi::b_rep_prim_api::BRepPrimAPI_MakeSphere_new(&axis, radius, std::f64::consts::TAU);
-        let shape = erase(make.pin_mut().Shape());
-        if !make.IsDone() {
-            return Err(OcctError::NotDone {
-                operation: "make_sphere",
-            }
-            .into());
-        }
-        Ok(shape)
+            ffi::b_rep_prim_api::BRepPrimAPI_MakeSphere_new(&axis, radius, std::f64::consts::TAU)
+                .map_err(|e| occt_exception("make_sphere", e))?;
+        let shape = ffi::b_rep_prim_api::BRepPrimAPI_MakeSphere_shape(make.pin_mut())
+            .map_err(|e| occt_exception("make_sphere", e))?;
+        Ok(erase(&shape))
     }
 
     fn make_cone(
@@ -1223,15 +1214,11 @@ impl GeometryBackend for OcctBackend {
             radius2,
             height,
             std::f64::consts::TAU,
-        );
-        let shape = erase(make.pin_mut().Shape());
-        if !make.IsDone() {
-            return Err(OcctError::NotDone {
-                operation: "make_cone",
-            }
-            .into());
-        }
-        Ok(shape)
+        )
+        .map_err(|e| occt_exception("make_cone", e))?;
+        let shape = ffi::b_rep_prim_api::BRepPrimAPI_MakeCone_shape(make.pin_mut())
+            .map_err(|e| occt_exception("make_cone", e))?;
+        Ok(erase(&shape))
     }
 
     fn make_edge(&self, curve: &EdgeCurve) -> Result<Shape, GeomError> {
@@ -2439,14 +2426,11 @@ impl GeometryBackend for OcctBackend {
             .ok_or(OcctError::InvalidInput { what: "null shape" })?;
         let direction = ffi::gp::new_vec(vector.x, vector.y, vector.z);
         let mut make =
-            ffi::b_rep_prim_api::BRepPrimAPI_MakePrism_new(inner, &direction, true, true);
-        if !make.IsDone() {
-            return Err(OcctError::NotDone {
-                operation: "extrude",
-            }
-            .into());
-        }
-        Ok(erase(make.pin_mut().Shape()))
+            ffi::b_rep_prim_api::BRepPrimAPI_MakePrism_new(inner, &direction, true, true)
+                .map_err(|e| occt_exception("extrude", e))?;
+        let shape = ffi::b_rep_prim_api::BRepPrimAPI_MakePrism_shape(make.pin_mut())
+            .map_err(|e| occt_exception("extrude", e))?;
+        Ok(erase(&shape))
     }
 
     fn make_shape_from_mesh(
@@ -2555,9 +2539,9 @@ impl GeometryBackend for OcctBackend {
         let inner = guard
             .as_ref()
             .ok_or(OcctError::InvalidInput { what: "null shape" })?;
-        // `BRepPrimAPI_MakeRevol` aborts the process when the profile has no extent
-        // around the axis (a curve lying on its own axis); refuse that input here
-        // before the kernel can see it.
+        // `BRepPrimAPI_MakeRevol` reports a done build with a null shape when the
+        // profile has no extent around the axis; refuse it here so the user gets a
+        // domain reason instead of a kernel exception.
         if profile_leaves_axis(self, inner, center, axis) == Some(false) {
             return Err(OcctError::InvalidInput {
                 what: "revolving a profile that lies on its axis",
@@ -2567,14 +2551,11 @@ impl GeometryBackend for OcctBackend {
         let origin = point(center);
         let direction = ffi::gp::gp_Dir_new(axis.x, axis.y, axis.z);
         let axis = ffi::gp::gp_Ax1_new(&origin, &direction);
-        let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeRevol_new(inner, &axis, angle, true);
-        if !make.IsDone() {
-            return Err(OcctError::NotDone {
-                operation: "revolve",
-            }
-            .into());
-        }
-        Ok(erase(make.pin_mut().Shape()))
+        let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeRevol_new(inner, &axis, angle, true)
+            .map_err(|e| occt_exception("revolve", e))?;
+        let shape = ffi::b_rep_prim_api::BRepPrimAPI_MakeRevol_shape(make.pin_mut())
+            .map_err(|e| occt_exception("revolve", e))?;
+        Ok(erase(&shape))
     }
 
     fn bounds(&self, shape: &Shape) -> Option<(Vector3, Vector3)> {
@@ -5252,10 +5233,10 @@ fn axis_from(base: Vector3, direction: Vector3) -> Result<UniquePtr<ffi::gp::gp_
 
 /// Refuse a dimension an OCCT primitive constructor raises on.
 ///
-/// The `BRepPrimAPI_Make*_new` shims are not `Result`-returning: a
-/// `Standard_ConstructionError` inside them crosses a `noexcept` boundary and
-/// aborts the process. The seam therefore refuses a non-positive or non-finite
-/// dimension itself (F6).
+/// Refuse a dimension the kernel would reject. `ferrocad_occt_cxx` 0.5's
+/// checked `BRepPrimAPI_Make*_new` would also return `Err` for these, but that
+/// is a kernel exception; this pre-check keeps the failure a domain error the
+/// UI can steer from (F6).
 fn positive(value: f64, what: &'static str) -> Result<(), GeomError> {
     if !value.is_finite() || value <= 0.0 {
         return Err(OcctError::InvalidInput { what }.into());

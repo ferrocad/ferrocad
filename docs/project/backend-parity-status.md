@@ -395,7 +395,7 @@ detail is in
   `OcctBackend::revolve`, which samples the profile against the axis and refuses a
   profile that lies on it with `InvalidReason::DegenerateProfile` before
   `BRepPrimAPI_MakeRevol` (which `SIGSEGV`s on that input) is called. The offset-edge
-  case still revolves. Filed as [`tasks/operation-failure-modelling.md`](tasks/operation-failure-modelling.md)
+  case still revolves. Filed as [`record/tasks/operation-failure-modelling.md`](record/tasks/operation-failure-modelling.md)
   **F6** / [#40](https://github.com/ferrocad/ferrocad/issues/40); the checked C++ wrapper
   for a case the sampling misses remains on the fork.
 - **`makeEvolved` can fault on a straight-line spine.** `Shape.makeEvolved` reaches

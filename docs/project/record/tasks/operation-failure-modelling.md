@@ -1,15 +1,16 @@
 # Operation failure: a typed, recoverable failure model for Part features
 
-Status: task spec (2026-11-01). Tracks
-[ferrocad/ferrocad#2](https://github.com/ferrocad/ferrocad/issues/2); its newest stage,
-**F6** (the degenerate-revolve abort), is the sub-issue
-[#40](https://github.com/ferrocad/ferrocad/issues/40). Companion to
-[`topology-selection.md`](../../developer/interaction/topology-selection.md) (the F0 seam)
-and [`visual-language.md`](../../developer/interaction/visual-language.md) §5 (the state
+Status: **complete (2026-12-08); archived 2026-12-08.** Every stage F1–F6 is built and
+shipped. Tracks [ferrocad/ferrocad#2](https://github.com/ferrocad/ferrocad/issues/2)
+(closed); **F6** (the degenerate-revolve abort) was the sub-issue
+[#40](https://github.com/ferrocad/ferrocad/issues/40) (closed). Companion to
+[`topology-selection.md`](../../../developer/interaction/topology-selection.md) (the F0 seam)
+and [`visual-language.md`](../../../developer/interaction/visual-language.md) §5 (the state
 model) and §7 (one token source). `F1` landed 2026-11-01; `F2`, `F3` and `F4`
 landed 2026-12-07; `F5` and `F6` landed 2026-12-08. `F6`
 (filed 2026-12-01) was the first item here that was a crash rather than a misleading
-message; its checked bindings shipped in `ferrocad_occt_cxx` 0.5.0 (§5.11).
+message; its checked bindings shipped in `ferrocad_occt_cxx` 0.5.0 (§5.11). See §8 for
+the close-out and the reopen triggers.
 
 The premise is the project's standing bar: **with good UX the user should not have to be
 careful.** A fillet that fails today is reported as a sentence in the action toast, if at
@@ -411,7 +412,7 @@ error to Python). Both are worth revisiting with F4's consumer.
 
 F2 declared `OperationFailure`/`Recovery` beside the seam and made
 `ferrocad_core` depend on `ferrocad_geom`. That contradicted
-[`architecture.md`](../../developer/architecture.md) ("`ferrocad_core` stays
+[`architecture.md`](../../../developer/architecture.md) ("`ferrocad_core` stays
 geometry-agnostic and does **not** depend on `ferrocad_geom`") and made the pure
 document model look like it knew the kernel. The F4 follow-up reversed it:
 
@@ -530,5 +531,40 @@ The fork release closes #79, and this adoption closes #40.
 - The sketch solver's solved/failed/over-constrained state. It needs the same *channel*
   and is the second consumer of `F2`, but the reasons are different.
 - OCCT 8's `Standard_Failure : std::exception`. It changes the catch, not the model; see
-  [`../research/occt-8-upgrade.md`](../research/occt-8-upgrade.md).
+  [`../research/occt-8-upgrade.md`](../../research/occt-8-upgrade.md).
 - Retrying or auto-repairing geometry without user consent. A recovery is a proposal.
+
+---
+
+## 8. Close-out (2026-12-08)
+
+Every stage is built and shipped; this spec is archived here.
+
+| Stage | Delivered | Where |
+| --- | --- | --- |
+| F1 | `FailureKind` + `GeometryBackend::classify` (unknown → `Kernel`) | `ferrocad_types::failure` (re-exported by `ferrocad_geom`), `ferrocad_occt::error` |
+| F2 | `OperationFailure` stored on `DocumentObject`; `invalid`/`error` stay the FreeCAD projection | `ferrocad_core::document` (`mark_failed`) |
+| F3 | typed fillet/chamfer reasons, `max_fillet_radius`, fillet-on-fillet detection | `ferrocad_part::dress_up`, `ferrocad_geom` |
+| F4 | the `FailureView` hold, the `!` glyph and action chips, fed by all three doors | `ferrocad_shell_api`/`_core`/`_doc`; CPython `DocumentObject.Failure` JSON |
+| F5 | containers keep the last good body and report `InvalidGeometry` | `ferrocad_part::containers::store`; tests in `src/tests.rs` |
+| F6 | builder guards for domain reasons, plus checked primitive bindings (no abort, no null shape) | `ferrocad_occt::backend`; `ferrocad_occt_cxx` 0.5.0 |
+
+**Gates.** `ferrocad_occt` 95, the OCCT conformance suite, `ferrocad_part` 174,
+`ferrocad_shell_api` 79, `ferrocad_shell_core` 347, `ferrocad_shell_doc`'s
+`failure_view` round-trip, `ferrocad_parametric`, and the `part_class_contract`
+suites on both CPython and RustPython.
+
+**Layering.** The vocabulary is `ferrocad_types::failure`; `ferrocad_geom`
+re-exports it for the seam, and `ferrocad_core` depends only on `ferrocad_types`
+(§5.8).
+
+**Reopen triggers.**
+
+- A workbench needs a new reason: add it to `InvalidReason` and the
+  `invalid_reason` mapping; the UI steers from the `Display` text today, and a
+  structured recovery can be added beside it.
+- A new kernel verb can throw or return a null shape: add its checked twin to
+  `ferrocad_occt_cxx` rather than calling the raw binding (the F6 pattern).
+- Persisting the failure record (decision 3) needs an FCStd status attribute.
+- A wrong-but-visible stale body judged worse than a missing one (decision 4):
+  `containers::store` and `dress_up::store` are the one place to change.

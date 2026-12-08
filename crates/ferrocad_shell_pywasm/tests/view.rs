@@ -28,12 +28,16 @@ fn with_host<R: Send + 'static>(f: impl FnOnce(&PywasmScriptHost) -> R + Send + 
 #[test]
 fn app_toggle_grid_flips_the_grid_and_returns_the_request() {
     with_host(|host| {
-        let on = host
+        let off = host
             .run_command("App_ToggleGrid")
             .expect("the script owns the grid toggle");
-        assert!(on.ok, "{}", on.error);
-        let view = on.view.expect("the toggle returns a view request");
-        assert_eq!(view.grid, Some(true), "the first toggle shows the grid");
+        assert!(off.ok, "{}", off.error);
+        let view = off.view.expect("the toggle returns a view request");
+        assert_eq!(
+            view.grid,
+            Some(false),
+            "the grid starts on, so the first toggle hides it"
+        );
         // `FerroCAD.Grid.apply()`'s composition, not a hand-made `{grid: true}`: the
         // steps, the style and the ink travel with the switch.
         assert_eq!(view.grid_minor, Some(10.0));
@@ -47,14 +51,14 @@ fn app_toggle_grid_flips_the_grid_and_returns_the_request() {
             "no provider is registered, so nothing claims the drawn grid"
         );
 
-        let off = host
+        let on = host
             .run_command("App_ToggleGrid")
             .expect("still the script's");
-        assert!(off.ok, "{}", off.error);
+        assert!(on.ok, "{}", on.error);
         assert_eq!(
-            off.view.expect("a request").grid,
-            Some(false),
-            "a second toggle hides it again"
+            on.view.expect("a request").grid,
+            Some(true),
+            "a second toggle shows it again"
         );
     });
 }
@@ -122,7 +126,7 @@ fn the_appearance_policy_is_the_three_capabilities_request() {
         let view = outcome.view.expect("the hook returns a view request");
         // The native facade merges `FerroCAD.Gizmo`/`Axis`/`Grid` over an empty
         // preset and provider registry; these are their declared defaults.
-        assert_eq!(view.grid, Some(false));
+        assert_eq!(view.grid, Some(true));
         let axis = view.axis.clone().expect("the axis policy");
         assert_eq!(axis.enabled, Some(true));
         assert_eq!(axis.color_x.as_deref(), Some("#f87171"));
@@ -135,7 +139,7 @@ fn the_appearance_policy_is_the_three_capabilities_request() {
         // make the whole appearance request a no-op.
         let mut state = ViewState::default();
         let summary = state.apply(&view).expect("the shell accepts the request");
-        assert!(!state.grid, "{summary}");
+        assert!(state.grid, "{summary}");
     });
 }
 

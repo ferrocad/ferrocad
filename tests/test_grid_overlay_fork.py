@@ -332,7 +332,7 @@ class GridOverlayForkTests(unittest.TestCase):
         self.assertEqual(
             snapshot,
             {
-                "grid": False,
+                "grid": True,
                 "grid_minor": 10.0,
                 "grid_major": 100.0,
                 "grid_adaptive": True,

@@ -23,14 +23,14 @@ import ferrocad_shell  # noqa: F401  (registers App_ToggleGrid)
 class ViewAndToolTests(unittest.TestCase):
     def setUp(self):
         FerroCAD.Grid.reset()
-        FerroCADGui.ViewState.grid = False
+        FerroCADGui.ViewState.grid = True
         FerroCADGui.ViewState.projection = "persp"
         self.names = []
 
     def tearDown(self):
         for name in self.names:
             FreeCADGui.removeCommand(name)
-        FerroCADGui.ViewState.grid = False
+        FerroCADGui.ViewState.grid = True
         FerroCADGui.ViewState.projection = "persp"
         FerroCAD.Grid.reset()
 
@@ -41,37 +41,40 @@ class ViewAndToolTests(unittest.TestCase):
     def entry(self, name):
         return next(c for c in FreeCADGui._command_list() if c["id"] == name)
 
-    def test_the_view_state_defaults_to_no_grid_and_perspective(self):
-        self.assertFalse(FerroCADGui.ViewState.grid)
+    def test_the_view_state_defaults_to_the_grid_on_and_perspective(self):
+        self.assertTrue(FerroCADGui.ViewState.grid)
         self.assertEqual(FerroCADGui.ViewState.projection, "persp")
 
     def test_the_grid_command_is_checkable_and_closes_the_loop(self):
         entry = self.entry("App_ToggleGrid")
-        self.assertFalse(entry["checked"])
+        self.assertTrue(entry["checked"], "the grid starts on")
         self.assertEqual(entry["cmd_type"], "ForView")
         self.assertEqual(entry["group"], "View")
 
+        # The grid starts on (the declared default), so the first toggle hides it.
         result = FreeCADGui._run("App_ToggleGrid")
         self.assertTrue(result["ok"])
-        self.assertTrue(result["view"]["grid"])
-        self.assertTrue(FerroCAD.Grid.enabled, "the one switch is on")
+        self.assertFalse(result["view"]["grid"])
+        self.assertFalse(FerroCAD.Grid.enabled, "the one switch is off")
         # ``FerroCAD.Grid.apply()`` is the base of the request, so the appearance
         # fields travel with the toggle.
         self.assertIn("grid_minor", result["view"])
 
         # The shell applies the request and mirrors the state back; the check mark
         # then reflects it.
-        ferrocad_shell.set_view_state(json.dumps({"grid": True, "projection": "persp"}))
-        self.assertTrue(self.entry("App_ToggleGrid")["checked"])
-
-        # A second toggle returns to the start state (switch, request and mark).
-        result = FreeCADGui._run("App_ToggleGrid")
-        self.assertFalse(result["view"]["grid"])
-        self.assertFalse(FerroCAD.Grid.enabled)
         ferrocad_shell.set_view_state(
             json.dumps({"grid": False, "projection": "persp"})
         )
         self.assertFalse(self.entry("App_ToggleGrid")["checked"])
+
+        # A second toggle shows it again (switch, request and mark).
+        result = FreeCADGui._run("App_ToggleGrid")
+        self.assertTrue(result["view"]["grid"])
+        self.assertTrue(FerroCAD.Grid.enabled)
+        ferrocad_shell.set_view_state(
+            json.dumps({"grid": True, "projection": "persp"})
+        )
+        self.assertTrue(self.entry("App_ToggleGrid")["checked"])
 
     def test_the_toggle_owns_the_semantic_switch_not_the_mirror(self):
         # A stale mirror must not decide the next state: ``FerroCAD.Grid.enabled``

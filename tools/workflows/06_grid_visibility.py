@@ -20,7 +20,7 @@ def run(cap):
     with cap.step("Start from the default"):
         cap.prose(
             "`FerroCAD.Grid` is the semantic settings object for the reference grid. "
-            "`enabled` is the switch a provider reads; it defaults to off."
+            "`enabled` is the switch a provider reads; it defaults to on."
         )
         cap.exec(
             """
@@ -45,14 +45,6 @@ def run(cap):
         )
         cap.result("Response", first)
         cap.result("FerroCAD.Grid.enabled", FerroCAD.Grid.enabled)
-        cap.image(
-            "grid-visibility.png",
-            "The Toy edition with the reference grid visible",
-            caption=(
-                "The Toy edition with the grid on. The `Grid` control in the header "
-                "reads the same switch `App_ToggleGrid` flips."
-            ),
-        )
 
     with cap.step("Push the state the window would push"):
         cap.prose(
@@ -73,7 +65,7 @@ def run(cap):
         cap.result("App_ToggleGrid checked", checked)
         cap.result("FerroCADGui.ViewState.grid", FerroCADGui.ViewState.grid)
 
-    with cap.step("Turn it off again"):
+    with cap.step("Turn it back on"):
         cap.exec(
             """
             second = json.loads(ferrocad_shell.run_command("App_ToggleGrid"))
@@ -82,6 +74,14 @@ def run(cap):
         )
         cap.result("Response", second)
         cap.result("FerroCAD.Grid.enabled", FerroCAD.Grid.enabled)
+        cap.image(
+            "grid-visibility.png",
+            "The Toy edition with the reference grid visible",
+            caption=(
+                "The Toy edition with the grid on. The `Grid` control in the header "
+                "reads the same switch `App_ToggleGrid` flips."
+            ),
+        )
         cap.note(
             "Every grid backend reads this one switch. A provider that kept its own "
             "copy would keep drawing after the toggle, which is exactly the defect "

@@ -45,7 +45,7 @@ class GridApiTests(unittest.TestCase):
         self.assertIn("Grid", FerroCAD.__all__)
 
     def test_the_defaults_are_the_plan_s_defaults(self):
-        self.assertFalse(self.grid.enabled)
+        self.assertTrue(self.grid.enabled, "the ground is part of the default look")
         self.assertEqual(self.grid.color, "#94a3b8")
         self.assertEqual(self.grid.opacity, 1.0)
         self.assertTrue(
@@ -221,7 +221,7 @@ class GridApiTests(unittest.TestCase):
             self.grid.apply(),
             {
                 "view": {
-                    "grid": False,
+                    "grid": True,
                     "grid_minor": 10.0,
                     "grid_major": 100.0,
                     "grid_adaptive": True,
@@ -303,7 +303,7 @@ class GridApiTests(unittest.TestCase):
             {"shadows", "shadow_opacity"},
             "the snapshot reports the deferred knobs too",
         )
-        self.assertFalse(snapshot["grid"])
+        self.assertTrue(snapshot["grid"])
         self.assertEqual(snapshot["grid_minor"], 10.0)
         self.assertEqual(snapshot["grid_major"], 100.0)
         self.assertTrue(snapshot["grid_adaptive"])
@@ -351,7 +351,7 @@ class GridApiTests(unittest.TestCase):
             ("", -1.0, []),
             "reset removes the grid's legacy keys, not the whole View group",
         )
-        self.assertFalse(self.grid.enabled)
+        self.assertTrue(self.grid.enabled)
         self.assertEqual(self.grid.color, "#94a3b8")
         self.assertEqual((self.grid.minor, self.grid.major), (10.0, 100.0))
         self.assertAlmostEqual(self.grid.shadow_opacity, 0.30)

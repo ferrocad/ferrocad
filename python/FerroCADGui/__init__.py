@@ -1777,7 +1777,10 @@ class _ViewState:
     ``{"view": …}`` request close the loop.
     """
 
-    grid = False
+    # The pre-boot mirror: it matches the grid's declared default so the first
+    # `appearance_view` (which reads this mirror before the shell has pushed
+    # anything) asks for the same state `FerroCAD.Grid` would report.
+    grid = True
     axis_cross = True
     projection = "persp"
     grid_minor = 10.0

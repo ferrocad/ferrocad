@@ -229,7 +229,10 @@ so an inactive backend cannot draw behind the active one.
 Neither callback writes `enabled`: the grid stays off if it was off, and on if
 it was on. Both keep their own command (`GridOverlay_Settings`,
 `GridOverlayCoin_Settings`) and their own settings; neither implementation was
-removed. The FerroCAD-native backend is the default because it needs no Coin facade.
+removed. The FerroCAD-native backend is the registry's default because it needs no
+Coin facade. The browser store is the exception: with nothing stored, `WebSettings`
+seeds `Mods/Providers` with `grid=coin` and `axis=js`, so a bare page opens on the
+Coin grid and the JS axis cross; a stored choice always wins.
 
 ## Switching from the shell
 

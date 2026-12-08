@@ -189,8 +189,11 @@ schema and the card are shared while the storage stays host-specific:
 The native appearance groups are `Mods/grid/ferrocad`, `Mods/axis/ferrocad` and
 `Mods/gizmo/ferrocad`; their keys are the settings cards' rows (`enabled`, `color`,
 `minor`, `major`, `length`, `size`, …). An empty store means the built-in `ViewState`
-defaults — the grid is off, the axis cross is on, spacing is 10/100 mm, and the grid
-ink is `#94a3b8`. `DocumentBackend::appearance_view` applies stored values at boot and
+defaults — the grid is on, the axis cross is on, spacing is 10/100 mm, and the grid
+ink is `#94a3b8`. With nothing stored, `WebSettings`'s in-memory fallback also seeds
+`Mods/Providers` with `grid=coin` and `axis=js`, so a bare page opens on the
+documentation layout while a stored choice (or a `?settings_file=` import) wins.
+`DocumentBackend::appearance_view` applies stored values at boot and
 `set_view_state` writes every applied change back to the host store. `?settings_file=`
 imports the same groups into a fresh browser profile.
 

@@ -303,7 +303,10 @@ class NamespaceSeparationTests(unittest.TestCase):
             self.assertEqual(len(doc.Objects), before + 1)
 
             # The grid toggle reads and writes ``FerroCAD.Grid``, and the shell's
-            # JSON keeps the neutral ``surface``/``parent`` field names.
+            # JSON keeps the neutral ``surface``/``parent`` field names. Start from
+            # an explicit state so the flipped value is deterministic: the shipped
+            # default is on.
+            FerroCAD.Grid.enabled = False
             toggled = json.loads(ferrocad_shell.run_command("App_ToggleGrid"))
             self.assertTrue(toggled["ok"], toggled)
             self.assertTrue(toggled["view"]["grid"])

@@ -56,7 +56,8 @@ PREFERENCES = "User parameter:BaseApp/Preferences/Mods/%s/%s" % (FEATURE, BACKEN
 #: The pre-S4 parameter group, read once to migrate a user's old values.
 LEGACY_PREFERENCES = "User parameter:BaseApp/Preferences/View"
 
-DEFAULT_ENABLED = False
+#: The reference ground is part of the app's default look, so it starts on.
+DEFAULT_ENABLED = True
 #: The grid's default ink. The Rust tokens are `ferrocad_theme::draw::GRID_INK` and
 #: `ferrocad_theme::ui::GRID_INK`; this literal is the Python mirror of the same hex,
 #: and `tests/test_grid_api.py` pins it. A stored `FerroCAD.Grid.color` wins.

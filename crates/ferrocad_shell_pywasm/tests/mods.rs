@@ -228,6 +228,9 @@ fn the_coin_grid_skin_builds_its_tree_from_the_pack() {
     let _guard = serial();
     ferrocad_inventor::overlays::clear();
     with_host(|host| {
+        // The shipped grid default is on, so loading the pack would attach its
+        // startup overlay; the test drives `enabled` itself, so start it off.
+        let _ = evaluate(host, "import FerroCAD\nFerroCAD.Grid.enabled = False");
         let pack = serde_json::json!({
             "name": "GridOverlayCoin",
             "version": 1,

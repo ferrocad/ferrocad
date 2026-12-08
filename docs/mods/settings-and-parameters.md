@@ -74,7 +74,7 @@ under the schema key (`python/FerroCAD/_grid.py:41-42`, `:64-123`):
 
 | Property | Key | Default | Validation / meaning |
 | --- | --- | --- | --- |
-| `enabled` | `enabled` | `False` | show the world grid's ground layer |
+| `enabled` | `enabled` | `True` | show the world grid's ground layer |
 | `color` | `color` | `"#94a3b8"` | `#rgb` or `#rrggbb`; stored canonical lowercase |
 | `opacity` | `opacity` | `1.0` | multiplier over the token alphas, `0..1` |
 | `spacing` | `minor` + `major` | `10.0` / `100.0` | getter is `minor`; setter writes the next decade as major |

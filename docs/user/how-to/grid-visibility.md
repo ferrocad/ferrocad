@@ -13,7 +13,7 @@ The Grid command is checkable and presentation-only. This page runs it with no w
 
 ## 1. Start from the default
 
-`FerroCAD.Grid` is the semantic settings object for the reference grid. `enabled` is the switch a provider reads; it defaults to off.
+`FerroCAD.Grid` is the semantic settings object for the reference grid. `enabled` is the switch a provider reads; it defaults to on.
 
 ```python
 import json
@@ -24,7 +24,7 @@ FerroCAD.Grid.reset()
 
 | Read back | Value |
 | --- | --- |
-| FerroCAD.Grid.enabled | false |
+| FerroCAD.Grid.enabled | true |
 
 ## 2. Run the command
 
@@ -36,12 +36,8 @@ first = json.loads(ferrocad_shell.run_command("App_ToggleGrid"))
 
 | Read back | Value |
 | --- | --- |
-| Response | {"ok": true, "view": {"grid": true, "grid_adaptive": true, "grid_alpha": 1.0, "grid_color": "#94a3b8", "grid_major": 100.0, "grid_major_width": 1.0, "grid_minor": 10.0, "grid_minor_style": "dots", "grid_minor_width": 1.0, "grid_radius": 0.0}} |
-| FerroCAD.Grid.enabled | true |
-
-![The Toy edition with the reference grid visible](../images/grid-visibility.png)
-
-*The Toy edition with the grid on. The `Grid` control in the header reads the same switch `App_ToggleGrid` flips.*
+| Response | {"ok": true, "view": {"grid": false, "grid_adaptive": true, "grid_alpha": 1.0, "grid_color": "#94a3b8", "grid_major": 100.0, "grid_major_width": 1.0, "grid_minor": 10.0, "grid_minor_style": "dots", "grid_minor_width": 1.0, "grid_radius": 0.0}} |
+| FerroCAD.Grid.enabled | false |
 
 ## 3. Push the state the window would push
 
@@ -58,10 +54,10 @@ checked = {
 
 | Read back | Value |
 | --- | --- |
-| App_ToggleGrid checked | {"App_ToggleGrid": true} |
-| FerroCADGui.ViewState.grid | true |
+| App_ToggleGrid checked | {"App_ToggleGrid": false} |
+| FerroCADGui.ViewState.grid | false |
 
-## 4. Turn it off again
+## 4. Turn it back on
 
 ```python
 second = json.loads(ferrocad_shell.run_command("App_ToggleGrid"))
@@ -70,7 +66,11 @@ ferrocad_shell.set_view_state(json.dumps(second["view"]))
 
 | Read back | Value |
 | --- | --- |
-| Response | {"ok": true, "view": {"grid": false, "grid_adaptive": true, "grid_alpha": 1.0, "grid_color": "#94a3b8", "grid_major": 100.0, "grid_major_width": 1.0, "grid_minor": 10.0, "grid_minor_style": "dots", "grid_minor_width": 1.0, "grid_radius": 0.0}} |
-| FerroCAD.Grid.enabled | false |
+| Response | {"ok": true, "view": {"grid": true, "grid_adaptive": true, "grid_alpha": 1.0, "grid_color": "#94a3b8", "grid_major": 100.0, "grid_major_width": 1.0, "grid_minor": 10.0, "grid_minor_style": "dots", "grid_minor_width": 1.0, "grid_radius": 0.0}} |
+| FerroCAD.Grid.enabled | true |
+
+![The Toy edition with the reference grid visible](../images/grid-visibility.png)
+
+*The Toy edition with the grid on. The `Grid` control in the header reads the same switch `App_ToggleGrid` flips.*
 
 > Every grid backend reads this one switch. A provider that kept its own copy would keep drawing after the toggle, which is exactly the defect `docs/project/record/tasks/grid-visibility.md` fixed.

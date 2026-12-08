@@ -34,7 +34,7 @@ MOD_PATH = os.path.join(
 
 #: The canonical order and the display string each default produces.
 ATTRIBUTES = {
-    "enabled": False,
+    "enabled": True,
     "color": "#94a3b8",
     "opacity": 1.0,
     "adaptive": True,
@@ -118,7 +118,7 @@ class GridProviderFacadeTests(unittest.TestCase):
                 entry["kind"], ("bool", "color", "enum", "float", "quantity")
             )
 
-        self.assertFalse(self.grid.enabled)
+        self.assertTrue(self.grid.enabled)
         self.assertEqual(self.grid.color, "#94a3b8")
         self.assertEqual(self.grid.opacity, 1.0)
         self.assertTrue(self.grid.adaptive)

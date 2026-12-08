@@ -13,6 +13,9 @@ use ferrocad_shell_api::settings::{MemorySettings, SettingKind, SettingValue, Se
 use js_sys::{Function, Reflect};
 use wasm_bindgen::{JsCast, JsValue};
 
+/// The provider group the shell's selector persists into.
+const PROVIDER_GROUP: &str = "Mods/Providers";
+
 /// The browser store: `localStorage` first, memory when it is unavailable.
 pub struct WebSettings {
     fallback: MemorySettings,
@@ -20,9 +23,23 @@ pub struct WebSettings {
 
 impl Default for WebSettings {
     fn default() -> Self {
-        Self {
-            fallback: MemorySettings::default(),
-        }
+        let fallback = MemorySettings::default();
+        // A browser with nothing stored starts on the documentation layout: the Coin
+        // grid and the JS axis cross. These live in the in-memory fallback, not
+        // `localStorage`, so a user's stored choice (or a `?settings_file=` import,
+        // which writes `localStorage`) always wins. The first switch persists through
+        // `set`, which writes both halves.
+        let _ = fallback.set(
+            PROVIDER_GROUP,
+            "grid",
+            SettingValue::String("coin".to_string()),
+        );
+        let _ = fallback.set(
+            PROVIDER_GROUP,
+            "axis",
+            SettingValue::String("js".to_string()),
+        );
+        Self { fallback }
     }
 }
 

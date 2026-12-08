@@ -1672,14 +1672,14 @@ def render_host() -> str:
             call = "&resources, tolerance" if op.get("tolerance") else "&resources"
             lines += [
                 f"    fn {op['rust']}(&self, shapes: &[Shape]{sig}) -> Result<{ret}, ferrocad_geom::GeomError> {{",
-                "        let mut leases = Vec::with_capacity(shapes.len());",
+                "        let mut accesses = Vec::with_capacity(shapes.len());",
                 "        for shape in shapes {",
-                "            leases.push(owned(shape)?);",
+                "            accesses.push(shape_access(shape)?);",
                 "        }",
             ]
             if lineage:
                 lines += [
-                    "        let groups = leases.len();",
+                    "        let groups = accesses.len();",
                     "        let shape = self.guest(move |inner| {",
                 ]
             else:
@@ -1689,15 +1689,16 @@ def render_host() -> str:
                 "            let generation = inner.generation;",
                 "            let drops = Arc::clone(&inner.drops);",
                 "            let live = inner.live.as_mut().expect(\"ensure_live made one\");",
-                "            let mut resources = Vec::with_capacity(leases.len());",
-                "            for lease in &leases {",
-                "                resources.push(lookup_or_return!(live, token, generation, *lease));",
-                "            }",
+                "            let (resources, temporaries) =\n                match resolve_all(live, token, generation, accesses)? {",
+                "                    Ok(pair) => pair,",
+                "                    Err(error) => return Ok(Err(error)),",
+                "                };",
                 "            let result = live",
                 "                .world",
                 "                .ferrocad_geometry_backend()",
-                f"                .call_{op['rust']}(&mut live.store, {call})?;",
-                "            Ok(result",
+                f"                .call_{op['rust']}(&mut live.store, {call});",
+                "            drop_temporaries(live, temporaries);",
+                "            Ok(result?",
                 "                .map_err(CallError::Guest)",
                 "                .map(|resource| keep_shape(live, token, resource, None, drops)))",
             ]

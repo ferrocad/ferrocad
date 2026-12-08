@@ -602,11 +602,14 @@ host, because it is the door the shell is moving to.
   `classify`, so `MayRefuse` cases read as kernel failures. It now maps
   `invalid`/`not-done`/`unsupported`/`kernel` from the WIT `error` variant onto
   `FailureKind`, interning the operation names the benchmark treats as refusals.
-- **Sub-shape views are first-class.** `elements` and the binary booleans accept
-  a view (resolving it for the guest call), and `mass_properties`/`center_of_mass`
-  do too. A `Sub` view now holds the parent's `Arc<LeaseHandle>`: previously it
-  held a bare lease, so enumerating a solid's faces and dropping the compound
-  left the view pointing at a released resource (the N-04 failure).
+- **Sub-shape views are first-class.** `elements`, the binary booleans and the
+  list-input builders (`general_fuse`, `make_compound`) accept a view (resolving
+  it for the guest call), and `mass_properties`/`center_of_mass` do too. A `Sub`
+  view now holds the parent's `Arc<LeaseHandle>`: previously it held a bare
+  lease, so enumerating a solid's faces and dropping the compound left the view
+  pointing at a released resource (the N-04 failure). The checked-in geometry
+  fixture is rebuilt from the same WIT and its fast host tests run in the
+  `wasm-wit` job.
 - **`single_solid` resolves.** The shared chain helper resolves the one solid to
   an owned shape instead of returning a view, which is what every later stage
   wants.

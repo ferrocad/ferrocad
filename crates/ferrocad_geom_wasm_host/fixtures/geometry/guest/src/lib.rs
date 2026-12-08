@@ -463,6 +463,15 @@ impl GuestShape for FakeShape {
         Ok(1.0e-7)
     }
 
+    fn center_of_mass(&self) -> Result<Option<Vec3>, Error> {
+        // The fixture's mass properties report this centre; keep the two in step.
+        Ok(Some(Vec3 {
+            x: 1.0,
+            y: 1.5,
+            z: 2.0,
+        }))
+    }
+
     // BEGIN GENERATED: fixture-shape (tools/gen_geometry_wit.py)
     fn static_moments(&self) -> Result<Option<Vec3>, Error> {
         Ok(None)

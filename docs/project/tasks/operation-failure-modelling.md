@@ -362,16 +362,18 @@ and the `BRepPrimAPI_*` sweep (pipe/loft/thickness/offset) recorded in #2.
   carries one the backend captured before it rolled a feature back. The document backend
   answers from `DocumentObject.failure`; a backend with no typed failures keeps the
   old string toast.
-- **Known gap: the script half.** The Rust engine captures the failure before
-  `in_transaction` rolls the feature back, so the browser/plain-host path shows the full
-  card. The Python provider (`_apply_dress_up`) aborts the failed feature and returns only
-  the sentence, so the RustPython editions still show the plain toast. Closing it needs a
-  `Failure` binding on the RustPython/CPython `DocumentObject` and `_apply_dress_up`
-  returning it before the abort; it is the first follow-up, not a hidden assumption of
-  this section.
+- **The script half.** The CPython `DocumentObject.Failure` returns the same value as
+  JSON (`present::failure_json`), and `_apply_dress_up`/`_edit_dress_up` read it **before**
+  `abortTransaction` and put it in the interaction result, which
+  `ApplyResult.failure` decodes. The browser's RustPython document is read-only, so its
+  dress-up commits are the Rust engine's and take the capture above. A
+  `ferrocad_shell_doc` round-trip test decodes the JSON into `FailureView`, so the two
+  shapes cannot drift. All three doors now show the typed card.
 - Tests: `ferrocad_shell_api` 79 (the affordance rule: domain → no `Report`, kernel →
-  `Report`), `ferrocad_shell_core` 347 (the toast carries the actions), and the
-  `ferrocad_parametric` suites (the rollback contract still holds). The radial-menu
+  `Report`), `ferrocad_shell_core` 347 (the toast carries the actions),
+  `ferrocad_shell_doc`'s `failure_view` round-trip (the binding JSON decodes into the
+  shell view), and the `ferrocad_parametric` suites (the rollback contract still holds
+  and a refused `_interaction` carries `failure.class == "Invalid"`). The radial-menu
   arc and the 3-D edge badge are the same value's remaining readers; they are not built.
 - `visual-language.md` §5 records the failure hold and §10 records the product
   non-goal: **never** a report affordance for a domain error.

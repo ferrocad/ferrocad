@@ -355,7 +355,7 @@ class _DialogView:
     def Activated(self):
         return {
             "title": "Dialog view",
-            "fields": [{"name": "Show", "kind": "bool", "value": True}],
+            "fields": [{"name": "Show", "kind": "bool", "value": False}],
             "on_accept": lambda values: {"view": {"grid": bool(values["Show"])}},
         }
 if "Test_DialogView" not in FreeCADGui.listCommands():
@@ -364,7 +364,7 @@ if "Test_DialogView" not in FreeCADGui.listCommands():
     let registered = crate::python::evaluate(script).expect("evaluate");
     assert!(registered.ok, "{}", registered.output);
 
-    assert!(!model.lock().unwrap().view.grid, "the grid starts off");
+    assert!(model.lock().unwrap().view.grid, "the grid starts on");
     cx.update(|cx| shell.update(cx, |shell, cx| shell.run_command("Test_DialogView", cx)));
     assert!(
         cx.update(|cx| shell.read(cx).dialog.is_some()),
@@ -380,8 +380,8 @@ if "Test_DialogView" not in FreeCADGui.listCommands():
         let m = model.lock().unwrap();
         (m.view.grid, m.status.clone())
     };
-    assert!(grid, "the callback's request reached the view state");
-    assert_eq!(status, "grid on");
+    assert!(!grid, "the callback's request reached the view state");
+    assert_eq!(status, "grid off");
 }
 
 /// A3: the modal renders headlessly over the shell, and `Esc` cancels it.

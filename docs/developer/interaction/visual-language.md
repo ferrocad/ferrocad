@@ -373,10 +373,10 @@ value on the shell (`ShellModel::status_failure`, `OperationFailure` reduced by
 `!` in `SUBTRACT_COLOR` and the class's actions: a domain error steers (`Adjust fillet`,
 `Use <max> mm`, `Roll back`) and a kernel anomaly offers `Report`. It never parses the
 status text to decide the class, and a non-failure status clears the value. The value
-arrives when the backend can hand it over (the Rust engine does; the RustPython script
-half's abort path still shows the plain sentence — see
-`operation-failure-modelling.md` §5.6). The radial arc and the 3-D edge badge are the same
-value's other two readers; they are not built yet.
+arrives from the Rust engine's pre-rollback capture, or from the CPython
+`DocumentObject.Failure` property the script provider returns; the browser's read-only
+RustPython document takes the Rust engine's path. The radial arc and the 3-D edge badge
+are the same value's other two readers; they are not built yet.
 
 | Constant | Value | Notes |
 | --- | --- | --- |

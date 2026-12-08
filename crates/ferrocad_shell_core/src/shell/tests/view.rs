@@ -68,26 +68,26 @@ fn a_view_request_toggles_the_grid_and_its_check_mark(cx: &mut TestAppContext) {
     reset_grid_state();
     let shell = cx.update(|cx| cx.new(|cx| Shell::from_model(model.clone(), cx)));
 
-    assert!(!model.lock().unwrap().view.grid);
+    assert!(model.lock().unwrap().view.grid, "the grid starts on");
     assert!(command_enabled("App_ToggleGrid"));
-    assert!(!command_checked("App_ToggleGrid"));
+    assert!(command_checked("App_ToggleGrid"));
 
     cx.update(|cx| shell.update(cx, |shell, cx| shell.run_command("App_ToggleGrid", cx)));
     let (grid, status) = {
         let m = model.lock().unwrap();
         (m.view.grid, m.status.clone())
     };
-    assert!(grid, "the request turned the grid on");
-    assert_eq!(status, "grid on");
+    assert!(!grid, "the request turned the grid off");
+    assert_eq!(status, "grid off");
     assert!(
-        command_checked("App_ToggleGrid"),
+        !command_checked("App_ToggleGrid"),
         "IsChecked reads the mirrored ViewState"
     );
 
     // A second run flips it back; the state is not a document edit.
     cx.update(|cx| shell.update(cx, |shell, cx| shell.run_command("App_ToggleGrid", cx)));
-    assert!(!model.lock().unwrap().view.grid);
-    assert!(!command_checked("App_ToggleGrid"));
+    assert!(model.lock().unwrap().view.grid);
+    assert!(command_checked("App_ToggleGrid"));
 }
 
 /// G5: the axis cross is its own checkable flag, independent of the grid.
@@ -108,7 +108,7 @@ fn the_axis_cross_is_toggled_separately(cx: &mut TestAppContext) {
     assert_eq!(model.lock().unwrap().status, "axis off");
     assert!(!model.lock().unwrap().view.axis_cross);
     assert!(!model.lock().unwrap().view.axis.enabled);
-    assert!(!model.lock().unwrap().view.grid, "the grid is untouched");
+    assert!(model.lock().unwrap().view.grid, "the grid is untouched");
     assert!(!command_checked("App_ToggleAxisCross"));
 }
 

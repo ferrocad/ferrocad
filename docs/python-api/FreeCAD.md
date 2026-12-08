@@ -79,6 +79,7 @@ A drop-in, Rust-backed stand-in for FreeCAD's Python ``App`` module.
 | --- | --- |
 | `Document` (attribute) | — |
 | `ExpressionEngine` (attribute) | — |
+| `Failure` (attribute) | — |
 | `ID` (attribute) | — |
 | `InList` (attribute) | — |
 | `Label` (attribute) | — |

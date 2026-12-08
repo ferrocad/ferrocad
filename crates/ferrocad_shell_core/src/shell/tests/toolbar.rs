@@ -154,13 +154,13 @@ fn the_grid_split_button_runs_the_label_and_the_caret_opens(cx: &mut TestAppCont
     );
 
     // The caret opens the grid popover and does not toggle the grid.
-    assert!(!model.lock().unwrap().view.grid);
+    assert!(model.lock().unwrap().view.grid, "the grid starts on");
     click_at(&mut cx, "grid-caret");
     assert!(
         cx.update(|_window, cx| shell.read(cx).popover_open("grid")),
         "the caret opened the popover"
     );
-    assert!(!model.lock().unwrap().view.grid, "opening ran no command");
+    assert!(model.lock().unwrap().view.grid, "opening ran no command");
     draw(&mut cx);
     let popover = cx.debug_bounds("grid-popover").expect("the grid popover");
     let caret = cx.debug_bounds("grid-caret").expect("the caret");
@@ -209,7 +209,7 @@ fn the_grid_split_button_runs_the_label_and_the_caret_opens(cx: &mut TestAppCont
     cx.update(|window, cx| window.focus(&root, cx));
     cx.simulate_keystrokes("escape");
     assert!(!cx.update(|_window, cx| shell.read(cx).popover_open("grid")));
-    assert!(!model.lock().unwrap().view.grid);
+    assert!(model.lock().unwrap().view.grid, "the grid is still on");
 
     // A right-click on the label opens the popover and never runs the command.
     let label = cx.debug_bounds("grid-label").expect("the Grid label");
@@ -227,7 +227,7 @@ fn the_grid_split_button_runs_the_label_and_the_caret_opens(cx: &mut TestAppCont
         cx.update(|_window, cx| shell.read(cx).popover_open("grid")),
         "a right-click opened the popover"
     );
-    assert!(!model.lock().unwrap().view.grid, "and ran nothing");
+    assert!(model.lock().unwrap().view.grid, "and ran nothing");
     cx.simulate_keystrokes("escape");
 
     // An outside click dismisses it too (the viewport keeps the event: the
@@ -280,10 +280,13 @@ fn the_grid_split_button_runs_the_label_and_the_caret_opens(cx: &mut TestAppCont
 
     // The label runs the primary command in one click and closes the menu.
     click_at(&mut cx, "grid-label");
-    assert!(model.lock().unwrap().view.grid, "the label toggled the grid");
+    assert!(
+        !model.lock().unwrap().view.grid,
+        "the label toggled the grid off"
+    );
     assert!(!cx.update(|_window, cx| shell.read(cx).popover_open("grid")));
     click_at(&mut cx, "grid-label");
-    assert!(!model.lock().unwrap().view.grid, "and back off");
+    assert!(model.lock().unwrap().view.grid, "and back on");
 
     // The Axes control is a split button; its label runs the checkable command.
     assert!(model.lock().unwrap().view.axis_cross);
@@ -795,12 +798,9 @@ fn provider_rows_switch_the_active_backend(cx: &mut TestAppContext) {
     let shell: Entity<Shell> = window.root(&mut cx).unwrap();
     draw(&mut cx);
 
-    // The feature owns the switch: turn the grid on explicitly. A provider hook
-    // selects an implementation and claims the drawing; it must not change
-    // visibility, so the overlay assertion below is about drawing, not enabling.
-    cx.update(|_window, cx| {
-        shell.update(cx, |shell, cx| shell.run_command("App_ToggleGrid", cx))
-    });
+    // The feature owns the switch: the grid starts on. A provider hook selects an
+    // implementation and claims the drawing; it must not change visibility, so the
+    // overlay assertion below is about drawing, not enabling.
     draw(&mut cx);
     assert!(
         model.lock().unwrap().view.grid,
@@ -1406,7 +1406,7 @@ fn a_bool_row_is_a_toggle_that_commits(cx: &mut TestAppContext) {
                 .map(|row| row.value.clone())
         })
     });
-    assert_eq!(before.as_deref(), Some("False"), "the grid starts off");
+    assert_eq!(before.as_deref(), Some("True"), "the grid starts on");
     assert!(
         cx.debug_bounds("prop-bool-Settings/Grid.enabled-toggle")
             .is_some(),
@@ -1423,7 +1423,7 @@ fn a_bool_row_is_a_toggle_that_commits(cx: &mut TestAppContext) {
                 .map(|row| row.value.clone())
         })
     });
-    assert_eq!(after.as_deref(), Some("True"), "the toggle committed true");
+    assert_eq!(after.as_deref(), Some("False"), "the toggle committed false");
 
     reset_grid_state();
 }

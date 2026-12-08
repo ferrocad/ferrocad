@@ -277,6 +277,20 @@ def _invalid(object_):
         return False
 
 
+def _failure_of(object_):
+    """The typed rebuild failure as the shell's `FailureView` dict, or ``None``.
+
+    Read it **before** the transaction is aborted: the value lives on the feature, and
+    the rollback removes it. A binding without the ``Failure`` property answers ``None``
+    and the shell keeps the plain sentence.
+    """
+    try:
+        raw = getattr(object_, "Failure", None)
+        return json.loads(raw) if raw else None
+    except Exception:  # noqa: BLE001 - an older binding keeps the sentence
+        return None
+
+
 def _edit_extrusion(obj, target, distance):
     """Change the extrusion a cap face belongs to, as one transaction.
 
@@ -352,8 +366,13 @@ def _edit_dress_up(obj, mode, first, second):
             obj.Distance2 = second
         doc.recompute()
         if _invalid(obj):
+            failure = _failure_of(obj)
             doc.abortTransaction()
-            return {"ok": False, "error": f"{mode.lower()} edit failed; the body is unchanged"}
+            return {
+                "ok": False,
+                "error": f"{mode.lower()} edit failed; the body is unchanged",
+                "failure": failure,
+            }
         doc.commitTransaction()
     except Exception as exc:
         doc.abortTransaction()
@@ -468,10 +487,12 @@ def _apply_dress_up(obj, mode, edges, first, second):
             feature.Distance2 = second or first
         doc.recompute()
         if _invalid(feature):
+            failure = _failure_of(feature)
             doc.abortTransaction()
             return {
                 "ok": False,
                 "error": f"{mode.lower()} on {edges[0] if edges else 'the selection'} failed; the body is unchanged",
+                "failure": failure,
             }
         doc.commitTransaction()
     except Exception as exc:

@@ -3155,6 +3155,22 @@ impl PyDocumentObject {
             .collect()
     }
 
+    /// The typed rebuild failure (`InvalidGeometry`/`Kernel`) as JSON, for the shell's
+    /// failure card; `None` when the last rebuild succeeded.
+    ///
+    /// The shell decodes it into `FailureView`; the shape is
+    /// `ferrocad_core::present::failure_json`, so the class, reason and recovery are
+    /// the same value the native shell reads directly.
+    #[getter]
+    fn Failure(&self) -> Option<String> {
+        let doc = self.inner.lock().unwrap();
+        let object = doc.object(self.id)?;
+        object
+            .failure
+            .as_ref()
+            .map(|failure| present::failure_json(&object.name, failure))
+    }
+
     #[getter]
     fn Document(&self, py: Python<'_>) -> Py<PyDocument> {
         self.doc.clone_ref(py)

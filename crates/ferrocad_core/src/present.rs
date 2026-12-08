@@ -13,6 +13,7 @@ use crate::document::Color;
 use crate::geometry::{Placement, Rotation, Vector3};
 use crate::property::Property;
 use crate::quantity::Quantity;
+use ferrocad_geom::{OperationFailure, Recovery};
 
 /// The control the property pane shows for a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -423,6 +424,51 @@ pub fn object_status(invalid: bool, must_execute: bool, error: Option<&str>) -> 
     } else {
         "Valid".to_string()
     }
+}
+
+/// The typed rebuild failure as the JSON object the shell's `FailureView` decodes.
+///
+/// The shell's view type lives in `ferrocad_shell_api`, which the Python bindings cannot
+/// depend on (it would pull the stage and the scene graph into the interpreter). This
+/// produces the same shape where the document and `serde_json` already are; a test in
+/// `ferrocad_shell_doc` round-trips it into `FailureView`, so the two cannot drift.
+///
+/// The recovery is the externally tagged form serde gives the shell enum:
+/// `"RollBackOnly"`, `{"ReduceRadius": {"max": …}}` or
+/// `{"AdjustExistingFillet": {"fillet": …}}`.
+pub fn failure_json(object: &str, failure: &OperationFailure) -> String {
+    let value = match failure {
+        OperationFailure::InvalidGeometry { reason, recover } => {
+            let recovery = match recover {
+                Recovery::AdjustExistingFillet { fillet } => {
+                    serde_json::json!({ "AdjustExistingFillet": { "fillet": fillet } })
+                }
+                Recovery::ReduceRadius { max } => {
+                    serde_json::json!({ "ReduceRadius": { "max": max } })
+                }
+                Recovery::RollBackOnly => serde_json::json!("RollBackOnly"),
+            };
+            serde_json::json!({
+                "object": object,
+                "class": "Invalid",
+                "reason": reason.to_string(),
+                "message": reason.to_string(),
+                "recovery": recovery,
+                "operation": "",
+                "kernel": "",
+            })
+        }
+        OperationFailure::Kernel(record) => serde_json::json!({
+            "object": object,
+            "class": "Kernel",
+            "reason": "",
+            "message": record.message,
+            "recovery": "RollBackOnly",
+            "operation": record.operation,
+            "kernel": record.kernel,
+        }),
+    };
+    value.to_string()
 }
 
 #[cfg(test)]

@@ -3165,6 +3165,7 @@ name = "ferrocad_shell_doc"
 version = "0.1.5"
 dependencies = [
  "ferrocad_core",
+ "ferrocad_geom",
  "ferrocad_inventor",
  "ferrocad_shell_api",
  "ferrocad_stage",

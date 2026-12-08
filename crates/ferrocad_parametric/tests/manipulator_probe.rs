@@ -159,6 +159,8 @@ assert other_shape.isSame(fillet.Shape), 'the plain edge is measured on the body
 before = len(doc.Objects)
 rejected = part._interaction(fillet, 'dress_up', 'fillet', 'Edge1', [50.0])
 assert not rejected['ok'], rejected
+assert rejected.get('failure'), 'the refusal carries the typed failure'
+assert rejected['failure']['class'] == 'Invalid', rejected['failure']
 assert len(doc.Objects) == before, 'the rejected feature was rolled back'
 assert fillet.Radius == 2.5, 'the existing fillet is untouched'
 assert 'Invalid' not in fillet.State, fillet.State

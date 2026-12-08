@@ -51,12 +51,8 @@ fn a_grid_request_reaches_the_viewport(cx: &mut TestAppContext) {
     let mut cx = VisualTestContext::from_window(window.into(), cx);
     let shell: Entity<Shell> = window.root(&mut cx).unwrap();
 
-    // Turn the grid on **before** the viewport exists: `enable_viewport` must apply
-    // the mirrored view state on creation.
-    cx.update(|_window, cx| {
-        shell.update(cx, |shell, cx| shell.run_command("App_ToggleGrid", cx))
-    });
-
+    // The grid starts on; `enable_viewport` must apply the mirrored view state on
+    // creation.
     let attached = cx.update(|_window, cx| {
         shell.update(cx, |shell, cx| {
             shell.enable_viewport(cx);

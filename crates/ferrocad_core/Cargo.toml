@@ -16,7 +16,6 @@ documentation = "https://docs.rs/ferrocad_core"
 name = "ferrocad_core"
 
 [dependencies]
-ferrocad_geom.workspace = true
 ferrocad_types.workspace = true
 flate2 = "1"
 petgraph.workspace = true

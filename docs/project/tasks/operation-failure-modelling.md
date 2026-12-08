@@ -134,13 +134,17 @@ Option B is also the kernel-swap-friendly shape: `OcctError::InvalidInput` →
 writes its own two-line mapping. The default (`Kernel`) is safe because it never blames
 the user.
 
-### 3.2 `FerroCAD` domain knowledge stays in `ferrocad_geom`
+### 3.2 The failure vocabulary is plain data, shared by the seam and the document
 
 `InvalidReason` names fillet/chamfer facts, and the trait already owns `fillet`,
-`chamfer`, `cut`, … So `InvalidReason` and `FailureKind` belong beside the trait.
-`OperationFailure` and `Recovery` reference a document object, so they belong in
-`ferrocad_core` — unless core gains a dependency on `ferrocad_geom` or the shared types
-move to a small crate. **This is the first decision to take** (§6).
+`chamfer`, `cut`, … so the failure vocabulary belongs to the same vocabulary the
+trait speaks. `OperationFailure` and `Recovery` also reference a document object,
+which the seam does not know about. Both sides are therefore only interested in
+plain values, and the type belongs in the leaf crate both already depend on:
+`ferrocad_types`. `ferrocad_geom` re-exports it for the trait and its backends.
+
+F2 first chose the other branch of this decision (declare the types beside the
+seam and let `ferrocad_core` depend on `ferrocad_geom`); §5.8 records the reversal.
 
 ### 3.3 The recovery's object reference
 
@@ -278,7 +282,8 @@ and the `BRepPrimAPI_*` sweep (pipe/loft/thickness/offset) recorded in #2.
   `FailureKind`/`InvalidReason`; `ferrocad_core` now depends on `ferrocad_geom`
   to store `DocumentObject.failure`. A new shared crate would have had to move
   `InvalidReason` too; beside the seam, `OperationFailure::from_kind` is one
-  function.
+  function. (Reversed 2026-12-08: all five moved to `ferrocad_types::failure`
+  and `ferrocad_core` dropped the seam dependency — §5.8.)
 - **`Recovery::AdjustExistingFillet { fillet: String }`** names the feature by
   its document name (§3.3): it survives serialization and needs no object-id
   plumbing above the seam.
@@ -401,13 +406,37 @@ inventing a status attribute in the FCStd writer, and continuing past an
 expression error changes the `recompute` contract (it currently surfaces the
 error to Python). Both are worth revisiting with F4's consumer.
 
+## 5.8 The failure vocabulary moved to `ferrocad_types` (2026-12-08)
+
+F2 declared `OperationFailure`/`Recovery` beside the seam and made
+`ferrocad_core` depend on `ferrocad_geom`. That contradicted
+[`architecture.md`](../../developer/architecture.md) ("`ferrocad_core` stays
+geometry-agnostic and does **not** depend on `ferrocad_geom`") and made the pure
+document model look like it knew the kernel. The F4 follow-up reversed it:
+
+- `InvalidReason`, `FailureKind`, `OperationFailure`, `Recovery` and
+  `StandardFailureRecord` now live in `ferrocad_types::failure`. They are plain
+  values (`String`, `f64`, `&'static str`) with no shape, document or kernel type.
+- `ferrocad_geom` re-exports them, so **the trait, the OCCT and wasm backends and
+  `ferrocad_part` keep naming `ferrocad_geom::{InvalidReason, FailureKind, …}` with
+  no source change.** `ferrocad_shell_api`, which already depended on
+  `ferrocad_types`, names them there.
+- `ferrocad_core` depends on `ferrocad_types` only; `DocumentObject.failure` and
+  `present::failure_json` import the vocabulary from there.
+- `ferrocad_shell_doc`'s `failure_view` test builds the value from
+  `ferrocad_types` (a dev-dependency), not the seam.
+- The crates.io publish order no longer constrains `core` to follow `geom`;
+  `ferrocad_types` already precedes both.
+
 ---
 
 ## 6. Open decisions
 
-1. **Where `OperationFailure` lives.** **Decided (F2):** in `ferrocad_geom`,
-   beside the seam; `ferrocad_core` takes a `ferrocad_geom` dependency (no
-   cycle) and stores the value on `DocumentObject`.
+1. **Where `OperationFailure` lives.** **Decided (F2), revised 2026-12-08:** the
+   whole failure vocabulary (`InvalidReason`, `FailureKind`, `OperationFailure`,
+   `Recovery`, `StandardFailureRecord`) lives in `ferrocad_types::failure` and is
+   re-exported by `ferrocad_geom`. `ferrocad_core` depends on `ferrocad_types`
+   only, so the document stays kernel-free (§5.8).
 2. **`FilletRef` shape** (§3.3). **Decided (F2):** a document name (`String`),
    resolved by the UI; it survives serialization.
 3. **Is the kernel record persisted?** Today `error` is explicitly never persisted. A bug

@@ -104,8 +104,8 @@ Dependencies are published before their dependents:
 4. `ferrocad_sketch_solver` (depends on `ferrocad_curves`).
 5. `ferrocad_geom` (depends on `ferrocad_types`, `ferrocad_curves`,
    `ferrocad_lineage`).
-6. `ferrocad_core` (depends on `ferrocad_types`, `ferrocad_geom`; the typed
-   operation failure lives beside the geometry seam).
+6. `ferrocad_core` (depends on `ferrocad_types` only; the typed operation
+   failure lives in `ferrocad_types`, so the document stays kernel-free).
 7. `ferrocad_graphics` (depends on `ferrocad_types`, `ferrocad_theme`).
 8. `ferrocad_widgets` (depends on `ferrocad_theme` and `bite-gpui`).
 9. `ferrocad_inventor` (depends on `ferrocad_types`, `ferrocad_graphics`).

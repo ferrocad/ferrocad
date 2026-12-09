@@ -123,7 +123,7 @@ fn samples() -> u32 {
     requested.max(1)
 }
 
-/// What happens when the presenter cannot present, for the log line.
+/// What happens when the presenter cannot present, for the note and log.
 #[cfg(target_family = "wasm")]
 const FALLBACK: &str = "the viewport stays blank";
 #[cfg(not(target_family = "wasm"))]
@@ -219,8 +219,8 @@ impl GpuiInteropPresenter {
             match ring.resize(&device, self.size[0], self.size[1]) {
                 Ok(()) => trace::presenter_ring("dma-buf + sync_file", ring.len(), self.size, true),
                 Err(error) => {
-                    eprintln!("ferrocad: dma-buf ring resize failed: {error:#}");
-                    self.note = Some(format!("dma-buf ring resize: {error:#}"));
+                    trace::presenter_failed("dma-buf ring resize", format_args!("{error:#}"));
+                    self.note = Some(format!("dma-buf ring resize: {error:#}; {FALLBACK}"));
                     self.status = PresenterStatus::Unsupported;
                     trace::presenter_disabled("ring resize failed");
                 }
@@ -239,8 +239,8 @@ impl GpuiInteropPresenter {
             match surface.resize(&device, self.size[0], self.size[1]) {
                 Ok(_) => trace::presenter_ring("same-device view", 1, self.size, false),
                 Err(error) => {
-                    eprintln!("ferrocad: same-device view resize failed: {error:#}");
-                    self.note = Some(format!("same-device surface resize: {error:#}"));
+                    trace::presenter_failed("same-device view resize", format_args!("{error:#}"));
+                    self.note = Some(format!("same-device surface resize: {error:#}; {FALLBACK}"));
                     self.status = PresenterStatus::Unsupported;
                     trace::presenter_disabled("surface resize failed");
                 }
@@ -259,6 +259,18 @@ impl GpuiInteropPresenter {
     fn present_frame(&mut self) -> Option<DmaBufHandle> {
         self.ring.as_mut()?.present()
     }
+}
+
+/// Whether a paint's queued frames were dropped before any reached the canvas.
+///
+/// `present` repeats the last good frame when no fresh one is ready; if frames
+/// were queued before that paint and the queue is empty afterwards without a
+/// fresh frame being handed over, they were expired or overtaken before their
+/// acquire fence signalled. That is the trace's "no frame" signal: the frames
+/// were produced but never reached the canvas.
+#[cfg(target_os = "linux")]
+fn dropped_without_presenting(fresh: bool, pending_before: usize, pending_after: usize) -> bool {
+    !fresh && pending_before > 0 && pending_after == 0
 }
 
 impl Default for GpuiInteropPresenter {
@@ -412,8 +424,8 @@ impl Presenter for GpuiInteropPresenter {
                     self.ring = Some(ring);
                 }
                 Err(error) => {
-                    eprintln!("ferrocad: dma-buf viewport unavailable ({error:#}); {FALLBACK}");
-                    self.note = Some(format!("dma-buf ring: {error:#}"));
+                    trace::presenter_failed("dma-buf ring allocation", format_args!("{error:#}"));
+                    self.note = Some(format!("dma-buf ring: {error:#}; {FALLBACK}"));
                     self.status = PresenterStatus::Unsupported;
                     trace::presenter_disabled("dma-buf ring unavailable");
                     return;
@@ -430,11 +442,11 @@ impl Presenter for GpuiInteropPresenter {
                     self.surface = Some(surface);
                 }
                 Err(error) => {
-                    eprintln!(
-                        "ferrocad: same-device viewport unavailable ({error:#}); \
-                         {FALLBACK}"
+                    trace::presenter_failed(
+                        "same-device view allocation",
+                        format_args!("{error:#}"),
                     );
-                    self.note = Some(format!("same-device surface: {error:#}"));
+                    self.note = Some(format!("same-device surface: {error:#}; {FALLBACK}"));
                     self.status = PresenterStatus::Unsupported;
                     trace::presenter_disabled("surface allocation failed");
                     return;
@@ -518,7 +530,8 @@ impl Presenter for GpuiInteropPresenter {
                         true
                     }
                     Err(error) => {
-                        eprintln!("ferrocad: dma-buf submit failed: {error:#}");
+                        trace::presenter_failed("dma-buf submit", format_args!("{error:#}"));
+                        self.note = Some(format!("dma-buf submit: {error:#}; {FALLBACK}"));
                         self.pending_reason = Some("submit failed");
                         self.disable_after_present.get_or_insert("submit failed");
                         ring.last().is_some()
@@ -528,7 +541,8 @@ impl Presenter for GpuiInteropPresenter {
                     // The frame was not submitted; release the slot before asking
                     // for the last complete one.
                     drop(frame);
-                    eprintln!("ferrocad: zero-copy encode failed: {error:?}");
+                    trace::presenter_failed("zero-copy encode", format_args!("{error:?}"));
+                    self.note = Some(format!("zero-copy encode: {error:?}; {FALLBACK}"));
                     self.pending_reason = Some("encode failed");
                     self.disable_after_present.get_or_insert("encode failed");
                     ring.last().is_some()
@@ -552,7 +566,8 @@ impl Presenter for GpuiInteropPresenter {
                     true
                 }
                 Err(error) => {
-                    eprintln!("ferrocad: zero-copy encode failed: {error:?}");
+                    trace::presenter_failed("zero-copy encode", format_args!("{error:?}"));
+                    self.note = Some(format!("zero-copy encode: {error:?}; {FALLBACK}"));
                     self.pending_reason = Some("encode failed");
                     self.disable_after_present.get_or_insert("encode failed");
                     self.presented.is_some()
@@ -568,8 +583,24 @@ impl Presenter for GpuiInteropPresenter {
 
         #[cfg(target_os = "linux")]
         {
-            match self.present_frame() {
-                Some(handle) => gpu.paint_surface(handle),
+            // `present` repeats the last good frame when no fresh one is ready, and
+            // returns the same handle in that case. Comparing it with `last` is how
+            // the trace tells a delivered frame from a repeat without a readback.
+            let pending_before = self.ring.as_ref().map_or(0, |ring| ring.pending());
+            let previous = self.ring.as_ref().and_then(|ring| ring.last());
+            let handle = self.present_frame();
+            let pending_after = self.ring.as_ref().map_or(0, |ring| ring.pending());
+            match handle {
+                Some(handle) => {
+                    let fresh = previous.as_ref() != Some(&handle);
+                    trace::presenter_presented(fresh, pending_after);
+                    if dropped_without_presenting(fresh, pending_before, pending_after) {
+                        // The queued frames were expired or overtaken before their
+                        // fence signalled; none of them ever reached the canvas.
+                        trace::presenter_dropped(pending_before);
+                    }
+                    gpu.paint_surface(handle);
+                }
                 None => {
                     let reason = self
                         .pending_reason
@@ -595,10 +626,16 @@ impl Presenter for GpuiInteropPresenter {
                     Ok(handle) => {
                         self.presented = Some(handle.clone());
                         gpu.paint_texture(handle, Corners::default(), 1.0, false);
+                        trace::presenter_presented(true, 0);
                         painted = true;
                     }
                     Err(error) => {
-                        eprintln!("ferrocad: imported viewport texture failed: {error:#}");
+                        trace::presenter_failed(
+                            "imported viewport texture",
+                            format_args!("{error:#}"),
+                        );
+                        self.note =
+                            Some(format!("imported viewport texture: {error:#}; {FALLBACK}"));
                         // The handle is not trustworthy for a repaint either.
                         self.presented = None;
                         self.disable_after_present.get_or_insert("import failed");
@@ -611,6 +648,7 @@ impl Presenter for GpuiInteropPresenter {
             if !painted {
                 if let Some(handle) = self.presented.clone() {
                     gpu.paint_texture(handle, Corners::default(), 1.0, false);
+                    trace::presenter_presented(false, 0);
                 } else {
                     let reason = self
                         .pending_reason
@@ -751,6 +789,19 @@ mod tests {
         // over — twice, without inventing a frame.
         assert!(presenter.present_frame().is_none());
         assert!(presenter.present_frame().is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_a_queued_frame_that_never_arrives_is_reported_as_dropped() {
+        // A fresh frame is the delivered case, whatever the queue held.
+        assert!(!dropped_without_presenting(true, 2, 0));
+        // A repeat with frames still queued is a frame still in flight, not a drop.
+        assert!(!dropped_without_presenting(false, 1, 1));
+        // A repeat with an empty queue and no fresh frame is the ``no frame'' signal.
+        assert!(dropped_without_presenting(false, 1, 0));
+        // Nothing queued and nothing presented is a paused repaint, not a drop.
+        assert!(!dropped_without_presenting(false, 0, 0));
     }
 
     #[cfg(not(target_os = "linux"))]

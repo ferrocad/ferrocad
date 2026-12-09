@@ -12,12 +12,20 @@
 //! - frame counters, view/packet/program counts, encode and submit events, and
 //!   target resizes;
 //! - every program pipeline creation and every group-2 bind;
+//! - the presenter's ring, every frame it hands to the canvas, and every submitted
+//!   frame that leaves the ring without being handed over;
 //! - a black-frame probe over the pixels of a readback frame.
 //!
 //! The black-frame probe only runs where a readback exists (the image fallback
 //! path and the tests). The zero-copy presenter hands its target straight to gpui
-//! and never reads it back, so it cannot be probed without an extra GPU readback;
-//! see `docs/developer/viewport/render-diagnostics.md`.
+//! and never reads it back, so it cannot be probed without an extra GPU readback.
+//! The trace infers it instead: a `presenter: painted a fresh frame` line proves a
+//! produced frame reached the canvas, so a black canvas *after* one is a content
+//! problem (shader, scene, camera, clear colour), while repeated `repainted` or
+//! `nothing to present` lines name a presentation problem, and
+//! `presenter: N submitted frame(s) never reached the canvas` names a frame whose
+//! fence never signalled before its slot was needed. See
+//! `docs/developer/viewport/render-diagnostics.md`.
 //!
 //! **Trace mode takes over wgpu's device callbacks.** A wgpu device has exactly
 //! one `on_uncaptured_error` handler and one device-lost callback, and gpui's
@@ -211,32 +219,36 @@ pub fn presenter_ring(label: &str, depth: usize, size: [u32; 2], release: bool) 
     }
 }
 
-/// Log the ring slot a frame was encoded into.
+/// Log a frame handed to the canvas this paint.
 ///
-/// `distance` is the number of submissions since that slot was last written
-/// (`None` on the slot's first use), and `via_release` says whether the slot was
-/// chosen because the consumer had explicitly released it rather than because
-/// the conservative ring distance was reached.
-pub fn presenter_slot(
-    frame: u64,
-    slot: usize,
-    depth: usize,
-    distance: Option<u64>,
-    via_release: bool,
-    submission: u64,
-) {
-    if !enabled() {
-        return;
+/// `fresh` is true when the handle is a frame that was submitted since the last
+/// paint and whose acquire fence has signalled; false when no new frame was ready
+/// and the presenter repeated the last good one. `pending` is how many produced
+/// frames are still waiting for their fence.
+///
+/// This is the zero-copy path's black-frame probe: a fresh frame reached the
+/// canvas, so a black canvas after one is content, not presentation.
+pub fn presenter_presented(fresh: bool, pending: usize) {
+    if enabled() {
+        if fresh {
+            trace_line!("presenter: painted a fresh frame (pending={pending})");
+        } else {
+            trace_line!("presenter: repainted the last good frame (pending={pending})");
+        }
     }
-    match distance {
-        Some(distance) => trace_line!(
-            "frame {frame}: presenter slot={slot} depth={depth} reuse_distance={distance} \
-             via_release={via_release} submission={submission}"
-        ),
-        None => trace_line!(
-            "frame {frame}: presenter slot={slot} depth={depth} first_use=true \
-             submission={submission}"
-        ),
+}
+
+/// Log submitted frames that left the ring without ever being handed to the
+/// canvas (expired or overtaken before their acquire fence signalled).
+///
+/// A run that shows this line is the zero-copy path failing to deliver a frame —
+/// distinct from a frame that was delivered but rendered black.
+pub fn presenter_dropped(pending: usize) {
+    if enabled() {
+        trace_line!(
+            "presenter: {pending} submitted frame(s) never reached the canvas \
+             (expired or overtaken before their acquire fence signalled)"
+        );
     }
 }
 
@@ -248,10 +260,15 @@ pub fn presenter_skip(depth: usize, reason: &str) {
     }
 }
 
-/// Log repainting the last complete frame instead of an empty canvas.
-pub fn presenter_repaint(slot: usize, age: u64, reason: &str) {
+/// Log a presenter failure that retires the zero-copy path (trace mode only).
+///
+/// These used to be `eprintln!`s. The reason is also recorded in the presenter's
+/// status note, which the shell shows in its copyable diagnostics notice, so the
+/// desktop edition does not need stderr to surface it. `error` is constructed with
+/// `format_args!` at the call site, so nothing is allocated while tracing is off.
+pub fn presenter_failed(stage: &str, error: std::fmt::Arguments<'_>) {
     if enabled() {
-        trace_line!("presenter: repainted last frame slot={slot} age={age} ({reason})");
+        trace_line!("presenter: {stage} failed: {error}");
     }
 }
 

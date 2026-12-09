@@ -105,10 +105,12 @@ an intermittent event has a trail even when it is not caught live.
 | `program buffer: hash=… size=1328 bytes` | program group creation | the fixed ABI block |
 | `frame N: encoded views=…` / `frame N: submitted … index=…` | encode/submit | the command buffer reached the queue, and its submission index |
 | `presenter: ring depth=… target=… size=… release_capable=…` | presenter creation and every resize | the ring was (re)allocated at one size, and whether the slots carry a consumer-release descriptor |
-| `frame N: presenter slot=… depth=… reuse_distance=… via_release=… submission=…` | every zero-copy frame | which ring slot was written, how many submissions since it was last used, and whether the consumer's release chose it |
-| `presenter: repainted last frame slot=… age=… (reason)` | a paint with no new frame | the blank-frame guard repeated the last complete frame instead of painting an empty canvas |
+| `presenter: painted a fresh frame (pending=…)` | every zero-copy frame | a produced frame whose acquire fence had signalled was handed to the canvas; `pending` frames were still in flight |
+| `presenter: repainted the last good frame (pending=…)` | a paint with no fresh frame | the blank-frame guard repeated the last complete frame instead of painting an empty canvas (also the paused-repaint path) |
+| `presenter: N submitted frame(s) never reached the canvas (…)` | frames expired or overtaken before their fence signalled | produced frames were dropped before any was handed over — the "no frame" case, distinct from a black frame that did arrive |
 | `presenter: skipped a frame (reason); depth=…` | a draw found no reusable slot | all slots may still be in flight; the last complete frame is repainted |
 | `presenter: nothing to present (reason)` | a paint with no new frame and no valid previous frame | the canvas genuinely has nothing (startup, or every presented slot failed) |
+| `presenter: <stage> failed: <error>` | import, encode, submit or ring/surface allocation failed | the reason is also recorded in the presenter's note, which the shell shows in its copyable diagnostics notice |
 | `presenter: disabled after present (reason); …` | presenter failure | the last good frame was shown, then the image path takes over |
 | `resize: AxB -> CxD samples=…` | target resize | the attachments were recreated |
 | `frame N: wgpu validation/out-of-memory/internal: …` | any uncaptured error | the full wgpu message and its detail |
@@ -149,14 +151,33 @@ only run while tracing is enabled.
 renders into a `WgpuSharedBuffer` (`gpui_interop`), or a `WgpuSurface` where
 export is unavailable, and hands it to gpui without a readback. Those textures
 are created with `RENDER_ATTACHMENT` only, so there is no `COPY_SRC`/sampling
-path the renderer could use to inspect them. The trace still names every frame
-that was encoded; a black presenter frame has to be inferred from the
-`present`/import failures the presenter already prints (`ferrocad: dma-buf
-submit failed`, `ferrocad: imported viewport texture failed`) plus the absence
-of `wgpu` errors here. The presenter's own lines (`presenter: ring`, `presenter
-slot=…`, `presenter: repainted`, `presenter: skipped`, `presenter: disabled`)
-show whether a frame was overwritten early, skipped, or replaced by the
-fallback; `docs/project/research/gpu-interop-assessment.md` §10 explains the rule.
+path the renderer could use to inspect them.
+
+The trace infers the frame's fate from the presenter instead, and the rule is
+implemented in `interop.rs`'s `present`:
+
+- **A frame reached the canvas**: `presenter: painted a fresh frame`. The handle
+  was a frame submitted since the previous paint whose acquire fence had
+  signalled. If the canvas is black after this line, the problem is in the
+  content (shader, scene, camera, clear colour) or in the compositor's sampling —
+  not in the producer dropping the frame. Cross-check the `view I eye=…`,
+  `packets=` and `programs=` lines for the same frame, and run
+  `FERROCAD_PRESENTER=image` to see the same scene through the readback probe.
+- **No frame reached the canvas, but frames were produced**: either
+  `presenter: repainted the last good frame (pending>0)` (a frame is still in
+  flight; if it repeats forever, its fence never signalled) or
+  `presenter: N submitted frame(s) never reached the canvas` (the queue was
+  emptied by the release timeout or by newer frames overtaking it).
+- **Nothing was ever produced or all frames failed**: `presenter: nothing to
+  present (reason)` names the reason, and `presenter: <stage> failed` /
+  `presenter: disabled after present` name a real failure before the image path
+  takes over.
+
+A black screen with a `painted a fresh frame` line is therefore *not* the same
+failure as a black screen whose log ends at `skipped`/`repainted`/
+`nothing to present`. `presenter: ring`, `presenter: skipped` and
+`presenter: disabled` complete the picture; `docs/project/research/gpu-interop-assessment.md`
+§10 explains the ring's handshake.
 
 ### Surfaces and `SurfaceError`
 
@@ -276,7 +297,8 @@ Ranked hypotheses when a traced run shows no wgpu error:
    `rebuild` cleared `commands`), the canvas paints nothing. **Addressed
    2026-10-21**: such a paint repaints the last complete frame, and a draw
    failure retires the presenter after that repaint rather than before it. The
-   existing `eprintln!` lines in `interop.rs` remain the tell for a real failure.
+   trace's `presenter: <stage> failed` line and the presenter's status note remain
+   the tell for a real failure.
 3. **Device loss/OOM** under memory pressure. The trace names it directly; none
    was seen.
 4. **Depth/MSAA invalidation across resize.** Ruled out at the renderer level by

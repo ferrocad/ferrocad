@@ -61,7 +61,7 @@ FERROCAD_TRACE=1 timeout 60 ./target/debug/ferrocad_toy \
     > target/trace/dmabuf-black.log 2>&1
 
 # exercise the window with View → Grid Overlay (Coin) on; resize and orbit
-grep -n "frame .*: black\|recovered\|presenter slot=\|presenter: skipped\|presenter: repainted\|wgpu \|device lost" \
+grep -n "frame .*: black\|recovered\|presenter: painted a fresh frame\|presenter: repainted\|presenter: .*never reached the canvas\|presenter: skipped\|presenter: .* failed\|wgpu \|device lost" \
     target/trace/dmabuf-black.log
 ```
 
@@ -70,11 +70,13 @@ What to look for:
 - `frame N: black (r=…,g=…,b=…) size=…` is the readback probe. It only runs on
   the image path — the zero-copy target is `RENDER_ATTACHMENT` only — so in
   zero-copy mode it appears only after the presenter has been disabled.
-- In zero-copy mode the trail is the presenter lines: which
-  `presenter slot=…` was written, its `reuse_distance` and `via_release`, and
-  whether a `presenter: skipped a frame` or `presenter: repainted last frame`
-  sits next to the black canvas. A slot written with `reuse_distance` close to
-  3 and `via_release=false` is the signature to collect.
+- In zero-copy mode the trail is the presenter lines: `presenter: painted a
+  fresh frame` means a produced frame reached the canvas (so a black canvas is
+  content or compositor, not a dropped frame), while repeated
+  `presenter: repainted the last good frame (pending>0)` or
+  `presenter: N submitted frame(s) never reached the canvas` means the frame
+  never got there. A `presenter: <stage> failed` line is a real hand-off
+  failure.
 - `frame N: encoded` / `frame N: submitted index=…` prove the frame was
   produced; the absence of `wgpu`/`device lost` lines around it keeps the
   diagnosis in presentation.

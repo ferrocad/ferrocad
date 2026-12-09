@@ -29,7 +29,14 @@ fn desktop() -> DocumentBackend {
     });
     let mut backend =
         PartEngine::shared_backend().with_script_host(Box::new(PythonScriptHost));
-    backend.bootstrap().expect("the desktop sample boots");
+    backend.bootstrap().expect("the desktop boots");
+    // `bootstrap` now starts an empty document. Open the canonical asset whose bytes
+    // the browser embeds, so the two hosts still describe one document.
+    let sample = python::find_python_dir()
+        .expect("the python tree")
+        .join("ferrocad_shell")
+        .join("Sample.FCStd");
+    python::open_document(&sample).expect("the sample opens");
     backend
 }
 

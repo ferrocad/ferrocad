@@ -534,11 +534,22 @@ pub struct CommandOutcome {
     /// The loadout hand the command wants equipped: `"move"`, `"pushpull"`,
     /// `"fillet"` or `"inspect"`.
     ///
-    /// A workbench mode that lives on a hand — Sculpt's `Edit Cage` — asks for the
-    /// hand whose manipulators it needs, so running the command arms the same grip a
-    /// `2` press would. It is session state, not a document edit.
+    /// A workbench mode that lives on a hand asks for the hand whose manipulators it
+    /// needs, so running the command arms the same grip a digit press would. It is
+    /// session state, not a document edit. Sculpt's `Edit Cage` uses
+    /// [`hand`](Self::hand) instead: it owns its grip and does not borrow a slot.
     #[serde(default)]
     pub slot: Option<String>,
+    /// A **workbench manipulator hand** to arm by id (Sculpt's `"cage"`), without
+    /// equipping a loadout slot.
+    ///
+    /// The hand arms the selection's contributed manipulator while it is active, so a
+    /// workbench mode owns its own grip and form instead of borrowing `Push/Pull`.
+    /// Picking a loadout slot (`1`–`4`) or starting a tool clears it; a selection that
+    /// cannot arm the manipulator clears it too. It is session state, not a document
+    /// edit.
+    #[serde(default)]
+    pub hand: Option<String>,
     /// Arm the active plane's `+N` offset stem (`WorkplaneStem`).
     ///
     /// `Offset Workplane…` returns this with its floating HUD: the stem is the

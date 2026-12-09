@@ -37,7 +37,7 @@ use std::path::PathBuf;
 use ferrocad_inventor::{EventListener, Scene};
 use ferrocad_python_host::{Contract, PythonHost, PythonRuntime};
 use ferrocad_shell_api::display::StageMesh;
-use ferrocad_shell_api::types::{Bootstrap, OpenedDocument};
+use ferrocad_shell_api::types::{Bootstrap, OpenedDocument, SampleInfo};
 
 use crate::backend::{python_tool, python_tool_command};
 use crate::events::PythonEventCallbacks;
@@ -83,6 +83,14 @@ impl PythonRuntime for CpythonRuntime {
         boot: &mut Bootstrap,
     ) -> Result<Option<OpenedDocument>, String> {
         python::open_startup_document(boot)
+    }
+
+    fn samples(&self) -> Result<Vec<SampleInfo>, String> {
+        python::samples()
+    }
+
+    fn load_sample(&self, id: &str) -> Result<OpenedDocument, String> {
+        python::load_sample(id)
     }
 
     fn open_path(&self, path: &std::path::Path) -> Option<Result<OpenedDocument, String>> {

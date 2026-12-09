@@ -358,6 +358,10 @@ impl Shell {
         if !self.yield_to_modify_hand(cx) {
             return;
         }
+        // Equipping a numbered hand leaves any workbench manipulator hand: the slot's
+        // own handles take over (Sculpt's Edit Cage is not a loadout slot).
+        self.workbench_hand = None;
+        self.workbench_object = None;
         if self.loadout.slot() == slot {
             self.rearm_selection(cx);
             return;

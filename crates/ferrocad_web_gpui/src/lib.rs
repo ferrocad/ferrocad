@@ -274,6 +274,11 @@ fn contributions() -> ferrocad_shell_core::Contributions {
         // The Sculpt cage grip: point, hull-edge and face handles, applied by
         // `Sculpt.interaction` in the page's Python half.
         .with_manipulator(ferrocad_sculpt::cage_manipulator)
+        // `Mesh: Create Cage` arms the cage placement session: the box tool's gesture,
+        // committing as `cage` so the page's Python half builds the cage.
+        .with_tool(ferrocad_sculpt::CAGE_TOOL_ID, || {
+            Box::new(ferrocad_sculpt::cage_tool()) as Box<dyn ferrocad_stage::Tool>
+        })
         // The Parametric/SimpleCAD app scripts arm these from `Part_Polyline` and
         // `Sketch_Polyline`; the factories are the edition's own (see
         // `ferrocad_parametric`'s `contributions`).

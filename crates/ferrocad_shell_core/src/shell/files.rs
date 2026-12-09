@@ -74,7 +74,12 @@ impl Shell {
             Ok(SaveOutcome::Path(path)) => {
                 let _ = shell.update(cx, |shell, cx| {
                     let status = match crate::app::save_path(cx, &path) {
-                        Ok(()) => format!("saved {}", path.display()),
+                        Ok(()) => {
+                            // The save clears the backend's modified flag; re-read the
+                            // tree so the dirty guard stops firing.
+                            shell.refresh(cx);
+                            format!("saved {}", path.display())
+                        }
                         Err(error) => format!("save: {error}"),
                     };
                     shell.file_status(status, cx);

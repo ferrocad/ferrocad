@@ -1132,8 +1132,8 @@ for _verb in _VERBS:
 del _verb
 
 
-def bootstrap(doc_name: str = "Sample") -> str:
-    """Open the canonical sample and report host status.
+def bootstrap(doc_name: str = "Untitled") -> str:
+    """Start with an empty document; the Samples pill offers the Parametric sample.
 
     The edition seeds no demo of its own: the canvas-first workflow is drawing, and a
     seeded face would only be one more object to select around.

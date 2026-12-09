@@ -15,7 +15,7 @@ error.
 import FreeCAD
 import FreeCADGui
 
-from . import DEFAULT_BOX, DEFAULT_LEVELS, attach, box_cage, makeCage, makeSkin, nest
+from . import attach, makeSkin, nest
 from .objects import is_cage, is_skin
 
 GROUP = "Sculpt"
@@ -76,12 +76,18 @@ def _names(objects):
 
 
 class _CreateCage:
-    """``Sculpt_MakeCage`` — a box cage with its subdivision preview."""
+    """``Sculpt_MakeCage`` — arm the cage placement session.
+
+    The cage is placed like a box: the tool shows its hull as a ghost that follows the
+    pointer on the active plane, a click places the corner, `W`/`L`/`H` are the numbers,
+    and `Enter` creates it. The commit (`cage`/`create`) carries the size, the corner and
+    the placement frame, and :mod:`Sculpt.interaction` builds the cage object from it.
+    """
 
     def GetResources(self):
         return {
             "MenuText": "Create Cage",
-            "ToolTip": "Add a box cage and its Catmull-Clark preview",
+            "ToolTip": "Place a box cage and its Catmull-Clark preview",
             "Group": GROUP,
             "CmdType": "ForEdit",
             "FerroCAD_Surface": "creation",
@@ -92,25 +98,18 @@ class _CreateCage:
         return FreeCAD.ActiveDocument is not None
 
     def Activated(self):
-        document = _document()
-        cage = _transaction(
-            document,
-            "Sculpt cage",
-            lambda: makeCage(document, "Cage", *box_cage(*DEFAULT_BOX), levels=DEFAULT_LEVELS),
-        )
-        _select(cage)
-        return {
-            "status": "created %s (%d control points, %d preview facets)"
-            % (cage.Name, len(cage.CagePoints), cage.Mesh.CountFacets),
-            "object": cage.Name,
-        }
+        # Arm the **cage tool**: the ghost follows the pointer, a click places the
+        # corner, `Enter` (or the shared ✓) creates the cage. Nothing is written here,
+        # so a cancelled placement leaves the document untouched.
+        return {"tool": "cage"}
 
 
 class _EditCage:
     """``Sculpt_EditCage`` — the cage's mode: handles plus a Levels/Fullness form.
 
-    Selects the cage (or the document's only one), equips Push/Pull so the grip arms,
-    and returns a **floating** dialog beside it. The dialog edits the cage as a whole
+    Selects the cage (or the document's only one), returns ``"hand": "cage"`` so the
+    shell arms the cage manipulator as its own hand (without borrowing Push/Pull), and
+    returns a **docked** form above the pill bar. The form edits the cage as a whole
     (``Levels``/``Fullness``); its control points, hull edges and faces stay draggable
     on the canvas, so one mode covers whole-cage and per-point edits. The form's
     ``on_accept`` writes both properties in one transaction, and the dialog closes
@@ -168,10 +167,12 @@ class _EditCage:
         return {
             "status": "editing %s: drag a handle, or set its fullness" % cage.Name,
             "select": cage.Name,
-            "slot": "pushpull",
+            # A dedicated workbench hand: it arms the cage grip and this form without
+            # borrowing the Push/Pull loadout slot.
+            "hand": "cage",
             "title": "Edit Cage",
             "accept": "Apply",
-            "presentation": "float",
+            "presentation": "docked",
             "fields": [
                 {
                     "name": "Levels",

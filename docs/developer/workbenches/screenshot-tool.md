@@ -245,9 +245,10 @@ desktop gestures and writes `ui-<section>.gif`:
 | `fillet` | select an edge, drag the radius arc, release |
 | `chamfer` | open a chamfer document, select its band, seed `D1`/`D2`, drag the edit and apply it with `✓` |
 | `wheel` | right-press, flick to Rotate, release, re-pick the rings |
-| `cage-place` | on an empty document: `Mesh: Create Cage`, then `Fit` frames the cage |
-| `cage-points` | on an empty document: create, arm Push/Pull, drag a control point, `Enter` commits |
-| `cage-fullness` | on an empty document: `Mesh: Edit Cage`, set `Fullness` to 0.8, apply it |
+
+The Sculpt figures are not in this table; they are captured by
+[`tools/sculpt_docs.py`](#toolssculpt_docspy--the-sculpt-figures) so the still and the
+three gestures can share one app boot.
 
 The source is the same Xephyr session as the `*-desktop` stills. The tool synthesises
 XTEST input, captures the window with `xwd` between events, crops and scales each frame,
@@ -276,28 +277,36 @@ that frame, and a step that starts an animation (a camera fit, a dialog opening 
 closing, a mesh recompute) needs one: without it the frame shows the pre-action state
 and the GIF loses the beat.
 
-The Sculpt sections run that edition's binary:
+### `tools/sculpt_docs.py` — the Sculpt figures
+
+The Sculpt explanation page's still and three GIFs share one app boot, so they live in
+their own script instead of the generic per-section loops:
 
 ```sh
-python3 tools/ui_gifs.py --section cage-add cage-edit \
-    --app-bin target/debug/ferrocad_sculpt
-
-python3 tools/ui_gifs.py --section cage-place cage-points cage-fullness \
-    --app-bin target/debug/ferrocad_sculpt
+python3 tools/sculpt_docs.py                       # still + three GIFs
+python3 tools/sculpt_docs.py --only cage-fullness  # one figure
+python3 tools/sculpt_docs.py --keep-frames
 ```
 
-`cage-add` clicks the `Mesh: Create Cage` pill and presses `Enter`; `cage-edit` equips
-Push/Pull (`2`), picks the sample cage and drags a control point. The grip draws every
-marker into one overlay item, so `cage-edit` resolves the point it presses through the
-new per-handle inspect anchors (`handle:manipulator:cage_point:Point0`) instead of the
-item's bounding box.
+It boots `ferrocad_sculpt` once and writes:
 
-The empty-document figures (`cage-place`, `cage-points`, `cage-fullness`) show the whole
-story on a blank document — the cage is placed at the origin, so `Fit` (the `Home`/`Fit`
-control beside the navigation cube) is part of the demo. The crosshair buttons float over
-the canvas and do **not** take a synthetic click (the deferred overlay's hit test
-regresses a frame); the keyboard routes (`Enter` apply, `Esc` discard, digit = a flyout
-row) are what these figures drive.
+| Figure | What it shows |
+| --- | --- |
+| `sculpt-edition-window.png` | the cold-start window: `Ferro: Sculpt` and the `Samples` pill over an empty viewport (a tight top-left crop, so the 11 px chrome stays legible) |
+| `ui-cage-add.gif` | the `Mesh: Create Cage` placement tool: the hull ghost, the corner click, `Enter` |
+| `ui-cage-edit.gif` | Push/Pull on the cage `cage-add` just placed, dragging one control point — the recording continues in the same document |
+| `ui-cage-fullness.gif` | the default `Fullness 0.0`, then `1.0` applied through `Mesh: Edit Cage` |
+
+`cage-edit` depends on `cage-add` (its document is the one the add left behind), so
+`--only cage-edit` runs the add first. The dialog moves with the cage, so the Fullness
+field is clicked through its published inspect rectangle (`chrome:dialog-field-1`),
+not a fixed pixel. The grip draws every marker into one overlay item, so the point drag
+resolves through the per-handle inspect anchor (`handle:manipulator:cage_point:Point0`).
+
+The browser still (`--only web`) uses the checked-in `www/pkg` wasm. It refuses to write
+the image when that build predates the current shell (no `samples-pill` in the inspect
+report, and `?edition=sculpt` ignored); rebuild it with
+`crates/ferrocad_web_gpui/run.sh --build-only` first.
 
 Like the stills, these are manual artefacts: they depend on the app, the X server and
 the font stack, so `--check` does not pin them. `xwd` can move the X input focus back to
@@ -482,9 +491,11 @@ committed PNGs and the manifest untouched.
   and Chrome/Chromium; the `*-desktop` and `wheel-menu` sections need Xephyr, an X11
   parent (X11 or Xwayland), the Parametric binary and a GPU adapter. All are manual, so
   their pixels are not pinned in CI.
-- Interaction GIFs (`tools/ui_gifs.py`) need the same Xephyr/X11/Parametric stack as
-  the `*-desktop` stills, plus Pillow for the GIF encoder. They are manual and their
-  pixels are not pinned.
+- Interaction GIFs (`tools/ui_gifs.py`) and the Sculpt figures (`tools/sculpt_docs.py`)
+  need the same Xephyr/X11 stack, plus Pillow for the GIF encoder. The Sculpt script
+  runs the `ferrocad_sculpt` binary. They are manual and their pixels are not pinned.
+- The Sculpt **browser** still additionally needs a `www/pkg` wasm built from the current
+  shell; a stale build is detected and skipped rather than written.
 - Browser capture (`ferrocad_web_gpui` + headless Chrome) needs a built `www/pkg`
   (Docker for the build) and Chrome/Chromium, but no display server. It has no
   desktop title bar or Dev Tools and runs the Rust document backend; `?type=` and the

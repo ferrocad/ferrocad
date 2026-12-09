@@ -65,6 +65,7 @@ except Exception:  # noqa: BLE001 - Part alone is enough for everything below
 # The shell's data functions (`bootstrap`, `model_tree`, `properties`,
 # `set_property`, `evaluate`, `stage_meshes`, `interaction`, ...).
 from ferrocad_shell import *  # noqa: F401,F403
+from ferrocad_shell import _sample_document
 # `import *` skips the underscore-prefixed entry points, but the host reaches these two
 # by name on the entry module (`PythonHost::set_setting` / `on_document_event`). The
 # browser imports a settings file into the *host* store, so `_seed_setting` is how it
@@ -2603,8 +2604,53 @@ FreeCADGui.addCommand("Part_HealFaces", _HealFacesCommand())
 FreeCADGui.addCommand("Part_Chamfer", _ChamferCommand())
 
 
-def bootstrap(doc_name: str = "Sample") -> str:
-    """Open the canonical sample — the same ``Sample.FCStd`` the browser boots."""
+def _sample_parametric():
+    """The canonical sample as a builder: parameters, an expression, a filleted box.
+
+    Building it (rather than opening ``Sample.FCStd``) keeps the loaded sample
+    copy-on-write: the document has no file name, so Save asks for a destination
+    and never writes the bundled asset. The object names and values match the
+    checked-in sample.
+    """
+    document = _sample_document("ParametricSample")
+
+    params = document.addObject("App::FeaturePython", "Params")
+    params.addProperty("App::PropertyLength", "Length", "Params", "Input length")
+    params.addProperty("App::PropertyEnumeration", "Mode", "Params", "Mode")
+    params.Mode = ["Fast", "Accurate"]
+    params.Length = 10.0
+    params.Mode = "Fast"
+
+    derived = document.addObject("App::FeaturePython", "Derived")
+    derived.addProperty("App::PropertyLength", "Result", "Derived", "Computed")
+    derived.setExpression("Result", "Params.Length * 2")
+
+    group = document.addObject("App::DocumentObjectGroup", "Group")
+    group.addObject(params)
+
+    box = document.addObject("Part::Box", "Box")
+    box.Length = box.Width = box.Height = 10.0
+
+    fillet = document.addObject("Part::Fillet", "Fillet")
+    fillet.Base = (box, ["Edge1"])
+    fillet.Radius = 3.0
+
+    document.recompute()
+    return document
+
+
+register_sample(
+    "parametric",
+    "Parametric",
+    "A filleted box driven by parameters and an expression",
+    _sample_parametric,
+    ops=3,
+    size=(10.0, 10.0, 10.0),
+)
+
+
+def bootstrap(doc_name: str = "Untitled") -> str:
+    """Start with an empty document; the Samples pill loads a sample."""
     # Materialise the edition preset under the user's persisted values. The
     # settings facades read that store, so every later command sees the preset.
     FerroCADGui.installAppearancePresets()

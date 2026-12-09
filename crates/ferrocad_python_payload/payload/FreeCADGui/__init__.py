@@ -1765,6 +1765,8 @@ def _payload(result) -> dict:
         payload["gizmo"] = result["gizmo"]
     if "slot" in result:
         payload["slot"] = str(result["slot"])
+    if "hand" in result:
+        payload["hand"] = str(result["hand"])
     if "workplane_stem" in result:
         payload["workplane_stem"] = bool(result["workplane_stem"])
     return payload

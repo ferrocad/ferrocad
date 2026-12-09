@@ -18,10 +18,12 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 fn boot_shell(cx: &mut TestAppContext) -> Arc<Mutex<ShellModel>> {
     // Before the first interpreter call: the app script must see this binary's core.
     crate::register_test_core();
+    close_test_documents();
+    configure_test_sample();
     let _ = crate::python::evaluate(
         "import FerroCAD\nFerroCAD.Grid.reset()\nFerroCAD.Axis.reset()\nFerroCAD.Gizmo.reset()\n",
     );
-    cx.update(|cx| {
+    let model = cx.update(|cx| {
         // Install the desktop's engine through *this* crate's slot: the test build of
         // `ferrocad_shell_core` is a separate compilation, so the host's own
         // `backend::install` would write a different `Global`. The backend value itself
@@ -31,7 +33,22 @@ fn boot_shell(cx: &mut TestAppContext) -> Arc<Mutex<ShellModel>> {
         // answers from the same registry the script half writes to.
         crate::app::install_backend(cx, Box::new(ferrocad_shell_python::engine()));
         Shell::boot(cx).expect("boot shell")
-    })
+    });
+    model
+}
+
+/// Boot against the checked-in sample, as the old startup did.
+///
+/// The startup document is deliberately empty now (the Samples pill chooses the
+/// content), but these shell tests were written against the canonical sample. Pointing
+/// the boot's `--open` slot at it restores that environment without importing an
+/// edition's commands. `STARTUP_DOCUMENT` is a `OnceLock`; the first boot in the test
+/// process sets it and every later boot reuses it.
+fn configure_test_sample() {
+    let sample = crate::python::find_python_dir().ok().map(|dir| {
+        dir.join("ferrocad_shell").join("Sample.FCStd")
+    });
+    crate::python::configure_startup_document(sample.as_deref());
 }
 
 /// Boot without a gpui `App` (plain `#[test]`s that only inspect the model).
@@ -47,8 +64,94 @@ fn boot_shell_without_app() -> Arc<Mutex<ShellModel>> {
 /// state a previous boot/write left behind.
 fn boot_again_without_app() -> Arc<Mutex<ShellModel>> {
     crate::register_test_core();
+    close_test_documents();
+    configure_test_sample();
     let mut backend = ferrocad_shell_python::engine();
     Shell::boot_with(&mut backend).expect("boot shell")
+}
+
+/// Drop the sample/placeholder documents a previous boot left in the shared registry.
+///
+/// A real app boots once; the test process boots many times. The startup sample is
+/// opened *during* boot, so it has to be dropped before the next boot or the registry
+/// accumulates `Sample001`, `Sample002`, … and a test that switches documents sees more
+/// rows than it created.
+fn close_test_documents() {
+    let _ = crate::python::evaluate(
+        "import ferrocad_shell, FreeCAD\n\
+         [ferrocad_shell.close_document(name) for name in list(FreeCAD.listDocuments()) if name.startswith('Sample') or name.startswith('Untitled')]\n",
+    );
+}
+
+/// The registered samples surface as `Sample_Load_<id>` palette commands.
+#[test]
+fn sample_commands_name_each_registered_sample() {
+    let samples = vec![
+        SampleInfo {
+            id: "parametric".into(),
+            label: "Parametric".into(),
+            description: String::new(),
+            ops: 3,
+            size: [10.0, 10.0, 10.0],
+        },
+        SampleInfo {
+            id: "empty".into(),
+            label: "Empty".into(),
+            description: String::new(),
+            ops: 0,
+            size: [0.0, 0.0, 0.0],
+        },
+    ];
+    let commands = crate::shell::panels::samples::sample_commands(&samples);
+    let ids: Vec<&str> = commands.iter().map(|command| command.id.as_str()).collect();
+    assert_eq!(ids, ["Sample_Load_parametric", "Sample_Load_empty"]);
+    assert_eq!(commands[0].menu, "Load sample: Parametric");
+    assert_eq!(commands[0].group, "Samples");
+    assert!(commands.iter().all(|command| command.enabled));
+}
+
+/// The empty-document frame is decided by the *document*, not the stage.
+///
+/// An edition with no display provider also has an empty stage when it shows a
+/// document's objects through its own scene, so treating an empty stage as "empty
+/// document" would re-frame that scene at the working scale.
+#[test]
+fn the_empty_document_frame_follows_the_document_not_the_stage() {
+    use crate::types::{DocumentNode, ObjectNode};
+
+    fn document(name: &str, active: bool, objects: Vec<ObjectNode>) -> DocumentNode {
+        DocumentNode {
+            name: name.to_string(),
+            label: name.to_string(),
+            active,
+            objects,
+            undo_names: Vec::new(),
+            redo_names: Vec::new(),
+            modified: false,
+        }
+    }
+
+    fn object(name: &str) -> ObjectNode {
+        ObjectNode {
+            name: name.to_string(),
+            label: name.to_string(),
+            type_id: "Part::Box".to_string(),
+        }
+    }
+
+    // No documents at all: nothing to show.
+    assert!(active_document_is_empty(&[]));
+    // The active document is empty.
+    assert!(active_document_is_empty(&[document("Untitled", true, vec![])]));
+    // The active document has an object, even when the stage is empty.
+    assert!(!active_document_is_empty(&[
+        document("Sample", true, vec![object("Box")])
+    ]));
+    // A non-active document's objects do not make the active one non-empty.
+    assert!(active_document_is_empty(&[
+        document("Untitled", true, vec![]),
+        document("Other", false, vec![object("Box")]),
+    ]));
 }
 
 /// Register a minimal `transform`/`apply` interaction provider for headless tests.

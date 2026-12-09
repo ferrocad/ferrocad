@@ -80,6 +80,7 @@ fn main() {
         "ferrocad_shell",
         ferrocad::base_contributions(),
         args.open,
+        args.sample,
         args.script_hosts,
         args.addons,
         args.geometry,

@@ -880,22 +880,53 @@ impl Shell {
         let slot = self.loadout.slot();
         let mut manipulators: Vec<Box<dyn Manipulator>> = Vec::new();
         let mut gizmos = GizmoSet::default();
+        // A **workbench manipulator hand** (Sculpt's Edit Cage) owns the grip without a
+        // loadout slot: it arms the selection's contributed manipulator and suppresses
+        // the slot's own gizmo. It follows the **object** it was armed for — a recompute
+        // can hide the stage's parts for a frame — and is dropped only when a different
+        // object is selected.
+        let mut workbench = self.workbench_hand.is_some();
+        if workbench {
+            // The stage entity changes on every rebuild, so follow the **document**
+            // object's name instead: the same cage keeps the hand across a recompute.
+            let primary = {
+                let model = self.model.lock().unwrap();
+                model.selection.last().map(|item| item.object.clone())
+            };
+            match (self.workbench_object.clone(), primary) {
+                (None, Some(object)) => self.workbench_object = Some(object),
+                (Some(armed), Some(object)) if armed != object => {
+                    self.workbench_hand = None;
+                    self.workbench_object = None;
+                    workbench = false;
+                }
+                (Some(_), None) => {
+                    self.workbench_hand = None;
+                    self.workbench_object = None;
+                    workbench = false;
+                }
+                _ => {}
+            }
+        }
         if let Some(viewport) = self.viewport.as_ref() {
             let stage = viewport.read(cx).stage().clone();
             if !self.contributions.is_empty() {
-                if slot.wants_manipulator()
-                    && let Some(manipulator) = self
+                if workbench || slot.wants_manipulator() {
+                    // Nothing arms on a transient stage: keep the hand and let the next
+                    // re-arm find the parts again.
+                    if let Some(manipulator) = self
                         .contributions
                         .manipulator_for(&reference, &stage, self.loadout.dress_up())
-                {
-                    manipulators.push(manipulator);
+                    {
+                        manipulators.push(manipulator);
+                    }
                 }
                 // The factory owns the datum: the triad hugs the object's own origin
                 // (`ShapeItem::anchor`), which also makes it an origin indicator and the
                 // pivot a rotate gizmo needs. A click point is deliberately not used —
                 // for translation the pivot does not change the result, and re-pivoting
                 // will be an explicit, snapped gesture (see transform-ux.md).
-                if slot.wants_gizmo() {
+                if !workbench && slot.wants_gizmo() {
                     // Both hands take their basis from the form's frame: the world grid,
                     // the body, or the active workplane. The solver already works in the
                     // gizmo's frame, so a local arrow translates along the body axis and
@@ -1638,7 +1669,11 @@ impl Shell {
     /// crosses into the interpreter.
     pub(in crate::shell) fn refresh_commands(&mut self, cx: &mut Context<Self>) {
         match commands::list(cx) {
-            Ok(commands) => {
+            Ok(mut commands) => {
+                // The registered samples are shell-owned palette entries; re-derive
+                // them on every refresh so a changed catalog stays visible.
+                let samples = self.model.lock().unwrap().samples.clone();
+                commands.extend(crate::shell::panels::samples::sample_commands(&samples));
                 self.shortcuts = global_shortcuts(&commands);
                 self.model.lock().unwrap().commands = commands;
             }

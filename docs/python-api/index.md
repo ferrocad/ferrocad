@@ -24,7 +24,7 @@ here.
 | [`FreeCADGui`](FreeCADGui.md) | 30 | Upstream-compatible GUI API: commands, selection and dialogs. |
 | [`FerroCAD`](FerroCAD.md) | 18 | FerroCAD-only API: the semantic grid and the module hooks. |
 | [`FerroCADGui`](FerroCADGui.md) | 25 | FerroCAD-only GUI API: providers, settings, overlays and view state. |
-| [`ferrocad_shell`](ferrocad_shell.md) | 44 | The host bridge the shell calls. Not upstream API: it is how FerroCAD's window (and `tools/userdocs.py`) drive the facade. |
+| [`ferrocad_shell`](ferrocad_shell.md) | 47 | The host bridge the shell calls. Not upstream API: it is how FerroCAD's window (and `tools/userdocs.py`) drive the facade. |
 
 ## Scope and honesty
 

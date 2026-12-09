@@ -53,7 +53,7 @@ from .subdivision import cage_quads, catmull_clark, subdivide, triangles
 DEFAULT_LEVELS = 2
 
 #: The cage's pull toward its control points when it does not say otherwise. `0`
-#: is the standard Catmull-Clark surface; `1` holds every control point.
+#: is the standard Catmull-Clark surface; `1` reproduces the cage's flat faces.
 DEFAULT_FULLNESS = 0.0
 
 #: The box cage `Sculpt_MakeCage` creates (length, width, height, mm).

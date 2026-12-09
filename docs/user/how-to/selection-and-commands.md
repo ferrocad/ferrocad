@@ -18,12 +18,13 @@ import json
 import ferrocad_shell
 import ferrocad_toy
 
-ferrocad_toy.bootstrap("Toy")
+ferrocad_toy.bootstrap()
+ferrocad_shell.load_sample("toy")
 ```
 
 | Read back | Value |
 | --- | --- |
-| Objects | ["Params", "Derived", "Group", "Box", "Fillet", "Slab"] |
+| Objects | ["Slab"] |
 
 ## 2. Enablement follows the selection
 
@@ -111,7 +112,7 @@ accepted = json.loads(
 | Read back | Value |
 | --- | --- |
 | Accept response | {"ok": true, "status": "created Slab001"} |
-| Objects | ["Params", "Derived", "Group", "Box", "Fillet", "Slab", "Slab001"] |
+| Objects | ["Slab", "Slab001"] |
 
 ## 4. What the command created
 
@@ -160,7 +161,7 @@ cancel_response = json.loads(
 | Read back | Value |
 | --- | --- |
 | Cancel response | {"ok": true} |
-| Objects | ["Params", "Derived", "Group", "Box", "Fillet", "Slab", "Slab001"] |
+| Objects | ["Slab", "Slab001"] |
 
 ## 6. Act on the selection
 
@@ -174,14 +175,15 @@ deleted = json.loads(ferrocad_shell.run_command("App_Delete"))
 | Read back | Value |
 | --- | --- |
 | Delete response | {"ok": true, "status": "deleted Slab"} |
-| Objects | ["Params", "Derived", "Group", "Box", "Fillet", "Slab001"] |
+| Objects | ["Slab001"] |
 
 > Every call above is a plain function on the shell's Python module. The same functions are what the window calls while you click, which is why these pages run with no window at all.
 
 ## 7. Close the document
 
 ```python
-FreeCAD.closeDocument(FreeCAD.ActiveDocument.Name)
+for name in list(FreeCAD.listDocuments()):
+    FreeCAD.closeDocument(name)
 ```
 
 | Read back | Value |

@@ -93,13 +93,15 @@ The output point order is part of the contract, because the preview and the patc
 builder index it: the original points first (moved), then one point per face in
 face order, then one per edge in first-seen order.
 
-`Fullness` (0–1, on the cage) is the coarse shape dial. After a refinement's
-face/edge/vertex rules, every vertex that already existed is blended back toward its
-pre-refinement position by the weight: 0 is the rules as written, 1 holds every
-control point, so the surface passes through the cage. The new face and edge points
-still appear either way, so 1 is *not* the cage's volume — the quads between the held
-points still sag. The blend runs at every level, so raising `Levels` refines the same
-fullness instead of smoothing it away.
+`Fullness` (0–1, on the cage) is the coarse shape dial: the fraction of the distance
+from the smooth Catmull-Clark mesh to the cage-surface mesh, per vertex. `subdivide`
+refines the two endpoints independently (they share one topology and point order) and
+lerps them, so 0 is the rules as written, 1 is the cage's flat faces, and 0.5 is
+literally halfway. The cage endpoint holds the control vertices and pulls each inserted
+edge point back onto its cage edge; blending only the pre-existing vertices leaves the
+inserted edge points sagging inward, which pinches a box cage along all twelve edges at
+full weight (a pincushion, not a full box). Lerping after the passes rather than inside
+each pass keeps the dial a true percentage instead of a per-level pull that compounds.
 
 Both proxies pass the cage's `Fullness`, so the preview and the skin agree; the
 skin's own `Levels` only changes the resolution (the cage's value is the shape).
@@ -129,8 +131,8 @@ levels measures what is left:
 | Fullness | Preview mesh volume | Skin volume | Faces |
 | --- | --- | --- | --- |
 | 0.0 | 8 402.8 | 8 404.6 | 96 |
-| 0.5 | 11 419.1 | 11 242.0 | 96 |
-| 1.0 | 14 765.6 | 14 340.1 | 96 |
+| 0.5 | 14 997.7 | 14 981.9 | 96 |
+| 1.0 | 24 000.0 | 24 000.0 | 96 |
 
 (40 × 30 × 20 mm box cage, in-process debug extension.) The two representations
 converge on the same limit surface; at level 3 they agree to 0.07 mm³ of 7 994,
@@ -195,11 +197,15 @@ report's `handles` list; that is how `tools/ui_gifs.py` presses one specific con
 point instead of the group's bounding box.
 
 The mode around the grip is `Sculpt_EditCage` (`Mesh: Edit Cage`). It selects the cage
-(or the document's only one), returns `"slot": "pushpull"` so the shell equips the
-hand that hosts the grip, and opens a **floating** `Levels`/`Fullness` dialog beside
-the handles. The dialog's `on_accept` writes both properties in one transaction; the
-points, edges and faces stay draggable while it is up, so whole-cage and per-point
-edits share one mode. The `slot` outcome key is part of the command contract
+(or the document's only one), returns `"hand": "cage"` so the shell arms the cage
+manipulator as a **dedicated workbench hand** — without borrowing the Push/Pull slot,
+which stays available for bodies — and opens a **docked** `Levels`/`Fullness` form above
+the pill bar (the `"presentation": "docked"` dialog; the same control family as the tool
+fields, rather than the floating HUD beside the gizmo). The hand arms the contributed
+manipulator and suppresses the slot's own gizmo; a selection that cannot arm it drops
+the hand. The form's `on_accept` writes both properties in one transaction; the points,
+edges and faces stay draggable while it is up, so whole-cage and per-point edits share
+one mode. The `hand` outcome key is part of the command contract
 ([`actions-and-tools.md`](../workbenches/actions-and-tools.md)).
 
 | Drag | Commit | Element | Values |
@@ -287,7 +293,7 @@ round trip including `Fullness`, `.FCStd` + `attach`).
 `crates/ferrocad_sculpt` adds ten unit tests for the grip (arming, the marker overlay,
 the screen-parallel drag, the X/Y/Z and ΔX/ΔY/ΔZ twins, the edge and face commits, a
 miss) and three composition tests that boot the edition's own app script through the
-host: the startup sample, the command flow, and the grip's contract end to end
+host: the Sculpt sample, the command flow, and the grip's contract end to end
 (`FerroCAD.display_mesh` → `ferrocad_shell.interaction` → one undo per verb).
 
 The body half is pinned twice: this module through the public API and

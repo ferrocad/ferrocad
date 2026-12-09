@@ -58,6 +58,11 @@ name = "composition"
 path = "tests/composition.rs"
 required-features = ["native"]
 
+[[test]]
+name = "headless_empty"
+path = "tests/headless_empty.rs"
+required-features = ["native"]
+
 [features]
 # `native` is the desktop edition. Turning it off leaves the cage manipulator for
 # a host that only needs the interaction seam (the browser).

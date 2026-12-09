@@ -49,11 +49,10 @@ is why none of them grows when a workbench registers another tool.
 ## While a tool is running
 
 Starting a tool **adds its completion row to the bottom-left column**, directly above the
-hands' bar — and only once the tool has begun, which means its first click has placed the
-anchor (the box included: it anchors on the press and only then offers `W`/`L`/`H`). An
-armed tool that has placed nothing
-shows only its hover ghost on the canvas, so pressing a pill never looks like opening a
-dialog. Nothing else moves, so the canvas rectangle does not change and the loadout the
+hands' bar. A tool that owns numeric fields (`W`/`L`/`H`) shows them **as soon as it is
+armed**, so the size can be typed before the first click; a point-based tool shows no row
+until its first click has placed the anchor. Either way the canvas also carries the hover
+ghost, and nothing else moves, so the canvas rectangle does not change and the loadout the
 tool was started from stays in hand.
 
 The tool's row shows:
@@ -61,8 +60,8 @@ The tool's row shows:
 - the tool's name;
 - its numbers (when the tool has fields) or its point count;
 - a short hint;
-- **Cancel** and **Finish** — once the row is there, which is already "there is something to
-  finish". A tool that has placed nothing shows no row at all; `Esc` leaves it.
+- **Cancel** and **Finish** — once there is something to finish. An armed field row with
+  nothing placed shows the numbers but no finish pair; `Esc` leaves it.
 
 **Finish** takes the same host path as `Enter`; **Cancel** takes the same path as `Esc`,
 so the buttons and the keys cannot drift. `Esc` also leaves a tool that has placed

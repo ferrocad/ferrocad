@@ -91,6 +91,12 @@ pub struct HostConfig {
     /// properties and viewport all follow the opened document. `None` is the normal
     /// sample-document start.
     pub open_document: Option<std::path::PathBuf>,
+    /// An edition sample to build at boot (`--sample <id>`). It replaces the empty
+    /// draft exactly as choosing the row from the Samples card would.
+    pub sample: Option<String>,
+    /// No `--open`, `--sample` or script: open the Samples card in `LAUNCH_HOLD` over
+    /// the live empty draft.
+    pub cold_start: bool,
     /// The mod set this boot loads (`--addons=`, repeatable). Empty loads every mod the
     /// payload or the checkout makes visible; naming any narrows the boot to exactly those
     /// (B16). One list feeds the `--script-host` derivation, the Python loader, the wasm
@@ -128,6 +134,8 @@ impl Default for HostConfig {
             entry_module: "ferrocad_shell".to_string(),
             contributions: Contributions::default(),
             open_document: None,
+            sample: None,
+            cold_start: false,
             geometry: None,
             addons: Vec::new(),
             script_hosts: Vec::new(),
@@ -282,6 +290,15 @@ pub fn run_with(config: HostConfig) {
             // Best-effort: needs a GPU. Headless tests skip this and keep the
             // placeholder (see `Shell::enable_viewport`).
             shell.update(cx, |shell, cx| shell.enable_viewport(cx));
+            // `--sample <id>` builds the requested sample; a cold start (no open, no
+            // sample) opens the Samples card in `LAUNCH_HOLD` over the empty draft.
+            if let Some(sample) = config.sample.clone() {
+                shell.update(cx, |shell, cx| {
+                    shell.load_sample(&sample, cx);
+                });
+            } else if config.cold_start {
+                shell.update(cx, |shell, cx| shell.begin_launch_hold(cx));
+            }
             // The console now lives in Dev Tools, so the main window focuses its root:
             // `Esc` and the command shortcuts bubble from there.
             let root = shell.read(cx).root_focus_handle();

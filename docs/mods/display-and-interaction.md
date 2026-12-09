@@ -96,7 +96,13 @@ Notes:
 5. returns a JSON list.
 
 A mesh with empty `positions` is skipped when the shell builds the stage. An
-empty list means "nothing to show", and the shell keeps its sample scene.
+empty list means "nothing to show". What the shell shows then depends on whether
+**any** display provider is registered: an edition that registered one owns the
+viewport, so an empty document (or one whose objects are all hidden) is an empty
+view, and a headless `--render`/`--stl` run succeeds with an empty stage. The
+geometry-free base script registers none, so it keeps its `pivy.coin` placeholder
+scene. The host asks `ferrocad_shell.display_surface()` for that count; it does not
+infer the distinction from the document's object list.
 
 The Rust side (`ferrocad_shell_python::display::DisplaySync::build`) turns each entry
 into a `ShapeItem`, applies `display` as the draw mode and `color` as the

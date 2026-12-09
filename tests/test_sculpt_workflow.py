@@ -142,9 +142,18 @@ class SubdivisionTests(unittest.TestCase):
         # holds more volume than the Catmull-Clark one.
         self.assertEqual(len(full), len(smooth))
         self.assertEqual(len(full_quads), len(smooth_quads))
-        self.assertGreater(
-            _mesh_of(full, full_quads).Volume, _mesh_of(smooth, smooth_quads).Volume
-        )
+        full_volume = _mesh_of(full, full_quads).Volume
+        self.assertGreater(full_volume, _mesh_of(smooth, smooth_quads).Volume)
+
+        # At 1 the surface is the cage itself (the 40 x 30 x 20 box), so every
+        # inserted edge point is pulled back onto its cage edge. Blending only the
+        # pre-existing vertices would leave the edges sagging inward and the
+        # volume near 14 765 instead of the box's 24 000.
+        self.assertAlmostEqual(full_volume, 24_000.0, delta=1.0)
+        for point in full:
+            self.assertTrue(-1e-6 <= point.x <= 40.0 + 1e-6, point)
+            self.assertTrue(-1e-6 <= point.y <= 30.0 + 1e-6, point)
+            self.assertTrue(-1e-6 <= point.z <= 20.0 + 1e-6, point)
 
     def test_a_face_list_must_hold_four_indices(self):
         with self.assertRaises(ValueError):
@@ -209,8 +218,10 @@ class EditCageCommandTests(SculptCase):
             self.assertTrue(command.IsActive())
             result = command.Activated()
 
-            # The mode equips the hand that hosts the grip and shows the cage node.
-            self.assertEqual(result["slot"], "pushpull")
+            # The mode arms its own workbench hand (not the Push/Pull slot) and shows
+            # the cage node.
+            self.assertEqual(result["hand"], "cage")
+            self.assertNotIn("slot", result, "Edit Cage does not borrow a loadout slot")
             self.assertEqual(result["select"], "Cage")
             fields = {field["name"]: field for field in result["fields"]}
             self.assertEqual(fields["Levels"]["kind"], "int")

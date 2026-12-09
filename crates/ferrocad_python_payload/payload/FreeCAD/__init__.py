@@ -1409,6 +1409,15 @@ class _SharedDocument:
     def RedoNames(self):
         return list(self._row().get("redo_names", []))
 
+    @property
+    def Modified(self):
+        """Whether the document has unsaved edits (the shell's dirty guard)."""
+        return bool(self._row().get("modified", False))
+
+    def markSaved(self):
+        """Adopt the current content as clean; the host owns the flag."""
+        return None
+
     def undo(self):
         """Undo the newest transaction, answering whether one was undone."""
         self._forget_wrappers()

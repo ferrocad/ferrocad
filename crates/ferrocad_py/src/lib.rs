@@ -2475,6 +2475,7 @@ impl PyDocument {
         capture_all_python_states(py, &doc_py, &inner);
         let saved = inner.lock().unwrap().to_saved(&name);
         doc_format::write(&saved, path, format).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        inner.lock().unwrap().mark_saved();
         {
             let mut this = slf.borrow_mut();
             this.file_name = Some(path.to_string());
@@ -2505,6 +2506,7 @@ impl PyDocument {
         capture_all_python_states(py, &doc_py, &inner);
         let saved = inner.lock().unwrap().to_saved(&name);
         doc_format::write(&saved, &path, format).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        inner.lock().unwrap().mark_saved();
         slf.borrow_mut().format = Some(format);
         fire_doc_str("slotFinishSaveDocument", slf, &path);
         Ok(())
@@ -2586,6 +2588,17 @@ impl PyDocument {
     #[getter]
     fn UndoNames(&self) -> Vec<String> {
         self.inner.lock().unwrap().undo_names()
+    }
+
+    /// Whether the document has unsaved edits (the Samples card's dirty guard).
+    #[getter]
+    fn Modified(&self) -> bool {
+        self.inner.lock().unwrap().is_modified()
+    }
+
+    /// Adopt the current content as clean (a freshly built sample, or after a save).
+    fn markSaved(&self) {
+        self.inner.lock().unwrap().mark_saved();
     }
 
     #[getter]

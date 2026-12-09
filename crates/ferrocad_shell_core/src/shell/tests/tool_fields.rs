@@ -126,19 +126,25 @@ fn the_armed_box_adds_a_completion_row_above_the_hands(cx: &mut TestAppContext) 
     });
     draw(&mut cx);
 
-    // Armed and nothing more: no row. The canvas shows the placement ghost, and that is
-    // all — a parameter tool included, because `BoxTool` anchors on the press and only
-    // then offers its numbers.
+    // Armed with fields: the numeric row is already there, so the size can be typed
+    // **before** the corner is placed (the canvas also shows the placement ghost).
     assert!(
-        cx.debug_bounds("tool-strip").is_none(),
-        "no completion row before the click"
+        cx.debug_bounds("tool-strip").is_some(),
+        "the field row is shown while armed"
     );
     assert!(
-        cx.debug_bounds("tool-fields").is_none(),
-        "and no numbers to type into"
+        cx.debug_bounds("tool-fields").is_some(),
+        "the numbers are typeable while armed"
     );
+    for field in ["w", "l", "h"] {
+        assert!(
+            cx.debug_bounds(Box::leak(format!("tool-field-{field}").into_boxed_str()))
+                .is_some(),
+            "the {field} field is painted while armed"
+        );
+    }
 
-    // The click anchors the box; now the row is there to type into.
+    // The click anchors the box; the row stays to type into.
     place_the_box_anchor(&model);
     draw(&mut cx);
 

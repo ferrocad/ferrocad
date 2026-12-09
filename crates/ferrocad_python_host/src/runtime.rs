@@ -30,7 +30,7 @@ use std::path::PathBuf;
 use ferrocad_inventor::{Directives, Event, EventListener, Hit, Scene};
 use ferrocad_shell_api::DocumentGrant;
 use ferrocad_shell_api::display::StageMesh;
-use ferrocad_shell_api::types::{Bootstrap, OpenedDocument};
+use ferrocad_shell_api::types::{Bootstrap, OpenedDocument, SampleInfo};
 use ferrocad_stage::Tool;
 
 /// The groups of the shell contract a facade implements.
@@ -134,6 +134,21 @@ pub trait PythonRuntime {
     ) -> Result<Option<OpenedDocument>, String> {
         let _ = boot;
         Ok(None)
+    }
+
+    /// The samples the app script registered for the shell's Samples pill.
+    ///
+    /// A runtime whose document half is read-only has no builder to offer; the default
+    /// is an empty list, which leaves the pill empty rather than showing rows that
+    /// cannot load.
+    fn samples(&self) -> Result<Vec<SampleInfo>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Build one registered sample in a new document and make it active.
+    fn load_sample(&self, id: &str) -> Result<OpenedDocument, String> {
+        let _ = id;
+        Err("samples are not available in this build".to_string())
     }
 
     /// Open a saved document from a path the host picked.

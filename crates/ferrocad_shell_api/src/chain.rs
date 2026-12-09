@@ -31,7 +31,7 @@ use crate::selection::SelectionItem;
 use crate::settings::SettingValue;
 use crate::types::{
     ApplyResult, AxisSummary, Bootstrap, DocumentNode, EvalResult, GpuPreferenceOutcome,
-    GridSummary, OpenedDocument, PropRow, ProviderFeature, SelectionRequest, SetResult,
+    GridSummary, OpenedDocument, PropRow, ProviderFeature, SampleInfo, SelectionRequest, SetResult,
     WorkbenchReport,
 };
 use crate::view::{ViewRequest, ViewState};
@@ -629,6 +629,22 @@ impl ScriptHost for HostChain {
         match self.primary() {
             Some(primary) => primary.open_startup_document(boot),
             None => Ok(None),
+        }
+    }
+
+    /// The primary's samples: the console half owns the samples pill's rows.
+    fn samples(&self) -> Result<Vec<SampleInfo>, String> {
+        match self.primary() {
+            Some(primary) => primary.samples(),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Build a sample in the primary's interpreter, like `bootstrap`.
+    fn load_sample(&self, id: &str) -> Result<OpenedDocument, String> {
+        match self.primary() {
+            Some(primary) => primary.load_sample(id),
+            None => Err("samples are not available in this build".to_string()),
         }
     }
 

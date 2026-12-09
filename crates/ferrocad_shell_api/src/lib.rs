@@ -49,6 +49,7 @@ pub use settings::{MemorySettings, SettingKind, SettingValue, SettingsBackend};
 pub use types::{
     AxisSummary, ApplyResult, Bootstrap, DocumentNode, EvalResult, GpuPreferenceOutcome,
     GridProvider, GridSummary, ManipulatorProbe, ObjectNode, OpenedDocument, PropRow,
-    ProviderFeature, ProviderSkin, SelectionRequest, SetResult, WorkbenchError, WorkbenchReport,
+    ProviderFeature, ProviderSkin, SampleInfo, SelectionRequest, SetResult, WorkbenchError,
+    WorkbenchReport,
 };
 pub use view::{ProjectionName, ViewRequest, ViewState, WorkplaneAction};

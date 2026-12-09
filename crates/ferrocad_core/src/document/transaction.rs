@@ -372,6 +372,9 @@ impl Document {
     /// active (edits outside a transaction are not undoable). Called by the
     /// object-model mutators in the parent module.
     pub(super) fn record_change(&mut self, change: Change) {
+        // Any mutation is an unsaved edit, even outside a transaction (a document with
+        // `UndoMode` off still changes). The guard reads this, not the undo depth.
+        self.modified = true;
         if self.tx.is_active() || self.tx.has_booked() {
             self.tx.record(change);
         }

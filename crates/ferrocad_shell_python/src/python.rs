@@ -30,7 +30,7 @@ use ferrocad_types::Vector3;
 pub use ferrocad_shell_core::types::{
     ApplyResult, AxisSummary, Bootstrap, DocumentNode, EvalResult, GpuPreferenceOutcome,
     GridProvider, GridSummary, ObjectNode, OpenedDocument, PropRow, ProviderFeature, ProviderSkin,
-    SelectionRequest, SetResult, VisibilityOutcome, WorkbenchError, WorkbenchReport,
+    SampleInfo, SelectionRequest, SetResult, VisibilityOutcome, WorkbenchError, WorkbenchReport,
 };
 
 /// The Python module the shell boots and then calls. It is the app's script, so
@@ -366,6 +366,23 @@ pub fn open_startup_document(boot: &mut Bootstrap) -> Result<Option<OpenedDocume
     Ok(Some(opened))
 }
 
+/// The samples the app script registered for the shell's Samples pill.
+///
+/// The app script owns the list (the base script registers none); the shell reads it
+/// once at boot. A payload too old to answer is an empty list, which leaves the pill
+/// empty rather than showing rows that cannot load.
+pub fn samples() -> Result<Vec<SampleInfo>, String> {
+    call_json("samples", None)
+}
+
+/// Build one registered sample in a new document and make it active.
+///
+/// The app script's `load_sample` creates a fresh document (never opens the bundled
+/// asset), so the loaded sample has no file name and Save asks for a destination.
+pub fn load_sample(id: &str) -> Result<OpenedDocument, String> {
+    call_json("load_sample", Some(id))
+}
+
 /// The workbench directories to scan: explicit config, then `FERROCAD_MODS_PATH`,
 /// then a `mods/` directory beside the discovered `python/` tree.
 pub(crate) fn mods_dirs() -> Vec<PathBuf> {
@@ -425,7 +442,8 @@ pub fn model_tree() -> Result<Vec<DocumentNode>, String> {
 ///
 /// Empty for an empty document as well as for an edition with no display provider: the
 /// two are told apart by [`display_surface`], which is what decides whether the
-/// viewport's placeholder scene is drawn.
+/// viewport's placeholder scene is drawn (and whether a headless run treats an empty
+/// stage as an empty view or as a misconfiguration).
 ///
 /// Reads `stage_meshes_typed` through PyO3 rather than the JSON string `stage_meshes`
 /// returns: the JSON form turns every coordinate into text and parses it back, and that
@@ -1069,7 +1087,11 @@ pub fn inventor_scene() -> Result<Scene, String> {
 /// path there. An edition that registered a provider owns the pane, where an empty
 /// document has to read as an empty view. A payload too old to answer is treated as
 /// "no provider", which is the base script's own case.
-fn display_surface() -> bool {
+///
+/// The headless run uses the same answer: an empty stage is a legitimate empty view for
+/// an edition that draws the document, but it means "nothing is configured to draw"
+/// for one that does not.
+pub(crate) fn display_surface() -> bool {
     #[derive(serde::Deserialize)]
     struct Surface {
         #[serde(default)]

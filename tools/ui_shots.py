@@ -193,6 +193,8 @@ SECTIONS = {
             {"wait": 1.6},
         ],
     },
+    # The Sculpt edition's intro still and its GIFs are in `tools/sculpt_docs.py`,
+    # which shares one app boot between them.
     "action-bar-web": {
         "source": "web",
         "label": "Action bar (Web)",
@@ -1085,7 +1087,9 @@ class _DesktopSession:
                 raise RuntimeError(f"unknown step {step!r}")
 
     def capture(self, spec: dict, raw: Path, reset: bool = True) -> dict | None:
-        if reset:
+        # A cold-start figure (the Sculpt window) wants the boot state, not the
+        # reset's slot/hand gestures, so a section can opt out.
+        if reset and spec.get("reset", True):
             self.reset()
         self.run(spec)
         # Let the last action's frame settle, then capture the state the report now

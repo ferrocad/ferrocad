@@ -15,7 +15,7 @@ skin is the B-rep the body builds on. The rules are in
 [Part shape edits](../../developer/workbenches/part-shape-edits.md)
 ("`PartDesign::Body` membership is declared, not listed").
 
-![The Sculpt edition at startup: the title bar names the edition, the viewport shows the cage and its skin, and the action bar carries Mesh: Create Cage.](../images/sculpt-edition-window.png)
+![The Sculpt title bar: Ferro: Sculpt beside the Samples pill, over the empty viewport](../images/sculpt-edition-window.png)
 
 ## In the window
 
@@ -25,7 +25,29 @@ label — one binary boots one edition. In the browser the same spot is a menu
 page with `?edition=…`, so the document and the interpreter are replaced together
 rather than half-switched.
 
-The edition opens on the canonical `Sample` with three objects beside the base sample:
+The edition starts on an empty `Untitled` document. **`Mesh: Create Cage`** arms the
+placement tool: the hull ghost follows the pointer on the active plane, a click places
+the corner, and `Enter` creates the cage. The field strip carries the size — `W`/`L`/`H`
+are editable before the click, so you can type `60 40 25` and place a cage that size
+instead of taking the 40 × 30 × 20 mm default.
+
+![Placing a cage from scratch with the Mesh: Create Cage pill](../images/ui-cage-add.gif)
+
+The created object is a `Mesh::FeaturePython`; the model inspector (Dev Tools,
+`Ctrl+Shift+D`) lists it, and the property editor shows its `Levels`, `Fullness`,
+`CagePoints` and `CageFaces`. The action bar's **`Mesh: Create Cage`** pill runs
+`Sculpt_MakeCage`, and its caret lists **`Mesh: Edit Cage`** beside it; the command
+palette (`Ctrl+K`) has the other six commands. Equip **Push/Pull** (`2`) and pick the
+cage and the grip arms: a handle sits on every control point, every hull-edge midpoint
+and every face centroid.
+
+### The Sculpt sample
+
+The **Samples ▾** pill in the title bar also offers the **Sculpt** sample, the
+cage/skin/body bundle, the **Parametric** sample and **Empty** (a blank draft). A sample
+is a shortcut, not the startup: it is built in a fresh document, so it has no file name
+and `Save` asks for a destination instead of writing the bundled sample. The Sculpt
+sample contains:
 
 | Object | In the tree | In the viewport |
 | --- | --- | --- |
@@ -33,56 +55,9 @@ The edition opens on the canonical `Sample` with three objects beside the base s
 | `SculptSkin` | `Part::FeaturePython` | the subdivision preview drawn as the surface, and the sewn solid |
 | `SculptBody` | `PartDesign::Body` | the container that adopts the skin as its base |
 
-The model inspector (Dev Tools, `Ctrl+Shift+D`) lists the three; the property editor
-shows the cage's `Levels`, `Fullness`, `CagePoints` and `CageFaces`. The action bar's
-**`Mesh: Create Cage`** pill runs `Sculpt_MakeCage`, and its caret lists
-**`Mesh: Edit Cage`** beside it; the command palette (`Ctrl+K`) has the other six
-commands. Equip **Push/Pull** (`2`) and pick the cage and the grip
-arms: a handle sits on every control point, every hull-edge midpoint and every face
-centroid.
-
-![Adding a cage with the Mesh: Create Cage pill](../images/ui-cage-add.gif)
-
 In the browser the same edition is `?edition=sculpt`. It builds the patch shell
 through the shared `Part` classes over the geometry doorway (the WIT kernel), so the
 cage, skin and body are the same objects the desktop tree shows.
-
-### From an empty document
-
-The sample is a shortcut, not a requirement. An empty document (`New`, or `--open` on a
-saved document with no objects) gives an empty viewport, and the pill builds the first
-cage in it:
-
-![An empty document, then Mesh: Create Cage, then Fit brings the cage into view](../images/ui-cage-place.gif)
-
-`Mesh: Create Cage` adds a 40 × 30 × 20 mm box cage at the **origin**, with its level-2
-preview. An empty document has no sample for the camera to have been framed on, so the
-view is still at the startup scale and the cage is larger than it: **Fit** (beside the
-navigation cube's Home) frames the stage, exactly as `App_Fit` does from the palette.
-
-The same pill's caret lists `Mesh: Edit Cage`; the command palette has both. Push/Pull
-(`2`) then picks the cage and arms the grip, and a control point drags in the plane that
-faces the camera:
-
-![Arming Push/Pull and dragging a control point: the hull follows the drag](../images/ui-cage-points.gif)
-
-`Enter` (or `✓`) applies the point in one transaction — one undo step — and `Esc`
-(or `✗`) puts the handle back. The surface follows on the commit, so a drag is a preview
-of the hull, not of the subdivided skin.
-
-**`Mesh: Edit Cage`** edits the cage as a whole. Its floating form carries the two numbers
-the subdivision solver reads, and the preview surface follows them when the form is
-applied:
-
-![Setting the cage's Fullness to 0.3 in the Edit Cage form](../images/ui-cage-fullness.gif)
-
-`Fullness` is the cage's pull on its control vertices. At `0` the surface is plain
-Catmull-Clark, which shrinks inside the cage; raising it blends every control vertex back
-toward its cage point, so the corners stay near the hull instead of being rounded away
-from it — the same cage reads leaner or fuller without a single point moving. `Levels` is
-how many refinement passes the preview and the B-rep get. Both are ordinary document
-properties (`Cage.Levels`, `Cage.Fullness`), so the skin, the body and a saved file keep
-them.
 
 ## The document recipe
 
@@ -110,8 +85,8 @@ The edition's seven commands are the same operations:
 
 | Command | What it does |
 | --- | --- |
-| `Sculpt_MakeCage` | add a 40 × 30 × 20 box cage with its preview |
-| `Sculpt_EditCage` | the cage mode: arm the grip and edit `Levels` / `Fullness` in a floating form |
+| `Sculpt_MakeCage` | arm the cage placement tool: `W`/`L`/`H`, click the corner, `Enter` creates it |
+| `Sculpt_EditCage` | the cage mode: arm the grip and edit `Levels` / `Fullness` in a docked form above the pill bar |
 | `Sculpt_MakeSkin` | sew the selected cage (or the document's only one) into a solid |
 | `Sculpt_NestInBody` | nest the selected skin and its cage, or all of them, in a body |
 | `Sculpt_LevelUp` / `Sculpt_LevelDown` | one refinement step, levels 0…4 |
@@ -138,18 +113,17 @@ The output point order is part of the contract because the preview and the patch
 index it: the original points first (moved), then one point per face in face order, then
 one per edge in first-seen order.
 
-`Fullness` is the cage's global shape dial (`0`–`1`, default `0`). After each
-refinement, every vertex that already existed is blended back toward its
-pre-refinement position by that weight: `0` leaves the Catmull-Clark surface, `1` holds
-every control point so the surface passes through the cage. The new face and edge
-points are still inserted, so `1` is fuller than the limit but not the cage's own
-volume — the quads between the held points still sag. For the box at level 2:
+`Fullness` is the cage's global shape dial (`0`–`1`, default `0`): every point sits
+that fraction of the distance from the smooth Catmull-Clark surface (`0`) to the cage's
+own flat-faced surface (`1`). At `1` the surface fills the cage instead of pinching
+along its edges, and `0.5` is halfway in distance rather than a compounding per-level
+pull. For the box at level 2:
 
 | Fullness | Preview mesh volume | Skin volume |
 | --- | --- | --- |
 | 0.0 | 8 402.8 | 8 404.6 |
-| 0.5 | 11 419.1 | 11 242.0 |
-| 1.0 | 14 765.6 | 14 340.1 |
+| 0.5 | 14 997.7 | 14 981.9 |
+| 1.0 | 24 000.0 | 24 000.0 |
 
 That is the coarse dial. The precise fullness controls are cage construction: edge-loop
 spacing (loops close to a corner keep it crisp, wide loops let it round), cage expansion
@@ -199,10 +173,21 @@ and the body update when the edit is applied. Releasing leaves the new position 
 beside its readout — `✓` (or `Enter`) applies it, `✗` (or `Esc`) puts the handle back.
 
 **`Mesh: Edit Cage`** is the mode around that grip. It selects the cage (or the
-document's only one), equips Push/Pull, and opens a small floating **`Levels` /
-`Fullness`** form beside the handles. The form edits the cage as a whole; the points,
-edges and faces stay draggable, so whole-cage and per-point edits are one mode. `Apply`
-writes both properties in one transaction, and the grip stays armed afterwards.
+document's only one), arms its own cage hand — the grip and the form, without switching
+Push/Pull — and opens a small **`Levels` / `Fullness`** form docked above the pill bar.
+The form edits the cage as a whole; the points, edges and faces stay draggable, so
+whole-cage and per-point edits are one mode. `Apply` writes both properties in one
+transaction, and the grip stays armed afterwards.
+
+`Fullness` is the cage's pull on its control vertices. At `0` the surface is plain
+Catmull-Clark, which shrinks inside the cage; raising it blends every control vertex back
+toward its cage point, so the corners stay near the hull instead of being rounded away
+from it — the same cage reads leaner or fuller without a single point moving. `Levels` is
+how many refinement passes the preview and the B-rep get. Both are ordinary document
+properties (`Cage.Levels`, `Cage.Fullness`), so the skin, the body and a saved file keep
+them.
+
+![Fullness at its default 0.0, then 1.0 applied in the Edit Cage form: the lean smooth surface, then the flat cage](../images/ui-cage-fullness.gif)
 
 | Drag | What it does | Typed twin |
 | --- | --- | --- |
@@ -238,6 +223,12 @@ call an add-on makes after opening its own file — and returns the names it re-
   shell's Search palette is the surface that lists them.
 - **No limit-surface patches** (G1/G2 continuity), no n-gon output (any polygon is accepted
   as input and comes back as quads), and no vendored `Curves`/`SubD` add-ons.
+- **No parametric cage dimensions after creation.** The size is set while placing the
+  cage (`W`/`L`/`H` in the field strip); once it exists it is edited by dragging control
+  points, hull edges and faces, not by a `Length`/`Width`/`Height` property.
+- **One cage shape and no fusing.** The placement tool builds a box cage; there is no
+  other primitive cage and no boolean/fuse between cages (that is advanced sculpting,
+  out of scope for this release).
 - **No edge-loop insertion or per-edge crease weights.** Those are the construction-level
   fullness controls; the cage is edited by dragging points/edges, extruding faces and
   the one global `Fullness` weight.

@@ -98,6 +98,11 @@ pub struct Document {
     observers: Vec<Box<dyn Observer>>,
     /// The object made active by the last `addObject` (FreeCAD `ActiveObject`).
     active_object: Option<ObjectId>,
+    /// Whether the document has unsaved edits. Set by any recorded change and cleared
+    /// by [`mark_saved`](Self::mark_saved), which the save path calls after writing.
+    /// A freshly loaded document (or a freshly built sample that is then marked saved)
+    /// starts clean, so the Samples card's dirty guard only fires on real user edits.
+    modified: bool,
 }
 
 impl Document {
@@ -1349,6 +1354,16 @@ impl Document {
 
     pub fn save_to_file(&self, name: &str, path: &str) -> Result<(), String> {
         native::write(&self.to_saved(name), path).map_err(|e| e.to_string())
+    }
+
+    /// Whether the document has unsaved edits.
+    pub fn is_modified(&self) -> bool {
+        self.modified
+    }
+
+    /// Mark the document clean (after a save, or after adopting a fresh document).
+    pub fn mark_saved(&mut self) {
+        self.modified = false;
     }
 
     pub fn load_from_file(path: &str) -> Result<SavedDocument, String> {

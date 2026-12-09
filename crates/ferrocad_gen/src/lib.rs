@@ -39,6 +39,9 @@ impl Document {
     #[getter]
     fn RedoNames(&self) -> Vec<PyObject> { Vec::new() }
     #[getter]
+    fn Modified(&self) -> bool { false }
+    fn markSaved(&mut self) {}
+    #[getter]
     fn Name(&self) -> String { String::new() }
     #[getter]
     fn RecomputesFrozen(&self) -> bool { false }

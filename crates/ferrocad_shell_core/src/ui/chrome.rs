@@ -21,8 +21,8 @@
 
 use gpui::{
     Anchor, AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, MouseButton,
-    MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString, Window, anchored, deferred,
-    div, point, prelude::*, px, rgb, rgba,
+    MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString, WeakEntity, Window,
+    anchored, deferred, div, point, prelude::*, px, rgb, rgba,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -40,14 +40,14 @@ use ferrocad_widgets::{
 
 use ferrocad_theme::ui::{
     CHROME_ACTIVE, CHROME_ACTIVE_BG, CHROME_LINE, DOCK_BG, DOCK_BORDER, FIELD_BG, FIELD_FOCUS,
-    GLASS, INACTIVE_STRUCTURAL, PUSH_PULL_COLOR, ROW_HOVER, STATUS_ERROR, STATUS_WARNING,
-    SUBTRACT_COLOR, TOAST_BG, TOAST_HOVER_BG, WHEEL_GLASS,
+    GLASS, HIGHLIGHT_TINT, HOVER_RIM, INACTIVE_STRUCTURAL, PUSH_PULL_COLOR, ROW_HOVER,
+    STATUS_ERROR, STATUS_WARNING, SUBTRACT_COLOR, TOAST_BG, TOAST_HOVER_BG, WHEEL_GLASS,
 };
 use crate::commands::{self, CommandInfo, Surface};
-use crate::types::{AxisSummary, FailureAction, GridSummary, ProviderFeature};
+use crate::types::{AxisSummary, FailureAction, GridSummary, ProviderFeature, SampleInfo};
 use crate::shell::{
-    ACCENT, CREATION_KEYS, CreationDock, FG, Hand, Loadout, MUTED, PANEL, PANEL_ALT, SelectFilter,
-    Shell, ShellModel, Slot,
+    ACCENT, CREATION_KEYS, CardSelection, CreationDock, FG, Hand, Loadout, MUTED, PANEL, PANEL_ALT,
+    RecentDocEntry, SelectFilter, Shell, ShellModel, Slot,
 };
 
 use super::command_icons;
@@ -789,6 +789,552 @@ pub(crate) fn edition_name(app: &str) -> Option<&str> {
         .filter(|name| !name.trim().is_empty())
 }
 
+/// The `Samples ▾` control in the window title bar.
+///
+/// The edition's app script registers the rows (`ShellModel::samples`); the shell owns
+/// the control, the anchored panel and the load action. A sample is built in a new
+/// document, so the row never opens a bundled file and the loaded copy is safe to edit
+/// and save elsewhere. The panel is the standard non-modal surface: `Esc` or a press
+/// outside dismisses it.
+///
+/// The right column is a **fixed** width: the selected row swaps its metadata for the
+/// inline `Open` chip, so switching rows never changes the panel's width. The chip is
+/// borderless — the panel's own `POPOVER_BG`/`POPOVER_BORDER` is the only frame.
+pub(crate) fn samples_pill(
+    open: bool,
+    anchor: Option<Point<Pixels>>,
+    samples: &[SampleInfo],
+    selected: Option<&CardSelection>,
+    recent: &[RecentDocEntry],
+    session_hold: bool,
+    launch_hold: bool,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let shell = cx.entity().downgrade();
+    let on_anchor = {
+        let shell = shell.clone();
+        move |event: &MouseDownEvent, _window: &mut Window, cx: &mut App| {
+            // Keep the title-bar drag from swallowing the click, and record where the
+            // press was so the card anchors under the pill (the title bar's flex
+            // layout cannot give the popover a usable static origin).
+            cx.stop_propagation();
+            let position = event.position;
+            let _ = shell.update(cx, |shell, _cx| shell.set_popover_anchor(position));
+        }
+    };
+    let mut control = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .rounded_sm()
+        // `SESSION_HOLD` (an uncommitted edit) dims the trigger and refuses the click:
+        // replacing the draft mid-edit would strand the pending value.
+        .when(session_hold, |el| el.opacity(0.45))
+        .child(
+            div()
+                .id("samples-pill")
+                .debug_selector(|| "samples-pill".to_string())
+                .px_2()
+                .py_1()
+                .rounded_sm()
+                .border_1()
+                .border_color(rgba(CHROME_LINE))
+                .bg(rgba(GLASS))
+                .text_xs()
+                .text_color(rgb(if open { CHROME_ACTIVE } else { FG }))
+                .when(open, |el| el.bg(rgba(CHROME_ACTIVE_BG)))
+                .when(!session_hold, |el| {
+                    el.cursor_pointer().hover(|style| style.bg(rgb(PANEL)))
+                })
+                .child("\u{25a6} ")
+                .child("Samples")
+                .child(div().ml_1().child("\u{25be}"))
+                .on_mouse_down(MouseButton::Left, on_anchor)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    if session_hold {
+                        return;
+                    }
+                    this.open_popover("samples", cx)
+                })),
+        );
+
+    if open {
+        let shell = cx.entity().downgrade();
+        let on_dismiss = {
+            let shell = shell.clone();
+            move |_event: &MouseDownEvent, _window: &mut Window, cx: &mut App| {
+                let _ = shell.update(cx, |shell, cx| {
+                    shell.close_popover(cx);
+                });
+            }
+        };
+        // The scrollable middle (SAMPLES + RECENT) is capped so the footer action and
+        // the status line stay pinned; the fixed width keeps the row swap from moving
+        // the panel.
+        let mut body = div()
+            .id("samples-scroll")
+            .debug_selector(|| "samples-scroll".to_string())
+            .flex()
+            .flex_col()
+            .gap_1()
+            .max_h(px(232.))
+            .overflow_y_scroll();
+        body = body.child(section_header("SAMPLES"));
+        if samples.is_empty() {
+            body = body.child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child("No samples in this edition"),
+            );
+        }
+        for sample in samples {
+            body = body.child(sample_row(
+                shell.clone(),
+                sample,
+                matches!(selected, Some(CardSelection::Sample(id)) if id == &sample.id),
+            ));
+        }
+        if !recent.is_empty() {
+            body = body.child(hairline("samples", 1));
+            body = body.child(section_header("RECENT"));
+            for (index, document) in recent.iter().enumerate() {
+                body = body.child(recent_row(
+                    shell.clone(),
+                    index,
+                    document,
+                    matches!(selected, Some(CardSelection::Recent(active)) if *active == index),
+                ));
+            }
+        }
+        let footer = div()
+            .flex()
+            .flex_col()
+            .child(hairline("samples", 2))
+            .child(samples_open_file_row(shell.clone()))
+            .child(hairline("samples", 3))
+            .child(samples_status_line(selected, samples, recent, launch_hold));
+        let card = panel("samples", on_dismiss)
+            .w(px(320.))
+            .child(body)
+            .child(footer);
+
+        // A window-space pointer anchor, the rule the header controls use: the title
+        // bar's flex layout has no static origin the popover can use.
+        let position = anchor
+            .map(|pointer| point(pointer.x, pointer.y + px(8.)))
+            .unwrap_or_else(|| point(px(64.), px(28.)));
+        control = control.child(
+            deferred(
+                anchored()
+                    .anchor(Anchor::TopLeft)
+                    .position(position)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(card),
+            )
+            .with_priority(1),
+        );
+    }
+    control
+}
+
+/// The width of a sample row's right column, in logical pixels.
+///
+/// Fixed so the selected row's `Open` chip and the others' metadata occupy the same
+/// space: the panel's width does not move when the selection changes.
+const SAMPLE_META_WIDTH: f32 = 168.0;
+
+/// One sample row: marker, label, and a fixed right column carrying either the
+/// metadata or (when selected) the inline `Open` chip.
+fn sample_row(
+    shell: WeakEntity<Shell>,
+    sample: &SampleInfo,
+    selected: bool,
+) -> impl IntoElement {
+    let id = sample.id.clone();
+    let select = {
+        let shell = shell.clone();
+        let id = id.clone();
+        move |_event: &ClickEvent, _window: &mut Window, cx: &mut App| {
+            let _ = shell.update(cx, |shell, cx| {
+                shell.select_sample(&id, cx);
+            });
+        }
+    };
+    // Desktop accelerator: a double-click selects and opens in one gesture. The row's
+    // `select_sample` is a no-op once the card has closed, so the trailing click is safe.
+    let double = {
+        let shell = shell.clone();
+        let id = id.clone();
+        move |event: &MouseDownEvent, _window: &mut Window, cx: &mut App| {
+            if event.click_count == 2 {
+                cx.stop_propagation();
+                let _ = shell.update(cx, |shell, cx| {
+                    shell.select_sample(&id, cx);
+                    shell.open_selected(cx);
+                });
+            }
+        }
+    };
+
+    let mut row = div()
+        .id(SharedString::from(format!("samples-row-{id}")))
+        .debug_selector({
+            let id = id.clone();
+            move || format!("samples-row-{id}")
+        })
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .min_h(px(24.))
+        .rounded_sm()
+        .text_xs()
+        .text_color(rgb(FG))
+        .cursor_pointer()
+        .when(selected, |el| el.bg(rgba(ROW_HOVER)))
+        .when(!selected, |el| el.hover(|style| style.bg(rgba(ROW_HOVER))))
+        // The selection marker is the only chrome accent on an unselected row; the
+        // chip below is the single high-contrast accent on the selected one.
+        .child(
+            div()
+                .w(px(10.))
+                .text_color(rgb(if selected { CHROME_ACTIVE } else { MUTED }))
+                .child(if selected { "▸" } else { "" }),
+        )
+        .child(SharedString::from(sample.label.clone()))
+        .child(div().flex_1());
+
+    if selected {
+        let open = {
+            let shell = shell.clone();
+            move |_event: &ClickEvent, _window: &mut Window, cx: &mut App| {
+                // The chip sits inside the row's click target: opening must not also
+                // re-select the row after the popover has closed.
+                cx.stop_propagation();
+                let _ = shell.update(cx, |shell, cx| {
+                    shell.open_selected(cx);
+                });
+            }
+        };
+        row = row.child(
+            div().w(px(SAMPLE_META_WIDTH)).flex().justify_end().child(
+                div()
+                    .id(SharedString::from(format!("samples-open-{id}")))
+                    .debug_selector({
+                        let id = id.clone();
+                        move || format!("samples-open-{id}")
+                    })
+                    .h(px(24.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_sm()
+                    .bg(rgba(CHROME_ACTIVE_BG))
+                    .text_color(rgb(CHROME_ACTIVE))
+                    .cursor_pointer()
+                    .hover(|style| {
+                        style
+                            .bg(rgba(HIGHLIGHT_TINT))
+                            .text_color(rgb(HOVER_RIM))
+                    })
+                    .child("Open")
+                    .on_click(open),
+            ),
+        );
+    } else {
+        row = row.child(
+            div()
+                .w(px(SAMPLE_META_WIDTH))
+                .flex()
+                .justify_end()
+                .text_color(rgb(MUTED))
+                .overflow_hidden()
+                .child(SharedString::from(sample_metadata(sample))),
+        );
+    }
+
+    row.on_mouse_down(MouseButton::Left, double).on_click(select)
+}
+
+/// The right-column metadata for a sample: `03 ops · 20×20×20 mm`.
+fn sample_metadata(sample: &SampleInfo) -> String {
+    let [width, depth, height] = sample.size;
+    if sample.size.iter().all(|value| *value <= 0.0) {
+        // `Empty` has no extent; the dash is the catalog's "—" cell.
+        return format!("{:02} ops · —", sample.ops);
+    }
+    format!(
+        "{:02} ops · {}×{}×{} mm",
+        sample.ops,
+        width.round(),
+        depth.round(),
+        height.round()
+    )
+}
+
+/// The bottom row: the host's `Open File…` verb, which the app menu also carries.
+fn samples_open_file_row(shell: WeakEntity<Shell>) -> impl IntoElement {
+    let run = move |_event: &ClickEvent, _window: &mut Window, cx: &mut App| {
+        let _ = shell.update(cx, |shell, cx| {
+            shell.close_popover(cx);
+            shell.run_command("App_Open", cx);
+        });
+    };
+    div()
+        .id("samples-row-open")
+        .debug_selector(|| "samples-row-open".to_string())
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .min_h(px(24.))
+        .rounded_sm()
+        .text_xs()
+        .text_color(rgb(FG))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgba(ROW_HOVER)))
+        .child(div().w(px(10.)))
+        .child("Open File…")
+        .child(div().flex_1())
+        .child(div().text_color(rgb(MUTED)).child("Ctrl+O"))
+        .on_click(run)
+}
+
+/// The 11 px status line: which row the canvas is previewing, and its operation count.
+fn samples_status_line(
+    selected: Option<&CardSelection>,
+    samples: &[SampleInfo],
+    recent: &[RecentDocEntry],
+    launch_hold: bool,
+) -> impl IntoElement {
+    let text = match selected {
+        Some(CardSelection::Sample(id)) => match samples.iter().find(|sample| &sample.id == id) {
+            Some(sample) if sample.ops > 0 => format!(
+                "through: samples_popover → preview: {} · {:02} ops",
+                sample.id, sample.ops
+            ),
+            Some(sample) => format!("through: samples_popover → preview: {}", sample.id),
+            None => format!("through: samples_popover → preview: {id}"),
+        },
+        Some(CardSelection::Recent(index)) => match recent.get(*index) {
+            Some(entry) => format!(
+                "through: samples_popover → {} · {} ops",
+                entry.display_name,
+                entry.op_count.unwrap_or(0)
+            ),
+            None => "through: samples_popover → recent".to_string(),
+        },
+        Some(CardSelection::OpenFile) => "through: samples_popover → open file".to_string(),
+        None => "through: samples_popover → no sample selected".to_string(),
+    };
+    let text = if launch_hold {
+        format!("Untitled · LAUNCH_HOLD  |  {text}  |  Esc to dismiss")
+    } else {
+        text
+    };
+    div()
+        .id("samples-status")
+        .debug_selector(|| "samples-status".to_string())
+        .px_2()
+        .py_1()
+        .text_size(px(11.))
+        .text_color(rgb(MUTED))
+        .overflow_hidden()
+        .child(SharedString::from(text))
+}
+
+/// One file this session opened, for the card's RECENT section.
+fn recent_row(
+    shell: WeakEntity<Shell>,
+    index: usize,
+    document: &RecentDocEntry,
+    selected: bool,
+) -> impl IntoElement {
+    let select = {
+        let shell = shell.clone();
+        move |_event: &ClickEvent, _window: &mut Window, cx: &mut App| {
+            let _ = shell.update(cx, |shell, cx| {
+                shell.select_recent(index, cx);
+            });
+        }
+    };
+    let double = {
+        let shell = shell.clone();
+        move |event: &MouseDownEvent, _window: &mut Window, cx: &mut App| {
+            if event.click_count == 2 {
+                cx.stop_propagation();
+                let _ = shell.update(cx, |shell, cx| {
+                    shell.select_recent(index, cx);
+                    shell.open_selected(cx);
+                });
+            }
+        }
+    };
+    let metadata = format!(
+        "{} · {} ops",
+        relative_age(document.opened.elapsed()),
+        document.op_count.unwrap_or(0)
+    );
+
+    let mut row = div()
+        .id(SharedString::from(format!("samples-recent-{index}")))
+        .debug_selector(move || format!("samples-recent-{index}"))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .min_h(px(24.))
+        .rounded_sm()
+        .text_xs()
+        .text_color(rgb(FG))
+        .cursor_pointer()
+        .when(selected, |el| el.bg(rgba(ROW_HOVER)))
+        .when(!selected, |el| el.hover(|style| style.bg(rgba(ROW_HOVER))))
+        .child(
+            div()
+                .w(px(10.))
+                .text_color(rgb(if selected { CHROME_ACTIVE } else { MUTED }))
+                .child(if selected { "▸" } else { "" }),
+        )
+        .child(SharedString::from(document.display_name.clone()))
+        .child(div().flex_1());
+
+    if selected {
+        let open = {
+            let shell = shell.clone();
+            move |_event: &ClickEvent, _window: &mut Window, cx: &mut App| {
+                cx.stop_propagation();
+                let _ = shell.update(cx, |shell, cx| {
+                    shell.open_selected(cx);
+                });
+            }
+        };
+        row = row.child(
+            div().w(px(SAMPLE_META_WIDTH)).flex().justify_end().child(
+                div()
+                    .id(SharedString::from(format!("samples-open-recent-{index}")))
+                    .debug_selector(move || format!("samples-open-recent-{index}"))
+                    .h(px(24.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_sm()
+                    .bg(rgba(CHROME_ACTIVE_BG))
+                    .text_color(rgb(CHROME_ACTIVE))
+                    .cursor_pointer()
+                    .hover(|style| {
+                        style
+                            .bg(rgba(HIGHLIGHT_TINT))
+                            .text_color(rgb(HOVER_RIM))
+                    })
+                    .child("Open")
+                    .on_click(open),
+            ),
+        );
+    } else {
+        row = row.child(
+            div()
+                .w(px(SAMPLE_META_WIDTH))
+                .flex()
+                .justify_end()
+                .text_color(rgb(MUTED))
+                .overflow_hidden()
+                .child(SharedString::from(metadata)),
+        );
+    }
+
+    row.on_mouse_down(MouseButton::Left, double).on_click(select)
+}
+
+/// `2d ago` / `3h ago` / `just now`, for a recent document's age in this session.
+fn relative_age(elapsed: std::time::Duration) -> String {
+    let seconds = elapsed.as_secs();
+    match seconds {
+        0..=59 => "just now".to_string(),
+        60..=3_599 => format!("{}m ago", seconds / 60),
+        3_600..=86_399 => format!("{}h ago", seconds / 3_600),
+        _ => format!("{}d ago", seconds / 86_400),
+    }
+}
+
+/// The dirty-document guard: a `TOAST_BG` strip above the dock when `Open` would
+/// replace a draft with unsaved edits. `Discard & Open` replaces it; `Cancel`/`Esc`
+/// leaves the draft and the card selection intact.
+pub(crate) fn dirty_guard_overlay(cx: &mut Context<Shell>) -> impl IntoElement {
+    let shell = cx.entity().downgrade();
+    let discard = {
+        let shell = shell.clone();
+        move |_event: &ClickEvent, _window: &mut Window, cx: &mut App| {
+            let _ = shell.update(cx, |shell, cx| {
+                shell.discard_and_open(cx);
+            });
+        }
+    };
+    let cancel = move |_event: &ClickEvent, _window: &mut Window, cx: &mut App| {
+        let _ = shell.update(cx, |shell, cx| {
+            shell.cancel_dirty_guard(cx);
+        });
+    };
+    div()
+        .id("dirty-guard-overlay")
+        .debug_selector(|| "dirty-guard-overlay".to_string())
+        .absolute()
+        .bottom(px(96.))
+        .left(px(0.))
+        .right(px(0.))
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .id("dirty-guard")
+                .debug_selector(|| "dirty-guard".to_string())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .bg(rgba(TOAST_BG))
+                .text_xs()
+                .text_color(rgb(FG))
+                .child("Unsaved edits")
+                .child(div().w(px(1.)).h(px(16.)).bg(rgba(CHROME_LINE)))
+                .child(guard_action("Discard & Open", SUBTRACT_COLOR, discard))
+                .child(guard_action("Cancel", MUTED, cancel)),
+        )
+}
+
+/// One action in the dirty guard strip.
+fn guard_action(
+    label: &'static str,
+    ink: u32,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!("dirty-guard-{label}")))
+        .debug_selector(move || format!("dirty-guard-{label}"))
+        .px_2()
+        .py_1()
+        .rounded_sm()
+        .text_color(rgb(ink))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgba(ROW_HOVER)))
+        .child(label)
+        .on_click(on_click)
+}
+
 /// The static `Ferro: <edition>` chip a desktop edition shows in its title bar.
 ///
 /// The browser uses [`edition_switch`] instead: it can boot another edition by
@@ -1410,6 +1956,10 @@ pub(crate) fn loadout_bar(
     loadout: Loadout,
     mode: GizmoMode,
     hand: Hand,
+    // A workbench manipulator hand (Sculpt's Edit Cage) owns the grip, so no numbered
+    // slot is the live hand: the bar stays unlit rather than lighting `Move` beside the
+    // lit Mesh pill.
+    workbench: bool,
     blocked: bool,
     tools_open: bool,
     cx: &mut Context<Shell>,
@@ -1442,7 +1992,7 @@ pub(crate) fn loadout_bar(
         // a creation tool running, the Modify hand is parked, and a lit slot next to a lit
         // create pill is exactly the "two active hands" the bars must never show. The key
         // and the label stay, so the parked hand is still legible.
-        let active = hand.is_modify() && loadout.slot() == slot;
+        let active = !workbench && hand.is_modify() && loadout.slot() == slot;
         let key = slot.key();
         // The pill's **body** is the slot's own press: it equips the slot, or steps to
         // the slot's next tool when the canvas already holds it.
@@ -2505,6 +3055,9 @@ pub(crate) fn create_dock(
     dock: &CreationDock,
     model: &ShellModel,
     hand: Hand,
+    // A workbench manipulator hand (Sculpt's Edit Cage) is a Modify-type hand, but it
+    // still owns the creation pill it was armed from: light that pill as the live slot.
+    workbench: bool,
     blocked: bool,
     holding: bool,
     cx: &mut Context<Shell>,
@@ -2537,10 +3090,11 @@ pub(crate) fn create_dock(
         let open = dock
             .tab()
             .is_some_and(|tab| tab.eq_ignore_ascii_case(category));
-        // The pill holding the running tool is the **live** slot, so it lights up exactly
-        // while the Add hand owns the canvas. With the Modify hand live the strip is a
-        // memory: the pills still name their tools, and none of them is accented.
-        let armed = hand.is_add() && dock.active() == Some(command.id.as_str());
+        // The pill holding the running tool is the **live** slot, so it lights up while
+        // the Add hand owns the canvas — and while a workbench hand armed from it owns
+        // the canvas (Sculpt's Edit Cage). Otherwise the strip is a memory: the pills
+        // still name their tools, and none of them is accented.
+        let armed = (hand.is_add() || workbench) && dock.active() == Some(command.id.as_str());
         row = row.child(creation_pill(
             index, category, command, open, armed, model, blocked, holding, cx,
         ));
@@ -3735,6 +4289,212 @@ mod tests {
             cx.debug_bounds("select-row-select:body-dot").is_some(),
             "Slot 1's Body filter is checked at rest"
         );
+    }
+
+    /// A row's metadata is its operation count and declared bounding box.
+    #[test]
+    fn sample_metadata_formats_ops_and_size() {
+        let sample = SampleInfo {
+            id: "parametric".into(),
+            label: "Parametric".into(),
+            description: "a filleted box".into(),
+            ops: 3,
+            size: [20.0, 20.0, 20.0],
+        };
+        assert_eq!(sample_metadata(&sample), "03 ops · 20×20×20 mm");
+        // A registration with no declared extent renders the catalogue's dash.
+        let unsized_sample = SampleInfo {
+            size: [0.0, 0.0, 0.0],
+            ..sample.clone()
+        };
+        assert_eq!(sample_metadata(&unsized_sample), "03 ops · —");
+        let empty = SampleInfo {
+            ops: 0,
+            ..unsized_sample
+        };
+        assert_eq!(sample_metadata(&empty), "00 ops · —");
+    }
+
+    /// A recent document's age reads in whole units, never as raw seconds.
+    #[test]
+    fn relative_age_reads_in_whole_units() {
+        use std::time::Duration;
+        assert_eq!(relative_age(Duration::from_secs(5)), "just now");
+        assert_eq!(relative_age(Duration::from_secs(120)), "2m ago");
+        assert_eq!(relative_age(Duration::from_secs(7_200)), "2h ago");
+        assert_eq!(relative_age(Duration::from_secs(2 * 86_400)), "2d ago");
+    }
+
+    /// The Samples popover puts the inline `Open` chip on the selected row (replacing
+    /// its metadata) and keeps its width fixed when the selection moves.
+    #[gpui::test]
+    fn the_samples_popover_swaps_the_open_chip_without_resizing(cx: &mut TestAppContext) {
+        let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::register_test_core();
+        let model = cx.update(|cx| {
+            crate::app::install_backend(cx, Box::new(ferrocad_shell_python::engine()));
+            let model = Shell::boot(cx).expect("boot shell");
+            // The base app registers no samples; give the popover the rows an edition
+            // would, so its layout is exercised.
+            model.lock().unwrap().samples = vec![
+                crate::types::SampleInfo {
+                    id: "parametric".into(),
+                    label: "Parametric".into(),
+                    description: String::new(),
+                    ops: 3,
+                    size: [10.0, 10.0, 10.0],
+                },
+                crate::types::SampleInfo {
+                    id: "sculpt".into(),
+                    label: "Sculpt".into(),
+                    description: String::new(),
+                    ops: 4,
+                    size: [30.0, 30.0, 30.0],
+                },
+            ];
+            model
+        });
+        let window = cx.update(|cx| {
+            let model = model.clone();
+            cx.open_window(Default::default(), move |_window, cx| {
+                cx.new(|cx| Shell::from_model(model.clone(), cx))
+            })
+            .unwrap()
+        });
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let shell: gpui::Entity<Shell> = window.root(&mut cx).unwrap();
+        cx.update(|_window, cx| {
+            shell.update(cx, |shell, cx| shell.open_popover("samples", cx))
+        });
+        draw(&mut cx);
+
+        for selector in [
+            "samples-popover",
+            "samples-row-parametric",
+            "samples-row-sculpt",
+            "samples-row-open",
+            "samples-status",
+        ] {
+            assert!(cx.debug_bounds(selector).is_some(), "{selector} is painted");
+        }
+        assert!(
+            cx.debug_bounds("samples-open-parametric").is_some(),
+            "the first row opens selected, so its chip is the right column"
+        );
+        assert!(
+            cx.debug_bounds("samples-open-sculpt").is_none(),
+            "an unselected row shows metadata instead of the chip"
+        );
+        let before = cx
+            .debug_bounds("samples-popover")
+            .expect("the panel")
+            .size
+            .width;
+        assert_eq!(before, px(320.), "the card is the locked 320 px width");
+
+        click_at(&mut cx, "samples-row-sculpt");
+        draw(&mut cx);
+
+        assert!(
+            cx.debug_bounds("samples-open-sculpt").is_some(),
+            "the chip moved to the newly selected row"
+        );
+        assert!(
+            cx.debug_bounds("samples-open-parametric").is_none(),
+            "the previous row went back to its metadata"
+        );
+        let after = cx
+            .debug_bounds("samples-popover")
+            .expect("the panel")
+            .size
+            .width;
+        assert_eq!(
+            before, after,
+            "swapping the right column must not move the panel"
+        );
+
+        // Leave the shared preview set as the test found it.
+        cx.update(|_window, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.close_popover(cx);
+            })
+        });
+    }
+
+    /// A dirty draft holds `Open` behind the `TOAST_BG` guard until the user decides.
+    #[gpui::test]
+    fn a_dirty_draft_holds_open_behind_the_guard(cx: &mut TestAppContext) {
+        let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::register_test_core();
+        let model = cx.update(|cx| {
+            crate::app::install_backend(cx, Box::new(ferrocad_shell_python::engine()));
+            let model = Shell::boot(cx).expect("boot shell");
+            let mut locked = model.lock().unwrap();
+            locked.samples = vec![crate::types::SampleInfo {
+                id: "parametric".into(),
+                label: "Parametric".into(),
+                description: String::new(),
+                ops: 3,
+                size: [10.0, 10.0, 10.0],
+            }];
+            // The draft carries an unsaved edit.
+            if let Some(active) = locked.tree.iter_mut().find(|node| node.active) {
+                active.modified = true;
+            } else {
+                locked.tree.push(crate::types::DocumentNode {
+                    name: "Untitled".into(),
+                    label: "Untitled".into(),
+                    active: true,
+                    objects: Vec::new(),
+                    undo_names: Vec::new(),
+                    redo_names: Vec::new(),
+                    modified: true,
+                });
+            }
+            drop(locked);
+            model
+        });
+        let window = cx.update(|cx| {
+            let model = model.clone();
+            cx.open_window(Default::default(), move |_window, cx| {
+                cx.new(|cx| Shell::from_model(model.clone(), cx))
+            })
+            .unwrap()
+        });
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let shell: gpui::Entity<Shell> = window.root(&mut cx).unwrap();
+        cx.update(|_window, cx| {
+            shell.update(cx, |shell, cx| shell.begin_launch_hold(cx))
+        });
+        draw(&mut cx);
+        cx.update(|_window, cx| {
+            shell.update(cx, |shell, cx| {
+                let _ = shell.open_selected(cx);
+            })
+        });
+        draw(&mut cx);
+        assert!(
+            cx.debug_bounds("dirty-guard").is_some(),
+            "the guard mounts for a dirty draft"
+        );
+        assert!(
+            cx.debug_bounds("samples-popover").is_some(),
+            "the card stays open behind the guard"
+        );
+        cx.update(|_window, cx| {
+            shell.update(cx, |shell, cx| shell.cancel_dirty_guard(cx))
+        });
+        draw(&mut cx);
+        assert!(
+            cx.debug_bounds("dirty-guard").is_none(),
+            "cancel dismisses only the guard"
+        );
+        // Leave the shared preview set as the test found it.
+        cx.update(|_window, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.close_popover(cx);
+            })
+        });
     }
 
     #[test]

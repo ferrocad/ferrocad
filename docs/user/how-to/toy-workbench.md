@@ -13,14 +13,15 @@ The toy workbench is the kernel-free reference edition. It shows the four things
 
 ## 1. Boot the edition
 
-`bootstrap` builds the same sample document the shell opens at startup, then adds one slab and exposes the `Toy` console name. The shell calls exactly this function.
+`bootstrap` starts an empty document and exposes the `Toy` console name; `load_sample('toy')` replaces it with the toy sample as a fresh document. The shell calls the same functions.
 
 ```python
 import json
 import ferrocad_shell
 import ferrocad_toy
 
-payload = json.loads(ferrocad_toy.bootstrap("Toy"))
+payload = json.loads(ferrocad_toy.bootstrap())
+sample = json.loads(ferrocad_shell.load_sample("toy"))
 ```
 
 *bootstrap*
@@ -28,8 +29,17 @@ payload = json.loads(ferrocad_toy.bootstrap("Toy"))
 ```json
 {
   "backend": "ferrocad",
-  "document": "Sample",
+  "document": "Untitled",
   "version": "0.1.6"
+}
+```
+
+*load_sample('toy')*
+
+```json
+{
+  "document": "ToySample",
+  "objects": 1
 }
 ```
 
@@ -47,34 +57,10 @@ tree = json.loads(ferrocad_shell.model_tree())
 [
   {
     "active": true,
-    "label": "Sample",
-    "name": "Sample",
+    "label": "ToySample",
+    "modified": false,
+    "name": "ToySample",
     "objects": [
-      {
-        "label": "Params",
-        "name": "Params",
-        "type": "App::FeaturePython"
-      },
-      {
-        "label": "Derived",
-        "name": "Derived",
-        "type": "App::FeaturePython"
-      },
-      {
-        "label": "Group",
-        "name": "Group",
-        "type": "App::DocumentObjectGroup"
-      },
-      {
-        "label": "Box",
-        "name": "Box",
-        "type": "Part::Box"
-      },
-      {
-        "label": "Fillet",
-        "name": "Fillet",
-        "type": "Part::Fillet"
-      },
       {
         "label": "Slab",
         "name": "Slab",
@@ -274,7 +260,8 @@ commands = json.loads(ferrocad_shell.commands())
 ## 9. Close the document
 
 ```python
-FreeCAD.closeDocument(FreeCAD.ActiveDocument.Name)
+for name in list(FreeCAD.listDocuments()):
+    FreeCAD.closeDocument(name)
 ```
 
 | Read back | Value |

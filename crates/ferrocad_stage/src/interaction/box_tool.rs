@@ -53,9 +53,59 @@ pub const BOX_MAX_SIZE: f64 = 1e6;
 /// The three field ids, in strip order.
 pub const BOX_FIELDS: [&str; 3] = ["w", "l", "h"];
 
+/// The identity and defaults of one **box-shaped placement** session.
+///
+/// The placement math is the same for a Part box and for a workbench's box-shaped
+/// primitive — a footprint on the active plane, a height along its normal, `W`/`L`/`H`
+/// as the numbers — so a workbench supplies the ids and defaults instead of a second
+/// copy of it.
+///
+/// Two flags change the *look* rather than the geometry:
+///
+/// * `filled` — the ghost shows the solid's six faces (`true`, a primitive) or only
+///   the hull's twelve edges (`false`, a control cage). A shaded ghost of a cage would
+///   read as the surface it is about to subdivide into, which is a different object.
+/// * `hosts` — whether a press on a planar face binds that body, offering `⊕ Add` /
+///   `⊖ Cut`. A placement that creates its own object (a cage) has no boolean to
+///   offer, so it never binds a host.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoxToolSpec {
+    /// The tool id its status reports (`box`).
+    pub id: &'static str,
+    /// The label the strip shows (`Box`).
+    pub label: &'static str,
+    /// The manipulator id the commit carries; the workbench's `interaction` hook owns
+    /// what that means.
+    pub manipulator: &'static str,
+    /// The starting width, length and height, in millimetres.
+    pub default_size: [f64; 3],
+    /// The one-line hint, once the placement is ready.
+    pub hint: &'static str,
+    /// Whether the ghost shows its faces (a solid) or only the hull's edges (a cage).
+    pub filled: bool,
+    /// Whether a press may bind a planar face as a boolean host.
+    pub hosts: bool,
+}
+
+impl BoxToolSpec {
+    /// The Part box: a 20 mm cube committed as `box/create`, with a shaded ghost and
+    /// the face-hosted `⊕ Add` / `⊖ Cut` pair.
+    pub const BOX: Self = Self {
+        id: BOX_TOOL_ID,
+        label: BOX_TOOL_LABEL,
+        manipulator: BOX_MANIPULATOR_ID,
+        default_size: [BOX_DEFAULT_SIZE; 3],
+        hint: BOX_HINT,
+        filled: true,
+        hosts: true,
+    };
+}
+
 /// A box with a width, a length and a height, committed on `Enter`.
 #[derive(Clone, Debug)]
 pub struct BoxTool {
+    /// What the session is called and what its commit means.
+    spec: BoxToolSpec,
     width: f64,
     length: f64,
     height: f64,
@@ -81,10 +131,21 @@ impl Default for BoxTool {
 impl BoxTool {
     /// A new tool with a 20 mm cube.
     pub fn new() -> Self {
+        Self::with_spec(BoxToolSpec::BOX)
+    }
+
+    /// A placement session with another identity, size and ghost.
+    ///
+    /// See [`BoxToolSpec`]: a workbench that places a box-shaped primitive of its own
+    /// (Sculpt's cage) shares this tool's pointer, field and commit contract and only
+    /// changes what the commit is called and what the ghost shows.
+    pub fn with_spec(spec: BoxToolSpec) -> Self {
+        let [width, length, height] = spec.default_size;
         let mut tool = Self {
-            width: BOX_DEFAULT_SIZE,
-            length: BOX_DEFAULT_SIZE,
-            height: BOX_DEFAULT_SIZE,
+            spec,
+            width,
+            length,
+            height,
             hover: None,
             anchor: None,
             host: None,
@@ -94,6 +155,11 @@ impl BoxTool {
         // The box is ready before any pointer event: the preview is the strip's numbers.
         tool.rebuild();
         tool
+    }
+
+    /// What this session is.
+    pub fn spec(&self) -> BoxToolSpec {
+        self.spec
     }
 
     /// The box's dimensions, in millimetres.
@@ -196,6 +262,12 @@ impl BoxTool {
                 triangles.extend_from_slice(&[a, b, c, a, c, d]);
             }
         }
+        // A hull-only ghost (a cage) draws its twelve edges and no faces: the object it
+        // previews is a control hull, and filling it would show the surface it is about
+        // to subdivide into instead.
+        if !self.spec.filled {
+            triangles.clear();
+        }
         let mut edges = Vec::with_capacity(24);
         for quad in quads {
             for index in 0..4 {
@@ -234,7 +306,7 @@ impl BoxTool {
         match (self.host.is_some(), self.mode) {
             (true, ToolMode::Add) => BOX_ADD_HINT,
             (true, ToolMode::Cut) => BOX_CUT_HINT,
-            _ => BOX_HINT,
+            _ => self.spec.hint,
         }
     }
 
@@ -302,11 +374,16 @@ impl Tool for BoxTool {
             self.anchor = Some(vector(point));
             // A press on a planar face binds that body: the box can fuse into it (Add)
             // or pocket it (Cut). Any other anchor is a free body, so `Cut` is withdrawn.
-            self.host = self
-                .hover
-                .as_ref()
-                .filter(|hover| hover.kind == TargetKind::Face)
-                .and_then(|hover| hover.host.clone());
+            // A session whose `hosts` is off (a cage) creates its own object and has no
+            // boolean to offer, so it never binds one.
+            self.host = if self.spec.hosts {
+                self.hover
+                    .as_ref()
+                    .filter(|hover| hover.kind == TargetKind::Face)
+                    .and_then(|hover| hover.host.clone())
+            } else {
+                None
+            };
             if self.host.is_none() {
                 self.mode = ToolMode::Add;
             }
@@ -335,8 +412,8 @@ impl Tool for BoxTool {
 
     fn status(&self) -> ToolStatus {
         ToolStatus::new(
-            BOX_TOOL_ID,
-            BOX_TOOL_LABEL,
+            self.spec.id,
+            self.spec.label,
             usize::from(self.anchor.is_some()),
             self.hint(),
         )
@@ -385,7 +462,7 @@ impl Tool for BoxTool {
         // `.creating()` stays true for a hosted box too: the tool shows the box as its
         // own ghost and the edition owns the transaction (a hidden tool body plus the
         // fuse/cut feature), exactly as a workplane box owns its `Part::Feature`.
-        let mut commit = InteractionCommit::new(BOX_MANIPULATOR_ID, 0, action)
+        let mut commit = InteractionCommit::new(self.spec.manipulator, 0, action)
             .with_values(vec![
                 w, l, signed, origin.x, origin.y, origin.z, u.x, u.y, u.z, v.x, v.y, v.z, n.x,
                 n.y, n.z,
@@ -744,5 +821,72 @@ mod tests {
         let commit = tool.finish().expect("a commit");
         assert_eq!(&commit.values[3..6], &[2.0, 3.0, 4.0]);
         assert!(tool.hover.is_none() && tool.anchor.is_none(), "the commit owns the box");
+    }
+
+    /// A workbench's own box-shaped primitive: the same placement and fields, its own
+    /// commit id, its own size, and a hull-only ghost that never binds a host.
+    #[test]
+    fn a_spec_renames_the_commit_and_can_draw_only_the_hull() {
+        use crate::input::PointerEvent;
+
+        let mut tool = BoxTool::with_spec(BoxToolSpec {
+            id: "cage",
+            label: "Cage",
+            manipulator: "cage",
+            default_size: [40.0, 30.0, 20.0],
+            hint: "place it",
+            filled: false,
+            hosts: false,
+        });
+        let status = tool.status();
+        assert_eq!(status.id, "cage");
+        assert_eq!(status.label, "Cage");
+        assert_eq!(status.hint, "place it");
+        assert_eq!(
+            status.fields.iter().map(|field| field.value.clone()).collect::<Vec<_>>(),
+            vec!["40.00", "30.00", "20.00"]
+        );
+        // Twelve edges, no faces: the ghost is the control hull, not a solid.
+        assert_eq!(tool.items()[0].positions().len(), 8);
+        assert!(tool.items()[0].triangles().is_empty());
+
+        // A press on a face still anchors, but binds no host, so no `⊕ Add` / `⊖ Cut`.
+        let target = HoverTarget {
+            frame: ManipulatorFrame {
+                origin: Vector3::new(5.0, 5.0, 10.0),
+                basis: [
+                    Vector3::new(1.0, 0.0, 0.0),
+                    Vector3::new(0.0, 1.0, 0.0),
+                    Vector3::new(0.0, 0.0, 1.0),
+                ],
+            },
+            host: Some(crate::interaction::CreationHost::element(1, "Face6")),
+            kind: crate::interaction::TargetKind::Face,
+        };
+        tool.hover(Some(&target));
+        tool.on_event(
+            &PointerEvent {
+                kind: PointerKind::Down,
+                position: [0, 0],
+                button: Some(MouseButton::Left),
+                hit: None,
+                projection: None,
+            },
+            Some(Snap {
+                point: [5.0, 5.0, 10.0],
+                kind: crate::snap::SnapKind::Point,
+                local: None,
+                major: false,
+            }),
+        );
+        assert!(!tool.status().mode_switchable, "a hull has no host to boolean");
+
+        let commit = tool.finish().expect("a commit");
+        assert_eq!(commit.manipulator, "cage");
+        assert_eq!(commit.action, BOX_ACTION_CREATE);
+        assert!(commit.creates);
+        assert!(commit.host.is_none());
+        assert_eq!(&commit.values[0..3], &[40.0, 30.0, 20.0]);
+        assert_eq!(&commit.values[3..6], &[5.0, 5.0, 10.0]);
     }
 }

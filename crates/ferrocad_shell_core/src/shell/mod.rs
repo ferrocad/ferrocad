@@ -59,7 +59,7 @@ use crate::selection::{self, SelectionItem};
 use crate::shortcuts::Accelerator;
 use crate::types::{
     AxisSummary, Bootstrap, Composition, DocumentNode, FailureView, GridSummary, PropRow,
-    WorkbenchReport,
+    SampleInfo, WorkbenchReport,
 };
 use crate::view::{ProjectionName, ViewRequest, ViewState, WorkplaneAction};
 
@@ -443,6 +443,76 @@ pub struct ShellModel {
     /// The workbench scripts the boot loaded, and the ones that raised. The console keeps
     /// the one-line summary; the About card lists them by name.
     pub workbenches: WorkbenchReport,
+    /// The samples the edition registered for the Samples pill. Read once at boot; the
+    /// app script's registry is static for the process.
+    pub samples: Vec<SampleInfo>,
+}
+
+/// What the Samples card has selected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CardSelection {
+    /// A registered sample, by id.
+    Sample(String),
+    /// An entry in the session's recent documents, by index.
+    Recent(usize),
+    /// The footer's `Open File…` action.
+    OpenFile,
+}
+
+/// One document the session opened, for the card's RECENT section.
+///
+/// Session-scoped: the shell records it when a path opens successfully and shows the
+/// last few. Persisting it across runs would need the settings store.
+pub(crate) struct RecentDocEntry {
+    /// The base file name shown in the row (`bracket_v3.fcstd`).
+    pub display_name: String,
+    pub path: std::path::PathBuf,
+    /// The object count at open time, for the row's `<nn> ops`.
+    pub op_count: Option<u16>,
+    /// When it was opened in this session, for `2d ago`-style labels.
+    pub opened: web_time::Instant,
+}
+
+/// A load the dirty guard is holding until the user decides.
+pub(crate) struct PendingDocumentLoad {
+    pub selection: CardSelection,
+}
+
+/// The Documents / Samples card's transient state.
+pub(crate) struct DocumentsCardState {
+    pub open: bool,
+    /// The card was opened by the cold-start boot (`LAUNCH_HOLD`), not by the user.
+    pub launch_hold: bool,
+    /// Narrow viewports collapse the card to a pinned bar while a touch orbit is live.
+    pub collapsed_for_orbit: bool,
+    pub selected: Option<CardSelection>,
+    /// Set when `Open` would replace a draft with unsaved edits.
+    pub pending_dirty_confirm: Option<PendingDocumentLoad>,
+}
+
+impl Default for DocumentsCardState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            launch_hold: false,
+            collapsed_for_orbit: false,
+            selected: None,
+            pending_dirty_confirm: None,
+        }
+    }
+}
+
+/// Whether the **active document** has no objects.
+///
+/// The viewport's stage is empty both for an empty document and for an edition with
+/// no display provider (which shows its own scene at its own scale), so the stage
+/// alone cannot tell them apart. Only the former should get the working-scale empty
+/// frame; the latter already has a scene worth keeping in view.
+fn active_document_is_empty(tree: &[DocumentNode]) -> bool {
+    match tree.iter().find(|node| node.active) {
+        Some(active) => active.objects.is_empty(),
+        None => tree.iter().all(|node| node.objects.is_empty()),
+    }
 }
 
 impl ShellModel {
@@ -584,6 +654,17 @@ pub struct Shell {
     /// The flex header gives an `Anchored` child a negative layout origin, so the
     /// shell anchors from the actual event instead.
     popover_anchor: Option<Point<Pixels>>,
+    /// The Documents / Samples card: its open flag, selection and dirty guard. The
+    /// selected row's wireframe is published as a transient preview, so the canvas shows
+    /// the placement without building the sample; opening the row clears it and loads
+    /// the sample.
+    documents: DocumentsCardState,
+    /// The preview items the Samples popover replaced when it opened, restored when it
+    /// closes. `None` when the popover is closed; an empty list means it replaced none.
+    samples_preview_saved: Option<Vec<ferrocad_stage::ShapeItem>>,
+    /// The documents this session opened, newest first (the card's RECENT section).
+    /// Session-scoped: it is not persisted across runs.
+    recent: Vec<RecentDocEntry>,
     /// Whether the create dock's flyout is up because `Shift` is **held** rather than
     /// because the user opened it (the caret or a press). The peek owns only what it
     /// opened: releasing the key closes the flyout it borrowed, and never one the user
@@ -623,6 +704,18 @@ pub struct Shell {
     /// filter both the bottom-left bar and the header's `Select ▾` write. View state,
     /// not a document property.
     loadout: Loadout,
+    /// The workbench manipulator hand currently armed (Sculpt's `"cage"`), if any.
+    ///
+    /// It arms the selection's contributed manipulator and suppresses the slot's own
+    /// gizmo, so a workbench mode owns its grip and form instead of borrowing a loadout
+    /// slot. Cleared by a slot pick, a tool start, or selecting a different object. View
+    /// state, like [`loadout`](Self::loadout).
+    workbench_hand: Option<String>,
+    /// The **document** object the hand was armed for (its name, not the stage entity —
+    /// that changes on every rebuild). A transient recompute can leave the stage without
+    /// the cage's `Point*` parts for a frame, so the hand is kept for the same object and
+    /// dropped only when a different object (or no selection) appears.
+    workbench_object: Option<String>,
     /// The body an idle triad is shown for while the pointer hovers it (U5). This is a
     /// **preview**, not a selection: pressing one of its handles or clicking the
     /// interior promotes the body. `None` when the Move hand is not equipped, a
@@ -983,6 +1076,7 @@ impl Shell {
             Err(e) => console.push(format!("workbench loader: {e}")),
         }
         let objects: usize = tree.iter().map(|d| d.objects.len()).sum();
+        let samples = backend.samples().unwrap_or_default();
         let status = format!(
             "{objects} object{} · {}",
             if objects == 1 { "" } else { "s" },
@@ -1008,7 +1102,8 @@ impl Shell {
             Err(error) => console.push(format!("appearance: {error}")),
         }
         let _ = backend.set_view_state(&view);
-        let commands = backend.commands().unwrap_or_default();
+        let mut commands = backend.commands().unwrap_or_default();
+        commands.extend(crate::shell::panels::samples::sample_commands(&samples));
         // The document's history is read once at boot; `refresh` keeps it current after
         // every edit.
         let (undo_label, undo_depth, redo_label) = tree
@@ -1046,6 +1141,7 @@ impl Shell {
             composition: Composition::default(),
             prefs: crate::types::PrefsReport::default(),
             workbenches,
+            samples,
         })))
     }
 
@@ -1336,6 +1432,9 @@ impl Shell {
             root_focus: cx.focus_handle(),
             open_popover: None,
             popover_anchor: None,
+            documents: DocumentsCardState::default(),
+            samples_preview_saved: None,
+            recent: Vec::new(),
             modify_peek: false,
             creation_peek: false,
             grid_summary: None,
@@ -1348,6 +1447,8 @@ impl Shell {
             settings_card: None,
             gizmo_mode: GizmoMode::Translate,
             loadout: Loadout::default(),
+            workbench_hand: None,
+            workbench_object: None,
             hover_arm: None,
             user_origin: None,
             row_popup: None,
@@ -1796,6 +1897,24 @@ impl Shell {
             }
             return self.space_radial(window, cx);
         }
+        // The Documents card's keyboard model: `↑`/`↓` move the selection and `Enter`
+        // opens it. They run before the tool and manipulation paths because the card is
+        // the active surface while it is up.
+        if self.documents.open && (event.keystroke.key == "up" || event.keystroke.key == "down") {
+            let delta = if event.keystroke.key == "up" { -1 } else { 1 };
+            if self.move_card_selection(delta, cx) {
+                return true;
+            }
+        }
+        if event.keystroke.key == "enter" && self.documents.open && self.open_selected(cx) {
+            return true;
+        }
+        // `Esc` on the dirty guard dismisses only the guard, leaving the draft and the
+        // card selection intact (a cancellation, never a `FailureView`).
+        if event.keystroke.key == "escape" && self.documents.pending_dirty_confirm.is_some() {
+            self.cancel_dirty_guard(cx);
+            return true;
+        }
         if event.keystroke.key == "escape" && self.close_popover(cx) {
             return true;
         }
@@ -2049,6 +2168,11 @@ impl Shell {
             .with_listener(Box::new(scene::HoverHighlight::default()))
             .with_listener(crate::app::event_listener(cx))
             .with_navicube(navicube);
+        // Whether the *document* is empty, as opposed to the stage. An edition without a
+        // display provider also yields an empty stage, but it shows its own scene at its
+        // own scale, so re-framing it would shrink that scene; only a document with no
+        // objects is the "empty" case the working-scale frame is for.
+        let document_empty = active_document_is_empty(&self.model.lock().unwrap().tree);
         if let Some(stage) = stage {
             viewport.set_stage(self.stage_with_previews(&stage));
             // A document's scene is usually not the sample camera's scale: frame it once
@@ -2056,6 +2180,15 @@ impl Shell {
             viewport.frame_stage();
             self.last_stage = Some(stage);
             self.preview_generation = crate::stage_view::preview_generation();
+        } else if document_empty {
+            // An **empty** document has nothing for `frame_stage` to frame, so it would
+            // keep the startup camera's distance — the demo cube's scale, which resolves
+            // the adaptive grid to tenths of a millimetre and opens a 40 mm cage around
+            // the eye. Open at a working scale instead.
+            viewport.frame_empty_document();
+            // Keep an (empty) document stage so a transient preview — the Samples
+            // wireframe — has something to merge beside before the first edit.
+            self.last_stage = Some(ferrocad_stage::Stage::default());
         }
         // G5: overlays registered through `FerroCADGui.addOverlay` before the viewport
         // existed are pulled in now, once the scene they merge beside is built. The
@@ -2561,10 +2694,17 @@ impl Render for Shell {
                     && self.active_tool.is_none()
                     && !self.modal_open()
                     && !self.wheel.read(cx).is_open();
-                // The completion row is a **response to a click**, not to equipping: an
-                // armed tool that has placed nothing shows its hover ghost on the canvas
-                // and no row at all.
-                let begun = active_tool.filter(|tool| crate::chrome::tool_has_begun(tool));
+                // A tool that owns fields (`Create Box`, `Create Cage`) shows its
+                // parameter row as soon as it is armed, so the size can be typed before
+                // the corner is placed; a fieldless tool (a polyline) still waits for its
+                // first click.
+                let begun = active_tool.filter(|tool| {
+                    crate::chrome::tool_has_begun(tool) || !tool.fields.is_empty()
+                });
+                let docked_dialog = self
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|dialog| dialog.spec.is_docked());
                 div()
                     .absolute()
                     .bottom(px(12.))
@@ -2595,6 +2735,10 @@ impl Render for Shell {
                             None => div().into_any_element(),
                         })
                     })
+                    // A docked command dialog (the Edit Cage form) joins the same stack,
+                    // directly above the pill bar, so its fields read as one control
+                    // family with the tool fields rather than as a floating HUD.
+                    .when(docked_dialog, |el| el.child(docked_dialog_row(self, cx)))
                     .child({
                         // One row, the loadout's own: the Modify hand's slots and then
                         // the Add hand's pills, which is what "the same digit space"
@@ -2615,6 +2759,7 @@ impl Render for Shell {
                             self.loadout,
                             self.gizmo_mode,
                             hand,
+                            self.workbench_hand.is_some(),
                             // A pending move parks the bar: the hand cannot change until
                             // the user finishes it with `✗`/`✓`.
                             self.move_is_pending(cx),
@@ -2626,6 +2771,7 @@ impl Render for Shell {
                             &self.creation,
                             &model,
                             hand,
+                            self.workbench_hand.is_some(),
                             self.move_is_pending(cx) || self.pending_interaction.is_some(),
                             self.pill_holding(),
                             cx,
@@ -2810,6 +2956,13 @@ impl Render for Shell {
             Some(overlay) => body.child(overlay),
             None => body,
         };
+        // The dirty-document guard: a `TOAST_BG` strip above the dock when a sample
+        // `Open` would replace a draft with unsaved edits.
+        let body = if self.documents.pending_dirty_confirm.is_some() {
+            body.child(crate::chrome::dirty_guard_overlay(cx))
+        } else {
+            body
+        };
         // The app menu lives in the window title bar, not the viewport header: it is
         // app-level chrome, and the title bar is the one place a native-looking app
         // menu belongs. The document actions (Undo/Redo/Save) sit beside the title,
@@ -2826,6 +2979,21 @@ impl Render for Shell {
                 dev_tools_open,
                 cx,
             ));
+        // Only an edition that registers samples shows the pill: the base app has
+        // none, and its app menu already carries File > Open.
+        if !model.samples.is_empty() {
+            let session_hold = self.session_hold(cx);
+            leading = leading.child(crate::chrome::samples_pill(
+                self.popover_open("samples"),
+                self.popover_anchor,
+                &model.samples,
+                self.documents.selected.as_ref(),
+                &self.recent,
+                session_hold,
+                self.documents.launch_hold,
+                cx,
+            ));
+        }
         // The browser installs the edition switcher; a desktop edition does not, so
         // its title bar shows the static edition name instead (and the base app,
         // whose composition names no edition, shows neither).

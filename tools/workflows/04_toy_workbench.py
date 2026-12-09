@@ -28,9 +28,9 @@ REQUIRES = [
 def run(cap):
     with cap.step("Boot the edition"):
         cap.prose(
-            "`bootstrap` builds the same sample document the shell opens at startup, "
-            "then adds one slab and exposes the `Toy` console name. The shell calls "
-            "exactly this function."
+            "`bootstrap` starts an empty document and exposes the `Toy` console name; "
+            "`load_sample('toy')` replaces it with the toy sample as a fresh document. "
+            "The shell calls the same functions."
         )
         cap.exec(
             """
@@ -38,10 +38,12 @@ def run(cap):
             import ferrocad_shell
             import ferrocad_toy
 
-            payload = json.loads(ferrocad_toy.bootstrap("Toy"))
+            payload = json.loads(ferrocad_toy.bootstrap())
+            sample = json.loads(ferrocad_shell.load_sample("toy"))
             """
         )
         cap.json("bootstrap", payload)
+        cap.json("load_sample('toy')", sample)
 
     with cap.step("The document the shell inspects"):
         cap.prose(
@@ -222,9 +224,13 @@ def run(cap):
         )
 
     with cap.step("Close the document"):
-        # The base bootstrap opens the canonical `Sample`; `doc_name` is kept for
-        # callers, but the asset names the document.
-        cap.exec("FreeCAD.closeDocument(FreeCAD.ActiveDocument.Name)")
+        # `bootstrap` made the empty `Toy` placeholder; the sample built `ToySample`.
+        cap.exec(
+            """
+            for name in list(FreeCAD.listDocuments()):
+                FreeCAD.closeDocument(name)
+            """
+        )
         cap.result("Open documents", sorted(FreeCAD.listDocuments()))
 
 

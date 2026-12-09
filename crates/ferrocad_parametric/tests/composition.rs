@@ -28,8 +28,8 @@ static TEST_LOCK: Mutex<()> = Mutex::new(());
 /// The modules are built into the interpreter, which must happen before it starts.
 static BOOT: Once = Once::new();
 
-/// The canonical document both hosts boot.
-const DOCUMENT: &str = "Sample";
+/// The sample document the edition builds.
+const DOCUMENT: &str = "ParametricSample";
 
 /// The solid that document draws: the fillet replaces the box it consumes.
 const OBJECT: &str = "Fillet";
@@ -40,9 +40,9 @@ const SAMPLE: &str = "Params";
 
 /// The composed backend, booted the way the desktop boots it.
 ///
-/// The `ScriptHost` half owns the boot: `backend.bootstrap()` starts the interpreter,
-/// imports the app script and creates the document in the shared registry, and only
-/// then does the document half read it.
+/// The `ScriptHost` half owns the boot: `backend.bootstrap()` starts the interpreter
+/// and imports the app script, and `load_sample("parametric")` builds the sample in a
+/// fresh document that only then does the document half read.
 fn composed() -> DocumentBackend {
     BOOT.call_once(|| {
         ferrocad_combined_py::register_builtins();
@@ -50,7 +50,17 @@ fn composed() -> DocumentBackend {
     });
     let mut backend =
         PartEngine::shared_backend().with_script_host(Box::new(PythonScriptHost));
-    let boot = backend.bootstrap().expect("the composed backend boots");
+    backend.bootstrap().expect("the composed backend boots");
+    // The tests share one registry: drop what a previous test left so the sample is
+    // the only document the tree lists.
+    let cleared = python::evaluate(
+        "import FreeCAD\nfor _name in list(FreeCAD.listDocuments()):\n    FreeCAD.closeDocument(_name)\n",
+    )
+    .expect("close the previous documents");
+    assert!(cleared.ok, "{}", cleared.output);
+    let boot = backend
+        .load_sample("parametric")
+        .expect("the parametric sample builds");
     assert_eq!(boot.document, DOCUMENT, "the script half made the document");
     backend
 }

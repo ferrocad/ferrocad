@@ -25,7 +25,7 @@ use crate::model::view::ViewState;
 use crate::types::{
     ApplyResult, AxisSummary, Bootstrap, Composition, DocumentNode, EvalResult,
     GpuPreferenceOutcome, GridSummary, OpenedDocument, Prefs, PrefsReport, PrefsStore, PropRow,
-    ProviderFeature, SelectionRequest, SetResult, VisibilityOutcome, WorkbenchReport,
+    ProviderFeature, SampleInfo, SelectionRequest, SetResult, VisibilityOutcome, WorkbenchReport,
 };
 use crate::workbench::commands::{CommandInfo, CommandOutcome};
 
@@ -215,6 +215,16 @@ pub fn hello(cx: &App) -> Result<String, String> {
 pub fn open_document(cx: &mut App, name: &str, bytes: &[u8]) -> Result<OpenedDocument, String> {
     with_backend_mut(cx, |backend| backend.open_document(name, bytes))
         .unwrap_or_else(|| Err(no_backend()))
+}
+
+/// The samples the edition offers in the shell's Samples pill.
+pub fn samples(cx: &App) -> Result<Vec<SampleInfo>, String> {
+    with_backend(cx, |backend| backend.samples()).unwrap_or_else(|| Ok(Vec::new()))
+}
+
+/// Build one registered sample into a new document and make it active.
+pub fn load_sample(cx: &mut App, id: &str) -> Result<OpenedDocument, String> {
+    with_backend_mut(cx, |backend| backend.load_sample(id)).unwrap_or_else(|| Err(no_backend()))
 }
 
 /// Serialize the active document for the host to save (a browser download).

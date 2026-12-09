@@ -48,15 +48,62 @@ for name in ("SculptEdition", "SculptEdition2"):
 "#;
 
 #[test]
+fn the_modified_flag_tracks_edits_and_saves() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    boot();
+    let path = std::env::temp_dir().join("ferrocad_modified_flag_test.ferrocad");
+    let quoted = format!("{:?}", path.to_string_lossy());
+    let output = evaluate(&format!(
+        r#"
+import FreeCAD
+if FreeCAD.getDocument("Dirty") is not None:
+    FreeCAD.closeDocument("Dirty")
+doc = FreeCAD.newDocument("Dirty")
+assert doc.Modified is False, "a new document is clean"
+doc.addObject("App::FeaturePython", "Body")
+assert doc.Modified is True, "adding an object is an edit"
+doc.saveAs({quoted})
+assert doc.Modified is False, "saving clears the flag"
+FreeCAD.closeDocument("Dirty")
+print("ok")
+"#
+    ));
+    assert_eq!(output.trim(), "ok");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn the_edition_registers_sample_metadata() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    boot();
+    let samples = python::samples().expect("samples answer");
+    let sculpt = samples
+        .iter()
+        .find(|sample| sample.id == "sculpt")
+        .expect("the sculpt sample");
+    assert_eq!(sculpt.ops, 4, "the cage, skin, nest and level-2 steps");
+    assert_eq!(sculpt.size, [30.0, 30.0, 30.0], "the sample's cage");
+    // Sculpt imports Parametric, so its sample is offered beside it.
+    let parametric = samples
+        .iter()
+        .find(|sample| sample.id == "parametric")
+        .expect("the parametric sample");
+    assert_eq!(parametric.ops, 3);
+    assert_eq!(parametric.size, [10.0, 10.0, 10.0]);
+}
+
+#[test]
 fn the_edition_boots_a_sculpted_sample() {
     let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     boot();
     let output = evaluate(
         r#"
 import FreeCAD
+import ferrocad_shell
 from Sculpt import role_of
-sample = FreeCAD.getDocument("Sample")
-assert sample is not None, "the canonical sample did not open"
+reply = ferrocad_shell.load_sample("sculpt")
+sample = FreeCAD.ActiveDocument
+assert sample is not None, reply
 cage = sample.getObject("SculptCage")
 skin = sample.getObject("SculptSkin")
 body = sample.getObject("SculptBody")
@@ -179,11 +226,37 @@ for name in expected:
 assert "Part_Box" in registered, "the Parametric command set did not arrive"
 
 # The create -> skin -> nest flow, with one undo step per command.
+#
+# `Mesh: Create Cage` arms the **placement tool** (the box tool's gesture committing
+# as `cage`); the tool's commit is what creates the object, and a script delivers it
+# through the same `FerroCAD.interaction` hook the viewport uses. The numbers are the
+# tool's defaults: W/L/H, the corner, then the placement frame's u/v/n.
+import FerroCAD
+
+
+def place_cage(document):
+    armed = FreeCADGui.runCommand("Sculpt_MakeCage")
+    assert armed.get("tool") == "cage", armed
+    result = FerroCAD.interaction(
+        None, "cage", "create", "",
+        [40.0, 30.0, 20.0, 0.0, 0.0, 0.0,
+         1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    )
+    assert result["ok"], result
+    return document.getObject(result["feature"])
+
+
 doc = FreeCAD.newDocument("SculptEdition")
-created = FreeCADGui.runCommand("Sculpt_MakeCage")
-cage = doc.getObject(created["object"])
-assert cage is not None, created
+cage = place_cage(doc)
+assert cage is not None, [o.Name for o in doc.Objects]
 assert cage.Mesh.CountFacets > 0, cage.Mesh.CountFacets
+points = cage.CagePoints
+xs = [p.x for p in points]
+ys = [p.y for p in points]
+zs = [p.z for p in points]
+assert (min(xs), max(xs)) == (0.0, 40.0), (min(xs), max(xs))
+assert (min(ys), max(ys)) == (0.0, 30.0), (min(ys), max(ys))
+assert (min(zs), max(zs)) == (0.0, 20.0), (min(zs), max(zs))
 
 skinned = FreeCADGui.runCommand("Sculpt_MakeSkin")
 skin = doc.getObject(skinned["object"])
@@ -204,7 +277,7 @@ assert doc.getObject("Skin") is not None, "the earlier commands stay undone-in"
 
 # Levels and the attach command on their own document.
 doc = FreeCAD.newDocument("SculptEdition2")
-cage = doc.getObject(FreeCADGui.runCommand("Sculpt_MakeCage")["object"])
+cage = place_cage(doc)
 before = int(cage.Levels)
 up = FreeCADGui.runCommand("Sculpt_LevelUp")
 assert int(cage.Levels) == before + 1, (before, cage.Levels, up)

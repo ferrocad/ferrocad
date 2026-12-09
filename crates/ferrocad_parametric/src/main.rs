@@ -183,6 +183,7 @@ fn main() {
         "ferrocad_parametric",
         contributions,
         args.open,
+        args.sample,
         args.script_hosts,
         args.addons,
         args.geometry,

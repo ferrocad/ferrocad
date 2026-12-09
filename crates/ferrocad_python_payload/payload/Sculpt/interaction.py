@@ -1,7 +1,12 @@
-"""The cage grip's half of the interaction contract.
+"""The cage's half of the interaction contract.
 
-Three drags, three verbs, one rule: each is **one transaction**, so one undo puts the
+One create verb and three drags. Every one is **one transaction**, so one undo puts the
 cage, its subdivision preview and the linked skin back together.
+
+``cage`` / ``create``
+    The placement tool's commit: ``W``, ``L``, ``H``, the corner and the placement
+    frame's ``u``/``v``/``n``. The cage is built in that frame and becomes a new object;
+    a cancelled placement writes nothing.
 
 ``cage_point`` / ``move``
     ``Point<n>`` and the point's new world position. The point is stored in the
@@ -26,9 +31,15 @@ stay out of the way of Part's dress-up, push/pull and transform.
 
 import FreeCAD
 
+from . import DEFAULT_LEVELS, box_cage, makeCage
 from .display import EDGE_PREFIX, FACE_PREFIX, POINT_PREFIX
 from .objects import is_cage
 from .subdivision import cage_quads
+
+#: The create tool's manipulator id (`ferrocad_sculpt::CAGE_MANIPULATOR_ID`).
+CREATE_MANIPULATOR = "cage"
+#: The action that builds a cage from the tool's size and corner.
+CREATE = "create"
 
 #: The manipulator ids the grip reports (see `ferrocad_sculpt::CAGE_*_ID`).
 MANIPULATOR = "cage_point"
@@ -100,6 +111,8 @@ def _transaction(document, label, build):
 
 def interaction(obj, manipulator, action, element, values):
     """Apply a cage commit; ``None`` when the commit is another workbench's."""
+    if manipulator == CREATE_MANIPULATOR and action == CREATE:
+        return _create_cage(values)
     if manipulator == MANIPULATOR and action == MOVE:
         return _move_point(obj, element, values)
     if manipulator == EDGE_MANIPULATOR and action == SLIDE:
@@ -107,6 +120,55 @@ def interaction(obj, manipulator, action, element, values):
     if manipulator == FACE_MANIPULATOR and action == EXTRUDE:
         return _extrude_face(obj, element, values)
     return None
+
+
+def placement_axes(tail):
+    """The unit ``u``/``v``/``n`` of a create commit, defaulting to the world frame.
+
+    The tool always sends the active plane's frame; a hand-written script may only know
+    the corner, and the world axes are what a point-only commit has always meant.
+    """
+    if len(tail) < 9:
+        return (
+            FreeCAD.Vector(1.0, 0.0, 0.0),
+            FreeCAD.Vector(0.0, 1.0, 0.0),
+            FreeCAD.Vector(0.0, 0.0, 1.0),
+        )
+    u, v, n = (
+        FreeCAD.Vector(float(tail[i]), float(tail[i + 1]), float(tail[i + 2]))
+        for i in (0, 3, 6)
+    )
+    return u, v, n
+
+
+def _create_cage(values):
+    """``cage`` / ``create``: the placement tool's size, corner and frame.
+
+    ``values`` are ``w, l, h, x, y, z`` and then the frame's ``u``, ``v``, ``n`` — the
+    same contract ``box``/``create`` uses, so the cage lands where the ghost showed it on
+    any active plane. The eight control points are built at the origin and placed
+    through the frame; the one transaction creates the cage and its preview together.
+    """
+    if len(values) < 6:
+        return {"ok": False, "error": "a cage needs a size and a corner"}
+    w, l, h, x, y, z = (float(value) for value in values[:6])
+    if min(w, l) <= 0.0 or h <= 0.0:
+        return {"ok": False, "error": "a cage needs a positive size"}
+    document = FreeCAD.ActiveDocument
+    if document is None:
+        document = FreeCAD.newDocument("Unnamed")
+    u, v, n = placement_axes(values[6:])
+    points, faces = box_cage(w, l, h)
+    corner = FreeCAD.Vector(x, y, z)
+    placed = [corner + u * point.x + v * point.y + n * point.z for point in points]
+
+    def build():
+        return makeCage(document, "Cage", placed, faces, levels=DEFAULT_LEVELS)
+
+    cage = _transaction(document, "Create Cage", build)
+    if isinstance(cage, dict):
+        return cage
+    return {"ok": True, "feature": cage.Name}
 
 
 def _move_point(obj, element, values):

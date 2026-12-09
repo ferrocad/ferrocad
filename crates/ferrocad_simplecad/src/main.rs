@@ -165,6 +165,7 @@ fn main() {
         "ferrocad_simplecad",
         contributions,
         args.open,
+        args.sample,
         args.script_hosts,
         args.addons,
         args.geometry,

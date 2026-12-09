@@ -2190,6 +2190,7 @@ fn document_node(name: &str, handle: &DocumentHandle, active: bool) -> DocumentN
             .collect(),
         undo_names: document.undo_names(),
         redo_names: document.redo_names(),
+        modified: document.is_modified(),
     }
 }
 
@@ -2443,6 +2444,7 @@ mod tests {
                 objects: Vec::new(),
                 undo_names: Vec::new(),
                 redo_names: Vec::new(),
+                modified: false,
             }]
         }
 

@@ -38,6 +38,7 @@ import FreeCAD
 # providers/commands all arrive through the Parametric script.
 from ferrocad_parametric import *  # noqa: F401,F403
 from ferrocad_parametric import bootstrap as _parametric_bootstrap
+from ferrocad_shell import _sample_document
 
 import FerroCAD
 import Sculpt
@@ -55,37 +56,64 @@ SAMPLE_SIZE = 30.0
 SAMPLE_OFFSET = (40.0, 0.0, 0.0)
 
 
-def bootstrap(doc_name: str = "Sample") -> str:
-    """Open the canonical sample, add this edition's demo, report host status."""
-    summary = _parametric_bootstrap(doc_name)
-    seed_sample()
-    return summary
+def bootstrap(doc_name: str = "Untitled") -> str:
+    """Start with an empty document; the Samples pill offers the Sculpt sample."""
+    return _parametric_bootstrap(doc_name)
+
+
+def _build_sculpt(document):
+    """Build the cage/skin/body bundle into `document`."""
+    points, faces = Sculpt.box_cage(
+        SAMPLE_SIZE, SAMPLE_SIZE, SAMPLE_SIZE, origin=SAMPLE_OFFSET
+    )
+    cage = Sculpt.makeCage(document, SAMPLE_CAGE, points, faces, levels=2)
+    skin = Sculpt.makeSkin(document, SAMPLE_SKIN, cage)
+    body = document.addObject("PartDesign::Body", SAMPLE_BODY)
+    Sculpt.nest(body, cage, skin)
+    document.recompute()
+    return [cage.Name, skin.Name, body.Name]
+
+
+def _sample_sculpt():
+    """The clean Sculpt sample: a cage, its skin and the body that nests them.
+
+    No parametric box or fillet: the Sculpt edition's sample is the bundle itself, so
+    a new cage is placed beside the cage it is demonstrating rather than beside an
+    unrelated primitive. The sample is built, not opened, so it has no file name.
+    """
+    document = _sample_document("SculptSample")
+    _build_sculpt(document)
+    return document
 
 
 def seed_sample():
-    """Add the sculpted demo to the active document (a no-op when it is there).
+    """Seed the **already-open** document, for the browser's read-only host.
 
-    Safe to call twice: the objects are named and the guard reads the document.
-    Everything is one transaction, so a failing seed leaves no half bundle.
+    The RustPython host opens the canonical sample itself and calls this hook; the
+    native host starts on an empty ``Untitled`` and builds the sample through
+    :func:`_sample_sculpt` instead. Safe to call twice: the guard reads the document.
     """
     document = FreeCAD.ActiveDocument
     if document is None or document.getObject(SAMPLE_CAGE) is not None:
         return []
     document.openTransaction("Sculpt sample")
     try:
-        points, faces = Sculpt.box_cage(
-            SAMPLE_SIZE, SAMPLE_SIZE, SAMPLE_SIZE, origin=SAMPLE_OFFSET
-        )
-        cage = Sculpt.makeCage(document, SAMPLE_CAGE, points, faces, levels=2)
-        skin = Sculpt.makeSkin(document, SAMPLE_SKIN, cage)
-        body = document.addObject("PartDesign::Body", SAMPLE_BODY)
-        Sculpt.nest(body, cage, skin)
-        document.recompute()
+        names = _build_sculpt(document)
         document.commitTransaction()
     except Exception:
         document.abortTransaction()
         raise
-    return [cage.Name, skin.Name, body.Name]
+    return names
+
+
+register_sample(
+    "sculpt",
+    "Sculpt",
+    "A cage, its Catmull-Clark skin and the body that nests them",
+    _sample_sculpt,
+    ops=4,
+    size=(30.0, 30.0, 30.0),
+)
 
 
 # The command surface is part of importing the edition, as it is for Parametric.

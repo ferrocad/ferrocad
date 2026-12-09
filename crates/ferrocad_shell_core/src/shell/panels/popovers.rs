@@ -13,6 +13,15 @@ impl Shell {
     /// Open a header popover. Opening never runs the control's primary command, and
     /// replaces any other open popover (one at a time).
     pub(crate) fn open_popover(&mut self, key: &str, cx: &mut Context<Self>) {
+        // Switching straight from Samples to another control can bypass the panel's
+        // outside-press dismissal (a chrome pill stops the press at its own control), so
+        // dissolve the sample preview here too.
+        if key != "samples" && self.popover_open("samples") {
+            self.documents.open = false;
+            self.documents.collapsed_for_orbit = false;
+            self.documents.pending_dirty_confirm = None;
+            self.restore_sample_preview(cx);
+        }
         if !self.popover_open(key) {
             self.open_popover = Some(key.to_string());
         }
@@ -50,6 +59,26 @@ impl Shell {
                 }
             }
         }
+        // The Samples popover opens on its first row selected, so the canvas shows a
+        // wireframe and the status line has a subject. Selecting another row swaps it
+        // (see `select_sample`).
+        if key == "samples" {
+            self.save_sample_preview();
+            self.documents.open = true;
+            self.documents.collapsed_for_orbit = false;
+            if self.documents.selected.is_none() {
+                self.documents.selected = self
+                    .model
+                    .lock()
+                    .unwrap()
+                    .samples
+                    .first()
+                    .map(|sample| CardSelection::Sample(sample.id.clone()));
+            }
+            if let Some(id) = self.selected_sample_id().map(str::to_string) {
+                self.preview_sample(&id, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -59,7 +88,17 @@ impl Shell {
         // The creation flyout's tab is part of the flyout, not of the pill: closing the
         // panel forgets which category was open (the slot keeps its tool either way).
         self.creation.close_tab();
-        if self.open_popover.take().is_some() {
+        let closed = self.open_popover.take();
+        // The Samples popover owns a transient preview item; closing it (dismiss, Esc or
+        // Open) dissolves the wireframe and leaves the document stage as it was.
+        if closed.as_deref() == Some("samples") {
+            self.documents.open = false;
+            self.documents.launch_hold = false;
+            self.documents.collapsed_for_orbit = false;
+            self.documents.pending_dirty_confirm = None;
+            self.restore_sample_preview(cx);
+        }
+        if closed.is_some() {
             cx.notify();
             true
         } else {

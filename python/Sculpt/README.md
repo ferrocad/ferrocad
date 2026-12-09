@@ -49,11 +49,12 @@ commit; see `Sculpt.display` and `Sculpt.interaction`.
 
 ## The commands
 
-The edition (`ferrocad_sculpt`) registers six commands, grouped under `Sculpt`:
+The edition (`ferrocad_sculpt`) registers seven commands, grouped under `Sculpt`:
 
 | Command | What it does |
 | --- | --- |
-| `Sculpt_MakeCage` | add a 40 × 30 × 20 box cage with its preview |
+| `Sculpt_MakeCage` | arm the cage placement tool: `W`/`L`/`H`, click the corner, `Enter` creates it |
+| `Sculpt_EditCage` | the cage mode: arm the grip and edit `Levels` / `Fullness` in a docked form above the pill bar |
 | `Sculpt_MakeSkin` | sew the selected cage (or the document's only one) into a solid |
 | `Sculpt_NestInBody` | nest the selected skin and its cage, or all of them, in a body |
 | `Sculpt_LevelUp` / `Sculpt_LevelDown` | one refinement step, 0…4 |

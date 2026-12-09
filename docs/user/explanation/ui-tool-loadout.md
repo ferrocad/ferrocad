@@ -92,13 +92,14 @@ it was last left on. It is always there — nothing folds it away.
 tool in that category** — so `5`, `5`, `5` walks the sketch tools, wrapping round — and
 each press starts the one it lands on. A tool that needs a selection you do not have is
 skipped rather than selected.
-- Starting a tool does not take anything away. An armed tool that has placed nothing shows
-  only its hover ghost — the anchor marker in the placement plane, for a two-click tool —
-  and no row at all; once a click places a point (or the tool's numbers are its input) its
-  **completion row** appears in the bottom-left column, directly above the slots, with the
-  tool's name, its numbers or point count, its hint and the `✗`/`✓` pair. The numeric
-  fields are the same boxed inputs the Move and manipulator rows use: click one (or `Tab`
-  to it) and type. The slots, the dock and Search stay where they were while you draw.
+- Starting a tool does not take anything away. A tool that owns numeric fields shows its
+  **completion row** — the same boxed `W`/`L`/`H` inputs — as soon as it is armed, so the
+  size is typed before the first click; a point-based tool shows no row until its first
+  click places the anchor. The row sits in the bottom-left column directly above the slots,
+  with the tool's name, its numbers or point count, and its hint; the `✗`/`✓` pair that
+  ends the session appears once a point is placed. The numeric fields are the same boxed
+  inputs the Move and manipulator rows use: click one (or `Tab` to it) and type. The slots,
+  the dock and Search stay where they were while you draw.
 - **The camera still works while a pill is armed.** Dragging anywhere — over the plane,
   over a body, over empty space — orbits the view exactly as it does with no tool: a press
   is only a click once you let go without moving. The tool's ghost follows the pointer the

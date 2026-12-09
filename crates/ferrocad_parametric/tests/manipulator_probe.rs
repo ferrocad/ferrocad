@@ -25,6 +25,7 @@ fn boot() {
         python::configure("ferrocad_parametric", &[], &[], false);
     });
     python::bootstrap().expect("boot the edition");
+    python::load_sample("parametric").expect("build the parametric sample");
 }
 
 /// Run a script on the console surface (the app script's namespace).

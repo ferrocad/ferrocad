@@ -55,6 +55,11 @@ pub struct RenderReport {
 /// size is device pixels. A PNG needs a wgpu adapter; a software Vulkan ICD is
 /// enough. STL export needs no GPU. `out` parents are created when needed.
 ///
+/// An **empty** stage is not an error for an edition that draws the document: an
+/// empty or fully hidden document is an empty view, exactly as in the window. It is
+/// only an error when the edition registered no display provider at all, which is the
+/// geometry-free base app's case.
+///
 /// The mod set comes from the same resolver the window uses, so `--addons` narrows a
 /// headless boot exactly as it narrows the shell's.
 pub fn run(
@@ -81,11 +86,19 @@ pub fn run(
 
     let mut boot = python::bootstrap()?;
     python::open_startup_document(&mut boot)?;
+    // `--sample <id>` builds the edition sample after the boot, as the card would.
+    if let Some(sample) = config.sample.as_deref() {
+        python::load_sample(sample)?;
+    }
     if let Some(script) = script {
         python::run_script(script)?;
     }
     let meshes = python::stage_meshes()?;
-    if meshes.is_empty() {
+    // An empty document is a valid empty view when the edition draws the document
+    // itself (the window shows the same thing). Only an edition with **no** display
+    // provider has nothing that could ever draw a shape; that is the misconfiguration
+    // the message names.
+    if meshes.is_empty() && !python::display_surface() {
         return Err(format!(
             "{} displayed no shapes (is a display provider registered?)",
             config.entry_module

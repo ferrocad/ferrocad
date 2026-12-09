@@ -108,7 +108,13 @@ fn main() {
     // The cage grip joins the base triad; the shell hosts it through the generic
     // `Manipulator` seam and routes its commits to the app script.
     let contributions =
-        ferrocad::base_contributions().with_manipulator(ferrocad_sculpt::cage_manipulator);
+        ferrocad::base_contributions()
+            .with_manipulator(ferrocad_sculpt::cage_manipulator)
+            // `Mesh: Create Cage` arms this placement session: the box tool's gesture
+            // (hover ghost, W/L/H, click the corner, Enter) committing as a cage.
+            .with_tool(ferrocad_sculpt::CAGE_TOOL_ID, || {
+                Box::new(ferrocad_sculpt::cage_tool()) as Box<dyn ferrocad_stage::Tool>
+            });
 
     if args.render.is_some() || args.stl.is_some() {
         match ferrocad::render_edition_headless("FerroCAD: Sculpt", "ferrocad_sculpt", &args) {
@@ -148,6 +154,7 @@ fn main() {
         "ferrocad_sculpt",
         contributions,
         args.open,
+        args.sample,
         args.script_hosts,
         args.addons,
         args.geometry,

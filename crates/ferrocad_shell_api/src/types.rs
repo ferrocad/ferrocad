@@ -17,6 +17,30 @@ pub struct Bootstrap {
     pub document: String,
 }
 
+/// One sample an edition offers in the shell's Samples popover.
+///
+/// The app script registers samples by id at import time; the shell reads this list
+/// once at boot and asks the backend to build the selected one. Building (rather than
+/// opening a file) is what keeps the loaded document copy-on-write.
+///
+/// `ops` and `size` are declared by the registration, not measured: the popover shows
+/// them as the row's metadata and draws the preview wireframe from `size`, so selecting
+/// a row costs no kernel work.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct SampleInfo {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    /// The number of operations the sample performs (`03 ops`).
+    #[serde(default)]
+    pub ops: u32,
+    /// The sample's bounding box in millimetres (`20×20×20 mm`), used for the preview
+    /// wireframe; all-zero means the registration declared no size.
+    #[serde(default)]
+    pub size: [f64; 3],
+}
+
 /// The document `open_document` loaded.
 #[derive(Debug, Clone, Deserialize)]
 pub struct OpenedDocument {
@@ -83,6 +107,10 @@ pub struct DocumentNode {
     /// The document's redo transaction names, newest first (FreeCAD `RedoNames`).
     #[serde(default)]
     pub redo_names: Vec<String>,
+    /// Whether the document has unsaved edits (`FreeCAD.Document.Modified`). The shell
+    /// uses it to mount the dirty guard before a sample replaces the draft.
+    #[serde(default)]
+    pub modified: bool,
 }
 
 /// An object inside a document.

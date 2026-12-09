@@ -34,7 +34,7 @@ The edition opens on the canonical `Sample` with three objects beside the base s
 | `SculptBody` | `PartDesign::Body` | the container that adopts the skin as its base |
 
 The model inspector (Dev Tools, `Ctrl+Shift+D`) lists the three; the property editor
-shows the cage's `Levels`, `CagePoints` and `CageFaces`. The action bar's
+shows the cage's `Levels`, `Fullness`, `CagePoints` and `CageFaces`. The action bar's
 **`Mesh: Create Cage`** pill runs `Sculpt_MakeCage`; the command palette (`Ctrl+K`)
 has the other five commands. Equip **Push/Pull** (`2`) and pick the cage and the grip
 arms: a handle sits on every control point, every hull-edge midpoint and every face
@@ -98,6 +98,26 @@ is treated as a boundary, so a non-manifold cage refines instead of failing.
 The output point order is part of the contract because the preview and the patch builder
 index it: the original points first (moved), then one point per face in face order, then
 one per edge in first-seen order.
+
+`Fullness` is the cage's global shape dial (`0`–`1`, default `0`). After each
+refinement, every vertex that already existed is blended back toward its
+pre-refinement position by that weight: `0` leaves the Catmull-Clark surface, `1` holds
+every control point so the surface passes through the cage. The new face and edge
+points are still inserted, so `1` is fuller than the limit but not the cage's own
+volume — the quads between the held points still sag. For the box at level 2:
+
+| Fullness | Preview mesh volume | Skin volume |
+| --- | --- | --- |
+| 0.0 | 8 402.8 | 8 404.6 |
+| 0.5 | 11 419.1 | 11 242.0 |
+| 1.0 | 14 765.6 | 14 340.1 |
+
+That is the coarse dial. The precise fullness controls are cage construction: edge-loop
+spacing (loops close to a corner keep it crisp, wide loops let it round), cage expansion
+(drag a point or extrude a face past the target silhouette, because subdivision shrinks
+inward), per-edge crease weights, and vertex distribution. This release supports the
+point/edge/face drags, the face extrude and the levels; it has no edge-loop insertion or
+per-edge crease weights yet (see below).
 
 ## The patches, and how close they are
 
@@ -173,6 +193,9 @@ call an add-on makes after opening its own file — and returns the names it re-
   shell's Search palette is the surface that lists them.
 - **No limit-surface patches** (G1/G2 continuity), no n-gon output (any polygon is accepted
   as input and comes back as quads), and no vendored `Curves`/`SubD` add-ons.
+- **No edge-loop insertion or per-edge crease weights.** Those are the construction-level
+  fullness controls; the cage is edited by dragging points/edges, extruding faces and
+  the one global `Fullness` weight.
 - **No general surface modeler.** It is a cage → subdivision → sewn solid workflow, not a
   replacement for the Surface workbench.
 
@@ -188,8 +211,8 @@ call an add-on makes after opening its own file — and returns the names it re-
 
 ## Evidence
 
-`tests/test_sculpt_workflow.py` has **35** cases over the rules, the objects, the solid,
+`tests/test_sculpt_workflow.py` has **38** cases over the rules, the objects, the solid,
 the body, the display row, the three interaction verbs and persistence.
-`crates/ferrocad_sculpt` adds **10** unit tests for the grip and **3** composition tests
+`crates/ferrocad_sculpt` adds **13** unit tests for the grip and **3** composition tests
 that boot the edition's script through the host. `cargo xtask editions --check` is green over **14 editions**,
 with `ferrocad_sculpt` at 34 crates.

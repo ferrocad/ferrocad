@@ -51,6 +51,13 @@ assert roles == ["support", "base"], roles
 assert body.Shape.ShapeType == "Solid", body.Shape.ShapeType
 assert body.Shape.isValid(), body.getStatusString()
 assert body.Shape.Volume > 0.0, body.Shape.Volume
+# The cage's fullness is part of the shape, and the linked skin follows it.
+assert abs(float(cage.Fullness) - Sculpt.DEFAULT_FULLNESS) < 1e-9, cage.Fullness
+smooth = body.Shape.Volume
+cage.Fullness = 1.0
+doc.recompute()
+assert body.Shape.isValid(), body.getStatusString()
+assert body.Shape.Volume > smooth, (body.Shape.Volume, smooth)
 commands = FreeCADGui.listCommands()
 assert "Sculpt_MakeCage" in commands, [name for name in commands if name.startswith("Sculpt_")]
 assert "Part_Box" in commands, "the Parametric command set did not arrive"

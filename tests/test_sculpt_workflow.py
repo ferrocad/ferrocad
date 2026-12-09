@@ -122,6 +122,28 @@ class SubdivisionTests(unittest.TestCase):
             self.assertEqual(len(points), vertices + 3 * faces_count)
             vertices, faces_count = len(points), len(quads)
 
+    def test_fullness_holds_the_control_points_and_fills_the_cage(self):
+        points, faces = Sculpt.box_cage(40, 30, 20)
+        quads = Sculpt.cage_quads(faces)
+        smooth, smooth_quads = Sculpt.subdivide(points, quads, 2)
+        full, full_quads = Sculpt.subdivide(points, quads, 2, fullness=1.0)
+
+        # At 1 every control point survives the refinement; at 0 the control
+        # ring is smoothed inward instead.
+        for original, kept in zip(points, full[: len(points)]):
+            self.assertAlmostEqual(original.x, kept.x, places=9)
+            self.assertAlmostEqual(original.y, kept.y, places=9)
+            self.assertAlmostEqual(original.z, kept.z, places=9)
+        self.assertGreater((smooth[0] - points[0]).Length, 1e-6)
+
+        # Fullness is a shape control, not a remesh, and the fuller surface
+        # holds more volume than the Catmull-Clark one.
+        self.assertEqual(len(full), len(smooth))
+        self.assertEqual(len(full_quads), len(smooth_quads))
+        self.assertGreater(
+            _mesh_of(full, full_quads).Volume, _mesh_of(smooth, smooth_quads).Volume
+        )
+
     def test_a_face_list_must_hold_four_indices(self):
         with self.assertRaises(ValueError):
             Sculpt.cage_quads([0, 1, 2])
@@ -152,6 +174,17 @@ class CageObjectTests(SculptCase):
         cage.CagePoints = moved
         self.doc.recompute()
         self.assertGreater(cage.Mesh.Volume, before, "the dragged corner reaches the mesh")
+
+    def test_the_cage_fullness_reaches_the_preview(self):
+        points, faces = Sculpt.box_cage(40, 30, 20)
+        cage = Sculpt.makeCage(self.doc, "Cage", points, faces, levels=2)
+        self.doc.recompute()
+        self.assertAlmostEqual(float(cage.Fullness), Sculpt.DEFAULT_FULLNESS, places=9)
+        smooth = cage.Mesh.Volume
+
+        cage.Fullness = 1.0
+        self.doc.recompute()
+        self.assertGreater(cage.Mesh.Volume, smooth, "fullness fills the preview")
 
     def test_the_preview_follows_the_placement(self):
         points, faces = Sculpt.box_cage(20, 20, 20)
@@ -214,6 +247,15 @@ class SkinTests(SculptCase):
         cage.CagePoints = moved
         self.doc.recompute()
         self.assertGreater(skin.Shape.Volume, volume, "a cage drag reaches the solid")
+
+    def test_the_skin_follows_the_cages_fullness(self):
+        cage, skin = self.make_box(levels=2)
+        smooth = skin.Shape.Volume
+
+        cage.Fullness = 1.0
+        self.doc.recompute()
+        self.assertGreater(skin.Shape.Volume, smooth, "fullness reaches the solid")
+        self.assertTrue(skin.Shape.isValid(), skin.getStatusString())
 
     def test_the_skin_can_have_its_own_resolution(self):
         points, faces = Sculpt.box_cage(20, 20, 20)
@@ -547,7 +589,9 @@ class PersistenceTests(SculptCase):
         return cage, skin, body
 
     def test_a_native_round_trip_restores_both_proxies(self):
-        _cage, skin, body = self.build(levels=1)
+        cage, skin, body = self.build(levels=1)
+        cage.Fullness = 1.0
+        self.doc.recompute()
         volume = body.Shape.Volume
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "sculpt.ferrocad")
@@ -561,6 +605,7 @@ class PersistenceTests(SculptCase):
                 self.assertEqual(type(cage.Proxy).__name__, "CageProxy")
                 self.assertEqual(type(skin.Proxy).__name__, "SkinProxy")
                 self.assertEqual(int(cage.Levels), 1)
+                self.assertAlmostEqual(float(cage.Fullness), 1.0, places=9)
                 self.assertEqual(len(cage.CagePoints), 8)
 
                 reopened.recompute()

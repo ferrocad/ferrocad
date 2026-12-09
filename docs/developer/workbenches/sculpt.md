@@ -16,8 +16,8 @@ patch shell, all in Python over the existing modules.
 
 | Object | Type | Properties | Body role |
 | --- | --- | --- | --- |
-| **cage** | `Mesh::FeaturePython` | `CagePoints` (`App::PropertyVectorList`), `CageFaces` (`App::PropertyIntegerList`, four indices per quad), `Levels` | **support** |
-| **skin** | `Part::FeaturePython` | `Cage` (`App::PropertyLink`), `Levels` (`0` = follow the cage), `Tolerance` (sew, mm) | **base** (`BaseFeature`) |
+| **cage** | `Mesh::FeaturePython` | `CagePoints` (`App::PropertyVectorList`), `CageFaces` (`App::PropertyIntegerList`, four indices per quad), `Levels`, `Fullness` (`0..1`) | **support** |
+| **skin** | `Part::FeaturePython` | `Cage` (`App::PropertyLink`), `Levels` (`0` = follow the cage), `Tolerance` (sew, mm); `Fullness` follows the cage | **base** (`BaseFeature`) |
 | body | `PartDesign::Body` | `Group`, `Tip`, `BaseFeature` | — |
 
 `Sculpt.makeCage` / `makeSkin` add the properties and the proxies;
@@ -93,6 +93,17 @@ The output point order is part of the contract, because the preview and the patc
 builder index it: the original points first (moved), then one point per face in
 face order, then one per edge in first-seen order.
 
+`Fullness` (0–1, on the cage) is the coarse shape dial. After a refinement's
+face/edge/vertex rules, every vertex that already existed is blended back toward its
+pre-refinement position by the weight: 0 is the rules as written, 1 holds every
+control point, so the surface passes through the cage. The new face and edge points
+still appear either way, so 1 is *not* the cage's volume — the quads between the held
+points still sag. The blend runs at every level, so raising `Levels` refines the same
+fullness instead of smoothing it away.
+
+Both proxies pass the cage's `Fullness`, so the preview and the skin agree; the
+skin's own `Levels` only changes the resolution (the cage's value is the shape).
+
 ## The patches — a house approximation, and it says so
 
 `Sculpt.bicubic_patch(corners)` is the quad's bilinear patch sampled on a 4×4
@@ -112,6 +123,14 @@ levels measures what is left:
 | 1 | 10 000.0 | 10 250.0 | 24 |
 | 2 | 8 402.8 | 8 404.6 | 96 |
 | 3 | 7 993.9 | 7 993.94 | 384 |
+
+`Fullness` moves the level-2 shape between those limits (40 × 30 × 20 box):
+
+| Fullness | Preview mesh volume | Skin volume | Faces |
+| --- | --- | --- | --- |
+| 0.0 | 8 402.8 | 8 404.6 | 96 |
+| 0.5 | 11 419.1 | 11 242.0 | 96 |
+| 1.0 | 14 765.6 | 14 340.1 | 96 |
 
 (40 × 30 × 20 mm box cage, in-process debug extension.) The two representations
 converge on the same limit surface; at level 3 they agree to 0.07 mm³ of 7 994,
@@ -234,20 +253,27 @@ it re-attached.
 - **No limit-surface patches** (G1/G2 continuity), no n-gon *output* (any polygon
   is accepted as input and comes back as quads), and no cage undo grouping beyond
   what the document already does per property write.
+- **No edge-loop insertion or per-edge crease weights.** `Fullness` is one global
+  weight; the precise fullness controls — supporting-loop spacing, crease weights and
+  deliberate vertex distribution — are cage-construction operations, and the bundle
+  has no tool to insert an edge loop or crease a hull edge yet. A cage is edited by
+  dragging its points/edges and extruding its faces.
 
 ## Testing
 
-`tests/test_sculpt_workflow.py` (35 cases, `workbenches` extension set) covers the
+`tests/test_sculpt_workflow.py` (38 cases, `workbenches` extension set) covers the
 rules (a quad's corner stays, a crease vertex follows the curve rule, a closed cage
-refines closed and quad-for-quad), the objects (preview counts and volume, an edit
-re-running the proxy, placement), the solid (valid, closed, one solid, one face per
-refined quad, convergence over levels, an open cage reported), the body (support/base
-roles, the body shape being the skin, the body placement, a second base refused, a
-non-cage feature refused, a PartDesign feature taking the tip), the display row (the
-`Point*`/`Edge*`/`Face*` parts, the hull edges, world space), the three interaction
-verbs (one undo each, the point and the edge deltas inverted through the placement,
-the extrusion adding one ring and keeping the solid valid, other verbs left alone, a
-bad element refused) and persistence (native round trip, `.FCStd` + `attach`).
+refines closed and quad-for-quad, fullness holds the control points), the objects
+(preview counts and volume, an edit re-running the proxy, placement, fullness
+reaching the preview), the solid (valid, closed, one solid, one face per refined
+quad, convergence over levels, fullness reaching the solid, an open cage reported),
+the body (support/base roles, the body shape being the skin, the body placement, a
+second base refused, a non-cage feature refused, a PartDesign feature taking the
+tip), the display row (the `Point*`/`Edge*`/`Face*` parts, the hull edges, world
+space), the three interaction verbs (one undo each, the point and the edge deltas
+inverted through the placement, the extrusion adding one ring and keeping the solid
+valid, other verbs left alone, a bad element refused) and persistence (native round
+trip including `Fullness`, `.FCStd` + `attach`).
 
 `crates/ferrocad_sculpt` adds ten unit tests for the grip (arming, the marker overlay,
 the screen-parallel drag, the X/Y/Z and ΔX/ΔY/ΔZ twins, the edge and face commits, a

@@ -23,6 +23,13 @@ routinely left open while it is being built:
 An edge used by more than two faces is treated as a boundary, so a non-manifold
 cage refines without tearing instead of failing.
 
+``fullness`` (a per-refinement weight, ``0..1``) blends every existing vertex back
+toward where it was before the refinement. At ``0`` the rules above are used as
+written; at ``1`` the control vertices stay put and the new face/edge points are
+the only movement, so the surface passes through the cage. It is the coarse dial for
+how much of the cage the surface fills — supporting loops, crease weights and vertex
+distribution are the construction-level controls.
+
 The output point order is stable and is part of the contract — original points
 first (moved), then one point per face in face order, then one per edge in
 first-seen order — because the patch builder and the preview read it by index.
@@ -43,10 +50,14 @@ def cage_quads(flat):
     return [tuple(flat[i:i + 4]) for i in range(0, len(flat), 4)]
 
 
-def catmull_clark(points, faces):
+def catmull_clark(points, faces, fullness=0.0):
     """One Catmull-Clark refinement of ``(points, faces)``.
 
-    Returns ``(points, quads)``. The input is not modified.
+    Returns ``(points, quads)``. The input is not modified. ``fullness`` in
+    ``0..1`` pulls each control vertex back toward its cage point: ``0`` is the
+    standard Catmull-Clark rule, and ``1`` holds every control point, so the
+    refined surface passes through the cage. The face and edge points are not
+    blended, so the surface still gains its new vertices either way.
     """
     points = [FreeCAD.Vector(point) for point in points]
     faces = [tuple(face) for face in faces]
@@ -126,6 +137,13 @@ def catmull_clark(points, faces):
                 face_average + edge_average * 2.0 + point * (valence - 3.0)
             ) * (1.0 / valence)
 
+    # Fullness is the cage's pull on the control vertices. A corner or an
+    # isolated point already keeps its position, so blending it is a no-op.
+    weight = min(max(float(fullness), 0.0), 1.0)
+    if weight:
+        for vi, point in enumerate(points):
+            new_points[vi] = point + (new_points[vi] - point) * (1.0 - weight)
+
     quads = []
     for fi, face in enumerate(faces):
         count = len(face)
@@ -140,6 +158,13 @@ def catmull_clark(points, faces):
             ]
             quads.append((corner, after, len(points) + fi, before))
     return new_points, quads
+
+
+def subdivide(points, faces, levels=1, fullness=0.0):
+    """Catmull-Clark ``levels`` times, returning ``(points, quads)``."""
+    for _ in range(int(levels)):
+        points, faces = catmull_clark(points, faces, fullness)
+    return points, faces
 
 
 def triangles(quads):

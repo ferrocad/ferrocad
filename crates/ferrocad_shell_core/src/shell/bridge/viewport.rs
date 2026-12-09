@@ -256,6 +256,40 @@ impl Shell {
         }
     }
 
+    /// Adopt a scene look from the chrome (`Scene ▾`).
+    ///
+    /// The preset is session state in the model, so a viewport built later comes back
+    /// with it. A preset switch also re-inks the document stage: the packets carry
+    /// colours, not a preset id, so the display half rebuilds from the same meshes with
+    /// the new token table. The status line names what changed, never a colour swatch.
+    pub(in crate::shell) fn set_scene_style(
+        &mut self,
+        style: ferrocad_inventor::SceneStyle,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = self.model.lock().unwrap().view.scene;
+        if previous == style {
+            return;
+        }
+        self.model.lock().unwrap().view.scene = style;
+        if previous.preset != style.preset {
+            match self.build_stage(cx) {
+                Ok(stage) => {
+                    self.publish_stage(&stage);
+                    self.set_stage(stage, cx);
+                }
+                Err(error) => self.console_line(format!("stage: {error}"), cx),
+            }
+        }
+        if let Some(viewport) = self.viewport.clone() {
+            viewport.update(cx, |viewport, cx| {
+                viewport.set_scene_style(style);
+                cx.notify();
+            });
+        }
+        self.set_status(scene_status(previous, style), cx);
+    }
+
     /// The draw stage: the document's items plus the published preview items.
     pub(in crate::shell) fn stage_with_previews(&self, stage: &Stage) -> Stage {
         if crate::stage_view::preview_generation() == 0 {
@@ -430,7 +464,10 @@ impl Shell {
         let started = web_time::Instant::now();
         let meshes: Vec<StageMesh> = crate::app::stage_meshes(cx)?;
         let read = started.elapsed();
-        let stage = self.display.build(meshes);
+        // The document's surface and edge inks follow the active scene preset; the item
+        // cache still reuses the mesh of every unchanged object.
+        let tokens = self.model.lock().unwrap().view.scene.tokens();
+        let stage = self.display.build_with(meshes, tokens);
         if timing {
             eprintln!(
                 "ferrocad: stage sync: meshes {read:?} + build {:?} = {:?} ({} items)",
@@ -1814,5 +1851,110 @@ impl Shell {
             return;
         }
         self.end_workplane_session(false, cx);
+    }
+}
+
+/// The status line for a `Scene ▾` change: the preset wins, then the light, then the two
+/// diagnostic toggles.
+fn scene_status(previous: ferrocad_inventor::SceneStyle, style: ferrocad_inventor::SceneStyle) -> String {
+    if previous.preset != style.preset {
+        return style.preset_status();
+    }
+    if previous.light != style.light {
+        return format!("Light: {}", style.light.label());
+    }
+    if previous.bi_tone != style.bi_tone {
+        return format!(
+            "Facets: {}",
+            if style.bi_tone { "bi-tone" } else { "uniform" }
+        );
+    }
+    format!(
+        "Occluded edges: {}",
+        if style.ghost_edges { "on" } else { "off" }
+    )
+}
+
+impl Shell {
+    /// The active scene look (the model is the source of truth).
+    pub(crate) fn scene_style(&self) -> ferrocad_inventor::SceneStyle {
+        self.model.lock().unwrap().view.scene
+    }
+
+    /// Pick a theme preset from the `Scene ▾` popover.
+    pub(crate) fn set_scene_preset(
+        &mut self,
+        preset: ferrocad_theme::ScenePresetId,
+        cx: &mut Context<Self>,
+    ) {
+        let mut style = self.scene_style();
+        style.preset = preset;
+        self.set_scene_style(style, cx);
+    }
+
+    /// Pick a light-direction seat.
+    ///
+    /// The `Custom` seat starts from the light currently on screen: pick it and the pair
+    /// is the readout the pill already shows, then step it.
+    pub(crate) fn set_scene_light(
+        &mut self,
+        light: ferrocad_inventor::LightRig,
+        cx: &mut Context<Self>,
+    ) {
+        let mut style = self.scene_style();
+        style.light = match light {
+            ferrocad_inventor::LightRig::Custom { .. } => {
+                let (azimuth_deg, elevation_deg) = style
+                    .azimuth_elevation(crate::stage_view::published_camera().as_ref());
+                ferrocad_inventor::LightRig::Custom {
+                    azimuth_deg,
+                    elevation_deg,
+                }
+            }
+            other => other,
+        };
+        self.set_scene_style(style, cx);
+    }
+
+    /// Step the custom light's azimuth/elevation by `15°` per step.
+    pub(crate) fn step_scene_custom(
+        &mut self,
+        azimuth_steps: i32,
+        elevation_steps: i32,
+        cx: &mut Context<Self>,
+    ) {
+        let mut style = self.scene_style();
+        let (azimuth, elevation) = match style.light {
+            ferrocad_inventor::LightRig::Custom {
+                azimuth_deg,
+                elevation_deg,
+            } => (i32::from(azimuth_deg), i32::from(elevation_deg)),
+            _ => {
+                let (azimuth, elevation) = style
+                    .azimuth_elevation(crate::stage_view::published_camera().as_ref());
+                (i32::from(azimuth), i32::from(elevation))
+            }
+        };
+        let azimuth = (azimuth + azimuth_steps * 15).rem_euclid(360);
+        let elevation = (elevation + elevation_steps * 15).clamp(0, 90);
+        style.light = ferrocad_inventor::LightRig::Custom {
+            azimuth_deg: azimuth as u16,
+            elevation_deg: elevation as u16,
+        };
+        self.set_scene_style(style, cx);
+    }
+
+    /// Turn the V2b facet split on (`true`) or use the V2a uniform surface (`false`).
+    pub(crate) fn set_scene_bi_tone(&mut self, on: bool, cx: &mut Context<Self>) {
+        let mut style = self.scene_style();
+        style.bi_tone = on;
+        self.set_scene_style(style, cx);
+    }
+
+    /// Keep or drop the document's occluded (`Greater`) wire pass.
+    pub(crate) fn set_scene_ghost_edges(&mut self, on: bool, cx: &mut Context<Self>) {
+        let mut style = self.scene_style();
+        style.ghost_edges = on;
+        self.set_scene_style(style, cx);
     }
 }

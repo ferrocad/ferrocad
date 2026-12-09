@@ -13,6 +13,7 @@ use ferrocad_stage::grid;
 use ferrocad_stage::{
     AxisStyle, GizmoStyle, MAX_GHOST_ALPHA, MIN_HIT_RADIUS_PX, StandardPlane,
 };
+use ferrocad_inventor::SceneStyle;
 use serde::Deserialize;
 
 /// A presentation change a command returns. Never undoable, never a document edit.
@@ -339,6 +340,14 @@ pub struct ViewState {
     /// overlays draw either way. `grid_radius` is ignored (an infinite shader grid has no
     /// extent).
     pub grid_overlay: bool,
+    /// The viewport's scene look: which preset's tokens the canvas, surfaces and edges
+    /// follow, where the key light comes from, whether the facets split, and whether
+    /// occluded edges draw.
+    ///
+    /// Session state, like the grid switches: not a document property, no undo entry and
+    /// no `.FCStd` field (`scene-lighting-presets.md` §5.5). It lives here so a viewport
+    /// rebuilt from the model comes back with the look the user chose.
+    pub scene: SceneStyle,
 }
 
 impl Default for ViewState {
@@ -359,6 +368,7 @@ impl Default for ViewState {
             grid_color: grid::GRID_COLOR,
             grid_alpha: 1.0,
             grid_overlay: false,
+            scene: SceneStyle::default(),
         }
     }
 }

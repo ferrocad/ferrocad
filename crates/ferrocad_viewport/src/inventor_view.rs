@@ -21,9 +21,9 @@ use web_time::Instant;
 
 use ferrocad_geom::SelectionRef;
 use ferrocad_graphics::{
-    Camera, DepthState, DrawPacket, Generation, Geometry, Hit, MeshId, PickId, Projection,
-    RenderQueue, SHADOW_MAX, ShaderProgram, ShadowFootprint, StateSnapshot, Topology, Vertex,
-    Viewport, apply_shadows, pick_at_hit,
+    Camera, DepthCompare, DepthState, DrawPacket, Generation, Geometry, Hit, MeshId, PickId,
+    Projection, RenderQueue, SHADOW_MAX, SceneStyle, ShaderProgram, ShadowFootprint, StateSnapshot,
+    Topology, Vertex, Viewport, apply_shadows, pick_at_hit,
 };
 use ferrocad_graphics::WorkplaneFrame;
 use ferrocad_inventor::{
@@ -681,6 +681,10 @@ pub struct InventorViewport<V: InventorView> {
     grid_color: [f32; 4],
     /// A multiplier over the token alphas (`FerroCAD.Grid.opacity`).
     grid_alpha: f32,
+    /// The viewport's **scene look**: preset tokens, light rig, facet split and the
+    /// ghost gate. Session state, like the grid switches: no document field, no undo
+    /// (`scene-lighting-presets.md` §5.5).
+    scene_style: SceneStyle,
     /// The active local workplane (G3): sticky until `Esc` or another activation.
     active_workplane: ActiveWorkplane,
     /// The plane to restore when an **ephemeral** binding ends: the first click of a
@@ -1870,6 +1874,7 @@ impl<V: InventorView> InventorViewport<V> {
             grid_radius: None,
             grid_color: grid::GRID_COLOR,
             grid_alpha: 1.0,
+            scene_style: SceneStyle::default(),
             active_workplane: ActiveWorkplane::world(),
             ephemeral_restore: None,
             hover_face: None,
@@ -5849,17 +5854,31 @@ impl<V: InventorView> InventorViewport<V> {
         self.scene_dirty = true;
         // Keep the no-overlay path allocation-free: it is the common case and the
         // base scene can be large.
-        let (queue, directives, shader_error, stage_start) = if self.overlays.is_empty() {
+        let (mut queue, directives, shader_error, stage_start) = if self.overlays.is_empty() {
             merge_queue(&self.scene, &self.stage, &self.camera.viewport)
         } else {
             let merged = self.merged_scene();
             merge_queue(&merged, &self.stage, &self.camera.viewport)
         };
-        let total = queue.packets.len();
+        // The ghost gate is a compile-time decision, like `set_grid`: with occluded edges
+        // off, document shapes keep one clean exterior silhouette. The packet flag
+        // (`ShapeItem::with_ghost_edges`) stays the document's opt-in, and overlays and
+        // gizmos never opted in, so they are untouched. The stage tail is split off first
+        // so its surviving packet count still marks the patchable range.
+        let stage_count = if self.scene_style.ghost_edges {
+            queue.packets.len() - stage_start
+        } else {
+            let mut tail = queue.packets.split_off(stage_start);
+            let gate = |packet: &DrawPacket| packet.state.depth.compare != DepthCompare::Greater;
+            queue.packets.retain(gate);
+            tail.retain(gate);
+            let count = tail.len();
+            queue.packets.extend(tail);
+            count
+        };
         let (queue, mut program_queue) = split_programs(queue);
         // Splitting the programs out drops packets before the stage; the stage's own are
         // never programs, so they are still the tail of what is left.
-        let stage_count = total - stage_start;
         let scene_len = queue.packets.len();
         self.stage_packets = (scene_len - stage_count)..scene_len;
         self.stage_index = self
@@ -6181,6 +6200,27 @@ impl<V: InventorView> InventorViewport<V> {
         self.grid_alpha
     }
 
+    /// Adopt a scene look: which preset's tokens the canvas and ink follow, where the
+    /// key light comes from, whether the facets split, and whether document shapes keep
+    /// their occluded wire pass.
+    ///
+    /// Session state, like [`set_grid`](Self::set_grid): it rebuilds the compiled scene
+    /// (the ghost gate is a compile-time decision) and never touches the document.
+    /// Returns whether anything changed.
+    pub fn set_scene_style(&mut self, style: SceneStyle) -> bool {
+        if style == self.scene_style {
+            return false;
+        }
+        self.scene_style = style;
+        self.recompile();
+        true
+    }
+
+    /// The viewport's active scene look.
+    pub fn scene_style(&self) -> SceneStyle {
+        self.scene_style
+    }
+
     /// Whether the authored (shader) grid replaces the native ground
     /// (`ViewState.grid_overlay`).
     pub fn grid_overlay(&self) -> bool {
@@ -6292,6 +6332,9 @@ impl<V: InventorView> InventorViewport<V> {
         let hover = self.hover_candidate();
 
         let world_plane = Workplane::world();
+        // `Inspection` brightens the **major** level only, so a glare-lit screen keeps a
+        // readable lattice without turning the minor dots into noise.
+        let major_scale = self.scene_style.tokens().grid_major_alpha_scale;
         let policy = self.grid_policy();
         let world_radius = ground_radius(&self.camera, self.grid_radius);
         let (minor, major) = plane_steps(None, world_radius, policy);
@@ -6314,7 +6357,8 @@ impl<V: InventorView> InventorViewport<V> {
         );
         world_style.color = self.grid_color;
         world_style.minor_alpha *= self.grid_alpha * grid::grazing(&self.camera, &world_spec.workplane);
-        world_style.major_alpha *= self.grid_alpha * grid::grazing(&self.camera, &world_spec.workplane);
+        world_style.major_alpha *=
+            self.grid_alpha * grid::grazing(&self.camera, &world_spec.workplane) * major_scale;
         world_style = with_resolution(
             world_style,
             &self.camera,
@@ -6345,18 +6389,19 @@ impl<V: InventorView> InventorViewport<V> {
                 active.extent,
                 world_radius,
             );
-            (spec, with_grazing(style, &self.camera, &active.plane), grid_on)
+            let mut style = with_grazing(style, &self.camera, &active.plane);
+            style.major_alpha *= major_scale;
+            (spec, style, grid_on)
         });
         let hover_layer = hover.as_ref().map(|frame| {
             let (spec, style) = local_grid(&self.camera, frame, policy);
-            (
-                spec,
-                with_grazing(
-                    with_grid_ink(style, self.grid_color, self.grid_alpha),
-                    &self.camera,
-                    &frame.plane,
-                ),
-            )
+            let mut style = with_grazing(
+                with_grid_ink(style, self.grid_color, self.grid_alpha),
+                &self.camera,
+                &frame.plane,
+            );
+            style.major_alpha *= major_scale;
+            (spec, style)
         });
         // The origin node sits on the active workplane (the world origin at the default).
         let origin_plane = active.plane.clone();
@@ -7338,6 +7383,13 @@ impl<V: InventorView> InventorViewport<V> {
         }
         for (_, cube) in &self.directive_cubes {
             views.push(cube.view());
+        }
+
+        // The look is session state, so it is pushed down every frame: the image path's
+        // backend and the presenter each adopt it before they draw.
+        self.view.set_scene_style(self.scene_style);
+        if let Some(presenter) = &self.presenter {
+            presenter.borrow_mut().set_scene_style(self.scene_style);
         }
 
         // A ready presenter draws into its own GPU target. Until it is ready (and
@@ -9105,6 +9157,52 @@ mod tests {
             None,
             "the centre is empty space"
         );
+    }
+
+    /// The viewport-level ghost gate suppresses the document's occluded (`Greater`) wire
+    /// pass without touching the per-packet opt-in.
+    #[test]
+    fn the_ghost_gate_controls_the_document_wire_pass() {
+        use ferrocad_stage::Stage;
+
+        let mut view = identity_viewport(Scene::default());
+        let item = edged_slab()
+            .with_draw_mode(DrawMode::ShadedWithEdges)
+            .with_ghost_edges();
+        view.set_stage(Stage::new().with_item(item));
+        view.refresh();
+        let ghosts = |view: &InventorViewport<FakeView>| {
+            view.queue
+                .packets
+                .iter()
+                .filter(|packet| packet.state.depth.compare == DepthCompare::Greater)
+                .count()
+        };
+        assert!(ghosts(&view) > 0, "the document opted into the ghost pass");
+
+        assert!(
+            view.set_scene_style(SceneStyle {
+                ghost_edges: false,
+                ..SceneStyle::default()
+            }),
+            "turning occluded edges off is a change"
+        );
+        assert_eq!(ghosts(&view), 0, "one clean exterior silhouette");
+
+        assert!(view.set_scene_style(SceneStyle::default()));
+        assert!(ghosts(&view) > 0, "back on: the document keeps its ghost pass");
+        assert!(!view.set_scene_style(SceneStyle::default()), "no-op when equal");
+    }
+
+    /// The scene style is session state with a shipped default: the void gradient, the
+    /// top-left rig, bi-tone facets and ghost edges.
+    #[test]
+    fn the_scene_style_defaults_to_the_shipped_look() {
+        let view = identity_viewport(Scene::default());
+        let style = view.scene_style();
+        assert_eq!(style, SceneStyle::default());
+        assert_eq!(style.preset, ferrocad_theme::ScenePresetId::VoidGradient);
+        assert!(style.ghost_edges, "the ghost pass is the default");
     }
 
     /// Moving within one face keeps the raw pick, but the **edge** under the pointer can

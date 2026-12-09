@@ -169,6 +169,9 @@ pub struct GpuiInteropPresenter {
     /// The technical reason the image path is in use, when it is. Shown in the shell's
     /// copyable diagnostics notice; `None` while the presenter is accelerated.
     note: Option<String>,
+    /// The viewport's scene look, adopted before every draw. The viewport pushes it each
+    /// frame, and a renderer built later (a resize, a device change) starts from it.
+    scene_style: ferrocad_inventor::SceneStyle,
 }
 
 impl GpuiInteropPresenter {
@@ -191,6 +194,7 @@ impl GpuiInteropPresenter {
             pending_reason: None,
             disable_after_present: None,
             note: None,
+            scene_style: ferrocad_inventor::SceneStyle::default(),
         }
     }
 
@@ -455,11 +459,20 @@ impl Presenter for GpuiInteropPresenter {
             color_format,
         );
 
+        let mut renderer = renderer;
+        renderer.set_scene_style(self.scene_style);
         self.device = Some(device);
         self.queue = Some(queue);
         self.renderer = Some(renderer);
         self.note = None;
         self.status = PresenterStatus::Ready;
+    }
+
+    fn set_scene_style(&mut self, style: ferrocad_inventor::SceneStyle) {
+        self.scene_style = style;
+        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.set_scene_style(style);
+        }
     }
 
     fn draw(&mut self, views: &[ViewSpec<'_>]) -> bool {

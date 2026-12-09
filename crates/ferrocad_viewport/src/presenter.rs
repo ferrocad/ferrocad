@@ -56,6 +56,15 @@ pub trait Presenter {
     /// viewport fall back to the image path for this frame.
     fn draw(&mut self, views: &[ViewSpec<'_>]) -> bool;
 
+    /// Adopt the viewport's scene look before [`draw`](Self::draw).
+    ///
+    /// The default ignores it, so a presenter whose target has no FerroCAD scene (a HUD,
+    /// a test double) does not have to care. The zero-copy presenter forwards it to the
+    /// renderer it owns.
+    fn set_scene_style(&mut self, style: ferrocad_graphics::SceneStyle) {
+        let _ = style;
+    }
+
     /// Composite the last drawn frame into the canvas. Called after `prepare`.
     fn present(&mut self, gpu: &mut GpuCanvasContext);
 

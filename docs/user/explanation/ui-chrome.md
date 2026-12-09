@@ -37,6 +37,13 @@ app-level chrome, not a workbench menu, and it holds:
 A workbench command whose group is `File` joins the file verbs, so a mod can put its own
 open/save command in the same menu. If there is nothing to offer, the button is absent.
 
+When the binary is an edition (`FerroCAD: Parametric`, `FerroCAD: Sculpt`, …), a
+**`Ferro: <edition>`** label sits beside the menu. On the desktop it is a label: one
+binary boots one edition. In the browser the same spot is a menu
+(`Ferro: Sculpt ▾`) listing the editions the page can boot; choosing one reloads the
+page with `?edition=…` so the document and the interpreter change together. The base
+app and the generic shell name no edition, so they draw no chip.
+
 When a compositor draws the window frame itself, there is no client title bar to put the
 menu in. Rather than losing it, the shell draws a slim leading bar directly below the
 platform title bar. The application menu stays at the same visual level; only the frame

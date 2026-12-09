@@ -15,6 +15,34 @@ skin is the B-rep the body builds on. The rules are in
 [Part shape edits](../../developer/workbenches/part-shape-edits.md)
 ("`PartDesign::Body` membership is declared, not listed").
 
+![The Sculpt edition at startup: the title bar names the edition, the viewport shows the cage and its skin, and the action bar carries Mesh: Create Cage.](../images/sculpt-edition-window.png)
+
+## In the window
+
+The title bar's **`Ferro: Sculpt`** label names the edition. On the desktop it is a
+label — one binary boots one edition. In the browser the same spot is a menu
+(`Ferro: Sculpt ▾`) with the editions the page can boot; choosing another reloads the
+page with `?edition=…`, so the document and the interpreter are replaced together
+rather than half-switched.
+
+The edition opens on the canonical `Sample` with three objects beside the base sample:
+
+| Object | In the tree | In the viewport |
+| --- | --- | --- |
+| `SculptCage` | `Mesh::FeaturePython` | the wireframe control hull at x = 40 (a 30 mm box at level 2) |
+| `SculptSkin` | `Part::FeaturePython` | the subdivision preview drawn as the surface, and the sewn solid |
+| `SculptBody` | `PartDesign::Body` | the container that adopts the skin as its base |
+
+The model inspector (Dev Tools, `Ctrl+Shift+D`) lists the three; the property editor
+shows the cage's `Levels`, `CagePoints` and `CageFaces`. The action bar's
+**`Mesh: Create Cage`** pill runs `Sculpt_MakeCage`; the command palette (`Ctrl+K`)
+has the other five commands. Selecting the cage arms the grip: a handle sits on every
+control point, every hull-edge midpoint and every face centroid.
+
+In the browser the same edition is `?edition=sculpt`. It builds the patch shell
+through the shared `Part` classes over the geometry doorway (the WIT kernel), so the
+cage, skin and body are the same objects the desktop tree shows.
+
 ## The document recipe
 
 ```python

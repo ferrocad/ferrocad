@@ -35,6 +35,35 @@ taking the one base slot. The rules are in
 [`part-shape-edits.md`](part-shape-edits.md) ("`PartDesign::Body` membership is
 declared, not listed").
 
+## The kernel, and the browser
+
+The script builds its geometry through the **shared** `Part` classes
+(`Part._shared`) rather than the desktop's native ones: `Sculpt.patches._api()`
+returns them when the host installs `_part_shared`, and falls back to the module
+otherwise. That keeps every shape in the document's own `GeometryBackend` —
+native OCCT or the WIT component — so `obj.Shape = solid` never crosses backends
+(``the handle came from another backend`` was the old failure). The one missing
+piece was `BSplineSurface`; `python/_part_shared.py` now has it, backed by the
+part doorway's `bsplineSurfaceFace` verb (`ferrocad_part/src/faces.rs`). The
+shared class builds the **interpolating** surface through the 4 x 4 pole grid
+(the WIT op is `GeomAPI_PointsToBSplineSurface`), which keeps the patch boundaries
+straight and the shell G0; the desktop's native class remains available for a
+script that asks for it.
+
+This is also what lets the edition run in the browser. `ferrocad_web_gpui` links
+`ferrocad_sculpt` with `default-features = false` (the cage manipulator only; no
+CPython, no linked OCCT) and installs `cage_manipulator` in its contributions.
+The `Sculpt` package and the app script are vendored in
+`ferrocad_python_payload`, and the RustPython loader installs them for
+`?edition=sculpt`. The browser's document host registers the types the bundle
+needs: `Mesh::FeaturePython` (`ferrocad_mesh::register`), `Part::FeaturePython`
+and `PartDesign::Body` (now in `ferrocad_part::partdesign`, shared with the
+desktop). Two seams had to grow for the shared facade: `body.addObject` is the
+`groupAdd` document verb (membership check + `Tip`/`BaseFeature` bookkeeping), and
+`obj.Shape = …` inside `proxy.execute` writes an **output** property with the
+nested recompute suspended (`ferrocad_doc_api::suspend_recompute`), so the proxy
+that made the write is not re-requested forever.
+
 ## The subdivision
 
 `Sculpt.catmull_clark(points, faces)` is one refinement and returns

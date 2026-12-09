@@ -194,6 +194,14 @@ individual one. `Manipulator::anchors` publishes each handle at its world positi
 report's `handles` list; that is how `tools/ui_gifs.py` presses one specific control
 point instead of the group's bounding box.
 
+The mode around the grip is `Sculpt_EditCage` (`Mesh: Edit Cage`). It selects the cage
+(or the document's only one), returns `"slot": "pushpull"` so the shell equips the
+hand that hosts the grip, and opens a **floating** `Levels`/`Fullness` dialog beside
+the handles. The dialog's `on_accept` writes both properties in one transaction; the
+points, edges and faces stay draggable while it is up, so whole-cage and per-point
+edits share one mode. The `slot` outcome key is part of the command contract
+([`actions-and-tools.md`](../workbenches/actions-and-tools.md)).
+
 | Drag | Commit | Element | Values |
 | --- | --- | --- | --- |
 | control point | `cage_point` / `move` | `Point3` | the new world position `[x, y, z]` |
@@ -239,7 +247,7 @@ it re-attached.
 
 ## What this slice does not do
 
-- **No GUI commands beyond the six `Sculpt_*` ones**, and no workbench switcher
+- **No GUI commands beyond the seven `Sculpt_*` ones**, and no workbench switcher
   entry: the commands are registered and listed, but the shell's palette is the
   only surface that shows them.
 - **No vendored add-ons.** `Curves`/`SubD` are not bundled. The add-on review is
@@ -261,7 +269,7 @@ it re-attached.
 
 ## Testing
 
-`tests/test_sculpt_workflow.py` (38 cases, `workbenches` extension set) covers the
+`tests/test_sculpt_workflow.py` (39 cases, `workbenches` extension set) covers the
 rules (a quad's corner stays, a crease vertex follows the curve rule, a closed cage
 refines closed and quad-for-quad, fullness holds the control points), the objects
 (preview counts and volume, an edit re-running the proxy, placement, fullness
@@ -272,8 +280,9 @@ second base refused, a non-cage feature refused, a PartDesign feature taking the
 tip), the display row (the `Point*`/`Edge*`/`Face*` parts, the hull edges, world
 space), the three interaction verbs (one undo each, the point and the edge deltas
 inverted through the placement, the extrusion adding one ring and keeping the solid
-valid, other verbs left alone, a bad element refused) and persistence (native round
-trip including `Fullness`, `.FCStd` + `attach`).
+valid, other verbs left alone, a bad element refused), the edit-cage command (the
+hand it equips, the Levels/Fullness fields, the transaction) and persistence (native
+round trip including `Fullness`, `.FCStd` + `attach`).
 
 `crates/ferrocad_sculpt` adds ten unit tests for the grip (arming, the marker overlay,
 the screen-parallel drag, the X/Y/Z and ΔX/ΔY/ΔZ twins, the edge and face commits, a

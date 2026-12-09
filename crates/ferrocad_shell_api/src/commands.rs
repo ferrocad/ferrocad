@@ -531,6 +531,14 @@ pub struct CommandOutcome {
     /// the wheel's `Rotate` returns `rotate`.
     #[serde(default)]
     pub gizmo: Option<String>,
+    /// The loadout hand the command wants equipped: `"move"`, `"pushpull"`,
+    /// `"fillet"` or `"inspect"`.
+    ///
+    /// A workbench mode that lives on a hand — Sculpt's `Edit Cage` — asks for the
+    /// hand whose manipulators it needs, so running the command arms the same grip a
+    /// `2` press would. It is session state, not a document edit.
+    #[serde(default)]
+    pub slot: Option<String>,
     /// Arm the active plane's `+N` offset stem (`WorkplaneStem`).
     ///
     /// `Offset Workplane…` returns this with its floating HUD: the stem is the

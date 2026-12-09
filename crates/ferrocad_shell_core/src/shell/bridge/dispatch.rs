@@ -397,6 +397,24 @@ impl Shell {
             }
         }
 
+        // A hand directive equips the loadout slot a workbench mode edits with:
+        // Sculpt's `Edit Cage` asks for Push/Pull, so running the command arms the
+        // same grip a `2` press would. It is session state, applied before the dialog
+        // so the grip is live while the fields are up.
+        if let Some(name) = outcome.slot.as_deref() {
+            let slot = match name {
+                "move" => Some(Slot::Move),
+                "pushpull" | "push-pull" | "push_pull" => Some(Slot::PushPull),
+                "fillet" => Some(Slot::Fillet),
+                "inspect" => Some(Slot::Inspect),
+                _ => None,
+            };
+            match slot {
+                Some(slot) => self.set_loadout_slot(slot, cx),
+                None => self.console_line(format!("slot: unknown hand {name:?}"), cx),
+            }
+        }
+
         if let (Some(spec), Some(token)) = (outcome.dialog.clone(), outcome.token.clone()) {
             // A translation spec is the always-on Move form, not a modal: it belongs to
             // the hand, so it never holds a token. The token is spent here and a fresh

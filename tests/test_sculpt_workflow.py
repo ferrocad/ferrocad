@@ -27,9 +27,11 @@ import tempfile
 import unittest
 
 import FreeCAD
+import FreeCADGui
 import Mesh
 import Part
 import Sculpt
+import Sculpt.commands
 from Sculpt import display as cage_display
 from Sculpt import interaction as cage_interaction
 
@@ -193,6 +195,35 @@ class CageObjectTests(SculptCase):
         cage.Placement = FreeCAD.Placement(V(100, 0, 0), FreeCAD.Rotation())
         box = cage.Mesh.BoundBox
         self.assertAlmostEqual(box.XMin, 100.0, places=6)
+
+
+class EditCageCommandTests(SculptCase):
+    def test_the_mode_arms_the_grip_and_offers_levels_and_fullness(self):
+        points, faces = Sculpt.box_cage(40, 30, 20)
+        cage = Sculpt.makeCage(self.doc, "Cage", points, faces, levels=1)
+        self.doc.recompute()
+        FreeCADGui.Selection.clearSelection()
+        FreeCADGui.Selection.addSelection(cage)
+        try:
+            command = Sculpt.commands._EditCage()
+            self.assertTrue(command.IsActive())
+            result = command.Activated()
+
+            # The mode equips the hand that hosts the grip and shows the cage node.
+            self.assertEqual(result["slot"], "pushpull")
+            self.assertEqual(result["select"], "Cage")
+            fields = {field["name"]: field for field in result["fields"]}
+            self.assertEqual(fields["Levels"]["kind"], "int")
+            self.assertEqual(fields["Levels"]["value"], 1)
+            self.assertEqual(fields["Fullness"]["kind"], "float")
+            self.assertAlmostEqual(fields["Fullness"]["value"], 0.0)
+
+            applied = result["on_accept"]({"Levels": 3, "Fullness": 0.5})
+            self.assertEqual(int(cage.Levels), 3)
+            self.assertAlmostEqual(float(cage.Fullness), 0.5)
+            self.assertIn("fullness", applied["status"])
+        finally:
+            FreeCADGui.Selection.clearSelection()
 
 
 class SkinTests(SculptCase):

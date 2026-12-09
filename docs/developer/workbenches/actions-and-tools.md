@@ -331,6 +331,11 @@ shell  run_command("Toy_MakeSlab")
   `dialog` object with `title`, `fields`, `accept`, `cancel`, `presentation` and
   `preview`; `on_accept` never crosses the JSON boundary. The outcome is
   `{ok, dialog, token, status?}`.
+- **A hand directive.** The outcome may also carry `slot` (`move`, `pushpull`,
+  `fillet`, `inspect`); the shell equips that loadout slot before opening the dialog,
+  so a workbench mode's grip is armed while its form is up. Sculpt's `Edit Cage`
+  returns `slot: "pushpull"` for exactly that. It is session state, not a document
+  edit, and an unknown name is logged rather than refused.
 - **Fields.** `text`, `int`, `float`, `quantity`, `bool`, `enum`. A quantity is
   parsed by `ferrocad_types::Quantity` (so `25 mm` and `1 in` work) and sent to the
   callback as canonical millimetres. `min`/`max` apply to the numeric kinds;

@@ -35,8 +35,9 @@ The edition opens on the canonical `Sample` with three objects beside the base s
 
 The model inspector (Dev Tools, `Ctrl+Shift+D`) lists the three; the property editor
 shows the cage's `Levels`, `Fullness`, `CagePoints` and `CageFaces`. The action bar's
-**`Mesh: Create Cage`** pill runs `Sculpt_MakeCage`; the command palette (`Ctrl+K`)
-has the other five commands. Equip **Push/Pull** (`2`) and pick the cage and the grip
+**`Mesh: Create Cage`** pill runs `Sculpt_MakeCage`, and its caret lists
+**`Mesh: Edit Cage`** beside it; the command palette (`Ctrl+K`) has the other six
+commands. Equip **Push/Pull** (`2`) and pick the cage and the grip
 arms: a handle sits on every control point, every hull-edge midpoint and every face
 centroid.
 
@@ -68,11 +69,12 @@ resolution, so the preview and the solid agree; a positive value gives the skin 
 A cage edit re-runs the skin because the skin holds the cage as an `App::PropertyLink`,
 and moving the cage's `Placement` moves both.
 
-The edition's six commands are the same operations:
+The edition's seven commands are the same operations:
 
 | Command | What it does |
 | --- | --- |
 | `Sculpt_MakeCage` | add a 40 × 30 × 20 box cage with its preview |
+| `Sculpt_EditCage` | the cage mode: arm the grip and edit `Levels` / `Fullness` in a floating form |
 | `Sculpt_MakeSkin` | sew the selected cage (or the document's only one) into a solid |
 | `Sculpt_NestInBody` | nest the selected skin and its cage, or all of them, in a body |
 | `Sculpt_LevelUp` / `Sculpt_LevelDown` | one refinement step, levels 0…4 |
@@ -159,6 +161,12 @@ what moves under the pointer; the **skin** is one document transaction, so its s
 and the body update when the edit is applied. Releasing leaves the new position pending
 beside its readout — `✓` (or `Enter`) applies it, `✗` (or `Esc`) puts the handle back.
 
+**`Mesh: Edit Cage`** is the mode around that grip. It selects the cage (or the
+document's only one), equips Push/Pull, and opens a small floating **`Levels` /
+`Fullness`** form beside the handles. The form edits the cage as a whole; the points,
+edges and faces stay draggable, so whole-cage and per-point edits are one mode. `Apply`
+writes both properties in one transaction, and the grip stays armed afterwards.
+
 | Drag | What it does | Typed twin |
 | --- | --- | --- |
 | a **control point** | moves that point; commit `cage_point` / `move`, world `[x, y, z]` | X / Y / Z |
@@ -189,7 +197,7 @@ call an add-on makes after opening its own file — and returns the names it re-
 
 ## What it does not do
 
-- **No GUI beyond the six `Sculpt_*` commands**, and no workbench switcher entry: the
+- **No GUI beyond the seven `Sculpt_*` commands**, and no workbench switcher entry: the
   shell's Search palette is the surface that lists them.
 - **No limit-surface patches** (G1/G2 continuity), no n-gon output (any polygon is accepted
   as input and comes back as quads), and no vendored `Curves`/`SubD` add-ons.
@@ -211,8 +219,9 @@ call an add-on makes after opening its own file — and returns the names it re-
 
 ## Evidence
 
-`tests/test_sculpt_workflow.py` has **38** cases over the rules, the objects, the solid,
-the body, the display row, the three interaction verbs and persistence.
+`tests/test_sculpt_workflow.py` has **39** cases over the rules, the objects, the solid,
+the body, the display row, the three interaction verbs, the edit-cage command and
+persistence.
 `crates/ferrocad_sculpt` adds **13** unit tests for the grip and **3** composition tests
 that boot the edition's script through the host. `cargo xtask editions --check` is green over **14 editions**,
 with `ferrocad_sculpt` at 34 crates.

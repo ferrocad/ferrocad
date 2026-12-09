@@ -9,9 +9,10 @@ so it needs exactly those hooks.
 
 What this script adds:
 
-* the six commands from ``Sculpt.commands`` (``Sculpt_MakeCage``,
-  ``Sculpt_MakeSkin``, ``Sculpt_NestInBody``, ``Sculpt_LevelUp``,
-  ``Sculpt_LevelDown``, ``Sculpt_AttachProxies``), grouped under ``"Sculpt"``;
+* the seven commands from ``Sculpt.commands`` (``Sculpt_MakeCage``,
+  ``Sculpt_EditCage``, ``Sculpt_MakeSkin``, ``Sculpt_NestInBody``,
+  ``Sculpt_LevelUp``, ``Sculpt_LevelDown``, ``Sculpt_AttachProxies``), grouped
+  under ``"Sculpt"``;
 * a sculpted sample beside the canonical one, so the edition opens on the
   workflow rather than on an empty view: a 30 mm box cage at x = 40, its skin as
   a body's base feature, in `Sample` as ``SculptCage``/``SculptSkin``/``SculptBody``.

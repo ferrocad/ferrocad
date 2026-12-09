@@ -60,6 +60,7 @@ assert body.Shape.isValid(), body.getStatusString()
 assert body.Shape.Volume > smooth, (body.Shape.Volume, smooth)
 commands = FreeCADGui.listCommands()
 assert "Sculpt_MakeCage" in commands, [name for name in commands if name.startswith("Sculpt_")]
+assert "Sculpt_EditCage" in commands, [name for name in commands if name.startswith("Sculpt_")]
 assert "Part_Box" in commands, "the Parametric command set did not arrive"
 FreeCAD.closeDocument(name)
 "#;

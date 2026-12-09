@@ -733,11 +733,111 @@ def topological_naming() -> str:
     )
 
 
+
+def placement_frames() -> str:
+    """The same square in its body frame and in the document frame."""
+    body = []
+    body.append(_text(40, 30, "BODY FRAME (LOCAL)", size=18, fill=INK, weight="700"))
+    body.append(_text(40, 52, "the coordinates the shape was built in", size=14))
+    body.append(_text(460, 30, "DOCUMENT FRAME (WORLD)", size=18, fill=INK, weight="700"))
+    body.append(_text(460, 52, "the same shape after its placement", size=14))
+
+    scale = 5.0
+
+    def at(origin, point):
+        x, y = point
+        return (origin[0] + x * scale, origin[1] - y * scale)
+
+    def polygon(origin, points, *, fill="#eff6ff", stroke=ACCENT, dash=None, width=2.5):
+        coords = " ".join(f"{px:.1f},{py:.1f}" for px, py in (at(origin, p) for p in points))
+        extra = f' stroke-dasharray="{dash}"' if dash else ""
+        return (
+            f'<polygon points="{coords}" fill="{fill}" stroke="{stroke}" '
+            f'stroke-width="{width}"{extra}/>'
+        )
+
+    # --- the body's own frame -------------------------------------------------
+    left = (110.0, 320.0)
+    body.append(_arrow(left[0], left[1], left[0] + 160, left[1]))
+    body.append(_arrow(left[0], left[1], left[0], left[1] - 160))
+    body.append(_text(left[0] + 166, left[1] + 4, "x", size=14))
+    body.append(_text(left[0] - 18, left[1] - 166, "y", size=14))
+    body.append(polygon(left, [(0, 0), (20, 0), (20, 20), (0, 20)]))
+    body.append(_text(left[0] + 4, left[1] + 18, "0", size=13))
+    body.append(_text(left[0] + 94, left[1] + 18, "20 mm", size=13))
+    body.append(_text(left[0] - 46, left[1] - 94, "20 mm", size=13))
+    px, py = at(left, (5, 5))
+    body.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="4.5" fill="{ACCENT}"/>')
+    body.append(_text(px + 10, py - 6, "(5, 5)", size=13, fill=INK, weight="600"))
+
+    # --- the document frame ---------------------------------------------------
+    right = (460.0, 320.0)
+    body.append(_arrow(right[0], right[1], right[0] + 380, right[1]))
+    body.append(_arrow(right[0], right[1], right[0], right[1] - 160))
+    body.append(_text(right[0] + 386, right[1] + 4, "x", size=14))
+    body.append(_text(right[0] - 18, right[1] - 166, "y", size=14))
+
+    # Where the body would sit with no placement at all.
+    body.append(
+        polygon(right, [(0, 0), (20, 0), (20, 20), (0, 20)], fill="none", stroke=MUTED, dash="5 5", width=1.5)
+    )
+    body.append(_text(right[0] + 6, right[1] + 18, "unmoved", size=13))
+
+    # A placement: translate (50, 0) and turn 30° about the body's origin.
+    cos, sin = math.cos(math.radians(30)), math.sin(math.radians(30))
+
+    def placed(point):
+        x, y = point
+        return (50 + x * cos - y * sin, x * sin + y * cos)
+
+    corners = [placed(p) for p in [(0, 0), (20, 0), (20, 20), (0, 20)]]
+    body.append(polygon(right, corners))
+
+    # The body's own axes, carried along by the same placement.
+    for axis, label in (((1, 0), "u"), ((0, 1), "v")):
+        start = placed((0, 0))
+        end = placed((axis[0] * 8, axis[1] * 8))
+        sx, sy = at(right, start)
+        ex, ey = at(right, end)
+        body.append(
+            f'<line x1="{sx:.1f}" y1="{sy:.1f}" x2="{ex:.1f}" y2="{ey:.1f}" '
+            f'stroke="{ACCENT}" stroke-width="1.5" stroke-dasharray="4 3"/>'
+        )
+        body.append(_text(ex + 6, ey - 4, label, size=12, fill=ACCENT, weight="600"))
+
+    px, py = at(right, placed((5, 5)))
+    body.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="4.5" fill="{ACCENT}"/>')
+    body.append(_text(px - 128, py - 6, "the same point", size=13, fill=INK, weight="600"))
+
+    # The placement itself.
+    start = at(right, (10, 10))
+    end = at(right, placed((10, 10)))
+    body.append(_arrow(start[0], start[1], end[0], end[1]))
+    body.append(_text((start[0] + end[0]) / 2 - 34, (start[1] + end[1]) / 2 - 10, "placement", size=13, fill=ACCENT, weight="600"))
+
+    body.append(
+        _text(
+            40,
+            382,
+            "One shape, two readings: the placement carries body coordinates into the document.",
+            size=14,
+        )
+    )
+    return _svg(
+        900,
+        400,
+        "A square in its body frame and the same square placed in the document frame",
+        "Left: a 20 mm square with a point at (5, 5) in the body's own frame. Right: the same square after a placement that moves it 50 mm along x and turns it 30 degrees; the point keeps its body coordinates and gains document coordinates.",
+        "".join(body),
+    )
+
+
 DIAGRAMS = [
     (GENERAL_IMAGES, "tessellation-pipeline.svg", pipeline),
     (GENERAL_IMAGES, "tessellation-levels.svg", tessellation_levels),
     (GENERAL_IMAGES, "element-map-layers.svg", element_map_layers),
     (GENERAL_IMAGES, "brep-topology.svg", brep_topology),
+    (GENERAL_IMAGES, "placement-frames.svg", placement_frames),
     (GENERAL_IMAGES, "topological-naming.svg", topological_naming),
     (RESEARCH_IMAGES, "tns-broker.svg", tns_broker),
 ]

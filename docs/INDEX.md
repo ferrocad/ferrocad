@@ -44,6 +44,7 @@ where the mapping needs them.
 - [general/03-topological-naming.md](general/03-topological-naming.md) — parametric history, splits and merges, and the naming problem.
 - [general/04-how-freecad-organizes-geometry.md](general/04-how-freecad-organizes-geometry.md) — the `App`/`Part` split and why kernels cannot simply be swapped.
 - [general/05-how-ferrocad-organizes-this.md](general/05-how-ferrocad-organizes-this.md) — how FerroCAD's crates map onto each layer.
+- [general/06-where-a-shape-sits.md](general/06-where-a-shape-sits.md) — the gentle version of the placement model: body frame vs document frame, rigid placements, frames inside frames, and why a boolean needs both inputs in one frame.
 
 ## User documentation
 

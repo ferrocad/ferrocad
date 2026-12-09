@@ -338,6 +338,16 @@ light together are specified in [`scene-lighting-presets.md`](scene-lighting-pre
 (the `Scene ▾` popover); this section stays the authority for the one light and the
 V2b threshold those presets parameterise.
 
+**The rig rotates as one piece.** The three-point rig above is the shipped look
+(`LightRig::TopLeft`). A light chosen in `Scene ▾` applies the smallest rotation that
+maps the key to the chosen direction and rotates the fill and rim with it, so their
+angles to the key never change and the glass cannot flatten. `Headlamp` rotates the
+view-space offset by the inverse view rotation; `Custom` builds its key from
+`x = cos e · cos a`, `y = cos e · sin a`, `z = sin e`. The `AZI`/`ELV` pill is derived
+from that vector, never stored (the shipped key reads `AZI 056° ┆ ELV 48°`). The facet
+split is one threshold on the same single light: `0.5` for bi-tone, `1.1` for a uniform
+surface — no second shader and no second rig.
+
 ---
 
 ## 5. State model

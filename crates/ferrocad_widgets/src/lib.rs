@@ -23,8 +23,10 @@
 //! * [`menu`] is the domain-free popover row list.
 //! * [`decision`] is the accept/cancel strip (`✗ │ ✓`) shared by the Move form and a
 //!   modal dialog's footer.
-//! * [`strip`] is the flat segmented strip (`PERSP ┆ ORTHO`, a scene preset's
-//!   `THEME` and `LIGHT DIRECTION`) shared by the viewport and the `Scene ▾` popover.
+//! * [`panel`] is the shared glass popover: the panel body, its hairline and the
+//!   section/setting rows a settings panel and a menu both use.
+//! * [`strip`] is the segmented bar inside a panel (the `Scene ▾` popover's `THEME`
+//!   and `LIGHT DIRECTION`), the same control as a menu's tab bar.
 //! * [`wheel`] is the radial marking menu: a dielectric torus, wedge hit-testing and
 //!   the semantic tone arcs, plus the [`WheelMenu`] sidecar that owns the gesture
 //!   (armed/latched, tap-vs-flick, hover, overlay and dismissal).
@@ -36,6 +38,7 @@ pub mod events;
 pub mod form;
 pub mod icon;
 pub mod menu;
+pub mod panel;
 pub mod scroll;
 pub mod scrub;
 pub mod slider;
@@ -53,6 +56,7 @@ pub use events::{ChangeEvent, RejectedChar, SubmitEvent};
 pub use form::{choice_list, select_box, toggle};
 pub use icon::{axes, bug, gizmo, grid, snap, workplane};
 pub use menu::{MenuInfoRow, MenuRow, MenuTab, menu, menu_with_tabs};
+pub use panel::{hairline, panel, section_header, setting_row};
 pub use scroll::{scroll_area, scroll_thumb, thumb_bounds};
 pub use scrub::{Scale, Scrub, Tick};
 pub use slider::{fraction as slider_fraction, trigger as slider_trigger};

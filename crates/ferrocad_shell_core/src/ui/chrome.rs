@@ -34,7 +34,9 @@ use ferrocad_wgpu::{AdapterChoice, AdapterSummary};
 use ferrocad_widgets::icon;
 use ferrocad_widgets::menu::{MenuInfoRow, MenuRow, menu};
 use ferrocad_widgets::scroll::scroll_area;
-use ferrocad_widgets::{StripSegment, segmented_strip, toggle};
+use ferrocad_widgets::{
+    StripSegment, hairline, panel, section_header, segmented_strip, setting_row, toggle,
+};
 
 use ferrocad_theme::ui::{
     CHROME_ACTIVE, CHROME_ACTIVE_BG, CHROME_LINE, DOCK_BG, DOCK_BORDER, FIELD_BG, FIELD_FOCUS,
@@ -1117,81 +1119,47 @@ fn scene_popover(style: SceneStyle, cx: &mut Context<Shell>) -> impl IntoElement
         .collect();
     let ghost_edges = style.ghost_edges;
     let bi_tone = style.bi_tone;
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .p_2()
+    let shell = cx.entity().downgrade();
+    let on_dismiss = move |_event: &MouseDownEvent, _window: &mut Window, cx: &mut App| {
+        let _ = shell.update(cx, |shell, cx| {
+            shell.close_popover(cx);
+        });
+    };
+    panel("scene", on_dismiss)
         .w(px(280.))
-        .rounded(px(6.))
-        .bg(rgba(WHEEL_GLASS))
-        .border_1()
-        .border_color(rgba(DOCK_BORDER))
-        .occlude()
-        .debug_selector(|| "scene-popover".to_string())
-        .child(scene_section(
-            "THEME",
-            segmented_strip("scene-theme", themes),
+        .child(section_header("THEME"))
+        .child(segmented_strip("scene-theme", themes))
+        .child(hairline("scene", 1))
+        .child(section_header("LIGHT DIRECTION"))
+        .child(segmented_strip("scene-light", lights))
+        .child(scene_readout(readout, cx))
+        .child(hairline("scene", 2))
+        .child(section_header("OCCLUSION / EDGES"))
+        .child(setting_row(
+            style.ghost_label(),
+            toggle(
+                "scene-ghost",
+                ghost_edges,
+                cx.listener(move |this, _event, _window, cx| {
+                    this.set_scene_ghost_edges(!ghost_edges, cx);
+                }),
+            ),
         ))
-        .child(scene_divider())
-        .child(scene_section(
-            "LIGHT DIRECTION",
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(segmented_strip("scene-light", lights))
-                .child(scene_readout(readout, cx)),
-        ))
-        .child(scene_divider())
-        .child(scene_section(
-            "OCCLUSION / EDGES",
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(scene_toggle(
-                    style.ghost_label(),
-                    "scene-ghost",
-                    ghost_edges,
-                    cx.listener(move |this, _event, _window, cx| {
-                        this.set_scene_ghost_edges(!ghost_edges, cx);
-                    }),
-                ))
-                .child(scene_toggle(
-                    style.tone_label(),
-                    "scene-tone",
-                    bi_tone,
-                    cx.listener(move |this, _event, _window, cx| {
-                        this.set_scene_bi_tone(!bi_tone, cx);
-                    }),
-                )),
+        .child(setting_row(
+            style.tone_label(),
+            toggle(
+                "scene-tone",
+                bi_tone,
+                cx.listener(move |this, _event, _window, cx| {
+                    this.set_scene_bi_tone(!bi_tone, cx);
+                }),
+            ),
         ))
 }
 
 /// A lowercase, selector-safe slug for a label (`Top-Left` → `top-left`).
 fn scene_slug(label: &str) -> String {
     label.to_ascii_lowercase().replace(' ', "-")
-}
-
-/// A section header plus its body.
-fn scene_section(title: &'static str, body: impl IntoElement) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(
-            div()
-                .text_size(px(10.))
-                .text_color(rgb(MUTED))
-                .child(title),
-        )
-        .child(body)
-}
-
-/// The 1 px `CHROME_LINE` divider between sections.
-fn scene_divider() -> impl IntoElement {
-    div().h(px(1.)).w_full().bg(rgba(CHROME_LINE))
 }
 
 /// The derived `AZI` / `ELV` readout, with a `15°` stepper on each pair.
@@ -1204,6 +1172,8 @@ fn scene_readout(readout: (u16, u16), cx: &mut Context<Shell>) -> impl IntoEleme
         .flex_row()
         .items_center()
         .justify_between()
+        .px_2()
+        .py_1()
         .child(scene_stepper("azi", "AZI", readout.0, true, cx))
         .child(
             div()
@@ -1230,7 +1200,7 @@ fn scene_stepper(
         .gap_1()
         .child(
             div()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(rgb(MUTED))
                 .child(label),
         )
@@ -1284,34 +1254,12 @@ fn scene_step_button(
         .debug_selector(move || selector.clone())
         .px_1()
         .rounded_sm()
-        .text_size(px(11.))
+        .text_xs()
         .text_color(rgb(MUTED))
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(PANEL)).text_color(rgb(FG)))
+        .hover(|style| style.bg(rgba(ROW_HOVER)).text_color(rgb(FG)))
         .child(glyph)
         .on_click(on_click)
-}
-
-/// A labelled toggle row.
-fn scene_toggle(
-    label: &'static str,
-    key: &'static str,
-    checked: bool,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(
-            div()
-                .text_size(px(11.))
-                .text_color(rgb(FG))
-                .child(label),
-        )
-        .child(toggle(key, checked, on_click))
 }
 
 /// The loadout slot's glyph: the hand it equips.

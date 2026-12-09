@@ -1622,3 +1622,20 @@ pub(crate) fn vector(value: &Value) -> Result<Vector3, String> {
     let component = |index: usize| items[index].as_f64().unwrap_or(0.0);
     Ok(Vector3::new(component(0), component(1), component(2)))
 }
+
+/// A row-major grid of vectors (`[[[x, y, z], …], …]`).
+pub(crate) fn vector_grid(request: &Value, key: &str) -> Result<Vec<Vec<Vector3>>, String> {
+    let rows = request
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("request has no `{key}` grid"))?;
+    rows.iter()
+        .map(|row| {
+            row.as_array()
+                .ok_or_else(|| format!("`{key}` rows are arrays"))?
+                .iter()
+                .map(vector)
+                .collect()
+        })
+        .collect()
+}

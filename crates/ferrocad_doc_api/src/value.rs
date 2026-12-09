@@ -69,9 +69,7 @@ fn list_to_property(current: &Property, items: &[Value]) -> Result<Property, Str
         Property::VectorList(_) => items
             .iter()
             .map(|item| {
-                item.as_array()
-                    .ok_or_else(|| "expected a list of vectors".to_string())
-                    .and_then(|v| vector(v))
+                vector_value(item).ok_or_else(|| "expected a list of vectors".to_string())
             })
             .collect::<Result<_, _>>()
             .map(Property::VectorList),
@@ -237,6 +235,20 @@ fn vector(items: &[Value]) -> Result<Vector3, String> {
     }
     let components = numbers(items)?;
     Ok(Vector3::new(components[0], components[1], components[2]))
+}
+
+/// A vector as a list item: a raw `[x, y, z]` or the tagged `{"$": "vector"}` form
+/// the shared Python facade produces.
+fn vector_value(item: &Value) -> Option<Vector3> {
+    if let Some(items) = item.as_array() {
+        return vector(items).ok();
+    }
+    let map = item.as_object()?;
+    if map.get("$")?.as_str()? != "vector" {
+        return None;
+    }
+    vector(map.get("v")?.as_array()?)
+        .ok()
 }
 
 /// A colour list: `[r, g, b, a]` is one colour; `[[r, g, b, a], …]` is a list.

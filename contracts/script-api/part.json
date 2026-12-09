@@ -3059,6 +3059,21 @@
       "args": [
         {
           "default": null,
+          "kind": "array",
+          "name": "rows",
+          "required": true,
+          "summary": "row-major grid of [x, y, z] points"
+        }
+      ],
+      "name": "bsplineSurfaceFace",
+      "result": "{shape}",
+      "summary": "The face of the interpolating B-spline surface through a point grid.",
+      "writes": false
+    },
+    {
+      "args": [
+        {
+          "default": null,
           "kind": "handle",
           "name": "shape",
           "required": true,

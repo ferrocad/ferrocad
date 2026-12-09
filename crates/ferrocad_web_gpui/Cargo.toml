@@ -43,6 +43,10 @@ ferrocad_shell_api.workspace = true
 # parametric edition contributes — and the commits they emit are applied by the
 # document half (see `ferrocad_shell_rust::DocumentBackend::apply_interaction`).
 ferrocad_part_gui.workspace = true
+# The cage grip's interaction half. `default-features = false` keeps the native
+# edition (CPython + linked OCCT) out of the wasm module; only `cage_manipulator`
+# is linked.
+ferrocad_sculpt = { path = "../ferrocad_sculpt", default-features = false }
 # The commit the `?manipulator=` probe builds: the same value a handle emits.
 ferrocad_stage.workspace = true
 # `ferrocad_wasm` supplies the link-time WASI stubs the kernel's wasi-sdk build

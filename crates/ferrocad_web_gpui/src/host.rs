@@ -24,6 +24,10 @@ extern "C" {
     /// Deliver bytes to the page as a download named after the document.
     #[wasm_bindgen(js_namespace = ["window", "__ferrocad"], js_name = download, catch)]
     fn js_download(name: &str, bytes: &[u8]) -> Result<(), JsValue>;
+
+    /// Reload the page with another `?edition=`.
+    #[wasm_bindgen(js_namespace = ["window", "__ferrocad"], js_name = switchEdition, catch)]
+    fn js_switch_edition(edition: &str) -> Result<(), JsValue>;
 }
 
 /// Let the page open its file picker. Returns why it could not.
@@ -34,6 +38,16 @@ pub fn request_open() -> Result<(), JsValue> {
 /// Hand the page bytes to save as a file.
 pub fn download(name: &str, bytes: &[u8]) -> Result<(), JsValue> {
     js_download(name, bytes)
+}
+
+/// Ask the page to reload with another edition's app script.
+///
+/// The browser has one document and one interpreter per page; switching editions is
+/// a reload with a different `?edition=` (see `www/app.js`), not an in-place swap.
+pub fn switch_edition(edition: &str) {
+    if let Err(error) = js_switch_edition(edition) {
+        log::error!("ferrocad: edition switch failed: {error:?}");
+    }
 }
 
 /// The page's file picker, as the shell's [`FilePicker`].

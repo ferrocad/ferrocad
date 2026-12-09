@@ -55,6 +55,7 @@ use std::rc::Rc;
 use ferrocad_inventor::Scene;
 use ferrocad_python_host::{Contract, PythonHost, PythonRuntime};
 use ferrocad_shell_api::DocumentGrant;
+use ferrocad_shell_api::types::Bootstrap;
 use ferrocad_stage::Tool;
 use rustpython_vm::PyObjectRef;
 use rustpython_vm::compiler::Mode;
@@ -555,8 +556,12 @@ pub struct RustPythonRuntime {
 impl RustPythonRuntime {
     /// The app scripts this runtime can boot. The browser names one through
     /// `?edition=`; anything else is refused rather than imported by name.
-    pub const ENTRIES: &'static [&'static str] =
-        &["ferrocad_shell", "ferrocad_parametric", "ferrocad_simplecad"];
+    pub const ENTRIES: &'static [&'static str] = &[
+        "ferrocad_shell",
+        "ferrocad_parametric",
+        "ferrocad_sculpt",
+        "ferrocad_simplecad",
+    ];
 
     /// Boot over the canonical sample document.
     pub fn new() -> Result<Self, String> {
@@ -708,6 +713,13 @@ impl RustPythonRuntime {
                     "ferrocad_simplecad" => {
                         "\n_install('Sketcher', SKETCHER_SOURCE)\n_install('ferrocad_parametric', PARAMETRIC_SOURCE)\n_install('ferrocad_simplecad', SIMPLECAD_SOURCE)"
                     }
+                    // Sculpt is a package (`Sculpt`) plus the app script. The package's
+                    // `__init__` imports only the model modules, and `commands` imports
+                    // names from the package itself, so those are installed after it
+                    // (the same order the filesystem importer would see).
+                    "ferrocad_sculpt" => {
+                        "\n_install('Sketcher', SKETCHER_SOURCE)\n_install('ferrocad_parametric', PARAMETRIC_SOURCE)\n_install_package('Sculpt', eval(SCULPT_FILES_SOURCE))\n_install('Sculpt.display', SCULPT_DISPLAY_SOURCE)\n_install('Sculpt.interaction', SCULPT_INTERACTION_SOURCE)\n_install('Sculpt.commands', SCULPT_COMMANDS_SOURCE)\n_install('ferrocad_sculpt', SCULPT_SOURCE)"
+                    }
                     _ => "",
                 };
                 let install = match &python_tree {
@@ -745,6 +757,14 @@ impl RustPythonRuntime {
                 let freecad_files = format!(
                     "{{'__init__': {FREECAD_INIT:?}, 'Base': {FREECAD_BASE:?}, 'Units': {FREECAD_UNITS:?}, 'Console': {FREECAD_CONSOLE:?}, '_view_style': {FREECAD_VIEW_STYLE:?}}}"
                 );
+                // Named consts so `format!`'s inline capture can see the payload.
+                const SCULPT_INIT: &str = ferrocad_python_payload::SCULPT_INIT;
+                const SCULPT_OBJECTS: &str = ferrocad_python_payload::SCULPT_OBJECTS;
+                const SCULPT_PATCHES: &str = ferrocad_python_payload::SCULPT_PATCHES;
+                const SCULPT_SUBDIVISION: &str = ferrocad_python_payload::SCULPT_SUBDIVISION;
+                let sculpt_files = format!(
+                    "{{'__init__': {SCULPT_INIT:?}, 'objects': {SCULPT_OBJECTS:?}, 'patches': {SCULPT_PATCHES:?}, 'subdivision': {SCULPT_SUBDIVISION:?}}}"
+                );
                 run_source(
                     vm,
                     "<install>",
@@ -760,6 +780,11 @@ impl RustPythonRuntime {
                         ("SKETCHER_SOURCE", ferrocad_python_payload::SKETCHER),
                         ("PARAMETRIC_SOURCE", ferrocad_python_payload::PARAMETRIC),
                         ("SIMPLECAD_SOURCE", ferrocad_python_payload::SIMPLECAD),
+                        ("SCULPT_SOURCE", ferrocad_python_payload::SCULPT),
+                        ("SCULPT_FILES_SOURCE", sculpt_files.as_str()),
+                        ("SCULPT_DISPLAY_SOURCE", ferrocad_python_payload::SCULPT_DISPLAY),
+                        ("SCULPT_INTERACTION_SOURCE", ferrocad_python_payload::SCULPT_INTERACTION),
+                        ("SCULPT_COMMANDS_SOURCE", ferrocad_python_payload::SCULPT_COMMANDS),
                         ("PARAMETER_STORE", store),
                         ("PARAMETER_FILE", parameter_file.as_deref().unwrap_or("")),
                     ],
@@ -793,6 +818,7 @@ impl RustPythonRuntime {
     fn entry_module(&self) -> &'static str {
         match self.entry.as_str() {
             "ferrocad_parametric" => "ferrocad_parametric",
+            "ferrocad_sculpt" => "ferrocad_sculpt",
             "ferrocad_simplecad" => "ferrocad_simplecad",
             _ => "ferrocad_shell",
         }
@@ -818,6 +844,45 @@ impl PythonRuntime for RustPythonRuntime {
             })();
             answer.map_err(|error| exception_text(vm, &error))
         })
+    }
+
+    /// Seed the edition's sample and report the document the shell should show.
+    ///
+    /// The browser's document half already opened the canonical sample (the shell
+    /// owns document creation), so an edition contributes its own objects through
+    /// `seed_sample` rather than re-creating the document. The base shell has no
+    /// seed and reports `None`.
+    fn bootstrap(&self) -> Result<Option<Bootstrap>, String> {
+        let entry = self.entry_module();
+        if entry == "ferrocad_shell" {
+            return Ok(None);
+        }
+        let code = format!(
+            "import {entry} as _edition; _seed = getattr(_edition, 'seed_sample', None); \
+             _seed() if _seed else None; import FreeCAD as _fc; _doc = _fc.ActiveDocument; \
+             print(_doc.Name if _doc is not None else '')"
+        );
+        let raw = self.call("evaluate", &[code.as_str()])?;
+        let value: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|error| format!("bootstrap returned {raw:?}: {error}"))?;
+        if value.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
+            return Err(format!(
+                "the edition's sample did not seed: {}",
+                value.get("output").and_then(|out| out.as_str()).unwrap_or("")
+            ));
+        }
+        let document = value
+            .get("output")
+            .and_then(|out| out.as_str())
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or("Sample")
+            .to_string();
+        Ok(Some(Bootstrap {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            backend: "rustpython".to_string(),
+            document,
+        }))
     }
 
     /// Install a fetched pack's resources where the loader's `__file__` points.

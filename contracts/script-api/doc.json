@@ -276,6 +276,35 @@
         {
           "default": null,
           "kind": "string",
+          "name": "object",
+          "required": true,
+          "summary": "the group or body name"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "member",
+          "required": true,
+          "summary": "the object to add"
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "name": "document",
+          "required": false,
+          "summary": "the document name; absent means the active document"
+        }
+      ],
+      "name": "groupAdd",
+      "result": "{object, member}",
+      "summary": "Add an existing object to a group or body (`DocumentObject.addObject`).",
+      "writes": true
+    },
+    {
+      "args": [
+        {
+          "default": null,
+          "kind": "string",
           "name": "document",
           "required": false,
           "summary": "the document name; absent means the active document"

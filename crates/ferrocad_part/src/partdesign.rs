@@ -30,7 +30,7 @@
 //! `Reversed` is `SimpleCAD`'s `narrower = 'bottom'`: not reversed narrows toward the
 //! neutral plane's `+Z`, reversed narrows toward `-Z`.
 
-use ferrocad_core::object_registry::{BodyMembership, ObjectType};
+use ferrocad_core::object_registry::{BodyMembership, ObjectType, PropertyChangeError};
 use ferrocad_core::{Document, ObjectId, Placement, Property, prop_status};
 use ferrocad_geom::{ElementKind, Lineage, Shape, SurfaceData};
 use ferrocad_types::Vector3;
@@ -57,6 +57,171 @@ const MAX_ANGLE_DEGREES: f64 = 89.9;
 pub(crate) fn register() {
     ferrocad_core::object_registry::register(PLANE_TYPE, std::sync::Arc::new(DatumPlane));
     ferrocad_core::object_registry::register(DRAFT_TYPE, std::sync::Arc::new(Draft));
+    ferrocad_core::object_registry::register(BODY_TYPE, std::sync::Arc::new(Body));
+}
+
+// ---------------------------------------------------------------------------
+// `PartDesign::Body`
+// ---------------------------------------------------------------------------
+
+/// `PartDesign::Body` (the Part composition root owns its shape half).
+///
+/// This lives here rather than with the Python bindings because it is
+/// kernel-neutral: the desktop's `Part` module and the RustPython browser both
+/// register it, so a body behaves the same on either host.
+pub const BODY_TYPE: &str = "PartDesign::Body";
+
+const SHAPE: &str = "Shape";
+
+fn output_shape() -> Property {
+    make_shape_property(ShapeProperty::empty())
+}
+
+fn output_property() -> (String, Property, u32) {
+    (SHAPE.to_string(), output_shape(), prop_status::OUTPUT)
+}
+
+/// The link (and sub-elements) a property names, empty when it names nothing.
+fn link_sub_property(doc: &Document, id: ObjectId, name: &str) -> Option<(String, Vec<String>)> {
+    match doc.object(id)?.properties.get(name)? {
+        Property::LinkSub(object, subs) if !object.is_empty() => {
+            Some((object.clone(), subs.clone()))
+        }
+        Property::Link(object) if !object.is_empty() => Some((object.clone(), Vec::new())),
+        _ => None,
+    }
+}
+
+/// The shape held by an object's `Shape` property.
+fn object_shape(doc: &Document, id: ObjectId) -> Option<Shape> {
+    doc.object(id)
+        .and_then(|object| object.properties.get(SHAPE))
+        .and_then(shape_of)
+        .and_then(|property| property.shape())
+}
+
+struct Body;
+
+impl ObjectType for Body {
+    fn default_properties(&self) -> Vec<(String, Property, u32)> {
+        vec![
+            (
+                "Group".to_string(),
+                Property::LinkList(Vec::new()),
+                prop_status::NONE,
+            ),
+            (
+                "Tip".to_string(),
+                Property::Link(String::new()),
+                prop_status::NONE,
+            ),
+            (
+                "BaseFeature".to_string(),
+                Property::Link(String::new()),
+                prop_status::NONE,
+            ),
+            (
+                "Origin".to_string(),
+                Property::Link(String::new()),
+                prop_status::HIDDEN,
+            ),
+            (
+                "Placement".to_string(),
+                Property::Placement(Placement::identity()),
+                prop_status::NONE,
+            ),
+            (
+                "AllowCompound".to_string(),
+                Property::Bool(true),
+                prop_status::NONE,
+            ),
+            output_property(),
+        ]
+    }
+
+    fn property_meta(&self, name: &str) -> Option<(String, String)> {
+        Some(("Body".to_string(), format!("Body {name}")))
+    }
+
+    /// A whole `Group` assignment is checked against the members' declared
+    /// capabilities (upstream `Body::isAllowed`; at most one base in the list).
+    /// A rejected assignment leaves the body untouched.
+    fn on_property_change(
+        &self,
+        doc: &Document,
+        _id: ObjectId,
+        name: &str,
+        value: &Property,
+    ) -> Result<(), PropertyChangeError> {
+        if name == "Group" {
+            if let Property::LinkList(links) = value {
+                doc.body_group_check(links)
+                    .map_err(PropertyChangeError::value)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn execute(&self, doc: &mut Document, id: ObjectId) {
+        // `Tip` first, then the last `Group` member (`addObject` does not set the
+        // Tip the way upstream's `Body::addObject` does).
+        let tip = link_sub_property(doc, id, "Tip").map(|(name, _)| name);
+        let tip = tip.and_then(|name| doc.get_by_name(&name).map(|member| (name, member)));
+        let member = tip.or_else(|| {
+            let group = match doc.object(id).and_then(|object| object.properties.get("Group")) {
+                Some(Property::LinkList(names)) => names.clone(),
+                _ => Vec::new(),
+            };
+            group
+                .into_iter()
+                .rev()
+                .find_map(|name| doc.get_by_name(&name).map(|member| (name, member)))
+        });
+        let Some((name, member)) = member else {
+            doc.set_property_raw(id, SHAPE, output_shape());
+            return;
+        };
+
+        // `Group` membership does not order a recompute (core skips it), so the
+        // body can be visited before the feature that builds its shape. Build the
+        // member on demand; an acyclic document makes this safe.
+        if object_shape(doc, member).is_none() && member != id {
+            let member_type = doc
+                .object(member)
+                .map(|object| object.type_id.clone())
+                .unwrap_or_default();
+            if member_type != BODY_TYPE {
+                doc.execute_object(member);
+            }
+        }
+        if link_sub_property(doc, id, "Tip").is_none() {
+            doc.set_property_raw(id, "Tip", Property::Link(name));
+        }
+        let shape = object_shape(doc, member).and_then(|shape| {
+            // The body's own placement positions the whole group, on top of the
+            // member's own placement (which its shape already carries).
+            match doc.object(id).and_then(|object| object.properties.get("Placement")) {
+                Some(Property::Placement(placement))
+                    if !placement.is_same(&Placement::identity(), 1e-12) =>
+                {
+                    crate::backend().place(&shape, placement).ok()
+                }
+                _ => Some(shape),
+            }
+        });
+        match shape {
+            Some(shape) => {
+                doc.set_property_raw(
+                    id,
+                    SHAPE,
+                    make_shape_property(ShapeProperty::with_lineage(shape, Lineage::default())),
+                );
+            }
+            None => {
+                doc.set_property_raw(id, SHAPE, output_shape());
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

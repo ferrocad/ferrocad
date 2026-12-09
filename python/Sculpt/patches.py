@@ -18,6 +18,20 @@ import Part
 import FreeCAD
 
 
+def _api():
+    """The doorway-backed `Part` classes when the host provides them.
+
+    The desktop module also carries native classes. The shared set keeps the
+    geometry in the document's own backend (native OCCT or the WIT component), so
+    the same cage script runs on either kernel and the shape handles always belong
+    to the document that stores them.
+    """
+    shared = getattr(Part, "_shared", None)
+    if shared is None or not hasattr(shared, "BSplineSurface"):
+        return Part
+    return shared
+
+
 def bicubic_patch(corners):
     """One bicubic patch over a quad, as a ``Part.Face``.
 
@@ -36,7 +50,7 @@ def bicubic_patch(corners):
         )
 
     poles = [[bilinear(i / 3.0, j / 3.0) for j in range(4)] for i in range(4)]
-    surface = Part.BSplineSurface()
+    surface = _api().BSplineSurface()
     surface.buildFromPolesMultsKnots(poles, [4, 4], [4, 4], udegree=3, vdegree=3)
     return surface.toShape()
 
@@ -50,7 +64,8 @@ def patch_shell(points, quads, tolerance):
     faces = [bicubic_patch([points[index] for index in quad]) for quad in quads]
     if not faces:
         return None
-    shell = Part.Shell(faces)
+    part = _api()
+    shell = part.Shell(faces)
     shell.sewShape(tolerance)
     return shell if shell.isClosed() else None
 
@@ -66,7 +81,7 @@ def patch_solid(points, quads, tolerance):
         raise ValueError(
             "the cage is not closed: its subdivision sews to an open surface"
         )
-    solid = Part.Solid(shell)
+    solid = _api().Solid(shell)
     if not solid.isValid():
         raise ValueError("the sewn surface is not a valid solid")
     return solid

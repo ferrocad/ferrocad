@@ -135,6 +135,16 @@ verb_group_events! {
     result: "the removed object's name",
     handler: crate::delete,
 
+    "groupAdd": "Add an existing object to a group or body (`DocumentObject.addObject`).",
+    writes: true,
+    args: [
+        arg("object", Kind::String, true, None, "the group or body name"),
+        arg("member", Kind::String, true, None, "the object to add"),
+        DOCUMENT,
+    ],
+    result: "{object, member}",
+    handler: crate::group_add,
+
     "recompute": "Execute the document's dependency graph.", writes: true,
     args: [ DOCUMENT ],
     result: "{recomputed: number}",

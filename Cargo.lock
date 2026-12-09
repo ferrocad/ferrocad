@@ -3431,6 +3431,7 @@ version = "0.1.6"
 dependencies = [
  "bite-gpui",
  "ferrocad_part_gui",
+ "ferrocad_sculpt",
  "ferrocad_shell_api",
  "ferrocad_shell_core",
  "ferrocad_shell_web",

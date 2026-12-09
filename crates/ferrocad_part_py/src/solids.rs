@@ -16,7 +16,7 @@ use std::f64::consts::PI;
 use std::ffi::CString;
 use std::sync::{Arc, Mutex};
 
-use ferrocad_core::object_registry::{self, BodyMembership, ObjectType, PropertyChangeError};
+use ferrocad_core::object_registry::{self, BodyMembership, ObjectType};
 use ferrocad_core::{Document, Matrix4, ObjectId, Placement, Property, Rotation, prop_status};
 use ferrocad_curves::{Arc as CurveArc, Circle, EdgeCurve, LineSegment, Vector2, Vector3};
 use ferrocad_geom::{ElementKind, Lineage, Shape, SurfaceSpec};
@@ -391,7 +391,6 @@ pub(crate) fn register_objects() {
     object_registry::register(RULED_SURFACE_TYPE, Arc::new(RuledSurface));
     object_registry::register(MIRRORING_TYPE, Arc::new(Mirroring));
     object_registry::register(SKETCH_TYPE, Arc::new(SketchObject));
-    object_registry::register(BODY_TYPE, Arc::new(Body));
     object_registry::register(ADDITIVE_BOX_TYPE, Arc::new(AdditiveBox));
     object_registry::register(PRISM_TYPE, Arc::new(PrismPrimitive));
     object_registry::register(TORUS_TYPE, Arc::new(TorusPrimitive));
@@ -2146,8 +2145,6 @@ impl PyPlaneSurface {
 
 /// `Sketcher::SketchObject`.
 pub const SKETCH_TYPE: &str = "Sketcher::SketchObject";
-/// `PartDesign::Body` (the Part composition root owns its shape half).
-pub const BODY_TYPE: &str = "PartDesign::Body";
 /// `PartDesign::AdditiveBox`: the minimal shape source a `PartDesign::Body`
 /// needs. Upstream it is `Part::Box` plus the PartDesign additive extension; the
 /// dimensions and the derived `Shape` are the same.
@@ -3933,125 +3930,6 @@ for _name, _call in _SKETCH_METHODS.items():
 /// `PartDesign::Body`: upstream's `Shape` is its `Tip`'s shape (or, before a Tip
 /// is recorded, the last feature in `Group`). The body is otherwise the core
 /// group container; `Group`/`Tip`/`Origin` stay core properties.
-struct Body;
-
-impl ObjectType for Body {
-    fn default_properties(&self) -> Vec<(String, Property, u32)> {
-        vec![
-            ("Group".to_string(), Property::LinkList(Vec::new()), prop_status::NONE),
-            (
-                "Tip".to_string(),
-                Property::Link(String::new()),
-                prop_status::NONE,
-            ),
-            (
-                "BaseFeature".to_string(),
-                Property::Link(String::new()),
-                prop_status::NONE,
-            ),
-            (
-                "Origin".to_string(),
-                Property::Link(String::new()),
-                prop_status::HIDDEN,
-            ),
-            (
-                "Placement".to_string(),
-                Property::Placement(Placement::identity()),
-                prop_status::NONE,
-            ),
-            (
-                "AllowCompound".to_string(),
-                Property::Bool(true),
-                prop_status::NONE,
-            ),
-            output_property(),
-        ]
-    }
-
-    fn property_meta(&self, name: &str) -> Option<(String, String)> {
-        Some(("Body".to_string(), format!("Body {name}")))
-    }
-
-    /// A whole `Group` assignment is checked against the members' declared
-    /// capabilities (upstream `Body::isAllowed`; at most one base in the list).
-    /// A rejected assignment leaves the body untouched.
-    fn on_property_change(
-        &self,
-        doc: &Document,
-        _id: ObjectId,
-        name: &str,
-        value: &Property,
-    ) -> Result<(), PropertyChangeError> {
-        if name == "Group" {
-            if let Property::LinkList(links) = value {
-                doc.body_group_check(links)
-                    .map_err(PropertyChangeError::value)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn execute(&self, doc: &mut Document, id: ObjectId) {
-        // `Tip` first, then the last `Group` member (`addObject` does not set the
-        // Tip the way upstream's `Body::addObject` does).
-        let tip = link_sub_property(doc, id, "Tip").map(|(name, _)| name);
-        let tip = tip.and_then(|name| doc.get_by_name(&name).map(|member| (name, member)));
-        let member = tip.or_else(|| {
-            let group = match doc.object(id).and_then(|object| object.properties.get("Group")) {
-                Some(Property::LinkList(names)) => names.clone(),
-                _ => Vec::new(),
-            };
-            group
-                .into_iter()
-                .rev()
-                .find_map(|name| doc.get_by_name(&name).map(|member| (name, member)))
-        });
-        let Some((name, member)) = member else {
-            doc.set_property_raw(id, SHAPE, output_shape());
-            return;
-        };
-
-        // `Group` membership does not order a recompute (core skips it), so the
-        // body can be visited before the feature that builds its shape. Build the
-        // member on demand; an acyclic document makes this safe.
-        if object_shape(doc, member).is_none() && member != id {
-            let member_type = doc
-                .object(member)
-                .map(|object| object.type_id.clone())
-                .unwrap_or_default();
-            if member_type != BODY_TYPE {
-                doc.execute_object(member);
-            }
-        }
-        if link_sub_property(doc, id, "Tip").is_none() {
-            doc.set_property_raw(id, "Tip", Property::Link(name));
-        }
-        let shape = object_shape(doc, member).and_then(|shape| {
-            // The body's own placement positions the whole group, on top of the
-            // member's own placement (which its shape already carries).
-            match doc.object(id).and_then(|object| object.properties.get("Placement")) {
-                Some(Property::Placement(placement))
-                    if !placement.is_same(&Placement::identity(), 1e-12) =>
-                {
-                    ferrocad_part::backend().place(&shape, placement).ok()
-                }
-                _ => Some(shape),
-            }
-        });
-        match shape {
-            Some(shape) => {
-                doc.set_property_raw(
-                    id,
-                    SHAPE,
-                    make_shape_property(ShapeProperty::with_lineage(shape, Lineage::default())),
-                );
-            }
-            None => {
-                doc.set_property_raw(id, SHAPE, output_shape());
-            }
-        }
-    }
-}
 
 /// `PartDesign::AdditiveBox`: a parametric box, the shape source the PartDesign
 /// tests put in a Body. It is upstream's `Part::Box` dimensions and `Shape`; no

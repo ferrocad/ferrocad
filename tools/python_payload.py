@@ -48,6 +48,14 @@ FILES = (
     "Sketcher/__init__.py",
     "ferrocad_parametric/__init__.py",
     "ferrocad_simplecad/__init__.py",
+    "ferrocad_sculpt/__init__.py",
+    "Sculpt/__init__.py",
+    "Sculpt/commands.py",
+    "Sculpt/display.py",
+    "Sculpt/interaction.py",
+    "Sculpt/objects.py",
+    "Sculpt/patches.py",
+    "Sculpt/subdivision.py",
 )
 
 

@@ -882,7 +882,7 @@ mod ferrocad {
     /// build cannot link. A plain Python feature is a `Part::Feature` whose rebuild is the
     /// proxy's, so take that type's defaults and request Python execution.
     fn register_python_features() {
-        use ferrocad_core::object_registry::{self, ObjectType};
+        use ferrocad_core::object_registry::{self, BodyMembership, ObjectType};
         use std::sync::{Arc, OnceLock};
 
         struct BrowserFeaturePython;
@@ -893,9 +893,19 @@ mod ferrocad {
             // the `Shape` value is a kernel extension and cannot be stored in this
             // `Send + Sync` behaviour.
             fn default_properties(&self) -> Vec<(String, ferrocad_core::Property, u32)> {
-                object_registry::get("Part::Feature")
+                // A Python feature is a `Part::Feature` whose rebuild is the proxy's, so
+                // it carries that type's defaults (`Shape`, `Placement`). Its `Shape` is
+                // an **output**: the proxy writes it during `execute`, and an output
+                // write must not re-enforce the object (upstream's `Prop_Output`).
+                let mut properties = object_registry::get("Part::Feature")
                     .map(|behavior| behavior.default_properties())
-                    .unwrap_or_default()
+                    .unwrap_or_default();
+                for (name, _property, status) in &mut properties {
+                    if name == "Shape" {
+                        *status = ferrocad_core::prop_status::OUTPUT;
+                    }
+                }
+                properties
             }
 
             fn execute(&self, document: &mut ferrocad_core::Document, id: ferrocad_core::ObjectId) {
@@ -904,6 +914,12 @@ mod ferrocad {
 
             fn is_python_feature(&self) -> bool {
                 true
+            }
+
+            /// A `Part::FeaturePython` owns a `Shape`, so it can be a body's **base**
+            /// (upstream `Body::isAllowed`); the native type says the same.
+            fn body_membership(&self) -> BodyMembership {
+                BodyMembership::Base
             }
 
             /// The shared `Shape`/`Placement` mirror: a proxy assigns *local* geometry,
@@ -1393,9 +1409,28 @@ mod ferrocad {
             }
             rounds += 1;
             if rounds > 64 {
-                return Err(vm.new_runtime_error(
-                    "recompute did not converge: Python proxies keep touching their objects",
-                ));
+                let names: Vec<String> = handle
+                    .lock()
+                    .ok()
+                    .map(|document| {
+                        pending
+                            .iter()
+                            .filter_map(|id| {
+                                document.object(*id).map(|object| match &object.error {
+                                    Some(error) => format!(
+                                        "{} ({}, last error: {error})",
+                                        object.name, object.type_id
+                                    ),
+                                    None => format!("{} ({})", object.name, object.type_id),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                return Err(vm.new_runtime_error(format!(
+                    "recompute did not converge: Python proxies keep touching their objects: {}",
+                    names.join(", ")
+                )));
             }
             for id in pending {
                 let name = handle
@@ -1405,13 +1440,19 @@ mod ferrocad {
                 let Some(name) = name else {
                     continue;
                 };
-                let failure = match executor.call((vm.new_pyobj(name),), vm) {
+                // The shared facade's `obj.Shape = …` goes through the document's `set`
+                // verb, which would recompute and re-request this proxy. Suspend it for
+                // the duration of `execute`; the outer loop already recomputes.
+                let py_name = vm.new_pyobj(name.clone());
+                let result = ferrocad_doc_api::suspend_recompute(|| {
+                    executor.call((py_name,), vm)
+                });
+                let failure = match result {
                     Ok(value) => value.try_to_value::<String>(vm).unwrap_or_default(),
                     Err(error) => format!("proxy.execute failed: {error:?}"),
                 };
                 if let Ok(mut document) = handle.lock() {
-                    // `execute` may write `Shape`, whose setter runs a nested recompute and
-                    // requests another pass; the proxy has run, so clear that request too.
+                    // The proxy has run; clear any request it made for another pass.
                     document.purge_touched(id);
                     document.take_python_pending_one(id);
                     for dependent in document.dependents(id) {
@@ -1783,7 +1824,7 @@ mod ferrocad {
         }
     }
 
-    #[pyclass(with(Constructor))]
+    #[pyclass(with(Constructor, AsNumber))]
     impl PyVector {
         #[pygetset]
         fn x(zelf: &Py<Self>) -> f64 {
@@ -1851,6 +1892,115 @@ mod ferrocad {
                 "Vector ({}, {}, {})",
                 zelf.inner.x, zelf.inner.y, zelf.inner.z
             )
+        }
+    }
+
+    /// `Vector + Vector`, `Vector - Vector`, `Vector * scalar`, `Vector / scalar` and
+    /// `-Vector`: the operators the shared Python scripts use. (`Sculpt.subdivision`
+    /// accumulates a centroid with `+=` and scales it with `*`.) RustPython exposes
+    /// numeric dunders through the number protocol, not `#[pymethod]`.
+    impl AsNumber for PyVector {
+        fn as_number() -> &'static PyNumberMethods {
+            static AS_NUMBER: PyNumberMethods = PyNumberMethods {
+                add: Some(|a, b, vm| {
+                    let a = a.downcast_ref::<PyVector>().expect("the add slot is PyVector's");
+                    let b = b.downcast_ref::<PyVector>().ok_or_else(|| {
+                        vm.new_type_error("Vector + Vector expects a Vector")
+                    })?;
+                    Ok(vm.new_pyobj(PyVector {
+                        inner: a.inner.add(&b.inner),
+                    }))
+                }),
+                subtract: Some(|a, b, vm| {
+                    let a = a
+                        .downcast_ref::<PyVector>()
+                        .expect("the subtract slot is PyVector's");
+                    let b = b.downcast_ref::<PyVector>().ok_or_else(|| {
+                        vm.new_type_error("Vector - Vector expects a Vector")
+                    })?;
+                    Ok(vm.new_pyobj(PyVector {
+                        inner: a.inner.sub(&b.inner),
+                    }))
+                }),
+                multiply: Some(|a, b, vm| {
+                    if let Some(vector) = a.downcast_ref::<PyVector>() {
+                        let factor = b.try_float(vm)?.to_f64();
+                        return Ok(vm.new_pyobj(PyVector {
+                            inner: vector.inner.scale(factor),
+                        }));
+                    }
+                    if let Some(vector) = b.downcast_ref::<PyVector>() {
+                        let factor = a.try_float(vm)?.to_f64();
+                        return Ok(vm.new_pyobj(PyVector {
+                            inner: vector.inner.scale(factor),
+                        }));
+                    }
+                    Err(vm.new_type_error("Vector * scalar expects a number"))
+                }),
+                negative: Some(|a, vm| {
+                    let vector = a
+                        .downcast_ref::<PyVector>()
+                        .expect("the negative slot is PyVector's");
+                    Ok(vm.new_pyobj(PyVector {
+                        inner: vector.inner.scale(-1.0),
+                    }))
+                }),
+                true_divide: Some(|a, b, vm| {
+                    let vector = a
+                        .downcast_ref::<PyVector>()
+                        .expect("the true_divide slot is PyVector's");
+                    let factor = b.try_float(vm)?.to_f64();
+                    if factor == 0.0 {
+                        return Err(vm.new_zero_division_error("division by zero".to_string()));
+                    }
+                    Ok(vm.new_pyobj(PyVector {
+                        inner: vector.inner.scale(1.0 / factor),
+                    }))
+                }),
+                inplace_add: Some(|a, b, vm| {
+                    let a = a.downcast_ref::<PyVector>().expect("the iadd slot is PyVector's");
+                    let b = b.downcast_ref::<PyVector>().ok_or_else(|| {
+                        vm.new_type_error("Vector += Vector expects a Vector")
+                    })?;
+                    Ok(vm.new_pyobj(PyVector {
+                        inner: a.inner.add(&b.inner),
+                    }))
+                }),
+                inplace_subtract: Some(|a, b, vm| {
+                    let a = a
+                        .downcast_ref::<PyVector>()
+                        .expect("the isub slot is PyVector's");
+                    let b = b.downcast_ref::<PyVector>().ok_or_else(|| {
+                        vm.new_type_error("Vector -= Vector expects a Vector")
+                    })?;
+                    Ok(vm.new_pyobj(PyVector {
+                        inner: a.inner.sub(&b.inner),
+                    }))
+                }),
+                inplace_multiply: Some(|a, b, vm| {
+                    let vector = a
+                        .downcast_ref::<PyVector>()
+                        .expect("the imul slot is PyVector's");
+                    let factor = b.try_float(vm)?.to_f64();
+                    Ok(vm.new_pyobj(PyVector {
+                        inner: vector.inner.scale(factor),
+                    }))
+                }),
+                inplace_true_divide: Some(|a, b, vm| {
+                    let vector = a
+                        .downcast_ref::<PyVector>()
+                        .expect("the itruediv slot is PyVector's");
+                    let factor = b.try_float(vm)?.to_f64();
+                    if factor == 0.0 {
+                        return Err(vm.new_zero_division_error("division by zero".to_string()));
+                    }
+                    Ok(vm.new_pyobj(PyVector {
+                        inner: vector.inner.scale(1.0 / factor),
+                    }))
+                }),
+                ..PyNumberMethods::NOT_IMPLEMENTED
+            };
+            &AS_NUMBER
         }
     }
 

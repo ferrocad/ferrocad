@@ -73,3 +73,21 @@ pub const PARAMETRIC: &str = include_str!("../payload/ferrocad_parametric/__init
 ///
 /// It re-exports the Parametric script and adds the `SimpleCAD_*` commands.
 pub const SIMPLECAD: &str = include_str!("../payload/ferrocad_simplecad/__init__.py");
+
+/// The Sculpt edition's app script (`python/ferrocad_sculpt`).
+///
+/// It re-exports the Parametric script and adds the `Sculpt_*` commands and the
+/// sculpted startup sample; the `Sculpt` package below is its document model.
+pub const SCULPT: &str = include_str!("../payload/ferrocad_sculpt/__init__.py");
+
+/// The `Sculpt` package (`python/Sculpt`), one const per module.
+///
+/// `ferrocad_sculpt` imports all of them at module scope, so an embedded runtime
+/// installs the whole package before the app script.
+pub const SCULPT_INIT: &str = include_str!("../payload/Sculpt/__init__.py");
+pub const SCULPT_COMMANDS: &str = include_str!("../payload/Sculpt/commands.py");
+pub const SCULPT_DISPLAY: &str = include_str!("../payload/Sculpt/display.py");
+pub const SCULPT_INTERACTION: &str = include_str!("../payload/Sculpt/interaction.py");
+pub const SCULPT_OBJECTS: &str = include_str!("../payload/Sculpt/objects.py");
+pub const SCULPT_PATCHES: &str = include_str!("../payload/Sculpt/patches.py");
+pub const SCULPT_SUBDIVISION: &str = include_str!("../payload/Sculpt/subdivision.py");

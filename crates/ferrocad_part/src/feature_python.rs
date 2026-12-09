@@ -44,7 +44,10 @@ fn feature_properties() -> Vec<(String, Property, u32)> {
         (
             "Shape".to_string(),
             make_shape_property(ShapeProperty::empty()),
-            prop_status::NONE,
+            // The proxy writes this during `execute`; an output property does not
+            // re-enforce the object, so the recompute that ran the proxy is the one
+            // that settles it (upstream's `Prop_Output`).
+            prop_status::OUTPUT,
         ),
         (
             "Placement".to_string(),

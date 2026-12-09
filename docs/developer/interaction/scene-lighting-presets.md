@@ -89,15 +89,16 @@ two-sided (`abs(dot(normal, light))`) and there is no back-face culling.
 
 | `LightRig` | Key vector (Z-up) | Readout |
 | --- | --- | --- |
-| `TopLeft` (default) | `normalize(0.4, 0.6, 0.8)` | `AZI 315° ┆ ELV 35°` |
-| `TopRight` | a quarter turn about Z: `normalize(0.6, -0.4, 0.8)` | `AZI 045° ┆ ELV 35°` |
-| `Headlamp` | the base offset transformed by the inverse view rotation, so the key stays locked to the camera frustum while orbiting | the view's azimuth |
+| `TopLeft` (default) | `normalize(0.4, 0.6, 0.8)` | `AZI 056° ┆ ELV 48°` |
+| `TopRight` | a quarter turn about Z: `normalize(0.6, -0.4, 0.8)` | `AZI 326° ┆ ELV 48°` |
+| `Headlamp` | the base offset transformed by the inverse view rotation, so the key stays locked to the camera frustum while orbiting | the view's own azimuth/elevation |
 | `Custom { azimuth_deg, elevation_deg }` | spherical → cartesian about Z-up, azimuth stepped in `15°` increments | `AZI {:03}° ┆ ELV {:02}°` |
 
 The readout is a fixed tabular monospace pill at `11 px` so the digits never jump
 (`visual-language.md` §0.4, §2). It is **derived** from the key vector, never a
-literal: the samples above are the design's labels, and the convention that produces
-them is one of the open decisions (§5.2).
+literal: `x = cos e · cos a`, `y = cos e · sin a`, `z = sin e` (azimuth from `+X` toward
+`+Y`, elevation from the `XY` plane toward `+Z`), and `TopLeft`/`TopRight` read whatever
+that function says (§5.2).
 
 ### 2.2 Surface and occlusion toggles
 
@@ -159,55 +160,50 @@ copying it twice. The toggle rows already exist as `ferrocad_widgets::toggle`.
 
 ---
 
-## 4. What the code does today
+## 4. What the code now does
 
-| Piece | Today | This slice |
+| Piece | Before | Now |
 | --- | --- | --- |
-| Theme tokens | `ferrocad_theme::draw` holds single constants (`CANVAS_VOID`, `CANVAS_FAR`, `GLASS_TOP`, `GLASS_SHADE`, `EDGE_FRONT`, `EDGE_OCCLUDED`); `ferrocad_theme::ui` holds the chrome palette | add `ScenePresetId` and `ScenePresetTokens`; `VoidGradient` reuses the existing constants, so the default look does not move |
-| Background | `background.wgsl` hard-codes both linear colours and the pipeline binds no group | add a small uniform so the gradient follows the preset; keep the full-screen triangle |
-| Lighting | `scene.wgsl` is a three-point rig: key `0.72`, fill `0.20`, rim `0.08`, ambient `0.18`, all authored in the Z-up frame. The uniform (`UniformData`) is per draw, so the light has no per-view home yet. `visual-language.md` §4 specifies **one** light at ambient `0.25` | `LightRig` selects the key; give the light and threshold a per-view uniform and reconcile the rig and the ambient (§5) |
-| Facet split | `Globals.two_tone` is `u32::from(shade.a > 0.0)` and `two_tone == 0` means *single colour*; `shade.a == 0` also means single colour | replace with the threshold uniform (`0.5` / `1.1`); note the polarity flip — `bi_tone == false` now means "all facets shade", not "use the surface colour" |
-| Ghost edges | `ShapeItem::with_ghost_edges()` opts a packet in and `emit` always draws the `Greater` pass once set; the display provider opts document solids in | gate emission on the viewport's `ghost_edges` flag at scene compile (a `recompile()` like `set_grid`), leaving the packet flag as the document opt-in |
-| Toolbar | Grid, Axes, WP, Gizmo, Select and Snap are built in `ferrocad_shell_core::ui::chrome::viewport_header`, not in `ferrocad_viewport` | `Scene ▾` joins that row; the popover is a shell control, shared by desktop and web |
-| Status line | `Shell::set_status` | preset messages go there |
+| Theme tokens | `ferrocad_theme::draw` held single constants (`CANVAS_VOID`, `CANVAS_FAR`, `GLASS_TOP`, `GLASS_SHADE`, `EDGE_FRONT`, `EDGE_OCCLUDED`); `ferrocad_theme::ui` holds the chrome palette | `ScenePresetId` and `ScenePresetTokens` exist; `VoidGradient` re-exports the existing constants, so the default look does not move, and `Inspection` adds its own linear table |
+| Background | `background.wgsl` hard-coded both linear colours and the pipeline bound no group | the full-screen triangle reads the two canvas ends from the per-view scene-style block (group 0); the pass clear follows the same tokens |
+| Lighting | `scene.wgsl` was a three-point rig: key `0.72`, fill `0.20`, rim `0.08`, ambient `0.18`, all authored in the Z-up frame. The uniform (`UniformData`) is per draw | the per-view scene-style block (group 3) carries the whole rig and the threshold; `LightRig` rotates the rig as one piece, and `Custom`/`Headlamp` resolve through the one spherical helper |
+| Facet split | `Globals.two_tone` was `u32::from(shade.a > 0.0)` and `two_tone == 0` meant *single colour* | the threshold is per view (`0.5` bi-tone, `1.1` uniform); `two_tone` now only says "this packet has a shade ink", and the polarity flip is documented in the shader |
+| Ghost edges | `ShapeItem::with_ghost_edges()` opts a packet in and `emit` always drew the `Greater` pass once set | the viewport gates the `Greater` pass at scene compile (a `recompile()` like `set_grid`), leaving the packet flag as the document opt-in |
+| Toolbar | Grid, Axes, WP, Gizmo, Select and Snap were built in `ferrocad_shell_core::ui::chrome::viewport_header` | `Scene ▾` joins that row after `Snap`; the popover is a shell control, shared by desktop and web |
+| Status line | `Shell::set_status` | a preset, light or toggle change writes the one-line message there |
 
 The viewport already owns this kind of state: `InventorView::set_grid`,
 `set_grid_alpha` and `set_axis_cross` are session settings that rebuild the scene
-(`recompile()` directly, or `sync_grid()` for the axis cross). The preset and rig
-belong beside them.
+(`recompile()` directly, or `sync_grid()` for the axis cross). `SceneStyle` sits beside
+them as `set_scene_style` / `scene_style`, and the host pushes it to the renderer every
+frame (`InventorView::set_scene_style`, forwarded by a zero-copy presenter).
 
 ---
 
-## 5. Decisions to settle before implementation
+## 5. Decisions (settled by the implementation)
 
-1. **One light or the shipped three-point rig.** §2.1 and `visual-language.md` §4
-   describe a single directional light; `scene.wgsl` ships a key/fill/rim rig with
-   ambient `0.18`. Recommend rotating the **whole rig** by the `LightRig` (the fill and
-   rim keep the pale facets from going flat), and treating `AZI`/`ELV` as describing
-   the key only; collapsing to one light would change the glass look and both
-   facet readbacks. Either way, update §4 and this note together.
-2. **The readout convention, and its sample values.** `normalize(0.4, 0.6, 0.8)` is
-   elevation `≈ 48°` (`asin 0.743`) and azimuth `≈ 56°` from +X toward +Y, so the
-   `AZI 315° ┆ ELV 35°` sample in §2.1 does not derive from that vector; likewise
-   `(0.6, -0.4, 0.8)` is a **−90°** turn about Z, not +90°. Pin one spherical ↔
-   cartesian function (`x = cos e · cos a`, `y = cos e · sin a`, `z = sin e`, with the
-   handedness stated) with a round-trip test, derive the vector *and* the pill from it,
-   and let the sample read whatever that function says. A decorative literal will
-   disagree with `Custom` the first time someone drags the numbers.
-3. **`Custom` has no editor.** The strip offers a `Custom` seat but no control changes
-   its two numbers. Ship a stepper pair beside the readout (`AZI ‹ 315° ›`, 15° steps)
-   or a drag on the pill; do not ship a seat that cannot be changed.
-4. **`grid_major_alpha_scale`.** `InventorView::grid_alpha` already multiplies every
-   grid alpha (world and workplane, minor and major). The preset asks for a
-   **major-only** × 1.35. Recommend a separate major-level scale (`GridStyle` already
-   carries `major_width`/`minor_width`); if the readback shows the minor dots are
-   invisible under glare anyway, folding it into `grid_alpha` is acceptable and
-   smaller.
-5. **Where the state lives.** Session state on the viewport, pushed down each frame —
-   not a document property. No undo entry, no `FerroCADGui.ViewState` mirror with
-   document semantics, no `.FCStd` field. `ShapeItem` stays preset-free: it carries
-   colours, not a preset id, so a preset switch repaints without rebuilding the
-   document's display packets.
+1. **The whole three-point rig rotates.** `SceneStyle::rig()` takes the shipped key,
+   fill and rim and applies the **smallest rotation** that maps the shipped key to the
+   selected one, so `TopLeft` is exactly the old look, `TopRight` is exactly the
+   quarter turn, and a custom or headlamp key keeps the fill and rim at their angles to
+   the key. `AZI`/`ELV` describe the key only. §4 and `visual-language.md` §4 say the
+   same thing.
+2. **The readout is derived, and the design's old samples were decorative.**
+   `key_from_azimuth_elevation` / `azimuth_elevation_from_key` are the one convention
+   (`x = cos e · cos a`, `y = cos e · sin a`, `z = sin e`; azimuth from `+X` toward
+   `+Y`, elevation toward `+Z`), with a round-trip test. `TopLeft` therefore reads
+   `AZI 056° ┆ ELV 48°`, not the old `315 / 35` sample.
+3. **`Custom` has a real editor.** The popover's readout has a `15°` stepper on each of
+   `AZI` and `ELV`; selecting the `Custom` seat starts from the pair already on screen,
+   so the seat can always change its numbers.
+4. **The grid scale is major-only.** `sync_grid` multiplies the major level of the world,
+   bound and hover-preview styles by `grid_major_alpha_scale`; the minor dots are not
+   touched.
+5. **The state is session state.** It lives in the shell's `ViewState` (which mirrors to
+   `FerroCADGui.ViewState` for scripts) and on the viewport, is pushed down every frame,
+   and writes no document field, no undo entry and no `.FCStd` value. `ShapeItem` stays
+   preset-free (it carries the inks); a preset switch re-inks the stage by rebuilding it
+   from the same meshes and then repaints.
 
 ---
 
@@ -307,23 +303,30 @@ Implement the Viewport Scene & Lighting Presets slice across `ferrocad_theme`,
 
 ---
 
-## 7. Verification
+## 7. Verification (implemented)
 
-- **Theme** — each preset round-trips `linear ↔ sRGB`; `VoidGradient` equals the
-  current `draw` constants; `FlatVoid` shares every row with `VoidGradient` except
-  `canvas_far`.
+- **Theme** — `the_default_preset_is_the_existing_draw_table`,
+  `every_preset_round_trips_its_tokens_to_srgb`,
+  `flat_void_differs_from_void_gradient_only_in_the_far_canvas`,
+  `a_presets_edge_tokens_share_rgb_and_differ_only_in_alpha` and
+  `only_inspection_scales_the_major_grid_level` (`ferrocad_theme`).
 - **Background** — `the_background_is_the_canvas_gradient` still reads `#0F1218` /
-  `#161B22` under the default preset; a `FlatVoid` readback reads `#0F1218` at both
-  ends.
+  `#161B22` under the default; `a_flat_void_preset_removes_the_canvas_gradient` reads
+  `#0F1218` at both ends; `the_inspection_preset_lifts_the_canvas_floor` reads
+  `#1A202C` / `#2D3748` (`ferrocad_wgpu`).
 - **Surfaces** — `a_two_tone_surface_reads_back_as_glass_top_and_shade` under
-  `VoidGradient` + bi-tone; a uniform (V2a) readback puts an upward-facing facet in
-  `glass_shade`; an `Inspection` readback reads `#647082` / `#232B3A`.
-- **Edges** — with `ghost_edges` off, the `Greater` packet count is zero for document
-  shapes and unchanged for overlays; the ghost ink follows the preset.
-- **Lighting** — the spherical ↔ cartesian round-trip; `TopLeft` and `TopRight` differ
-  by the pinned quarter-turn; `Headlamp` follows the camera through a yaw change.
-- **Chrome** — the segment count and active tokens, the monospace advance width over
-  `0123456789`, the two toggle rows, and the status text on each change.
+  `VoidGradient` + bi-tone; `a_uniform_split_takes_the_shade_ink_on_an_up_facing_facet`
+  proves V2a (`ferrocad_wgpu`).
+- **Lighting** — `the_spherical_helper_round_trips`,
+  `top_right_is_a_quarter_turn_about_z`, `the_rig_rotates_as_one_piece` and
+  `the_headlamp_locks_the_key_to_the_camera` (`ferrocad_graphics`);
+  `a_custom_light_moves_the_shading` readback (`ferrocad_wgpu`).
+- **Edges** — `the_ghost_gate_controls_the_document_wire_pass` counts the `Greater`
+  packets with the gate off and on (`ferrocad_viewport`); the ghost ink follows the
+  preset through `DisplaySync::build_with` (`ferrocad_shell_core`).
+- **Chrome** — `the_scene_selector_switches_the_look` (`ferrocad_shell_core`) covers the
+  trigger position after `Snap`, the 3- and 4-segment strips, both toggle rows, the
+  stepper pair, the fixed monospace readout width, and the status text on each change.
 - There is still no visual-regression harness; this note does not invent one.
 
 ---

@@ -33,6 +33,7 @@ it still orbits or selects.
 | **Gizmo** | capability | shows or hides the transform gizmo | the provider choices, `Show gizmo`, `Gizmo settings…` and `Reset to edition defaults` |
 | **Select** | selector | the topology filter (`Select: Body`, …) | `Auto`, `Body`, `Face` and `Edge` |
 | **Snap** | capability | the global snap switch | the six snap modes |
+| **Scene** | selector | the viewport's look (`Scene`) | the theme, the light direction and the occlusion/edge toggles |
 
 **The grid is also the snap grid.** A creation tool places on the plane it is drawing on —
 the active workplane, or the face the pointer is about to bind — and with the grid shown
@@ -41,7 +42,7 @@ shows which node was caught (a nearby vertex, edge midpoint or face centre wins 
 grid). Hide the grid and the point sits exactly under the pointer, on the plane, with
 nothing to snap to.
 
-The order is stable: Grid, Axes, WP, Gizmo, Select, Snap. The `Gizmo` control sits
+The order is stable: Grid, Axes, WP, Gizmo, Select, Snap, Scene. The `Gizmo` control sits
 between `WP` and `Select` so the environment controls keep one visual order.
 
 ## Toggles and selectors
@@ -51,8 +52,8 @@ The shell distinguishes a **capability** from a **selector**:
 - **Capabilities** — Grid, Axes, Gizmo and Snap — can be on or off. The label runs the
   primary command, and the glyph ink carries the state: greyscale when off, colour when
   on. Hovering the label states it in words as well.
-- **Selectors** — WP and Select — always have a value. There is no dot, because the
-  value is the label itself. A custom workplane and an overridden selection filter are
+- **Selectors** — WP, Select and Scene — always have a value. There is no dot, because
+  the value is the label itself. A custom workplane and an overridden selection filter are
   drawn in accent ink, so a non-default state is visible without opening the menu.
 
 `Select` is the [topology filter](ui-tool-loadout.md#the-select-filter): it shares one
@@ -70,8 +71,31 @@ Grid, Axes, Gizmo and Snap are **split buttons**:
 - opening is not a toggle — an outside press dismisses the popover before the caret's
   click is dispatched, so a toggle would immediately reopen it.
 
-`WP` and `Select` are single selectors: a press anywhere on the control opens their
-menu.
+`WP`, `Select` and `Scene` are single selectors: a press anywhere on the control opens
+their menu.
+
+## The scene look
+
+`Scene ▾` changes how the model is drawn, never what it contains — it is view state,
+like the grid switches. Its popover has three sections:
+
+- **Theme** — one of three locked bundles: *Void Gradient* (the default dark canvas),
+  *Flat Void* (the same palette with a flat backdrop), and *Inspection* (a slate floor
+  with brighter surface tones and high-contrast cyan edges for a glare-lit screen).
+  The canvas, the surfaces, the edges and the grid's major lines always move together,
+  so no combination can wash the model out.
+- **Light direction** — *Headlamp* keeps the light in front of the camera as you orbit;
+  *Top-Left* and *Top-Right* are fixed studio positions; *Custom* starts from the light
+  you are looking at and steps by `15°`. The `AZI`/`ELV` numbers are read from the light
+  direction, so they always agree with what you see.
+- **Occlusion / edges** — *Occluded edges* draws the hidden wire faintly (the label says
+  `Ghost (10%)`, or `High Contrast` under *Inspection*); turning it off leaves one clean
+  outline. *Facet split* switches between the two-tone glass look and a single surface
+  tone.
+
+Every change is reported on the status line (`Inspection viewport applied`, `Light:
+Top-Right`, …). The look is not saved in the document, so opening the same file on
+another machine does not carry it along.
 
 ## What a popover contains
 

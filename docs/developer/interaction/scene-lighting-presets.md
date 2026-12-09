@@ -209,6 +209,10 @@ frame (`InventorView::set_scene_style`, forwarded by a zero-copy presenter).
 
 ## 6. Coding agent prompt (copy-paste ready)
 
+> Historical brief, kept for the shape of the slice. Where it disagrees with §4/§5 —
+> the `315°/35°` samples, and the claim that a preset switch repaints without rebuilding
+> the stage — the settled decisions win.
+
 ```markdown
 Implement the Viewport Scene & Lighting Presets slice across `ferrocad_theme`,
 `ferrocad_graphics`, `ferrocad_stage`, `ferrocad_viewport` and

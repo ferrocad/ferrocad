@@ -3,7 +3,7 @@
   "edition": "sculpt",
   "title": "FerroCAD: Sculpt",
   "app_script": "ferrocad_sculpt",
-  "note": "The curated payload of the bundle tier: the sculpt edition ships the viewport providers and no demo mods, and the add-on set is recorded (including what is deliberately absent) so a release says what it contains. The per-add-on licence review is still open for Curves; SubD Modeler is MIT and Silk is excluded.",
+  "note": "The curated payload of the bundle tier: the sculpt edition ships the viewport providers and no demo mods, and the add-on set is recorded (including what is deliberately absent) so a release says what it contains. The add-on review is closed for this release: SubD Modeler is MIT and planned, Curves is excluded because its redistribution licence could not be established, and Silk is excluded as GPL-3.0.",
   "mods": [
     "AxisOverlay",
     "AxisOverlayCoin",
@@ -18,15 +18,15 @@
       "name": "SubD Modeler",
       "licence": "MIT",
       "status": "planned: cage modelling, hosted on Mesh::FeaturePython"
-    },
-    {
-      "name": "Curves",
-      "licence": "unreviewed",
-      "status": "planned: licence review open before it may ship"
     }
   ],
   "licenses": [],
   "excluded_addons": [
+    {
+      "name": "Curves",
+      "licence": "not established",
+      "status": "excluded: the licence review could not establish redistribution terms, and no source is vendored"
+    },
     {
       "name": "Silk",
       "licence": "GPL-3.0-only",

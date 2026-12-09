@@ -2727,7 +2727,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_geom",
  "ferrocad_py",
@@ -2740,7 +2740,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_addon"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_protocol",
  "serde",
@@ -2749,21 +2749,21 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_addon_component"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "wit-bindgen",
 ]
 
 [[package]]
 name = "ferrocad_addon_component_host"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "wasmtime",
 ]
 
 [[package]]
 name = "ferrocad_addon_spring"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_addon",
  "ferrocad_core",
@@ -2774,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_addon_toy"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_addon",
  "ferrocad_core",
@@ -2785,7 +2785,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_combined_py"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_mesh_py",
  "ferrocad_part_py",
@@ -2795,7 +2795,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_types",
  "flate2",
@@ -2807,14 +2807,14 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_curves"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_types",
 ]
 
 [[package]]
 name = "ferrocad_doc_api"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_occt",
@@ -2825,14 +2825,14 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_gen"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "pyo3",
 ]
 
 [[package]]
 name = "ferrocad_geom"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_curves",
  "ferrocad_lineage",
@@ -2841,7 +2841,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_geom_wasm_host"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_curves",
  "ferrocad_geom",
@@ -2851,11 +2851,11 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_geom_wit"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "ferrocad_graphics"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_theme",
  "ferrocad_types",
@@ -2863,7 +2863,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_inventor"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_graphics",
  "ferrocad_types",
@@ -2871,7 +2871,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_inventor_py"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_inventor",
  "ferrocad_types",
@@ -2881,11 +2881,11 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_lineage"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "ferrocad_mesh"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_doc_api",
@@ -2895,7 +2895,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_mesh_py"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_mesh",
@@ -2907,7 +2907,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_occt"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "cxx",
  "ferrocad_curves",
@@ -2918,7 +2918,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_occt_artifacts"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_occt_wasm_abi",
  "serde",
@@ -2928,7 +2928,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_occt_conformance"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_curves",
  "ferrocad_geom",
@@ -2950,7 +2950,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_occt_wasm"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "cxx",
  "ferrocad_curves",
@@ -2965,7 +2965,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_occt_wasm_abi"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_curves",
  "ferrocad_geom",
@@ -2976,7 +2976,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_occt_wasm_host"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_curves",
  "ferrocad_geom",
@@ -2990,7 +2990,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_occt_wasm_host_wit"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_geom",
  "ferrocad_geom_wasm_host",
@@ -3004,7 +3004,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_parametric"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad",
  "ferrocad_combined_py",
@@ -3027,7 +3027,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_part"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_curves",
@@ -3040,7 +3040,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_part_gui"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_geom",
  "ferrocad_graphics",
@@ -3050,7 +3050,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_part_py"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_curves",
@@ -3070,7 +3070,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_protocol"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -3078,7 +3078,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_py"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_doc_api",
@@ -3090,7 +3090,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_python_host"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_inventor",
  "ferrocad_shell_api",
@@ -3102,11 +3102,11 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_python_payload"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "ferrocad_sculpt"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad",
  "ferrocad_combined_py",
@@ -3120,7 +3120,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_shell_api"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_geom",
  "ferrocad_inventor",
@@ -3135,7 +3135,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_shell_core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bite-gp-wgpu",
  "bite-gpui",
@@ -3161,7 +3161,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_shell_doc"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_inventor",
@@ -3175,7 +3175,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_shell_js"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_inventor",
  "ferrocad_protocol",
@@ -3193,7 +3193,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_shell_python"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bite-gpui",
  "ferrocad_doc_api",
@@ -3221,7 +3221,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_shell_pywasm"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_curves",
@@ -3252,7 +3252,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_shell_rust"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_geom",
@@ -3269,7 +3269,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_shell_wasm"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_doc_api",
@@ -3287,7 +3287,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_shell_web"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_core",
  "ferrocad_curves",
@@ -3309,7 +3309,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_simplecad"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad",
  "ferrocad_combined_py",
@@ -3324,14 +3324,14 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_sketch_solver"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_curves",
 ]
 
 [[package]]
 name = "ferrocad_snapshot"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_wgpu",
  "serde_json",
@@ -3339,7 +3339,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_stage"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_geom",
  "ferrocad_graphics",
@@ -3348,7 +3348,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_stage_py"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_geom",
  "ferrocad_graphics",
@@ -3359,7 +3359,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_text"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "read-fonts 0.37.0",
  "skrifa 0.40.0",
@@ -3367,11 +3367,11 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_theme"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "ferrocad_toy"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad",
  "ferrocad_geom",
@@ -3386,21 +3386,21 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_types"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "ferrocad_ui"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "roxmltree 0.21.2",
 ]
 
 [[package]]
 name = "ferrocad_ui_py"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ferrocad_ui",
  "pyo3",
@@ -3408,7 +3408,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_viewport"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bite-gpui",
  "ferrocad_geom",
@@ -3423,11 +3423,11 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_wasm"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "ferrocad_web_gpui"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bite-gpui",
  "ferrocad_part_gui",
@@ -3446,7 +3446,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_wgpu"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bytemuck",
  "ferrocad_graphics",
@@ -3463,7 +3463,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_widgets"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bite-gpui",
  "ferrocad_theme",
@@ -10377,7 +10377,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "xz"

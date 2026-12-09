@@ -70,7 +70,7 @@ zip_row() {
         while IFS= read -r f; do appimage_row "$f"; done
     find "$DIST" -name '*.dmg' -print | sort |
         while IFS= read -r f; do dmg_row "$f"; done
-    find "$DIST" -name '*.zip' -print | sort |
+    find "$DIST" -name '*.zip' ! -name 'ferrocad-book.zip' -print | sort |
         while IFS= read -r f; do zip_row "$f"; done
 } >"$work/table.md"
 

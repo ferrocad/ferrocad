@@ -29,7 +29,7 @@ payload = json.loads(ferrocad_toy.bootstrap("Toy"))
 {
   "backend": "ferrocad",
   "document": "Sample",
-  "version": "0.1.5"
+  "version": "0.1.6"
 }
 ```
 

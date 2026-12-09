@@ -10,7 +10,7 @@
 # it is a workspace member but NOT in `default-members`.
 [package]
 name = "ferrocad_inventor_py"
-version = "0.1.5"
+version = "0.1.6"
 edition.workspace = true
 license.workspace = true
 readme.workspace = true

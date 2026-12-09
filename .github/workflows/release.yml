@@ -277,6 +277,12 @@ jobs:
             artifact_name: ferrocad-sculpt-windows
             artifact_path: target/dist/ferrocad-sculpt-windows-x86_64.zip
     runs-on: ${{ matrix.os }}
+    # The edition legs compile GPUI + OCCT + the bundled CPython on a shared
+    # runner, the largest memory spike in the release. Cap the jobs so a
+    # small runner finishes instead of OOM-killing rustc; the artifacts are
+    # built once per tag, so the extra wall time is not on the PR path.
+    env:
+      CARGO_BUILD_JOBS: 2
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -405,8 +411,43 @@ jobs:
           name: ferrocad-kernel-wasm
           path: target/kernel/*
 
+  # The user-facing Diátaxis book, attached to the release as a browsable zip.
+  # The same content is published to https://ferrocad.github.io/docs/ from the
+  # separate `ferrocad/docs` repository; this artifact is the offline copy that
+  # the epic promises. `build_book.py` assembles `docs/user` (dropping the `user/`
+  # level) and runs `mdbook build` into `target/user-book/book`.
+  book:
+    needs: verify
+    if: ${{ !inputs.web_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: mdbook
+
+      - name: Build the book
+        run: |
+          python3 tools/build_book.py --build \
+            --site-url https://ferrocad.github.io/docs/ \
+            --out target/user-book
+          test -f target/user-book/book/index.html
+
+      - name: Package the book
+        run: |
+          mkdir -p target/dist
+          (cd target/user-book/book && zip -qr "$GITHUB_WORKSPACE/target/dist/ferrocad-book.zip" .)
+          unzip -l target/dist/ferrocad-book.zip | tail -1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ferrocad-book
+          path: target/dist/ferrocad-book.zip
+          if-no-files-found: error
+
   release:
-    needs: [build, edition, kernel]
+    needs: [build, edition, kernel, book]
     if: ${{ !inputs.web_only }}
     runs-on: ubuntu-latest
     steps:

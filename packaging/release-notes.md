@@ -19,5 +19,8 @@ reason).
   it; see `docs/developer/architecture/edition-publishing.md`.
 - **Windows**: the zip is unsigned, so SmartScreen may warn on first run.
 
+`ferrocad-book.zip` is the same user book as <https://ferrocad.github.io/docs/>,
+rendered offline: unzip it and open `index.html`.
+
 `cargo install ferrocad` is the alternative: that binary embeds the same payload
 and unpacks it on first run. See `docs/developer/architecture/distribution.md`.

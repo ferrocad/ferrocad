@@ -111,7 +111,7 @@ mod ferrocad {
     use rustpython_vm::{protocol::PyNumberMethods, types::AsNumber};
 
     #[pyattr]
-    const __version__: &str = "0.1.5";
+    const __version__: &str = "0.1.6";
 
     /// The geometry kernel this build links.
     #[pyattr]

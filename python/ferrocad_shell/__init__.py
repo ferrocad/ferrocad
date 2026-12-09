@@ -817,6 +817,24 @@ def stage_meshes_typed(have_json: str = "[]") -> list:
     return _stage_mesh_rows(have)
 
 
+def display_surface() -> str:
+    """Whether this edition draws the document itself, as JSON.
+
+    ``{"providers": <n>}``: ``n > 0`` means a workbench registered a display
+    provider, so the edition owns what the viewport shows and an empty document
+    is an empty view. ``n == 0`` is the geometry-free base script, where the host
+    may fall back to its demo scene — that placeholder is the only thing that
+    exercises the render and pick path there.
+
+    The host asks this once, when it creates the viewport, so a slow answer is
+    fine and a missing function (an older payload) reads as "no providers".
+    """
+    try:
+        return _json({"providers": len(FerroCAD.display_providers())})
+    except Exception:
+        return _json({"providers": 0})
+
+
 def active_document() -> str:
     """The active document's name, as JSON (``""`` when none is open).
 

@@ -2028,8 +2028,9 @@ impl Shell {
         };
         let camera = scene::sample_camera(Viewport::new(SIZE, 1.0));
 
-        // The document's own shapes, when a display workbench is linked. Without them
-        // (the base app has no kernel) the `pivy.coin` sample scene stays.
+        // The document's own shapes, when a display workbench is linked. An edition
+        // without one (the base app has no kernel) keeps its `pivy.coin` placeholder;
+        // an edition that draws the document shows an empty stage as an empty view.
         let stage = match self.build_stage(cx) {
             Ok(stage) if !stage.is_empty() => Some(stage),
             Ok(_) => None,

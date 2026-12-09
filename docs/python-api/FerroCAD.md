@@ -15,6 +15,7 @@ _A mod that imports this depends on FerroCAD; it is not upstream API._
 | --- | --- |
 | `delete_selection(items, remove_objects)` | Apply a delete through the first module that owns the selection. |
 | `display_mesh(obj)` | The display mesh for `obj`, from the first module that claims it. |
+| `display_providers()` | The display providers registered so far, in registration order. |
 | `events()` | The event ids :func:`subscribe` accepts, in the host's order. |
 | `interaction(obj, manipulator, action, element='', values=None, host=None)` | Apply a manipulator commit through the first module that supports it. |
 | `manipulator_probe(obj, element='', manipulator='')` | The first module's answer for ``(obj, element, manipulator)``, or ``None``. |

@@ -24,6 +24,7 @@ _Every entry point returns a JSON string._
 | `commands() -> str` | The registered workbench commands, with resources and live state, as JSON. |
 | `dialog_accept(payload_json: str) -> str` | Accept an open dialog: ``{"token": ..., "values": {...}}``. |
 | `dialog_cancel(token: str) -> str` | Cancel an open dialog and drop its token. |
+| `display_surface() -> str` | Whether this edition draws the document itself, as JSON. |
 | `evaluate(code: str) -> str` | Evaluate one console line, capturing stdout/stderr and any traceback. |
 | `gpu_adapter() -> str` | The persisted viewport GPU adapter setting (``auto`` by default). |
 | `grid_summary() -> str` | The grid's provider and spacing for the shell's popover. |

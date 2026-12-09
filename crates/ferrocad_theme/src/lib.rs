@@ -20,7 +20,9 @@ pub mod draw;
 pub mod navicube;
 pub mod ui;
 
-pub use draw::{linear_from_srgb_hex, srgb_hex_from_linear};
+pub use draw::{
+    ScenePresetId, ScenePresetTokens, linear_from_srgb_hex, srgb_hex_from_linear,
+};
 
 #[cfg(test)]
 mod tests {
@@ -124,5 +126,105 @@ mod tests {
             close(linear, linear_from_srgb_hex(hex));
             assert_eq!(srgb_hex_from_linear(linear), hex);
         }
+    }
+
+    /// The default preset **is** today's table: a preset switch is the only way the
+    /// default look moves.
+    #[test]
+    fn the_default_preset_is_the_existing_draw_table() {
+        let tokens = draw::ScenePresetId::default().tokens();
+        assert_eq!(tokens.canvas_void, draw::CANVAS_VOID);
+        assert_eq!(tokens.canvas_far, draw::CANVAS_FAR);
+        assert_eq!(tokens.glass_top, draw::GLASS_TOP);
+        assert_eq!(tokens.glass_shade, draw::GLASS_SHADE);
+        assert_eq!(tokens.edge_front, draw::EDGE_FRONT);
+        assert_eq!(tokens.edge_occluded, draw::EDGE_OCCLUDED);
+        assert_eq!(tokens.grid_major_alpha_scale, 1.0);
+    }
+
+    /// `FlatVoid` removes the gradient's falloff and moves nothing else.
+    #[test]
+    fn flat_void_differs_from_void_gradient_only_in_the_far_canvas() {
+        let gradient = draw::ScenePresetId::VoidGradient.tokens();
+        let flat = draw::ScenePresetId::FlatVoid.tokens();
+        assert_eq!(flat.canvas_void, gradient.canvas_void);
+        assert_eq!(flat.canvas_far, gradient.canvas_void, "one flat void");
+        assert_eq!(flat.glass_top, gradient.glass_top);
+        assert_eq!(flat.glass_shade, gradient.glass_shade);
+        assert_eq!(flat.edge_front, gradient.edge_front);
+        assert_eq!(flat.edge_occluded, gradient.edge_occluded);
+        assert_eq!(flat.grid_major_alpha_scale, gradient.grid_major_alpha_scale);
+    }
+
+    /// Every preset's tokens name the sRGB hex they were authored from, so the three
+    /// tables cannot drift from the design note.
+    #[test]
+    fn every_preset_round_trips_its_tokens_to_srgb() {
+        for preset in draw::ScenePresetId::ALL {
+            let tokens = preset.tokens();
+            let expected = match preset {
+                draw::ScenePresetId::VoidGradient => [
+                    (tokens.canvas_void, 0x0f1218),
+                    (tokens.canvas_far, 0x161b22),
+                    (tokens.glass_top, 0x555c67),
+                    (tokens.glass_shade, 0x151a24),
+                    (tokens.edge_front, 0xd6e0f0),
+                    (tokens.edge_occluded, 0xd6e0f0),
+                ],
+                draw::ScenePresetId::FlatVoid => [
+                    (tokens.canvas_void, 0x0f1218),
+                    (tokens.canvas_far, 0x0f1218),
+                    (tokens.glass_top, 0x555c67),
+                    (tokens.glass_shade, 0x151a24),
+                    (tokens.edge_front, 0xd6e0f0),
+                    (tokens.edge_occluded, 0xd6e0f0),
+                ],
+                draw::ScenePresetId::Inspection => [
+                    (tokens.canvas_void, 0x1a202c),
+                    (tokens.canvas_far, 0x2d3748),
+                    (tokens.glass_top, 0x647082),
+                    (tokens.glass_shade, 0x232b3a),
+                    (tokens.edge_front, 0x38bdf8),
+                    (tokens.edge_occluded, 0x38bdf8),
+                ],
+            };
+            for (linear, hex) in expected {
+                let back = linear_from_srgb_hex(hex);
+                close([linear[0], linear[1], linear[2], back[3]], back);
+                assert_eq!(
+                    srgb_hex_from_linear(linear),
+                    hex,
+                    "{} {hex:06x}",
+                    preset.label()
+                );
+            }
+        }
+    }
+
+    /// A preset's two edge tokens are one RGB with two alphas.
+    #[test]
+    fn a_presets_edge_tokens_share_rgb_and_differ_only_in_alpha() {
+        for preset in draw::ScenePresetId::ALL {
+            let tokens = preset.tokens();
+            assert_eq!(
+                [tokens.edge_front[0], tokens.edge_front[1], tokens.edge_front[2]],
+                [
+                    tokens.edge_occluded[0],
+                    tokens.edge_occluded[1],
+                    tokens.edge_occluded[2]
+                ],
+                "{}",
+                preset.label()
+            );
+            assert!(tokens.edge_front[3] > tokens.edge_occluded[3]);
+        }
+    }
+
+    /// `Inspection` is the only preset that brightens the grid's major level.
+    #[test]
+    fn only_inspection_scales_the_major_grid_level() {
+        assert_eq!(draw::ScenePresetId::VoidGradient.tokens().grid_major_alpha_scale, 1.0);
+        assert_eq!(draw::ScenePresetId::FlatVoid.tokens().grid_major_alpha_scale, 1.0);
+        assert!(draw::ScenePresetId::Inspection.tokens().grid_major_alpha_scale > 1.0);
     }
 }

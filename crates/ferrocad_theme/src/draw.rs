@@ -102,3 +102,118 @@ pub const ADDITIVE_INK: [f32; 4] = [0.913099, 0.341914, 0.003347, 1.0];
 ///
 /// The renderer-side twin of [`crate::ui::SUBTRACT_COLOR`].
 pub const SUBTRACTIVE_INK: [f32; 4] = [0.863157, 0.057805, 0.057805, 1.0];
+
+// -- Scene presets ---------------------------------------------------------
+
+/// Which compile-time **scene preset** the viewport draws with.
+///
+/// A preset is a locked tuple of the canvas, surface and edge tokens (plus the grid's
+/// major-level weight), because changing the canvas alone breaks the dielectric
+/// composite over it (`visual-language.md` §1.3). The default reproduces the tokens
+/// above verbatim, so a preset switch is the only way the look moves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ScenePresetId {
+    /// Today's gradient canvas: the default.
+    #[default]
+    VoidGradient,
+    /// The same palette with no vertical falloff: one flat void.
+    FlatVoid,
+    /// A slate floor with brighter surface composites and high-contrast cyan edges,
+    /// for a high-glare screen (`scene-lighting-presets.md` §1).
+    Inspection,
+}
+
+impl ScenePresetId {
+    /// The presets in menu order.
+    pub const ALL: [ScenePresetId; 3] = [Self::VoidGradient, Self::FlatVoid, Self::Inspection];
+
+    /// The chrome label for the preset.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::VoidGradient => "Void Gradient",
+            Self::FlatVoid => "Flat Void",
+            Self::Inspection => "Inspection",
+        }
+    }
+
+    /// The preset's token table.
+    pub const fn tokens(self) -> ScenePresetTokens {
+        match self {
+            Self::VoidGradient => ScenePresetTokens {
+                canvas_void: CANVAS_VOID,
+                canvas_far: CANVAS_FAR,
+                glass_top: GLASS_TOP,
+                glass_shade: GLASS_SHADE,
+                edge_front: EDGE_FRONT,
+                edge_occluded: EDGE_OCCLUDED,
+                grid_major_alpha_scale: 1.0,
+            },
+            Self::FlatVoid => ScenePresetTokens {
+                canvas_void: CANVAS_VOID,
+                canvas_far: CANVAS_VOID,
+                glass_top: GLASS_TOP,
+                glass_shade: GLASS_SHADE,
+                edge_front: EDGE_FRONT,
+                edge_occluded: EDGE_OCCLUDED,
+                grid_major_alpha_scale: 1.0,
+            },
+            Self::Inspection => ScenePresetTokens {
+                canvas_void: INSPECTION_CANVAS_VOID,
+                canvas_far: INSPECTION_CANVAS_FAR,
+                glass_top: INSPECTION_GLASS_TOP,
+                glass_shade: INSPECTION_GLASS_SHADE,
+                edge_front: INSPECTION_EDGE_FRONT,
+                edge_occluded: INSPECTION_EDGE_OCCLUDED,
+                grid_major_alpha_scale: 1.35,
+            },
+        }
+    }
+}
+
+/// The linear tokens one [`ScenePresetId`] locks together.
+///
+/// The background shader reads [`canvas_void`](Self::canvas_void) /
+/// [`canvas_far`](Self::canvas_far); the surface ink is the entity's packet colour
+/// (already resolved from the preset by the host); the viewport inks its wire and ghost
+/// passes from the two edge tokens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScenePresetTokens {
+    /// The canvas gradient's top end and the clear colour.
+    pub canvas_void: [f32; 4],
+    /// The canvas gradient's bottom end.
+    pub canvas_far: [f32; 4],
+    /// The up-facing surface composite.
+    pub glass_top: [f32; 4],
+    /// The side/down-facing surface composite.
+    pub glass_shade: [f32; 4],
+    /// The visible (front) wire ink.
+    pub edge_front: [f32; 4],
+    /// The occluded (ghost) wire ink.
+    pub edge_occluded: [f32; 4],
+    /// A multiplier on the grid's **major** level only.
+    pub grid_major_alpha_scale: f32,
+}
+
+impl Default for ScenePresetTokens {
+    fn default() -> Self {
+        ScenePresetId::default().tokens()
+    }
+}
+
+/// `Inspection`'s canvas void (`#1A202C`, linear): a slate floor, not the void.
+pub const INSPECTION_CANVAS_VOID: [f32; 4] = [0.010330, 0.014444, 0.025187, 1.0];
+
+/// `Inspection`'s canvas far (`#2D3748`, linear).
+pub const INSPECTION_CANVAS_FAR: [f32; 4] = [0.026241, 0.038204, 0.064803, 1.0];
+
+/// `Inspection`'s glass-top composite (`#647082`, linear), re-composited over the slate.
+pub const INSPECTION_GLASS_TOP: [f32; 4] = [0.127438, 0.162029, 0.223228, 1.0];
+
+/// `Inspection`'s glass-shade composite (`#232B3A`, linear).
+pub const INSPECTION_GLASS_SHADE: [f32; 4] = [0.016807, 0.024158, 0.042311, 1.0];
+
+/// `Inspection`'s front edge: `#38BDF8` at `0.90`.
+pub const INSPECTION_EDGE_FRONT: [f32; 4] = [0.039546, 0.508881, 0.938686, 0.90];
+
+/// `Inspection`'s occluded edge: `#38BDF8` at `0.22`.
+pub const INSPECTION_EDGE_OCCLUDED: [f32; 4] = [0.039546, 0.508881, 0.938686, 0.22];

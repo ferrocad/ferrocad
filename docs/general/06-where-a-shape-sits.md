@@ -121,6 +121,13 @@ local and the placement does the moving. The important part for this chapter is 
 either model needs: **build an input in the frame the consumer reads**, and never mix a
 local tool with a placed body.
 
+FreeCAD's own history shows why this has to be spelled out. `Part` booleans have always
+resolved their operands with their placements; a `PartDesign` boolean used to treat a tool
+body as if it stood at the active body's origin, and a later release changed that — keeping
+the old rule behind a compatibility switch so documents made with the old meaning did not
+move. A script is the same kind of reader: in FreeCAD a body's `Shape` is local, in
+FerroCAD it is already placed. The number is the same; the frame is the question.
+
 The developer note [Local geometry and placed geometry](../developer/architecture/placement-model.md)
 has the storage details and the invariants; the user guide's [Placement](../user/explanation/placement.md)
 page covers the same idea from the window's side.

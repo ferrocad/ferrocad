@@ -152,7 +152,30 @@ buys placement-as-a-first-class-property and instancing, at the cost of a transf
 read. Both are defensible; the mistake is mixing them without saying which one a call site
 assumes.
 
-## 7. Where to look
+## 7. If the model ever changes, version it
+
+FreeCAD's own history is the cautionary example. `Part::Fuse`/`Cut`/`Common` have always
+resolved their operands through the objects' placements, so that contract has never moved.
+`PartDesign::Boolean` did change: a tool body used to be treated as if it sat at the active
+Body's local origin, later releases respect the tool's placement, and the old behaviour
+survives behind a compatibility switch (`UseLegacyBodyPlacement`, as the comparison in
+[#90](https://github.com/ferrocad/ferrocad/issues/90) reports it) so existing documents do
+not move.
+
+The rule for us: **a change to where the transform lives is a document-format change, not a
+refactor.** Ship it with
+
+- a per-document or per-feature legacy mode, evaluated rather than guessed from a file's
+  date;
+- a migration for older files, or a refusal with an actionable message;
+- a deprecation window during which both views are tested;
+- a round-trip test proving an old document recomputes to the same volume and bounds.
+
+The boolean *outcome* is already upstream-compatible (document coordinates). What is not
+yet decided is the storage side: we store placed shapes, FreeCAD stores local ones
+([#90](https://github.com/ferrocad/ferrocad/issues/90)).
+
+## 8. Where to look
 
 | Concern | Where |
 | --- | --- |

@@ -12,15 +12,31 @@ struct Globals {
     pick: u32,
     topology: u32,
     depth_bias: f32,
+    // Whether this draw has a shade ink at all (`shade.a > 0`). **Polarity note:** this
+    // used to mean "select the shade ink for non-up facets"; the facet threshold moved to
+    // the per-view style (`params.x`), so this is now only "two inks are present".
     two_tone: u32,
     // The view's size in device pixels: `[width, height, 0, 0]`. A point sprite is
     // sized in pixels, so it needs this; nothing else reads it.
     viewport: vec4<f32>,
 };
 
+// The per-view scene look (group 3): the preset's canvas ends and the rigid
+// three-point rig, plus the V2b threshold. One write per frame, not per packet.
+struct SceneStyle {
+    canvas_void: vec4<f32>,
+    canvas_far: vec4<f32>,
+    key: vec4<f32>,
+    fill: vec4<f32>,
+    rim: vec4<f32>,
+    // `[threshold, 0, 0, 0]`: `0.5` bi-tone (V2b), `1.1` = uniform (V2a).
+    params: vec4<f32>,
+};
+
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(1) @binding(0) var shape_texture: texture_2d<f32>;
 @group(1) @binding(1) var shape_sampler: sampler;
+@group(3) @binding(0) var<uniform> style: SceneStyle;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -60,27 +76,33 @@ fn place(input: VertexInput) -> VertexOutput {
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    // A three-point rig, authored in the Z-up world frame. The key separates the four
-    // side facets; the fill comes from the opposite side so the faces the key leaves
-    // dark keep some form; the rim comes from behind to pick the silhouette out of the
-    // background. The weights sum to one, so `ambient + (1 - ambient) * diffuse` still
-    // maps to [0, 1].
+    // A three-point rig, authored in the Z-up world frame and **rotated as one piece** by
+    // the view's `LightRig` (the style block carries all three directions, so the fill
+    // and rim keep their angles to the key). The key separates the four side facets; the
+    // fill comes from the opposite side so the faces the key leaves dark keep some form;
+    // the rim comes from behind to pick the silhouette out of the background. The weights
+    // sum to one, so `ambient + (1 - ambient) * diffuse` still maps to [0, 1].
     let normal = normalize(input.normal);
     // Two-sided: culling is off for the POC, so accept either face orientation.
-    let key = abs(dot(normal, normalize(vec3<f32>(0.40, 0.60, 0.80))));
-    let fill = abs(dot(normal, normalize(vec3<f32>(-0.70, 0.20, 0.35))));
-    let rim = abs(dot(normal, normalize(vec3<f32>(-0.15, -0.85, 0.50))));
+    let key = abs(dot(normal, normalize(style.key.xyz)));
+    let fill = abs(dot(normal, normalize(style.fill.xyz)));
+    let rim = abs(dot(normal, normalize(style.rim.xyz)));
     let diffuse = 0.72 * key + 0.20 * fill + 0.08 * rim;
     let ambient = 0.18;
     // The texture (the default is opaque white) and the per-vertex colour both
     // multiply into the packet colour.
     let albedo = globals.color * input.color * textureSample(shape_texture, shape_sampler, input.uv);
-    // V2b: an up-facing facet uses the glass-top ink (`color`); every other facet
-    // uses the glass-shade ink (`shade`). `shade.a == 0` keeps a single colour.
+    // V2b: an up-facing facet uses the glass-top ink (`color`); every other facet uses
+    // the glass-shade ink (`shade`). The threshold is the style's: `0.5` keeps the
+    // two-tone split, while `1.1` (V2a) no normal can exceed, so every facet takes the
+    // shade. A packet without a shade ink stays single-colour.
     // The world is Z-up (the camera's `world_up` and the NaviCube agree), so "up"
     // is +Z, not +Y.
-    let up = dot(normal, vec3<f32>(0.0, 0.0, 1.0)) > 0.5;
-    let base = select(globals.shade.rgb, albedo.rgb, up || globals.two_tone == 0u);
+    let up = dot(normal, vec3<f32>(0.0, 0.0, 1.0)) > style.params.x;
+    var base = albedo.rgb;
+    if (globals.two_tone != 0u) {
+        base = select(globals.shade.rgb, albedo.rgb, up);
+    }
     let lit = base * (ambient + (1.0 - ambient) * diffuse);
     return vec4<f32>(lit, albedo.a);
 }

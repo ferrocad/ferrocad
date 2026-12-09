@@ -125,3 +125,102 @@ impl DynamicUniforms {
 fn align_up(value: u32, alignment: u32) -> u32 {
     value.div_ceil(alignment) * alignment
 }
+
+// -- The per-view scene style ----------------------------------------------
+
+/// The **per-view** scene look: the canvas ends, the three-point rig and the V2b
+/// threshold. One slot, written once per frame.
+///
+/// The per-draw block above grows with every packet, so the look does not live there: a
+/// preset switch is one `write_buffer` here, not a rewrite of every slot. The background
+/// pipeline binds this block as group 0; the scene pipeline binds the same bind group at
+/// group 3.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub struct SceneStyleData {
+    /// The canvas gradient's top end and the clear colour.
+    pub canvas_void: [f32; 4],
+    /// The canvas gradient's bottom end.
+    pub canvas_far: [f32; 4],
+    /// The key light direction (world space; the shader normalises it).
+    pub key: [f32; 4],
+    /// The fill light direction.
+    pub fill: [f32; 4],
+    /// The rim light direction.
+    pub rim: [f32; 4],
+    /// `[threshold, 0, 0, 0]`: `0.5` bi-tone (V2b), `1.1` uniform (V2a).
+    pub params: [f32; 4],
+}
+
+/// The size of one [`SceneStyleData`] in bytes.
+pub const SCENE_STYLE_SIZE: u64 = size_of::<SceneStyleData>() as u64;
+
+/// The layout of the scene-style block (binding 0, no dynamic offset).
+pub fn style_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("ferrocad scene style"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: wgpu::BufferSize::new(SCENE_STYLE_SIZE),
+            },
+            count: None,
+        }],
+    })
+}
+
+/// The scene-style buffer and its bind group. One per renderer.
+pub struct SceneStyleUniform {
+    /// The uniform buffer.
+    pub buffer: wgpu::Buffer,
+    /// The bind group binding [`buffer`](Self::buffer).
+    pub bind_group: wgpu::BindGroup,
+}
+
+impl SceneStyleUniform {
+    /// Allocate the one slot.
+    pub fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ferrocad scene style"),
+            size: SCENE_STYLE_SIZE,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ferrocad scene style"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buffer,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(SCENE_STYLE_SIZE),
+                }),
+            }],
+        });
+        Self { buffer, bind_group }
+    }
+
+    /// Resolve `style` for `camera` and write it.
+    pub fn write(
+        &self,
+        queue: &wgpu::Queue,
+        style: &ferrocad_graphics::SceneStyle,
+        camera: Option<&ferrocad_graphics::Camera>,
+    ) {
+        let tokens = style.tokens();
+        let rig = style.rig(camera);
+        let data = SceneStyleData {
+            canvas_void: tokens.canvas_void,
+            canvas_far: tokens.canvas_far,
+            key: [rig.key[0], rig.key[1], rig.key[2], 0.0],
+            fill: [rig.fill[0], rig.fill[1], rig.fill[2], 0.0],
+            rim: [rig.rim[0], rig.rim[1], rig.rim[2], 0.0],
+            params: [style.threshold(), 0.0, 0.0, 0.0],
+        };
+        queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(&data));
+    }
+}

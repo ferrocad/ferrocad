@@ -1380,11 +1380,16 @@ impl Shell {
         Ok(handle)
     }
 
-    /// The programmatic UI snapshot: the frame, chrome rectangles and projected handles.
+    /// The programmatic UI snapshot: the frame, chrome rectangles, projected handles, and
+    /// what the scene actually holds.
     ///
     /// Coordinates are window logical pixels, top-left origin — the space gpui's pointer
     /// events and Chrome's `Input.dispatchMouseEvent` use. A capture tool, an MCP server or
     /// a DevTools-style inspector reads this instead of guessing from a screenshot.
+    ///
+    /// `items` and the document/object rows are the part that says *why* a frame looks the
+    /// way it does: a viewport that draws something with `objects: []` and `items: []` is
+    /// showing an Inventor scene or a shader program, not a document object.
     pub fn inspect_report(&self, cx: &gpui::App) -> serde_json::Value {
         let chrome = crate::inspect::snapshot();
         let (frame, anchors) = match self.viewport.as_ref() {
@@ -1393,6 +1398,62 @@ impl Shell {
                 (viewport.inspect_frame(), viewport.inspect_anchors())
             }
             None => ([0.0; 4], Vec::new()),
+        };
+        // The drawn items and the document's objects say *what* is in the scene, which
+        // the chrome/handle rects cannot: an empty document with a large overlay is
+        // otherwise indistinguishable from one with a document object in it.
+        let items: Vec<serde_json::Value> = match self.viewport.as_ref() {
+            Some(viewport) => {
+                let viewport = viewport.read(cx);
+                viewport
+                    .stage()
+                    .items()
+                    .iter()
+                    .map(|item| {
+                        let matrix = item.world_matrix();
+                        let mut min = [f32::INFINITY; 3];
+                        let mut max = [f32::NEG_INFINITY; 3];
+                        for position in item.positions() {
+                            let world = matrix.transform(&Vector3::new(
+                                f64::from(position[0]),
+                                f64::from(position[1]),
+                                f64::from(position[2]),
+                            ));
+                            let value = [world.x as f32, world.y as f32, world.z as f32];
+                            for axis in 0..3 {
+                                min[axis] = min[axis].min(value[axis]);
+                                max[axis] = max[axis].max(value[axis]);
+                            }
+                        }
+                        serde_json::json!({
+                            "entity": item.entity_id(),
+                            "object": self.display.object_of(item.entity_id()),
+                            "positions": item.positions().len(),
+                            "triangles": item.triangles().len() / 3,
+                            "parts": item.part_names().len(),
+                            "bbox": min[0]
+                                .is_finite()
+                                .then(|| [min[0], min[1], min[2], max[0], max[1], max[2]]),
+                        })
+                    })
+                    .collect()
+            }
+            None => Vec::new(),
+        };
+        let (document, objects) = {
+            let model = self.model.lock().unwrap();
+            let document = model.document.clone();
+            let objects: Vec<serde_json::Value> = model
+                .tree
+                .iter()
+                .filter(|node| node.active || node.name == document)
+                .flat_map(|node| {
+                    node.objects.iter().map(|object| {
+                        serde_json::json!({"name": object.name, "type": object.type_id})
+                    })
+                })
+                .collect();
+            (document, objects)
         };
         let mut chrome_json = serde_json::Map::new();
         for (selector, [x, y, width, height]) in chrome {
@@ -1415,6 +1476,8 @@ impl Shell {
             .collect();
         serde_json::json!({
             "rev": crate::inspect::revision(),
+            "document": document,
+            "objects": objects,
             "frame": {
                 "x": frame[0],
                 "y": frame[1],
@@ -1423,6 +1486,7 @@ impl Shell {
             },
             "chrome": chrome_json,
             "handles": handles,
+            "items": items,
         })
     }
 

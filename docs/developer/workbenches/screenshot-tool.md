@@ -281,6 +281,28 @@ the font stack, so `--check` does not pin them. `xwd` can move the X input focus
 the root, so the tool restores focus after every capture; without that the next
 synthetic key never reaches the app.
 
+#### The inspect report
+
+Both capture tools launch the app with `FERROCAD_INSPECT_OUT` pointing at a throwaway
+`inspect.json` under the capture workspace, and the shell rewrites it on every render.
+A figure resolves its anchors from the report instead of hard-coding pixels, and a
+debugging session can read what the frame actually contains:
+
+| key | what it holds |
+| --- | --- |
+| `rev` | the render counter, so a gesture waits for the frame its action produced |
+| `frame` | the viewport's rectangle in window logical pixels |
+| `chrome` | the rectangle of every loadout slot and creation pill (`loadout-N`, `creation-pill-N`) |
+| `handles` | the projected origin, rectangle and stroke of each gizmo/manipulator handle (`handle:manipulator:…`) |
+| `document`, `objects` | the active document's name and its objects' names and types |
+| `items` | one row per drawn stage item: entity id, object name, vertex/triangle/part counts and the world bounding box |
+
+`items` is what tells an empty scene from a populated one: a frame with `objects: []`
+and `items: []` that still draws something is not the document — the ink is either an
+Inventor scene draw (the base app's placeholder) or a shader **program** (an overlay).
+That is how the phantom cube in an empty Sculpt document was traced to the CPython host's
+placeholder scene rather than to a stage item.
+
 The browser host can supply these gestures now: its Part Push/Pull and Fillet
 manipulators are the same ones the edition installs, and the page's
 `?keys=…;drag:x1,y1,x2,y2` harness can drive one. A browser GIF needs a frame-capture

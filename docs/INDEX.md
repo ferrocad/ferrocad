@@ -67,6 +67,7 @@ mdBook edition is assembled from these pages and the addon pages below.
 - [user/how-to/undo-and-persistence.md](user/how-to/undo-and-persistence.md) — undo an edit and reload the document.
 - [user/explanation/how-the-shell-talks-to-the-document.md](user/explanation/how-the-shell-talks-to-the-document.md) — why the shell is a client of the facade, and why dialogs are data.
 - [user/explanation/ui-and-api.md](user/explanation/ui-and-api.md) — a gentle introduction to UI users, API users (console, macros, scripts), and the FreeCAD/Ondsel history behind the split.
+- [user/explanation/placement.md](user/explanation/placement.md) — what a body's placement is: its own frame vs the document frame, what Move and Rotate change, and where the placement shows up.
 - [user/explanation/ui-quickstart.md](user/explanation/ui-quickstart.md) — the one-screen map of the controls, the wheel/action-bar split and the add-vs-modify sorting rule.
 - [user/explanation/ui-controls.md](user/explanation/ui-controls.md) — the window's controls at a glance, and where each control surface lives.
 - [user/explanation/ui-chrome.md](user/explanation/ui-chrome.md) — the title bar, application menu, status line and Dev Tools window.

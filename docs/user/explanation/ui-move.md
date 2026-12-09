@@ -71,5 +71,6 @@ surrounding window and the sample geometry differ.
 
 The task-by-task guide, including the pending-move keys and the `WLD`/`LOC`/`WP` frame,
 is [Switch tools with the loadout](../how-to/tool-loadout.md). The slot itself is
-[The tool loadout](ui-tool-loadout.md). The interaction model is
+[The tool loadout](ui-tool-loadout.md). What the two frames mean — the body's own frame
+against the document's — is [Placement](placement.md). The interaction model is
 [Selection, gizmos, the floating form and the wheel](../../developer/interaction/selection-gizmos-and-forms.md).

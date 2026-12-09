@@ -227,6 +227,34 @@ GIFS = {
             {"caption": "Click the body to re-arm the rings", "click": (900, 450), "wait": 0.8, "duration": 1.4},
         ],
     },
+
+    # --- Sculpt (run with `--app-bin target/debug/ferrocad_sculpt`) -------------
+    "cage-add": {
+        "mutates": True,
+        "crop": (0, 0, 1600, 1000),
+        "scale": 0.5,
+        "fps": 4,
+        "steps": [
+            {"caption": "Click Mesh: Create Cage", "click": (786, 970), "anchor": "chrome:creation-pill-2", "wait": 0.6, "duration": 1.4},
+            {"caption": "Enter creates the cage", "key": "Return", "wait": 1.2, "duration": 1.8},
+            {"caption": "Esc leaves it where it was made", "key": "Escape", "wait": 0.8, "duration": 1.6},
+            {"caption": "A new cage, beside the sample", "wait": 0.5, "duration": 2.0},
+        ],
+    },
+    "cage-edit": {
+        "mutates": True,
+        "crop": (780, 330, 600, 460),
+        "fps": 5,
+        "steps": [
+            {"caption": "2 · Push/Pull, then pick the cage", "key": "2", "wait": 0.4, "duration": 0.6},
+            {"click": (1050, 500), "wait": 0.8, "duration": 1.2},
+            {"caption": "Drag a control point", "move": (948, 601), "anchor": "handle:manipulator:cage_point:Point0", "wait": 0.4, "duration": 0.6},
+            {"press": (948, 601), "anchor": "handle:manipulator:cage_point:Point0", "duration": 0.4},
+            {"drag": [(936, 613), (924, 625), (912, 637), (898, 651)]},
+            {"caption": "The hull follows the drag", "release": (898, 651), "wait": 0.9, "duration": 1.6},
+            {"caption": "✓ applies the edit, ✗ or Esc discards", "wait": 0.5, "duration": 2.6},
+        ],
+    },
 }
 
 

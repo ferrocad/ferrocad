@@ -36,8 +36,11 @@ The edition opens on the canonical `Sample` with three objects beside the base s
 The model inspector (Dev Tools, `Ctrl+Shift+D`) lists the three; the property editor
 shows the cage's `Levels`, `CagePoints` and `CageFaces`. The action bar's
 **`Mesh: Create Cage`** pill runs `Sculpt_MakeCage`; the command palette (`Ctrl+K`)
-has the other five commands. Selecting the cage arms the grip: a handle sits on every
-control point, every hull-edge midpoint and every face centroid.
+has the other five commands. Equip **Push/Pull** (`2`) and pick the cage and the grip
+arms: a handle sits on every control point, every hull-edge midpoint and every face
+centroid.
+
+![Adding a cage with the Mesh: Create Cage pill](../images/ui-cage-add.gif)
 
 In the browser the same edition is `?edition=sculpt`. It builds the patch shell
 through the shared `Part` classes over the geometry doorway (the WIT kernel), so the
@@ -128,6 +131,13 @@ subdivision preview as the surface, the control hull as named edges, every contr
 as a stage vertex named `Point0`, `Point1`, …, every hull edge as `Edge<a>-<b>`, and every
 face as a vertex at its centroid named `Face0`, `Face1`, … A drag never has an axis to
 choose: the handle moves in the plane through its press point that faces the camera.
+
+![Dragging a control point: the hull follows the drag, and ✓ applies the skin](../images/ui-cage-edit.gif)
+
+A drag of a **control point** or a **hull edge** redraws the hull live, so the cage is
+what moves under the pointer; the **skin** is one document transaction, so its surface
+and the body update when the edit is applied. Releasing leaves the new position pending
+beside its readout — `✓` (or `Enter`) applies it, `✗` (or `Esc`) puts the handle back.
 
 | Drag | What it does | Typed twin |
 | --- | --- | --- |

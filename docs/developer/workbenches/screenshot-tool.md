@@ -263,6 +263,19 @@ python3 tools/ui_gifs.py --section chamfer --open-doc /tmp/ChamferSample.FCStd
 `--open-doc PATH` opens a saved document instead of the packaged sample, so a section can
 start from geometry the sample does not carry (the `chamfer` figure's `Part::Chamfer`).
 
+The Sculpt sections run that edition's binary:
+
+```sh
+python3 tools/ui_gifs.py --section cage-add cage-edit \
+    --app-bin target/debug/ferrocad_sculpt
+```
+
+`cage-add` clicks the `Mesh: Create Cage` pill and presses `Enter`; `cage-edit` equips
+Push/Pull (`2`), picks the sample cage and drags a control point. The grip draws every
+marker into one overlay item, so `cage-edit` resolves the point it presses through the
+new per-handle inspect anchors (`handle:manipulator:cage_point:Point0`) instead of the
+item's bounding box.
+
 Like the stills, these are manual artefacts: they depend on the app, the X server and
 the font stack, so `--check` does not pin them. `xwd` can move the X input focus back to
 the root, so the tool restores focus after every capture; without that the next

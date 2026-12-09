@@ -23,10 +23,14 @@ tracked, and how it is drawn.
 - Rebuilding produces new topology, so FreeCAD names elements by **family tree** (the
   topological naming system) rather than by position — and even that can fail, so a
   broken reference should fail loudly rather than move silently.
+- A shape and its **placement** are separate: the shape is *what*, the placement is
+  *where*. A move changes the placement, not the shape, and combining two shapes needs
+  both of them in one frame.
 
 Chapters 1–4 are written against **FreeCAD**, because its vocabulary (OCCT, B-Rep,
 Coin3D, `Data::ComplexGeoData`, `Part::TopoShape`) is the one most CAD users and
-workbench authors already share. Chapter 5 maps each layer to **FerroCAD**'s crates.
+workbench authors already share. Chapter 5 maps each layer to **FerroCAD**'s crates, and
+chapter 6 covers the frame question both share: where a shape sits.
 
 ## Who this is for
 
@@ -43,3 +47,4 @@ have to be unlearned later.
 3. [Topological naming](03-topological-naming.md) — parametric history, splits and merges, and the naming problem.
 4. [How FreeCAD organizes geometry](04-how-freecad-organizes-geometry.md) — the `App`/`Part` split and why kernels cannot simply be swapped.
 5. [How FerroCAD organizes this](05-how-ferrocad-organizes-this.md) — the crates behind each layer.
+6. [Where a shape sits](06-where-a-shape-sits.md) — body frame vs document frame, what a placement is, and why operations need both inputs in one frame.

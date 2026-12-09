@@ -12,12 +12,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ClickEvent, IntoElement, MouseButton, SharedString, Window, div, prelude::*, px, rgb, rgba,
+    App, ClickEvent, IntoElement, SharedString, Window, div, prelude::*, px, rgb, rgba,
 };
 
 use ferrocad_theme::ui::{
-    ACTIVE_ACCENT, CHROME_LINE, DOT_INACTIVE, FG, INACTIVE_STRUCTURAL, MUTED, POPOVER_BG,
-    POPOVER_BORDER, ROW_HOVER,
+    ACTIVE_ACCENT, DOT_INACTIVE, FG, INACTIVE_STRUCTURAL, MUTED, ROW_HOVER,
 };
 
 use crate::icon;
@@ -104,23 +103,10 @@ pub fn menu_with_tabs(
     let on_row: Rc<dyn Fn(&str, &ClickEvent, &mut Window, &mut App)> = Rc::new(on_row);
     let on_tab: Rc<dyn Fn(&str, &ClickEvent, &mut Window, &mut App)> = Rc::new(on_tab);
 
-    let mut panel = div()
-        .id(SharedString::from(format!("{key}-popover")))
-        .debug_selector(move || format!("{key}-popover"))
-        .flex()
-        .flex_col()
-        .min_w(px(220.))
-        .p_1()
-        .rounded_md()
-        .bg(rgba(POPOVER_BG))
-        .border_1()
-        .border_color(rgba(POPOVER_BORDER))
-        // A press on a row must not also reach the surface the panel hangs
-        // from (the title bar or a control pill).
-        .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
-            cx.stop_propagation()
-        })
-        .on_mouse_down_out(move |_event, window, cx| on_dismiss(window, cx));
+    let mut panel = crate::panel::panel(key, move |_event, window, cx| {
+        on_dismiss(window, cx)
+    })
+    .min_w(px(220.));
 
     let empty = info.is_empty() && rows.is_empty();
     let info_present = !info.is_empty();
@@ -342,13 +328,7 @@ pub fn menu_with_tabs(
 
 /// A 1 px group divider inside the menu.
 fn hairline_element(key: &'static str, index: usize) -> impl IntoElement {
-    div()
-        .id(SharedString::from(format!("{key}-hairline-{index}")))
-        .debug_selector(move || format!("{key}-hairline-{index}"))
-        .h(px(1.))
-        .w_full()
-        .my_1()
-        .bg(rgba(CHROME_LINE))
+    crate::panel::hairline(key, index)
 }
 
 #[cfg(test)]

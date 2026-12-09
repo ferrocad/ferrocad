@@ -780,7 +780,118 @@ pub(crate) fn app_menu(
     control
 }
 
-/// A split button: the label runs `primary`, the caret opens the surface's popover.
+/// The edition name in a host's `Composition::app`, when it names one.
+///
+/// Editions pass `FerroCAD: Parametric` / `FerroCAD: Sculpt` / …; the base app and a
+/// generic shell pass `FerroCAD`. A host with no edition therefore draws no chip.
+pub(crate) fn edition_name(app: &str) -> Option<&str> {
+    app.strip_prefix("FerroCAD: ")
+        .filter(|name| !name.trim().is_empty())
+}
+
+/// The static `Ferro: <edition>` chip a desktop edition shows in its title bar.
+///
+/// The browser uses [`edition_switch`] instead: it can boot another edition by
+/// reloading. A desktop binary cannot switch in place, so the name is a label, not a
+/// control.
+pub(crate) fn edition_label(name: &str) -> impl IntoElement {
+    div()
+        .id("edition-label")
+        .debug_selector(|| "edition-label".to_string())
+        .px_2()
+        .py_1()
+        .rounded_sm()
+        .text_xs()
+        .text_color(rgb(MUTED))
+        .child(SharedString::from(format!("Ferro: {name}")))
+}
+
+/// The `Ferro: <edition>` chip and its menu (browser hosts).
+///
+/// A host installs [`crate::app::EditionSwitcher`] when it can boot another edition;
+/// the browser reloads the page with `?edition=`. The chip is absent otherwise, so a
+/// desktop edition that cannot switch in place keeps its plain title bar. The menu
+/// is a radio set: the current edition carries the dot, and picking another calls
+/// the host's `select` and dismisses the panel.
+pub(crate) fn edition_switch(
+    open: bool,
+    switcher: &crate::app::EditionSwitcher,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let mut control = div().flex().flex_row().items_center().rounded_sm().child(
+        div()
+            .id("edition-switch")
+            .debug_selector(|| "edition-switch".to_string())
+            .px_2()
+            .py_1()
+            .rounded_sm()
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(PANEL)))
+            .when(open, |el| el.bg(rgb(PANEL)))
+            .child(SharedString::from(format!(
+                "Ferro: {}",
+                switcher.current_label()
+            )))
+            .child(div().ml_1().child("▾"))
+            // Keep the title-bar drag from swallowing the click.
+            .on_mouse_down(MouseButton::Left, |_event, _window, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _event, _window, cx| this.open_popover("edition", cx))),
+    );
+
+    if open {
+        let rows: Vec<MenuRow> = switcher
+            .editions
+            .iter()
+            .map(|edition| MenuRow {
+                id: edition.id.clone().into(),
+                label: edition.label.clone().into(),
+                icon: None,
+                enabled: true,
+                checked: edition.id == switcher.current,
+                toggle: true,
+                accel: None,
+                key: None,
+                divider_before: false,
+            })
+            .collect();
+        let current = switcher.current.clone();
+        let select = switcher.select.clone();
+        let shell = cx.entity().downgrade();
+        let on_row = move |id: &str, _event: &ClickEvent, _window: &mut Window, cx: &mut App| {
+            let id = id.to_string();
+            let select = select.clone();
+            let _ = shell.update(cx, |shell, cx| {
+                shell.close_popover(cx);
+                if id != current {
+                    select(&id);
+                }
+            });
+        };
+        let shell = cx.entity().downgrade();
+        let on_dismiss = move |_window: &mut Window, cx: &mut App| {
+            let _ = shell.update(cx, |shell, cx| {
+                shell.close_popover(cx);
+            });
+        };
+        control = control.child(
+            // The anchor rule the app menu uses: a zero-size absolute wrapper keeps
+            // the panel at the control's origin inside the 32 px title bar.
+            div().absolute().top(px(0.)).left(px(0.)).child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopLeft)
+                        .offset(point(px(0.), px(24.)))
+                        .snap_to_window_with_margin(px(8.))
+                        .child(menu("edition", Vec::new(), rows, on_row, on_dismiss)),
+                )
+                .with_priority(1),
+            ),
+        );
+    }
+    control
+}
 ///
 /// Opening is deliberately not a toggle: an outside click dismisses the popover
 /// before the caret's click is dispatched, so a toggle here would immediately reopen
@@ -3624,5 +3735,14 @@ mod tests {
             cx.debug_bounds("select-row-select:body-dot").is_some(),
             "Slot 1's Body filter is checked at rest"
         );
+    }
+
+    #[test]
+    fn an_edition_name_is_the_suffix_after_ferrocad() {
+        assert_eq!(edition_name("FerroCAD: Sculpt"), Some("Sculpt"));
+        assert_eq!(edition_name("FerroCAD: Parametric"), Some("Parametric"));
+        assert_eq!(edition_name("FerroCAD"), None);
+        assert_eq!(edition_name("FerroCAD: "), None);
+        assert_eq!(edition_name(""), None);
     }
 }

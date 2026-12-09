@@ -11,6 +11,7 @@
 //! only. It is stored as a GPUI [`Global`], not in a process `static`.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use gpui::{App, Global};
 
@@ -102,6 +103,58 @@ impl Global for PrefsSlot {}
 struct PrefsReportSlot(PrefsReport);
 
 impl Global for PrefsReportSlot {}
+
+/// An edition the browser host can switch to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditionOffer {
+    /// The value the page's `?edition=` takes.
+    pub id: String,
+    /// The label the chip and menu show (`Parametric`, `SimpleCAD`, …).
+    pub label: String,
+}
+
+/// The edition switcher a host installs (the browser; a desktop launcher re-exec
+/// could install one too).
+///
+/// The shell draws a `Ferro: <edition>` chip in the title bar only while this is
+/// installed, so a desktop edition that cannot switch in place keeps its plain
+/// title. `select` is the host's action: the browser reloads the page with a new
+/// `?edition=`, which is why it lives here rather than as a shell command.
+#[derive(Clone)]
+pub struct EditionSwitcher {
+    /// The current edition's id (matching one of `editions`).
+    pub current: String,
+    /// Every edition this build can boot, in menu order.
+    pub editions: Vec<EditionOffer>,
+    /// Called with a clicked edition's id.
+    pub select: Arc<dyn Fn(&str)>,
+}
+
+impl EditionSwitcher {
+    /// The current edition's label, or its id when the list does not name it.
+    pub fn current_label(&self) -> &str {
+        self.editions
+            .iter()
+            .find(|edition| edition.id == self.current)
+            .map(|edition| edition.label.as_str())
+            .unwrap_or(&self.current)
+    }
+}
+
+struct EditionSwitcherSlot(Option<EditionSwitcher>);
+
+impl Global for EditionSwitcherSlot {}
+
+/// Install the switcher beside [`install_composition`].
+pub fn install_edition_switcher(cx: &mut App, switcher: EditionSwitcher) {
+    cx.set_global(EditionSwitcherSlot(Some(switcher)));
+}
+
+/// The host's edition switcher, or `None` when it installed none.
+pub fn edition_switcher(cx: &App) -> Option<EditionSwitcher> {
+    cx.try_global::<EditionSwitcherSlot>()
+        .and_then(|slot| slot.0.clone())
+}
 
 /// Install what the host read, beside [`install_composition`].
 ///
@@ -387,4 +440,38 @@ pub fn inventor_scene(cx: &App) -> Result<Scene, String> {
 
 pub fn event_listener(cx: &App) -> Box<dyn ferrocad_inventor::EventListener> {
     with_backend(cx, |backend| backend.event_listener()).unwrap_or_else(|| Box::new(NoopListener))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_switcher_labels_the_current_edition() {
+        let switcher = EditionSwitcher {
+            current: "sculpt".to_string(),
+            editions: vec![
+                EditionOffer {
+                    id: "parametric".to_string(),
+                    label: "Parametric".to_string(),
+                },
+                EditionOffer {
+                    id: "sculpt".to_string(),
+                    label: "Sculpt".to_string(),
+                },
+            ],
+            select: Arc::new(|_| {}),
+        };
+        assert_eq!(switcher.current_label(), "Sculpt");
+    }
+
+    #[test]
+    fn a_switcher_that_names_an_unknown_edition_falls_back_to_its_id() {
+        let switcher = EditionSwitcher {
+            current: "experimental".to_string(),
+            editions: Vec::new(),
+            select: Arc::new(|_| {}),
+        };
+        assert_eq!(switcher.current_label(), "experimental");
+    }
 }

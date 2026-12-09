@@ -2814,8 +2814,30 @@ impl Render for Shell {
         // menu belongs. The document actions (Undo/Redo/Save) sit beside the title,
         // because they act on the document it names. The Dev Tools window passes
         // neither group.
-        let leading = crate::chrome::app_menu(self.popover_open("app"), &model, dev_tools_open, cx)
-            .into_any_element();
+        let mut leading = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .child(crate::chrome::app_menu(
+                self.popover_open("app"),
+                &model,
+                dev_tools_open,
+                cx,
+            ));
+        // The browser installs the edition switcher; a desktop edition does not, so
+        // its title bar shows the static edition name instead (and the base app,
+        // whose composition names no edition, shows neither).
+        if let Some(switcher) = crate::app::edition_switcher(cx) {
+            leading = leading.child(crate::chrome::edition_switch(
+                self.popover_open("edition"),
+                &switcher,
+                cx,
+            ));
+        } else if let Some(edition) = crate::chrome::edition_name(&model.composition.app) {
+            leading = leading.child(crate::chrome::edition_label(edition));
+        }
+        let leading = leading.into_any_element();
         let document = crate::chrome::document_controls(
             &model,
             self.move_is_pending(cx) || self.pending_interaction.is_some(),

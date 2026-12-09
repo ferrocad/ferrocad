@@ -2828,6 +2828,26 @@ impl<V: InventorView> InventorViewport<V> {
                     origin,
                 ));
             }
+            // A multi-handle manipulator draws every marker into one item, so its
+            // rect is the whole group. The handles it names individually are what a
+            // capture or an inspector addresses, so publish one zero-size anchor at
+            // each handle's projected position.
+            for (name, position) in manipulator.anchors() {
+                let Some(window) = self
+                    .camera
+                    .project(position)
+                    .and_then(|device| self.device_to_window(device))
+                else {
+                    continue;
+                };
+                out.push(ScreenAnchor {
+                    id: format!("manipulator:{id}:{name}"),
+                    entity: 0,
+                    origin: None,
+                    rect: Some([window[0], window[1], 0.0, 0.0]),
+                    points: Vec::new(),
+                });
+            }
         }
         out
     }
@@ -11724,6 +11744,12 @@ mod tests {
             Some(format!("{:.2}", self.value))
         }
 
+        fn anchors(&self) -> Vec<(String, Vector3)> {
+            // The fake stands in for a cage-like set: one named grab target at its
+            // origin, drawn together with the item above.
+            vec![("origin".to_string(), Vector3::zero())]
+        }
+
         fn readout_anchor(&self, camera: &Camera) -> Option<[f64; 2]> {
             ferrocad_stage::screen::project_device(camera, Vector3::zero())
         }
@@ -11890,6 +11916,29 @@ mod tests {
             view.handle_pointer(viewport.to_logical([5, 5])),
             "moving away clears the hover"
         );
+    }
+
+    #[test]
+    fn a_manipulator_publishes_its_grab_targets_to_the_inspector() {
+        let (view, viewport) = manipulator_view();
+        let anchors = view.inspect_anchors();
+
+        // The overlay's own item is still reported as a whole…
+        assert!(
+            anchors
+                .iter()
+                .any(|anchor| anchor.id == "manipulator:fake:0"),
+            "the item anchor stays"
+        );
+        // …and each grab target it names gets an exact, zero-size point, so a capture
+        // can press a marker instead of the group's bounding-box centre.
+        let target = anchors
+            .iter()
+            .find(|anchor| anchor.id == "manipulator:fake:origin")
+            .expect("the grab target is reported");
+        let rect = target.rect.expect("a projected point");
+        assert_eq!([rect[0], rect[1]], viewport.to_logical([50, 50]));
+        assert_eq!([rect[2], rect[3]], [0.0, 0.0]);
     }
 
     #[test]

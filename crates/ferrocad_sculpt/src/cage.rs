@@ -118,6 +118,10 @@ pub struct CagePointGrip {
     points: Vec<ControlPoint>,
     handles: Vec<CageHandle>,
     press: Option<CagePress>,
+    /// The last released press whose commit the host is still deciding on. It keeps
+    /// the readout (and the `✗`/`✓` pair hanging off it) beside the value after the
+    /// pointer lets go.
+    released: Option<CagePress>,
     hovered: Option<HandleKind>,
     style: GizmoStyle,
     markers: ShapeItem,
@@ -164,6 +168,7 @@ impl CagePointGrip {
             points,
             handles,
             press: None,
+            released: None,
             hovered: None,
             style,
             markers,
@@ -196,6 +201,12 @@ impl CagePointGrip {
     /// The handle being dragged or hovered.
     fn active(&self) -> Option<HandleKind> {
         self.press.map(|press| press.handle).or(self.hovered)
+    }
+
+    /// The press the readout describes: the live drag, else the released edit the
+    /// host is holding for `✗`/`✓`.
+    fn readout_press(&self) -> Option<CagePress> {
+        self.press.or(self.released)
     }
 
     /// The marker item (drawn always) and the preview item (only while dragging).
@@ -256,6 +267,35 @@ impl CagePointGrip {
         }
     }
 
+    /// Where a handle is **drawn**: the live drag or the released value the host is
+    /// still deciding on, so the preview does not snap back before `✓`.
+    fn visual_position(&self, kind: HandleKind) -> Vector3 {
+        match self.readout_press() {
+            Some(press) if press.handle == kind => press.current,
+            _ => self.handle_position(kind),
+        }
+    }
+
+    /// A control point's position as the edit would leave it.
+    ///
+    /// A point drag moves one control point; an edge slide moves both endpoints by the
+    /// same delta. A face extrude leaves the existing hull where it is (the commit
+    /// duplicates the loop), so its corners stay at rest here.
+    fn preview_control(&self, index: usize, press: &CagePress) -> Vector3 {
+        let rest = self
+            .points
+            .iter()
+            .find(|point| point.index == index)
+            .map_or(Vector3::zero(), |point| point.position);
+        match press.handle {
+            HandleKind::Point(moved) if moved == index => press.current,
+            HandleKind::Edge(first, second) if first == index || second == index => {
+                rest.add(&press.current.sub(&press.origin))
+            }
+            _ => rest,
+        }
+    }
+
     /// The nearest handle to `device` within the grab radius.
     fn nearest(&self, camera: &Camera, device: [i32; 2]) -> Option<HandleKind> {
         let pointer = [f64::from(device[0]), f64::from(device[1])];
@@ -286,6 +326,7 @@ impl CagePointGrip {
             return false;
         };
         let origin = self.handle_position(kind);
+        self.released = None;
         self.press = Some(CagePress {
             handle: kind,
             origin,
@@ -328,6 +369,8 @@ impl CagePointGrip {
         if press.current.sub(&press.origin).length() <= 1e-12 {
             return None;
         }
+        // Keep the value: the finish pair anchors to it until the host decides.
+        self.released = Some(press);
         Some(self.commit(press.handle, press.current))
     }
 
@@ -337,6 +380,7 @@ impl CagePointGrip {
             return false;
         };
         let _ = press;
+        self.released = None;
         self.built = None;
         self.apply_color();
         true
@@ -414,7 +458,7 @@ impl CagePointGrip {
         let mut triangles = Vec::new();
         let mut parts = Vec::new();
         for (slot, handle) in self.handles.iter().enumerate() {
-            let position = self.position(handle.kind);
+            let position = self.visual_position(handle.kind);
             let marker = match handle.kind {
                 HandleKind::Point(_) => radius,
                 HandleKind::Edge(_, _) => radius * 0.8,
@@ -432,12 +476,32 @@ impl CagePointGrip {
         self.markers
             .set_mesh(positions_out, Vec::new(), triangles, Vec::new(), parts);
 
-        // The preview: a line from the press position to the dragged handle, plus the
-        // handle's own marker.
+        // The preview is the *cage's* answer, not just a rubber line: every hull edge is
+        // redrawn with the edited control point (or both ends of a slid edge) at the
+        // drag's value. The document half owns the subdivision, so the surface follows
+        // on `✓`; the control hull is what the user is dragging, and it moves live.
         let mut preview_positions = Vec::new();
         let mut preview_triangles = Vec::new();
         let mut preview_parts = Vec::new();
-        if let Some(press) = self.press {
+        if let Some(press) = self.readout_press() {
+            if !matches!(press.handle, HandleKind::Face(_)) {
+                let width = radius * 0.18;
+                for handle in &self.handles {
+                    let HandleKind::Edge(first, second) = handle.kind else {
+                        continue;
+                    };
+                    let head = self.preview_control(first, &press);
+                    let tail = self.preview_control(second, &press);
+                    push_segment(
+                        [head.x as f32, head.y as f32, head.z as f32],
+                        [tail.x as f32, tail.y as f32, tail.z as f32],
+                        width,
+                        &mut preview_positions,
+                        &mut preview_triangles,
+                        &mut preview_parts,
+                    );
+                }
+            }
             let from = press.origin;
             let to = press.current;
             push_segment(
@@ -557,6 +621,12 @@ impl Manipulator for CagePointGrip {
         self.press.is_some()
     }
 
+    fn is_pending(&self) -> bool {
+        // The released value is still shown (and the hull still deformed) until the
+        // host's `✓`/`✗` decides it.
+        self.released.is_some()
+    }
+
     fn hit(&self, camera: &Camera, device: [i32; 2]) -> bool {
         CagePointGrip::hit(self, camera, device)
     }
@@ -605,9 +675,32 @@ impl Manipulator for CagePointGrip {
         Some(self.position(kind))
     }
 
+    fn anchors(&self) -> Vec<(String, Vector3)> {
+        // While a value is live or held, its handle is reported where the drag put it,
+        // not where the marker rests: the pair the host shows hangs off that point.
+        let readout = self.readout_press();
+        self.handles
+            .iter()
+            .map(|handle| {
+                let position = match readout {
+                    Some(press) if press.handle == handle.kind => press.current,
+                    _ => self.handle_position(handle.kind),
+                };
+                (Self::element(handle.kind), position)
+            })
+            .collect()
+    }
+
     fn readout(&self) -> Option<String> {
-        let press = self.press?;
+        let press = self.readout_press()?;
         Some(self.readout_for(press.handle, press.current))
+    }
+
+    fn readout_anchor(&self, camera: &Camera) -> Option<[f64; 2]> {
+        // The finish pair (`✗`/`✓`) hangs off the readout, so it follows the value
+        // the drag is editing instead of the shell's fallback corner.
+        let press = self.readout_press()?;
+        project_device(camera, press.current)
     }
 
     fn numeric_fields(&self) -> Vec<NumericField> {
@@ -889,6 +982,73 @@ mod tests {
         assert_eq!(grip.points().len(), 2);
         assert_eq!(grip.points()[1].index, 1);
         assert_eq!(grip.points()[1].position, Vector3::new(5.0, 5.0, 10.0));
+    }
+
+    #[test]
+    fn the_grip_names_every_handle_for_the_inspector() {
+        let grip = grip_with_handles();
+        let anchors = grip.anchors();
+        let names: Vec<&str> = anchors.iter().map(|(name, _)| name.as_str()).collect();
+        // The names are exactly the commit elements, so a capture can press the
+        // handle a script would name.
+        assert_eq!(names, ["Point0", "Point1", "Face0", "Edge0-1"]);
+        assert_eq!(anchors[1].1, Vector3::new(20.0, 20.0, 20.0));
+        assert_eq!(anchors[2].1, Vector3::new(-20.0, 0.0, 0.0));
+        // An edge anchor is the segment's midpoint, which is where its marker sits.
+        assert_eq!(anchors[3].1, Vector3::new(10.0, 10.0, 10.0));
+    }
+
+    #[test]
+    fn a_released_edit_keeps_its_readout_for_the_finish_pair() {
+        let camera = camera();
+        let mut grip = grip_with_handles();
+        grip.refresh(&camera);
+        let press = device_of(&camera, Vector3::new(0.0, 0.0, 0.0));
+        assert!(grip.drag_begin(&camera, press));
+        assert!(grip.drag_update(&camera, [press[0] + 20, press[1] + 10]));
+        assert!(grip.readout().is_some(), "a live drag shows its value");
+        assert!(grip.drag_end().is_some(), "the drag commits");
+
+        // The release hands the value to the host's ✓/✗ pair. Both the readout and
+        // the point that pair hangs off must survive taking the press, or the pair
+        // jumps to the shell's fallback corner.
+        assert!(
+            grip.readout().is_some(),
+            "the released value is still shown"
+        );
+        assert!(
+            grip.readout_anchor(&camera).is_some(),
+            "the pair stays beside the value"
+        );
+    }
+
+    #[test]
+    fn the_hull_follows_the_drag_and_holds_it_pending() {
+        let camera = camera();
+        let mut grip = grip_with_handles();
+        grip.refresh(&camera);
+        assert!(
+            grip.preview_items()[0].positions().is_empty(),
+            "no preview at rest"
+        );
+
+        let press = device_of(&camera, Vector3::new(0.0, 0.0, 0.0));
+        assert!(grip.drag_begin(&camera, press));
+        assert!(grip.drag_update(&camera, [press[0] - 30, press[1] + 30]));
+        grip.refresh(&camera);
+        let live = grip.preview_items()[0].positions().len();
+        assert!(live > 0, "the drag previews the deformed hull");
+
+        // The release hands the value to the ✓/✗ pair. The cage must keep its preview
+        // until that decision, or the drag would look like it snapped back.
+        assert!(grip.drag_end().is_some());
+        assert!(grip.is_pending());
+        grip.refresh(&camera);
+        assert_eq!(
+            grip.preview_items()[0].positions().len(),
+            live,
+            "the pending value keeps its preview"
+        );
     }
 
     #[test]

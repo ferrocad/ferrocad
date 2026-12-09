@@ -161,6 +161,20 @@ edge midpoint and a face centroid), and a drag moves the grabbed handle in the p
 through its press position that faces the camera. The typed twin follows the handle:
 X/Y/Z for a point or a face centroid, and ΔX/ΔY/ΔZ for an edge (a slide is a delta).
 
+The grip also draws the hull in its **preview** pass. A point drag redraws every hull
+edge with that control point at the drag's value; an edge slide moves both endpoints
+by the same delta. The preview stays while the released value waits for `✓`/`✗`, so the
+cage does not snap back before the decision. The subdivided surface and the skin are
+the script's transaction, not the manipulator's preview, so they update when the edit
+is applied; a face extrude previews only its centroid, because the commit duplicates
+the loop.
+
+One overlay item holds every marker, so the projected-item report cannot name an
+individual one. `Manipulator::anchors` publishes each handle at its world position
+(`Point3`, `Edge0-1`, `Face1`), and the viewport projects those into the inspect
+report's `handles` list; that is how `tools/ui_gifs.py` presses one specific control
+point instead of the group's bounding box.
+
 | Drag | Commit | Element | Values |
 | --- | --- | --- | --- |
 | control point | `cage_point` / `move` | `Point3` | the new world position `[x, y, z]` |

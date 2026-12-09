@@ -213,6 +213,7 @@ fn style(
         item.set_wire_depth(DepthState::default());
         item.set_ghost_edges(false);
         item.set_ghost_surface(false);
+        item.set_ghost_edge_color(tokens.edge_occluded);
         item.set_surface_color(glass_fill(tokens));
         item.set_shade_color(Some(glass_fill(tokens)));
         item.set_edge_color(tokens.edge_front);
@@ -223,19 +224,22 @@ fn style(
     item.set_wire_depth(DepthState::default());
     item.set_ghost_edges(true);
     item.set_ghost_surface(false);
+    // The wires and the occluded pass are **scene ink**, not document data: the
+    // preset's edge tokens own them, so `Inspection` really is a high-contrast view of
+    // the same document. An object's own colour is its surface only.
+    item.set_edge_color(tokens.edge_front);
+    item.set_ghost_edge_color(tokens.edge_occluded);
     match color {
         Some(color) => {
-            // The edge colour follows the surface, so a wireframe shows the same colour
-            // as the shaded item. A workbench colour stays single-tone.
+            // A workbench or `ShapeColor` colour is the fill; it stays single-tone, so a
+            // wireframe still reads as the object it marks.
             item.set_surface_color(color);
             item.set_shade_color(None);
-            item.set_edge_color(color);
         }
         None => {
             // V2b: up-facing facets use the glass-top ink, the rest the shade.
             item.set_surface_color(tokens.glass_top);
             item.set_shade_color(Some(tokens.glass_shade));
-            item.set_edge_color(tokens.edge_front);
         }
     }
 }
@@ -269,7 +273,27 @@ mod tests {
             "the side ink follows the preset"
         );
         assert_eq!(item.edge_color(), tokens.edge_front);
+        assert_eq!(item.ghost_edge_color(), tokens.edge_occluded);
         assert!(item.ghost_edges(), "the document still opts into the ghost pass");
+    }
+
+    /// An object's own colour is its **fill**; the wires and the occluded pass still
+    /// follow the preset, so a high-contrast view works on a coloured document.
+    #[test]
+    fn a_coloured_object_keeps_its_fill_but_takes_the_preset_wires() {
+        let mut display = DisplaySync::new();
+        let red = [0.8, 0.1, 0.1, 1.0];
+        let row = StageMesh {
+            color: Some(red),
+            ..slab(7, "Box")
+        };
+        let tokens = draw::ScenePresetId::Inspection.tokens();
+        let stage = display.build_with([row], tokens);
+        let item = stage.item(7).expect("the box");
+        assert_eq!(item.surface_color(), red, "the document colour wins the fill");
+        assert_eq!(item.shade_color(), None, "a coloured object is single-tone");
+        assert_eq!(item.edge_color(), tokens.edge_front);
+        assert_eq!(item.ghost_edge_color(), tokens.edge_occluded);
     }
 
     /// The same row with an explicit mesh, so a test can change the geometry of one
@@ -424,7 +448,9 @@ mod tests {
         let item = stage.item(7).expect("the item");
         assert_eq!(item.draw_mode(), DrawMode::Shaded);
         assert_eq!(item.surface_color(), [0.2, 0.4, 0.8, 1.0]);
-        assert_eq!(item.edge_color(), [0.2, 0.4, 0.8, 1.0]);
+        // The provider controls the **fill**; the wire is scene ink (the preset's
+        // `edge_front`), so a high-contrast theme can re-ink a coloured document.
+        assert_eq!(item.edge_color(), draw::ScenePresetId::default().tokens().edge_front);
 
         let mut wire = slab(8, "Cage");
         wire.display = Some("wireframe".to_string());

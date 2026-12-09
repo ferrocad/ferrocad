@@ -148,6 +148,9 @@ pub struct ShapeItem {
     /// The side/down-facing colour for a two-tone surface (alpha `0` = off).
     shade_color: Option<[f32; 4]>,
     edge_color: [f32; 4],
+    /// The ink of the occluded (depth-`Greater`) wire pass. The scene preset's
+    /// `edge_occluded` token; gizmos that opt into a ghost keep the default.
+    ghost_edge_color: [f32; 4],
     /// Emit a second, depth-`Greater` wire pass for the occluded edges. Off by
     /// default so gizmos, the navicube and transient tools keep their overlay look;
     /// a document entity opts in (see `ferrocad_shell_python::display`).
@@ -270,6 +273,7 @@ impl ShapeItem {
             surface_color: theme::GLASS_SHADE,
             shade_color: None,
             edge_color: theme::EDGE_FRONT,
+            ghost_edge_color: theme::EDGE_OCCLUDED,
             ghost_edges: false,
             ghost_surface: false,
             ghost_alpha: GHOST_SURFACE_ALPHA,
@@ -605,6 +609,16 @@ impl ShapeItem {
     /// Set whether the occluded-edge ghost pass is emitted.
     pub fn set_ghost_edges(&mut self, emit: bool) {
         self.ghost_edges = emit;
+    }
+
+    /// Set the occluded wire's ink (the scene preset's `edge_occluded` token).
+    pub fn set_ghost_edge_color(&mut self, color: [f32; 4]) {
+        self.ghost_edge_color = color;
+    }
+
+    /// The occluded wire's ink.
+    pub fn ghost_edge_color(&self) -> [f32; 4] {
+        self.ghost_edge_color
     }
 
     /// Emit the occluded surface/wire ghost pass at [`GHOST_SURFACE_ALPHA`].
@@ -979,6 +993,7 @@ impl ShapeItem {
             surface_color,
             shade_color,
             edge_color,
+            ghost_edge_color,
             ghost_edges,
             ghost_surface,
             ghost_alpha,
@@ -1009,6 +1024,7 @@ impl ShapeItem {
             && *surface_color == other.surface_color
             && *shade_color == other.shade_color
             && *edge_color == other.edge_color
+            && *ghost_edge_color == other.ghost_edge_color
             && *ghost_edges == other.ghost_edges
             && *ghost_surface == other.ghost_surface
             && *ghost_alpha == other.ghost_alpha
@@ -1168,7 +1184,7 @@ impl ShapeItem {
                         Topology::Lines,
                         Arc::clone(geometry),
                         world,
-                        theme::EDGE_OCCLUDED,
+                        self.ghost_edge_color,
                         WIRE_DEPTH_BIAS,
                         self.geometry.generation,
                         GHOST_DEPTH,

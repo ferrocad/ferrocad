@@ -138,9 +138,60 @@ SECTIONS = {
         "source": "xephyr",
         "label": "Toolbar (Desktop)",
         "steps": [],
-        "box": (10, 44, 510, 36),
-        "crop": (8, 42, 514, 40),
+        "box": (10, 44, 610, 34),
+        "crop": (8, 42, 614, 38),
         "label_below": True,
+    },
+    "scene-desktop": {
+        "source": "xephyr",
+        "label": "Scene presets (Desktop)",
+        "steps": [
+            {"move": (584, 56)},
+            {"click": (584, 56)},
+            {"wait": 0.6},
+        ],
+        "box": (578, 68, 292, 268),
+        "crop": (572, 62, 304, 276),
+        "label_side": "right",
+    },
+    "scene-void-gradient": {
+        "source": "xephyr",
+        "plain": True,
+        "scale": 0.6,
+        "crop": (0, 36, 1200, 860),
+        "steps": [
+            {"move": (584, 56)},
+            {"click": (584, 56)},
+            {"wait": 0.4},
+            {"click": (638, 112)},
+            {"wait": 1.6},
+        ],
+    },
+    "scene-flat-void": {
+        "source": "xephyr",
+        "plain": True,
+        "scale": 0.6,
+        "crop": (0, 36, 1200, 860),
+        "steps": [
+            {"move": (584, 56)},
+            {"click": (584, 56)},
+            {"wait": 0.4},
+            {"click": (727, 112)},
+            {"wait": 1.6},
+        ],
+    },
+    "scene-inspection": {
+        "source": "xephyr",
+        "plain": True,
+        "scale": 0.6,
+        "crop": (0, 36, 1200, 860),
+        "steps": [
+            {"move": (584, 56)},
+            {"click": (584, 56)},
+            {"wait": 0.4},
+            {"click": (816, 112)},
+            {"wait": 1.6},
+        ],
     },
     "action-bar-web": {
         "source": "web",
@@ -1505,6 +1556,31 @@ def _write_figures(raw: Path, full_out: Path, close_out: Path, spec: dict) -> No
     image.save(full_out)
 
 
+def _write_plain(raw: Path, out: Path, spec: dict) -> None:
+    """Write a capture with no highlight box and no label.
+
+    A **plain** figure is a screenshot, not a callout: the `Scene ▾` preset
+    comparison shows the canvas and the popover as the user sees them. `crop` is
+    window-relative and `scale` resizes the result (default 1.0).
+    """
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise RuntimeError("UI shots need Pillow (`pip install pillow`)") from exc
+
+    with Image.open(raw) as opened:
+        image = opened.convert("RGB")
+    x, y, width, height = spec["crop"]
+    image = image.crop((x, y, x + width, y + height))
+    scale = spec.get("scale", 1.0)
+    if scale != 1.0:
+        image = image.resize(
+            (max(1, int(round(width * scale))), max(1, int(round(height * scale)))),
+            Image.Resampling.LANCZOS,
+        )
+    image.save(out)
+
+
 def capture(section: str, args, settings: Path, session=None, web_session=None) -> tuple[Path, Path]:
     spec = SECTIONS[section]
     out_dir = Path(args.out_dir)
@@ -1520,7 +1596,13 @@ def capture(section: str, args, settings: Path, session=None, web_session=None) 
                 report = _capture_web(spec, args, raw, settings)
         else:
             report = _capture_xephyr(spec, args, raw, settings, session)
-        _write_figures(raw, full_out, close_out, anchored_spec(spec, report))
+        if spec.get("plain"):
+            _write_plain(raw, close_out, spec)
+            # A plain figure has no separate highlighted window image; drop a stale
+            # one so the docs cannot keep an old box around a control that moved.
+            full_out.unlink(missing_ok=True)
+        else:
+            _write_figures(raw, full_out, close_out, anchored_spec(spec, report))
     return full_out, close_out
 
 

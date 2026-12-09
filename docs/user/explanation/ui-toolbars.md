@@ -81,9 +81,11 @@ like the grid switches. Its popover has three sections:
 
 - **Theme** — one of three locked bundles: *Void Gradient* (the default dark canvas),
   *Flat Void* (the same palette with a flat backdrop), and *Inspection* (a slate floor
-  with brighter surface tones and high-contrast cyan edges for a glare-lit screen).
-  The canvas, the surfaces, the edges and the grid's major lines always move together,
-  so no combination can wash the model out.
+  with high-contrast cyan wires for a glare-lit screen). The canvas, the wire ink and
+  the grid's major lines always move together, so no combination can wash the model
+  out. An object's own colour is its **fill** — the scene owns the background, the
+  wires and the hidden-edge ink — so *Inspection* re-draws the same solid in cyan without
+  changing the document.
 - **Light direction** — *Headlamp* keeps the light in front of the camera as you orbit;
   *Top-Left* and *Top-Right* are fixed studio positions; *Custom* starts from the light
   you are looking at and steps by `15°`. The `AZI`/`ELV` numbers are read from the light
@@ -92,6 +94,31 @@ like the grid switches. Its popover has three sections:
   `Ghost (10%)`, or `High Contrast` under *Inspection*); turning it off leaves one clean
   outline. *Facet split* switches between the two-tone glass look and a single surface
   tone.
+
+<div class="fc-tabs">
+<figure class="fc-tabs__panel">
+<img src="../images/ui-scene-desktop.png" alt="The Scene popover open under the toolbar: THEME, LIGHT DIRECTION with the AZI/ELV readout, and the two occlusion toggles">
+<figcaption><strong>The Scene popover</strong> — the three themes, the four light seats with the derived <code>AZI</code>/<code>ELV</code> readout and its 15° steppers, and the two diagnostic toggles. Every control is a selector: the label stays <code>Scene</code>, the state lives here and on the status line.</figcaption>
+</figure>
+</div>
+
+The three themes are complete bundles, not colour pickers. Each row below is the same
+document with the same camera and the same light; only the scene look changed.
+
+<div class="fc-tabs">
+<figure class="fc-tabs__panel">
+<img src="../images/ui-scene-void-gradient.png" alt="The default Void Gradient scene: a dark canvas with a subtle vertical falloff, pale wires and the Scene popover open">
+<figcaption><strong>Void Gradient</strong> (the default) — a dark canvas with a subtle vertical falloff, so the model reads as an object in a room. Pale wires and the <code>Ghost (10%)</code> hidden-edge pass.</figcaption>
+</figure>
+<figure class="fc-tabs__panel">
+<img src="../images/ui-scene-flat-void.png" alt="The Flat Void scene: the same palette with a single flat canvas and pale wires">
+<figcaption><strong>Flat Void</strong> — the same palette with the falloff removed. One flat backdrop reads as paper: useful for a diagram, a screenshot or a print-like view.</figcaption>
+</figure>
+<figure class="fc-tabs__panel">
+<img src="../images/ui-scene-inspection.png" alt="The Inspection scene: a slate canvas, brighter surfaces and cyan wires, with the High Contrast row in the popover">
+<figcaption><strong>Inspection</strong> — a slate floor, brighter fills and high-contrast cyan wires that survive a glare-lit screen. The occluded-edge row is renamed <code>High Contrast</code>, because that is what the preset makes it.</figcaption>
+</figure>
+</div>
 
 Every change is reported on the status line (`Inspection viewport applied`, `Light:
 Top-Right`, …). The look is not saved in the document, so opening the same file on

@@ -1957,3 +1957,124 @@ fn a_collapsed_dev_pane_is_zero_height_and_paints_no_body(cx: &mut TestAppContex
         "the collapsed pane no longer paints its body"
     );
 }
+
+/// A3: `Scene ▾` is a selector after `Snap`. Its popover carries the three-preset
+/// `THEME` strip, the four-seat `LIGHT DIRECTION` strip with the derived readout, and
+/// the two diagnostic toggle rows; every change lands in the model and the status line.
+#[gpui::test]
+fn the_scene_selector_switches_the_look(cx: &mut TestAppContext) {
+    use ferrocad_inventor::LightRig;
+    use ferrocad_theme::ScenePresetId;
+
+    let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let model = boot_shell(cx);
+    let window = cx.update(|cx| {
+        let model = model.clone();
+        cx.open_window(Default::default(), move |_window, cx| {
+            cx.new(|cx| Shell::from_model(model.clone(), cx))
+        })
+        .unwrap()
+    });
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    draw(&mut cx);
+
+    // The trigger sits after Snap, in the ambient row.
+    let snap = cx.debug_bounds("snap-label").expect("the Snap label");
+    let scene = cx.debug_bounds("scene-label").expect("the Scene label");
+    assert!(
+        snap.origin.x < scene.origin.x,
+        "Scene joins the row after Snap"
+    );
+    assert!(
+        cx.debug_bounds("scene-popover").is_none(),
+        "the popover starts closed"
+    );
+
+    click_at(&mut cx, "scene-label");
+    draw(&mut cx);
+    assert!(cx.debug_bounds("scene-popover").is_some());
+
+    // THEME: three segments.
+    for preset in ScenePresetId::ALL {
+        let slug = preset.label().to_ascii_lowercase().replace(' ', "-");
+        let id: &'static str = Box::leak(format!("scene-theme-{slug}").into_boxed_str());
+        assert!(
+            cx.debug_bounds(id).is_some(),
+            "the {} segment exists",
+            preset.label()
+        );
+    }
+    // LIGHT DIRECTION: four seats and the stepper pair.
+    for seat in ["headlamp", "top-left", "top-right", "custom"] {
+        let id: &'static str = Box::leak(format!("scene-light-{seat}").into_boxed_str());
+        assert!(cx.debug_bounds(id).is_some(), "the {seat} seat exists");
+    }
+    assert!(cx.debug_bounds("scene-azi-prev").is_some());
+    assert!(cx.debug_bounds("scene-azi-next").is_some());
+    assert!(cx.debug_bounds("scene-elv-prev").is_some());
+    assert!(cx.debug_bounds("scene-elv-next").is_some());
+    // OCCLUSION / EDGES: two toggle rows.
+    assert!(cx.debug_bounds("scene-ghost-toggle").is_some());
+    assert!(cx.debug_bounds("scene-tone-toggle").is_some());
+
+    // A theme switch: the model, the status line and the stage inks follow.
+    click_at(&mut cx, "scene-theme-inspection");
+    draw(&mut cx);
+    assert_eq!(
+        model.lock().unwrap().view.scene.preset,
+        ScenePresetId::Inspection
+    );
+    assert_eq!(
+        model.lock().unwrap().status,
+        "Inspection viewport applied",
+        "the status names the preset"
+    );
+
+    // A light seat: the whole rig turns, and the readout is derived, not literal.
+    click_at(&mut cx, "scene-light-top-right");
+    draw(&mut cx);
+    assert_eq!(model.lock().unwrap().view.scene.light, LightRig::TopRight);
+    assert_eq!(model.lock().unwrap().status, "Light: Top-Right");
+
+    // The toggles flip one field each.
+    click_at(&mut cx, "scene-ghost-toggle");
+    draw(&mut cx);
+    assert!(!model.lock().unwrap().view.scene.ghost_edges);
+    assert_eq!(model.lock().unwrap().status, "Occluded edges: off");
+    click_at(&mut cx, "scene-tone-toggle");
+    draw(&mut cx);
+    assert!(!model.lock().unwrap().view.scene.bi_tone);
+    assert_eq!(model.lock().unwrap().status, "Facets: uniform");
+
+    // Custom starts from the pair on screen and steps in 15°.
+    click_at(&mut cx, "scene-light-custom");
+    draw(&mut cx);
+    let readout_width = cx
+        .debug_bounds("scene-azi-value")
+        .expect("the AZI value")
+        .size
+        .width;
+    let before = model.lock().unwrap().view.scene;
+    let LightRig::Custom { azimuth_deg, .. } = before.light else {
+        panic!("the Custom seat is selected: {:?}", before.light);
+    };
+    click_at(&mut cx, "scene-azi-next");
+    draw(&mut cx);
+    let after = model.lock().unwrap().view.scene;
+    let LightRig::Custom {
+        azimuth_deg: stepped,
+        ..
+    } = after.light
+    else {
+        panic!("still Custom after a step");
+    };
+    assert_eq!(stepped, (azimuth_deg + 15) % 360);
+    assert_eq!(
+        cx.debug_bounds("scene-azi-value")
+            .expect("the AZI value")
+            .size
+            .width,
+        readout_width,
+        "a fixed monospace pill: the digits never jump"
+    );
+}

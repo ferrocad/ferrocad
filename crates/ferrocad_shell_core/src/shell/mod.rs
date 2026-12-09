@@ -2074,6 +2074,9 @@ impl Shell {
         {
             let state = self.model.lock().unwrap().view.clone();
             viewport.set_grid(state.grid);
+            // The scene look is session state too: a preset chosen before the viewport
+            // existed comes back with it.
+            viewport.set_scene_style(state.scene);
             // The whole style is the source of truth (the boolean alias is folded into
             // `axis.enabled` before it reaches the state).
             viewport.set_axis_style(state.axis.clone());

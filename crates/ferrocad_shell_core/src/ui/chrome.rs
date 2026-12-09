@@ -28,10 +28,13 @@ use gpui::{
 use std::collections::{HashMap, HashSet};
 
 use ferrocad_stage::{DressUpKind, GizmoMode, ToolMode, ToolStatus};
+use ferrocad_inventor::{LightRig, SceneStyle};
+use ferrocad_theme::ScenePresetId;
 use ferrocad_wgpu::{AdapterChoice, AdapterSummary};
 use ferrocad_widgets::icon;
 use ferrocad_widgets::menu::{MenuInfoRow, MenuRow, menu};
 use ferrocad_widgets::scroll::scroll_area;
+use ferrocad_widgets::{StripSegment, segmented_strip, toggle};
 
 use ferrocad_theme::ui::{
     CHROME_ACTIVE, CHROME_ACTIVE_BG, CHROME_LINE, DOCK_BG, DOCK_BORDER, FIELD_BG, FIELD_FOCUS,
@@ -628,6 +631,14 @@ pub(crate) fn viewport_header(
             cx,
         ));
     }
+    // The scene look: a selector (like `Select ▾`), not a capability. Its popover is a
+    // small settings panel, not a command list, so it draws its own content.
+    controls = controls.child(scene_button(
+        model.view.scene,
+        open == Some("scene"),
+        anchor,
+        cx,
+    ));
 
     // The bar itself paints nothing: the environment controls float over the scene as
     // individual semi-transparent pills. The wrapper still occludes, so a press on a
@@ -988,6 +999,319 @@ fn select_button(
         );
     }
     control
+}
+
+/// The `Scene ▾` selector: the viewport's theme, light direction and diagnostic toggles.
+///
+/// A **selector**, like `WP` and `Select ▾`: it has no primary action, and both the label
+/// and the caret open the popover. The trigger's own label never carries a colour swatch —
+/// the state is in the popover and the status toast (`scene-lighting-presets.md` §3).
+fn scene_button(
+    style: SceneStyle,
+    open: bool,
+    anchor: Option<Point<Pixels>>,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let mut control = div()
+        .relative()
+        .flex()
+        .flex_row()
+        .items_center()
+        .rounded_md()
+        .bg(rgba(GLASS))
+        .border_1()
+        .border_color(rgba(CHROME_LINE))
+        .when(open, |el| el.border_color(rgba(0xffffff33)));
+
+    control = control.child(
+        div()
+            .id("scene-label")
+            .debug_selector(|| "scene-label".to_string())
+            .px_2()
+            .py_1()
+            .text_xs()
+            .text_color(rgb(FG))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(PANEL)))
+            .child("Scene")
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _window, _cx| {
+                    this.set_popover_anchor(event.position);
+                }),
+            )
+            .on_click(cx.listener(|this, _event, _window, cx| {
+                this.open_popover("scene", cx);
+            })),
+    );
+    control = control.child(
+        div()
+            .id("scene-caret")
+            .debug_selector(|| "scene-caret".to_string())
+            .px_1()
+            .py_1()
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(PANEL)))
+            .child("▾")
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _window, _cx| {
+                    this.set_popover_anchor(event.position);
+                }),
+            )
+            .on_click(cx.listener(|this, _event, _window, cx| {
+                this.open_popover("scene", cx);
+            })),
+    );
+    if open {
+        let position = anchor
+            .map(|pointer| point(pointer.x, pointer.y + px(18.)))
+            .unwrap_or_else(|| point(px(0.), px(28.)));
+        control = control.child(
+            deferred(
+                anchored()
+                    .anchor(Anchor::TopLeft)
+                    .position(position)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(scene_popover(style, cx)),
+            )
+            .with_priority(1),
+        );
+    }
+    control
+}
+
+/// The `Scene ▾` panel: `THEME`, `LIGHT DIRECTION` and `OCCLUSION / EDGES`.
+///
+/// It is not a command list, so it draws its own body instead of `menu`: three sections
+/// separated by hairlines, each owning one state the viewport already has.
+fn scene_popover(style: SceneStyle, cx: &mut Context<Shell>) -> impl IntoElement {
+    let readout = style.azimuth_elevation(crate::stage_view::published_camera().as_ref());
+    let themes: Vec<StripSegment> = ScenePresetId::ALL
+        .into_iter()
+        .map(|preset| {
+            StripSegment::new(
+                format!("scene-theme-{}", scene_slug(preset.label())),
+                preset.label(),
+                style.preset == preset,
+                cx.listener(move |this, _event, _window, cx| {
+                    this.set_scene_preset(preset, cx);
+                }),
+            )
+        })
+        .collect();
+    let lights: Vec<StripSegment> = LightRig::seats(readout)
+        .into_iter()
+        .map(|seat| {
+            StripSegment::new(
+                format!("scene-light-{}", scene_slug(seat.label())),
+                seat.label(),
+                style.light.label() == seat.label(),
+                cx.listener(move |this, _event, _window, cx| {
+                    this.set_scene_light(seat, cx);
+                }),
+            )
+        })
+        .collect();
+    let ghost_edges = style.ghost_edges;
+    let bi_tone = style.bi_tone;
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_2()
+        .w(px(280.))
+        .rounded(px(6.))
+        .bg(rgba(WHEEL_GLASS))
+        .border_1()
+        .border_color(rgba(DOCK_BORDER))
+        .occlude()
+        .debug_selector(|| "scene-popover".to_string())
+        .child(scene_section(
+            "THEME",
+            segmented_strip("scene-theme", themes),
+        ))
+        .child(scene_divider())
+        .child(scene_section(
+            "LIGHT DIRECTION",
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(segmented_strip("scene-light", lights))
+                .child(scene_readout(readout, cx)),
+        ))
+        .child(scene_divider())
+        .child(scene_section(
+            "OCCLUSION / EDGES",
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(scene_toggle(
+                    style.ghost_label(),
+                    "scene-ghost",
+                    ghost_edges,
+                    cx.listener(move |this, _event, _window, cx| {
+                        this.set_scene_ghost_edges(!ghost_edges, cx);
+                    }),
+                ))
+                .child(scene_toggle(
+                    style.tone_label(),
+                    "scene-tone",
+                    bi_tone,
+                    cx.listener(move |this, _event, _window, cx| {
+                        this.set_scene_bi_tone(!bi_tone, cx);
+                    }),
+                )),
+        ))
+}
+
+/// A lowercase, selector-safe slug for a label (`Top-Left` → `top-left`).
+fn scene_slug(label: &str) -> String {
+    label.to_ascii_lowercase().replace(' ', "-")
+}
+
+/// A section header plus its body.
+fn scene_section(title: &'static str, body: impl IntoElement) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_size(px(10.))
+                .text_color(rgb(MUTED))
+                .child(title),
+        )
+        .child(body)
+}
+
+/// The 1 px `CHROME_LINE` divider between sections.
+fn scene_divider() -> impl IntoElement {
+    div().h(px(1.)).w_full().bg(rgba(CHROME_LINE))
+}
+
+/// The derived `AZI` / `ELV` readout, with a `15°` stepper on each pair.
+///
+/// The numbers are monospace at 11 px, so the digits never jump; they are **derived**
+/// from the key vector, so a stepped `Custom` light and the readout cannot disagree.
+fn scene_readout(readout: (u16, u16), cx: &mut Context<Shell>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .child(scene_stepper("azi", "AZI", readout.0, true, cx))
+        .child(
+            div()
+                .text_size(px(11.))
+                .text_color(rgb(MUTED))
+                .font_family("monospace")
+                .child("┆"),
+        )
+        .child(scene_stepper("elv", "ELV", readout.1, false, cx))
+}
+
+/// One half of the readout: `AZI ‹ 056° ›`.
+fn scene_stepper(
+    key: &'static str,
+    label: &'static str,
+    value: u16,
+    azimuth: bool,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .child(
+            div()
+                .text_size(px(10.))
+                .text_color(rgb(MUTED))
+                .child(label),
+        )
+        .child(scene_step_button(
+            format!("scene-{key}-prev"),
+            "‹",
+            cx.listener(move |this, _event, _window, cx| {
+                if azimuth {
+                    this.step_scene_custom(-1, 0, cx);
+                } else {
+                    this.step_scene_custom(0, -1, cx);
+                }
+            }),
+        ))
+        .child(
+            div()
+                .id(format!("scene-{key}-value"))
+                .debug_selector(move || format!("scene-{key}-value"))
+                .w(px(if azimuth { 34. } else { 26. }))
+                .text_size(px(11.))
+                .text_color(rgb(FG))
+                .font_family("monospace")
+                .child(if azimuth {
+                    format!("{value:03}°")
+                } else {
+                    format!("{value:02}°")
+                }),
+        )
+        .child(scene_step_button(
+            format!("scene-{key}-next"),
+            "›",
+            cx.listener(move |this, _event, _window, cx| {
+                if azimuth {
+                    this.step_scene_custom(1, 0, cx);
+                } else {
+                    this.step_scene_custom(0, 1, cx);
+                }
+            }),
+        ))
+}
+
+/// A small text stepper glyph (`‹`, `›`).
+fn scene_step_button(
+    id: String,
+    glyph: &'static str,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let selector = id.clone();
+    div()
+        .id(id)
+        .debug_selector(move || selector.clone())
+        .px_1()
+        .rounded_sm()
+        .text_size(px(11.))
+        .text_color(rgb(MUTED))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(PANEL)).text_color(rgb(FG)))
+        .child(glyph)
+        .on_click(on_click)
+}
+
+/// A labelled toggle row.
+fn scene_toggle(
+    label: &'static str,
+    key: &'static str,
+    checked: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .text_size(px(11.))
+                .text_color(rgb(FG))
+                .child(label),
+        )
+        .child(toggle(key, checked, on_click))
 }
 
 /// The loadout slot's glyph: the hand it equips.

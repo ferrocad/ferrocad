@@ -918,6 +918,11 @@ impl ShapeItem {
         self.surface_color
     }
 
+    /// The shade (side/down-facing) ink, when the item is two-tone.
+    pub fn shade_color(&self) -> Option<[f32; 4]> {
+        self.shade_color
+    }
+
     /// The surface pass's depth state.
     pub fn surface_depth(&self) -> DepthState {
         self.surface_depth

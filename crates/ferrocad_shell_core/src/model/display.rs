@@ -14,7 +14,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ferrocad_stage::shape::BLENDED_DEPTH;
-use ferrocad_stage::{DepthState, DrawMode, ShapeItem, Stage, theme};
+use ferrocad_stage::{DepthState, DrawMode, ShapeItem, Stage};
+use ferrocad_theme::draw::{self, ScenePresetTokens};
 
 /// The mesh a [`StageMesh`] carries (the seam's tessellation vocabulary).
 pub use ferrocad_geom::Tessellation;
@@ -34,12 +35,12 @@ const GLASS_FILL_ALPHA: f32 = 0.18;
 /// solid in the document) keeps the opaque path unchanged.
 const GLASS_CARD: &str = "glass";
 
-/// The translucent fill of a datum card.
-fn glass_fill() -> [f32; 4] {
+/// The translucent fill of a datum card, over the active preset's glass top.
+fn glass_fill(tokens: ScenePresetTokens) -> [f32; 4] {
     [
-        theme::GLASS_TOP[0],
-        theme::GLASS_TOP[1],
-        theme::GLASS_TOP[2],
+        tokens.glass_top[0],
+        tokens.glass_top[1],
+        tokens.glass_top[2],
         GLASS_FILL_ALPHA,
     ]
 }
@@ -80,13 +81,27 @@ impl DisplaySync {
     /// tessellate), and an empty result means "nothing to show" — the caller keeps the
     /// sample scene.
     ///
+    /// The default preset's inks: the shipped look.
+    pub fn build(&mut self, meshes: impl IntoIterator<Item = StageMesh>) -> Stage {
+        self.build_with(meshes, draw::ScenePresetId::default().tokens())
+    }
+
+    /// Build the stage with a preset's surface and edge inks.
+    ///
+    /// A preset switch repaints the document, so the host rebuilds with the new token
+    /// table; the item cache still reuses every unchanged mesh.
+    ///
     /// An entity whose mesh is unchanged keeps the item it had: same [`ShapeItem`], so the
     /// same mesh identities and the same emitted geometry. Only its placement, origin and
     /// display attributes are taken from the new row. That is what makes a commit cost
     /// follow the object that changed instead of the scene: the viewport's queue is still
     /// re-emitted (a packet list is cheap when every pass is shared), but nothing but the
     /// edited body is re-uploaded, and a rigid move still takes the transform-only path.
-    pub fn build(&mut self, meshes: impl IntoIterator<Item = StageMesh>) -> Stage {
+    pub fn build_with(
+        &mut self,
+        meshes: impl IntoIterator<Item = StageMesh>,
+        tokens: ScenePresetTokens,
+    ) -> Stage {
         let mut stage = Stage::new();
         let mut objects = HashMap::with_capacity(self.objects.len());
         let mut items = HashMap::with_capacity(self.items.len());
@@ -120,7 +135,7 @@ impl DisplaySync {
             // the shell paints it again after a sync, so a reused item must not bring the
             // previous selection's parts back with it.
             item.set_highlight(std::iter::empty());
-            style(&mut item, mesh.display.as_deref(), mesh.color);
+            style(&mut item, mesh.display.as_deref(), mesh.color, tokens);
             objects.insert(entity, mesh.object);
             items.insert(
                 entity,
@@ -183,7 +198,12 @@ fn display_mode(display: Option<&str>) -> DrawMode {
 /// item is reused, and a row that switches representation — a solid becoming a glass
 /// datum card, or gaining a workbench colour — must not inherit a flag from the item it
 /// reused.
-fn style(item: &mut ShapeItem, display: Option<&str>, color: Option<[f32; 4]>) {
+fn style(
+    item: &mut ShapeItem,
+    display: Option<&str>,
+    color: Option<[f32; 4]>,
+    tokens: ScenePresetTokens,
+) {
     item.set_draw_mode(display_mode(display));
     if display == Some(GLASS_CARD) {
         // A datum card: a low-alpha glass fill plus the front-edge rim, in the blended
@@ -193,9 +213,9 @@ fn style(item: &mut ShapeItem, display: Option<&str>, color: Option<[f32; 4]>) {
         item.set_wire_depth(DepthState::default());
         item.set_ghost_edges(false);
         item.set_ghost_surface(false);
-        item.set_surface_color(glass_fill());
-        item.set_shade_color(Some(glass_fill()));
-        item.set_edge_color(theme::EDGE_FRONT);
+        item.set_surface_color(glass_fill(tokens));
+        item.set_shade_color(Some(glass_fill(tokens)));
+        item.set_edge_color(tokens.edge_front);
         return;
     }
     // Document solids get the V1 occluded-edge ghost; overlays do not.
@@ -213,9 +233,9 @@ fn style(item: &mut ShapeItem, display: Option<&str>, color: Option<[f32; 4]>) {
         }
         None => {
             // V2b: up-facing facets use the glass-top ink, the rest the shade.
-            item.set_surface_color(theme::GLASS_TOP);
-            item.set_shade_color(Some(theme::GLASS_SHADE));
-            item.set_edge_color(theme::EDGE_FRONT);
+            item.set_surface_color(tokens.glass_top);
+            item.set_shade_color(Some(tokens.glass_shade));
+            item.set_edge_color(tokens.edge_front);
         }
     }
 }
@@ -223,6 +243,7 @@ fn style(item: &mut ShapeItem, display: Option<&str>, color: Option<[f32; 4]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ferrocad_stage::theme;
 
     /// A slab whose `Edge1` is the segment from (0,0,0) to (10,0,0), tagged `Face1`.
     fn slab(entity: u32, object: &str) -> StageMesh {
@@ -231,6 +252,24 @@ mod tests {
             object,
             vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]],
         )
+    }
+
+    /// A preset's token table is what the rebuilt items carry, so switching to
+    /// `Inspection` re-inks the document without changing the document.
+    #[test]
+    fn a_preset_switch_re_inks_the_items() {
+        let mut display = DisplaySync::new();
+        let tokens = draw::ScenePresetId::Inspection.tokens();
+        let stage = display.build_with([slab(7, "Box")], tokens);
+        let item = stage.item(7).expect("the box");
+        assert_eq!(item.surface_color(), tokens.glass_top);
+        assert_eq!(
+            item.shade_color(),
+            Some(tokens.glass_shade),
+            "the side ink follows the preset"
+        );
+        assert_eq!(item.edge_color(), tokens.edge_front);
+        assert!(item.ghost_edges(), "the document still opts into the ghost pass");
     }
 
     /// The same row with an explicit mesh, so a test can change the geometry of one
@@ -333,7 +372,7 @@ mod tests {
 
         // The fill is the glass-top ink at the card's low alpha, in the blended
         // pass; the rim is the front-edge token, and no occluded ghost is emitted.
-        assert_eq!(item.surface_color(), glass_fill());
+        assert_eq!(item.surface_color(), glass_fill(draw::ScenePresetId::default().tokens()));
         assert_eq!(item.surface_color()[3], GLASS_FILL_ALPHA);
         assert_eq!(item.edge_color(), theme::EDGE_FRONT);
         assert!(!item.ghost_edges(), "a card has one crisp rim, not a ghost");
@@ -521,7 +560,7 @@ mod tests {
         // A datum card reuses the same geometry but replaces every style flag.
         let card = display.build([row(Placement::identity(), [0.0; 3], Some(GLASS_CARD))]);
         let item = card.item(7).expect("the card");
-        assert_eq!(item.surface_color(), glass_fill());
+        assert_eq!(item.surface_color(), glass_fill(draw::ScenePresetId::default().tokens()));
         assert!(!item.ghost_edges(), "the old solid's ghost pass is gone");
         assert_eq!(item.surface_depth(), ferrocad_stage::shape::BLENDED_DEPTH);
 

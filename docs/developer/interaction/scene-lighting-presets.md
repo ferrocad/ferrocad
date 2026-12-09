@@ -119,9 +119,16 @@ for both modes.
 - `true` — the default. Emit the `GHOST_DEPTH` (`DepthCompare::Greater`, write-off)
   wire packet for document `ShapeItem`s, inked with `edge_occluded` (`10 %` in the void
   presets, `22 %` in `Inspection`).
-- `false` — suppress the `Greater` wire pass on document shapes, leaving one clean
+`false` — suppress the `Greater` wire pass on document shapes, leaving one clean
   exterior silhouette. Overlay and gizmo packets are unaffected: they never opted into
   the ghost pass in the first place.
+
+  **Whose ink is whose.** An object's own colour (`ShapeColor`) is its **surface fill**;
+  the wire and the occluded wire are **scene ink**, taken from the preset's `edge_front`
+  and `edge_occluded`. That split is what lets `Inspection` be a view mode of the same
+  document rather than a document edit: a coloured solid keeps its fill and takes cyan
+  wires. The display half therefore carries the preset's inks on the packets and re-inks
+  the stage when the preset changes (it carries colours, not a preset id).
 
 ---
 
@@ -130,33 +137,44 @@ for both modes.
 1. **Top-left trigger.** Append `Scene ▾` to the ambient toolbar immediately after
    `Snap`, inside `chrome::viewport_header`. It is a **selector**, not a capability:
    like `Select ▾` the label carries a value instead of running a command, and both
-   the label and the caret open the popover. Body: `ui::DOCK_BG` (`#16181D` @ 0.90),
-   `ui::DOCK_BORDER` (`#FFFFFF1F`), 11 px sans (`CHROME_FONT`).
-2. **Popover container.** Anchored below `Scene ▾`, `280 px` fixed width,
-   `ui::WHEEL_GLASS` body, 1 px `ui::DOCK_BORDER`, no drop shadow and no backdrop
-   (`visual-language.md` §1.5), so the canvas beneath still receives pointer events.
+   the label and the caret open the popover. The trigger is the same glass pill as its
+   neighbours (`ui::GLASS` body, 1 px `ui::CHROME_LINE`, `text_xs`).
+2. **Popover container.** Anchored below `Scene ▾`, `280 px` wide, and the **shared
+   panel** (`ferrocad_widgets::panel`): `ui::POPOVER_BG` (`#1D2026` @ 0.95) body, 1 px
+   `ui::POPOVER_BORDER` (`#FFFFFF26`), `rounded_md`, `p_1`, no drop shadow and no
+   backdrop (`visual-language.md` §1.5). A press inside stops at the panel; a press
+   outside dismisses it without swallowing the click, so the canvas still receives it.
+   This is the same body every menu uses — a settings panel must not invent a second
+   popover glass.
 3. **Sections**, separated by 1 px `ui::CHROME_LINE`:
-   - `THEME` (11 px `ui::MUTED` header): a three-segment strip
-     `[ Void Gradient ┆ Flat Void ┆ Inspection ]`. The active segment carries
-     `ui::CHROME_ACTIVE_BG` (`#1B2B38` @ 0.33) fill, `ui::CHROME_ACTIVE` (`#67D7FF`)
-     ink and a 1 px `ui::ACTIVE_ACCENT` (`#38BDF8`) border.
-   - `LIGHT DIRECTION`: a four-segment strip
-     `[ Headlamp ┆ Top-Left ┆ Top-Right ┆ Custom ]`, with the right-aligned 11 px
-     tabular monospace pill `AZI 315° ┆ ELV 35°` beneath it.
-   - `OCCLUSION / EDGES`: two toggle rows, `Occluded Edges` and
+   - `THEME` (`text_xs` `ui::MUTED` header): a three-cell segmented bar
+     `[ Void Gradient ┆ Flat Void ┆ Inspection ]`.
+   - `LIGHT DIRECTION`: a four-cell segmented bar
+     `[ Headlamp ┆ Top-Left ┆ Top-Right ┆ Custom ]`, with the 11 px tabular monospace
+     readout `AZI 056° ┆ ELV 48°` beneath it and a `15°` stepper on each pair.
+   - `OCCLUSION / EDGES`: two `setting_row`s, `Ghost (10%)` and
      `Facet Split: Bi-Tone (V2b)`, using the cyan pill switch
      (`ferrocad_widgets::toggle`, `ui::ACTIVE_ACCENT` when checked). The occluded-edge
      label follows the active preset: `Ghost (10%)` under the void presets,
      `High Contrast` under `Inspection`.
 4. **Status bar feedback.** A preset change calls `Shell::set_status` with a one-line
-   message, e.g. `"High Contrast Viewport applied"`, matching the existing
+   message, e.g. `"Inspection viewport applied"`, matching the existing
    command-status toast. The trigger's own label stays `Scene`; the state lives in the
    popover and the status toast, never as a colour swatch.
 
-The segmented strip is the one new shared control: the `PERSP ┆ ORTHO` strip is a
-private `projection_button` in `ferrocad_viewport::inventor_view`, so lift an
-equivalent into `ferrocad_widgets` (or generalise the `decision` strip) rather than
-copying it twice. The toggle rows already exist as `ferrocad_widgets::toggle`.
+The segmented bar is a **panel-internal** control and follows the menu tab bar, not the
+navicube's outer pill: equal cells, `text_size(11.0)`, `px_1 py_1`, and the active cell
+in `ui::ACTIVE_ACCENT` ink over a `ui::ROW_HOVER` wash. There is no per-cell border and
+no divider between cells — the panel supplies the only frame, and state is ink plus an
+additive background (`visual-language.md` §1.5: no nested boxes). The navicube's
+`PERSP ┆ ORTHO` bar keeps its own 18 px hairline pill because it floats over the scene
+rather than inside a panel; the two share the ink and the active wash.
+
+Both shared pieces live in `ferrocad_widgets`: [`panel`] (body, hairline, section header
+and setting row, used by `menu` too) and `strip` (the segmented bar). The toggle is the
+existing `ferrocad_widgets::toggle`.
+
+[`panel`]: https://docs.rs/ferrocad_widgets/latest/ferrocad_widgets/panel/index.html
 
 ---
 

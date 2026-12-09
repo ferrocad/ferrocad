@@ -173,6 +173,16 @@ the shell bind the same constants.
 | Chrome active fill | `#1B2B38` @ 0.33 | `ui::CHROME_ACTIVE_BG` (the active projection segment) |
 | Error | `#EF4444` | dialog validation line |
 
+**Popover panels.** An anchored menu or settings panel is one `POPOVER_BG`
+(`#1D2026` @ 0.95) body with a 1 px `POPOVER_BORDER` (`#FFFFFF26`) hairline, `p_1` and
+`rounded_md` — `ferrocad_widgets::panel`, used by every menu and by the `Scene ▾`
+popover. Rows are `text_xs` with `px_2 py_1` and a `ROW_HOVER` wash; group labels are
+`MUTED`. A segmented bar **inside** a panel (a menu's tabs, `Scene ▾`'s `THEME` and
+`LIGHT DIRECTION`) is equal cells with `ACTIVE_ACCENT` ink on `ROW_HOVER` — no per-cell
+border and no divider, because the panel supplies the only frame. The navicube's outer
+`PERSP ┆ ORTHO` pill keeps `CHROME_ACTIVE` / `CHROME_ACTIVE_BG`: it floats over the
+canvas rather than inside a panel.
+
 **Translation form and measuring tape — built (U2/U3).** The translation HUD's
 `Cancel`/`Move` button bar is replaced by one always-on coordinate row, an in-context
 finish pill and a stage-side tape (all built 2026-10-31):

@@ -60,9 +60,9 @@ pub use ferrocad_graphics::pick::{
     pick_at, pick_at_hit, pick_at_rect, pick_at_rect_hit, pick_hit,
 };
 pub use ferrocad_graphics::{
-    Camera, Directive, Directives, DrawBatch, DrawPacket, Generation, Geometry, Hit, MeshId,
-    NaviCubeDirective, PickId, Projection, Ray, Rect, RenderQueue, StateSnapshot, Texture2, Topology,
-    Vertex, Viewport,
+    Camera, Directive, Directives, DrawBatch, DrawPacket, Generation, Geometry, Hit, LightRig,
+    MeshId, NaviCubeDirective, PickId, Projection, Ray, Rect, RenderQueue, Rig, SceneStyle,
+    StateSnapshot, Texture2, Topology, Vertex, Viewport,
 };
 
 pub use compile::{ShaderError, compile, compile_diagnostic, compile_with, compile_with_base};

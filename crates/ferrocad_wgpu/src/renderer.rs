@@ -22,7 +22,8 @@ use web_time::Instant;
 
 use ferrocad_graphics::{
     Camera, DepthState, DrawBatch, DrawPacket, Generation, Geometry, Hit, MeshId,
-    PickId, Rect, RenderQueue, ShaderProgram, StateSnapshot, Topology, WorkplaneFrame, theme,
+    PickId, Rect, RenderQueue, SceneStyle, ShaderProgram, StateSnapshot, Topology,
+    WorkplaneFrame,
 };
 use ferrocad_inventor::{ImageData, InventorView, ViewSpec};
 use ferrocad_types::{Matrix4, Vector3};
@@ -35,11 +36,11 @@ use crate::pipeline::{self, ScenePipelines};
 use crate::program::{mat4_to_wgsl, ProgramPipeline};
 use crate::textures;
 use crate::trace;
-use crate::uniforms::{self, DynamicUniforms, UniformData};
+use crate::uniforms::{self, DynamicUniforms, SceneStyleUniform, UniformData};
 
-/// The scene clear colour: the canvas-void token (`#0F1218`) in linear RGBA.
-fn canvas_clear() -> wgpu::Color {
-    let [r, g, b, a] = theme::CANVAS_VOID;
+/// The clear colour for a preset's canvas void (linear RGBA; the sRGB target converts
+/// it on write). The background triangle paints over it, so this is only the fallback.
+fn canvas_clear_with([r, g, b, a]: [f32; 4]) -> wgpu::Color {
     wgpu::Color {
         r: r as f64,
         g: g as f64,
@@ -214,6 +215,9 @@ pub struct WgpuRenderer {
     size: [u32; 2],
     uniform_layout: wgpu::BindGroupLayout,
     textures_layout: wgpu::BindGroupLayout,
+    /// The per-view scene look (canvas ends, three-point rig, V2b threshold).
+    scene_style: SceneStyle,
+    scene_style_uniform: SceneStyleUniform,
     uniforms: DynamicUniforms,
     /// Bound by shapes with no texture.
     default_texture: wgpu::BindGroup,
@@ -305,6 +309,10 @@ impl WgpuRenderer {
         trace::install(&context.device);
         let uniform_layout = uniforms::layout(&context.device);
         let textures_layout = textures::layout(&context.device);
+        let style_layout = uniforms::style_layout(&context.device);
+        let scene_style = SceneStyle::default();
+        let scene_style_uniform = SceneStyleUniform::new(&context.device, &style_layout);
+        scene_style_uniform.write(&context.queue, &scene_style, None);
         let (_, default_texture) =
             textures::default_texture(&context.device, &context.queue, &textures_layout);
         let uniforms = DynamicUniforms::new(
@@ -327,6 +335,7 @@ impl WgpuRenderer {
             &uniform_layout,
             &textures_layout,
             programs.bind_group_layout(),
+            &style_layout,
             targets.sample_count,
         );
         let pick_pipelines = PickPipelines::new(&context.device, &uniform_layout);
@@ -337,6 +346,8 @@ impl WgpuRenderer {
             size,
             uniform_layout,
             textures_layout,
+            scene_style,
+            scene_style_uniform,
             uniforms,
             default_texture,
             texture_cache: HashMap::new(),
@@ -474,6 +485,20 @@ impl WgpuRenderer {
         self.targets.sample_count
     }
 
+    /// Adopt the viewport's scene look: the preset (canvas, surface and edge ink),
+    /// the light rig, the facet split and the ghost gate.
+    ///
+    /// The next encoded frame follows it. The viewport pushes this each frame, so a
+    /// preset switch needs no other hand-off; the default is the shipped look.
+    pub fn set_scene_style(&mut self, style: SceneStyle) {
+        self.scene_style = style;
+    }
+
+    /// The active scene look.
+    pub fn scene_style(&self) -> SceneStyle {
+        self.scene_style
+    }
+
     /// Encode and submit a frame drawing `batches` into `target`.
     ///
     /// Fresh geometry (cache misses) is uploaded first; each packet is then drawn
@@ -514,6 +539,10 @@ impl WgpuRenderer {
         let frame = trace::frame_begin("render", 1, batches.len(), programs);
         trace::camera(frame, 0, camera);
         self.ensure_uniform_capacity(count);
+        // The per-view look: one write per frame (not per packet). `Headlamp` resolves
+        // against this camera, so it rides the view.
+        self.scene_style_uniform
+            .write(&self.context.queue, &self.scene_style, Some(camera));
 
         // Upload anything not already cached. A stable scene keeps the same
         // `(mesh_id, generation)`, so this uploads once and reuses thereafter. A
@@ -580,6 +609,7 @@ impl WgpuRenderer {
                 label: Some("ferrocad scene"),
             },
         );
+        let clear = canvas_clear_with(self.scene_style.tokens().canvas_void);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ferrocad scene pass"),
@@ -588,7 +618,7 @@ impl WgpuRenderer {
                     depth_slice: None,
                     resolve_target: resolve_target.as_ref(),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(canvas_clear()),
+                        load: wgpu::LoadOp::Clear(clear),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -608,6 +638,7 @@ impl WgpuRenderer {
             // The canvas void gradient is the first thing in the pass; the clear is
             // only a fallback for a pipeline that fails to draw.
             pass.set_pipeline(self.pipelines.background());
+            pass.set_bind_group(0, &self.scene_style_uniform.bind_group, &[]);
             pass.set_viewport(
                 0.0,
                 0.0,
@@ -658,6 +689,7 @@ impl WgpuRenderer {
                     let default_offset = self.programs.default_offset();
                     trace::group2(frame, None, 0, index as u32, default_offset);
                     pass.set_bind_group(2, self.programs.default_group(), &[default_offset]);
+                    pass.set_bind_group(3, &self.scene_style_uniform.bind_group, &[]);
                     pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                     pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -795,6 +827,12 @@ impl WgpuRenderer {
             trace::camera(frame, index, view.camera);
         }
         self.ensure_uniform_capacity(total);
+        // One style write per frame, resolved against the main view's camera.
+        self.scene_style_uniform.write(
+            &self.context.queue,
+            &self.scene_style,
+            views.first().map(|view| view.camera),
+        );
 
         // Upload every view's fresh geometry, then write one uniform slot per packet
         // (in view order) with that view's view-projection.
@@ -877,6 +915,7 @@ impl WgpuRenderer {
                 label: Some("ferrocad frame"),
             },
         );
+        let clear = canvas_clear_with(self.scene_style.tokens().canvas_void);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ferrocad frame pass"),
@@ -885,7 +924,7 @@ impl WgpuRenderer {
                     depth_slice: None,
                     resolve_target: resolve_target.as_ref(),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(canvas_clear()),
+                        load: wgpu::LoadOp::Clear(clear),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -905,6 +944,7 @@ impl WgpuRenderer {
             // The canvas gradient fills the whole target before the views; each view
             // then sets its own viewport/scissor (overlays are rectangles).
             pass.set_pipeline(self.pipelines.background());
+            pass.set_bind_group(0, &self.scene_style_uniform.bind_group, &[]);
             pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
             pass.set_scissor_rect(0, 0, width, height);
             pass.draw(0..3, 0..1);
@@ -968,6 +1008,7 @@ impl WgpuRenderer {
                         let default_offset = self.programs.default_offset();
                         trace::group2(frame, None, view_index, uniform_slot, default_offset);
                         pass.set_bind_group(2, self.programs.default_group(), &[default_offset]);
+                        pass.set_bind_group(3, &self.scene_style_uniform.bind_group, &[]);
                         pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                         pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -1657,6 +1698,10 @@ impl InventorView for WgpuRenderer {
         self.render_views(&target, views)
     }
 
+    fn set_scene_style(&mut self, style: SceneStyle) {
+        WgpuRenderer::set_scene_style(self, style);
+    }
+
     fn borrow_surface(&self) -> Option<&Self::Surface> {
         Some(&self.targets.color)
     }
@@ -1973,6 +2018,7 @@ pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use ferrocad_graphics::theme;
     use crate::program::Frame;
     use ferrocad_graphics::{DepthCompare, PickId, Topology, Viewport};
     use ferrocad_inventor::{Node, NodeKind, Scene, compile, compile_with_base};
@@ -2673,6 +2719,167 @@ pub(crate) mod tests {
             near(side, [13, 17, 25]),
             "the side facet is glass-shade: {side:?}"
         );
+    }
+
+    /// Build the two-facet scene: an up-facing and a `+Y`-facing triangle, both with a
+    /// `color` and a `shade` ink.
+    fn two_facet_queue(surface: [f32; 4], shade: [f32; 4], side_normal: [f32; 3]) -> RenderQueue {
+        let make = |id: u32, positions: Vec<[f32; 3]>, normal: [f32; 3]| {
+            let mut packet = pick_packet(
+                80 + u64::from(id),
+                id,
+                0,
+                Topology::Triangles,
+                positions,
+                vec![0, 1, 2],
+            );
+            for vertex in &mut std::sync::Arc::make_mut(
+                packet.geometry.as_mut().expect("fresh geometry"),
+            )
+            .vertices
+            {
+                vertex.normal = normal;
+            }
+            packet.state.color = surface;
+            packet.state.shade = shade;
+            packet
+        };
+        let mut queue = RenderQueue::default();
+        queue.packets.push(make(
+            1,
+            vec![[-1.0, -1.0, 0.5], [0.0, -1.0, 0.5], [0.0, 1.0, 0.5]],
+            [0.0, 0.0, 1.0],
+        ));
+        queue.packets.push(make(
+            2,
+            vec![[0.0, -1.0, 0.5], [1.0, -1.0, 0.5], [1.0, 1.0, 0.5]],
+            side_normal,
+        ));
+        queue
+    }
+
+    /// V2a: the same threshold uniform takes every facet to `shade`. A packet whose only
+    /// ink *is* the shade must therefore render identically under `bi_tone: false`.
+    #[test]
+    fn a_uniform_split_takes_the_shade_ink_on_an_up_facing_facet() {
+        let _gpu = gpu_guard();
+        let Ok(mut renderer) = WgpuRenderer::new_default([64, 64]) else {
+            eprintln!("no GPU adapter available; skipping uniform-split test");
+            return;
+        };
+        renderer.set_scene_style(SceneStyle {
+            bi_tone: false,
+            ..SceneStyle::default()
+        });
+        let two_ink = two_facet_queue(theme::GLASS_TOP, theme::GLASS_SHADE, [1.0, 0.0, 0.0]);
+        let mut shade_only = two_facet_queue(theme::GLASS_SHADE, [0.0; 4], [1.0, 0.0, 0.0]);
+        // Drop the side facet: only the up-facing one is compared.
+        shade_only.packets.truncate(1);
+        renderer
+            .draw(&two_ink, &Camera::identity())
+            .expect("draw the two-ink facets");
+        let image = renderer.image().expect("readback");
+        let up = image.rgba[((32 * 64 + 16) * 4) as usize..][..3].to_vec();
+
+        renderer
+            .draw(&shade_only, &Camera::identity())
+            .expect("draw the shade-only facet");
+        let image = renderer.image().expect("readback");
+        let reference = image.rgba[((32 * 64 + 16) * 4) as usize..][..3].to_vec();
+        assert_eq!(up, reference, "V2a puts the shade ink on the up facet");
+    }
+
+    /// The light rig is one piece: a custom azimuth re-shades a `+Y` facet from bright to
+    /// dim as the key swings away from it.
+    #[test]
+    fn a_custom_light_moves_the_shading() {
+        let _gpu = gpu_guard();
+        let Ok(mut renderer) = WgpuRenderer::new_default([64, 64]) else {
+            eprintln!("no GPU adapter available; skipping light-rig test");
+            return;
+        };
+        let queue = two_facet_queue(theme::GLASS_TOP, theme::GLASS_SHADE, [0.0, 1.0, 0.0]);
+        let lit_by = |renderer: &mut WgpuRenderer, azimuth: u16| {
+            renderer.set_scene_style(SceneStyle {
+                light: ferrocad_graphics::LightRig::Custom {
+                    azimuth_deg: azimuth,
+                    elevation_deg: 20,
+                },
+                ..SceneStyle::default()
+            });
+            renderer
+                .draw(&queue, &Camera::identity())
+                .expect("draw under a custom key");
+            let image = renderer.image().expect("readback");
+            image.rgba[((32 * 64 + 48) * 4) as usize]
+        };
+        let key_on_the_facet = lit_by(&mut renderer, 90);
+        let key_off_the_facet = lit_by(&mut renderer, 0);
+        assert!(
+            key_on_the_facet > key_off_the_facet + 8,
+            "+Y lit by a +Y key is brighter: {key_on_the_facet} vs {key_off_the_facet}"
+        );
+    }
+
+    /// `FlatVoid` removes the gradient: both canvas ends read the one void.
+    #[test]
+    fn a_flat_void_preset_removes_the_canvas_gradient() {
+        let _gpu = gpu_guard();
+        let Ok(mut renderer) = WgpuRenderer::new_default([8, 8]) else {
+            eprintln!("no GPU adapter available; skipping flat-void test");
+            return;
+        };
+        renderer.set_scene_style(SceneStyle {
+            preset: theme::ScenePresetId::FlatVoid,
+            ..SceneStyle::default()
+        });
+        renderer
+            .draw(&RenderQueue::default(), &Camera::identity())
+            .expect("draw an empty scene");
+        let image = renderer.image().expect("readback");
+        let texel = |x: u32, y: u32| {
+            let i = ((y * 8 + x) * 4) as usize;
+            [image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]]
+        };
+        let near = |actual: [u8; 3], expected: [u8; 3]| {
+            actual
+                .into_iter()
+                .zip(expected)
+                .all(|(actual, expected)| (i16::from(actual) - i16::from(expected)).abs() <= 2)
+        };
+        assert!(near(texel(0, 0), [15, 18, 24]), "top: {:?}", texel(0, 0));
+        assert!(near(texel(0, 7), [15, 18, 24]), "bottom: {:?}", texel(0, 7));
+    }
+
+    /// `Inspection` raises the canvas floor to slate, so the same empty scene reads
+    /// `#1A202C` / `#2D3748` instead of the void gradient.
+    #[test]
+    fn the_inspection_preset_lifts_the_canvas_floor() {
+        let _gpu = gpu_guard();
+        let Ok(mut renderer) = WgpuRenderer::new_default([8, 8]) else {
+            eprintln!("no GPU adapter available; skipping inspection test");
+            return;
+        };
+        renderer.set_scene_style(SceneStyle {
+            preset: theme::ScenePresetId::Inspection,
+            ..SceneStyle::default()
+        });
+        renderer
+            .draw(&RenderQueue::default(), &Camera::identity())
+            .expect("draw an empty scene");
+        let image = renderer.image().expect("readback");
+        let texel = |x: u32, y: u32| {
+            let i = ((y * 8 + x) * 4) as usize;
+            [image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]]
+        };
+        let near = |actual: [u8; 3], expected: [u8; 3]| {
+            actual
+                .into_iter()
+                .zip(expected)
+                .all(|(actual, expected)| (i16::from(actual) - i16::from(expected)).abs() <= 2)
+        };
+        assert!(near(texel(0, 0), [26, 32, 44]), "top: {:?}", texel(0, 0));
+        assert!(near(texel(0, 7), [45, 55, 72]), "bottom: {:?}", texel(0, 7));
     }
 
     /// A quad covering the overlay's ortho view, for [`overlay_draws_into_its_rect`].

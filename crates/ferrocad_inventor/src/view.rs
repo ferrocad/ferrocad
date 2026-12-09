@@ -68,6 +68,15 @@ pub trait InventorView {
     /// Draw a compiled queue into the view's own target.
     fn draw(&mut self, queue: &RenderQueue, camera: &Camera) -> Result<(), Self::Error>;
 
+    /// Adopt the viewport's scene look (preset, light rig, facet split, ghost edges).
+    ///
+    /// The viewport pushes it each frame, so a preset switch needs no other hand-off. A
+    /// backend whose look is fixed ignores it; the default does, so a test double does not
+    /// have to care.
+    fn set_scene_style(&mut self, style: crate::SceneStyle) {
+        let _ = style;
+    }
+
     /// Borrow the shared render target for the host to composite (zero-copy).
     ///
     /// `None` when the backend cannot share its target; the host then falls back to

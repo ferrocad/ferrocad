@@ -144,19 +144,22 @@ fn compare_function(compare: DepthCompare) -> wgpu::CompareFunction {
 
 impl ScenePipelines {
     /// Build the pipelines for `color_format`, using `uniforms` (group 0), `textures`
-    /// (group 1) and the program ABI's `program` (group 2) as bind groups.
-    /// `sample_count` must match the render target's (multisampling for anti-aliasing).
+    /// (group 1), the program ABI's `program` (group 2) and the per-view scene look
+    /// (group 3) as bind groups. `sample_count` must match the render target's
+    /// (multisampling for anti-aliasing).
     ///
     /// Group 2 is part of the shared layout even though the scene shader declares no
     /// binding there: a program pipeline built against the same layout can therefore
     /// replace these pipelines without the render pass rebinding groups 0/1 or shifting
-    /// the group indices.
+    /// the group indices. Group 3 is the scene-style block; the background pipeline binds
+    /// the same block as its group 0, so one write per frame feeds both.
     pub fn new(
         device: &wgpu::Device,
         color_format: wgpu::TextureFormat,
         uniforms: &wgpu::BindGroupLayout,
         textures: &wgpu::BindGroupLayout,
         program: &wgpu::BindGroupLayout,
+        style: &wgpu::BindGroupLayout,
         sample_count: u32,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -166,7 +169,7 @@ impl ScenePipelines {
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ferrocad scene"),
-            bind_group_layouts: &[Some(uniforms), Some(textures), Some(program)],
+            bind_group_layouts: &[Some(uniforms), Some(textures), Some(program), Some(style)],
             immediate_size: 0,
         });
 
@@ -206,8 +209,8 @@ impl ScenePipelines {
         let scene = wgpu::BlendState::REPLACE;
         let none = wgpu::DepthBiasState::default();
 
-        // The canvas gradient is a full-screen triangle with no vertex buffer or bind
-        // groups; it writes colour only (depth test `Always`, no write).
+        // The canvas gradient is a full-screen triangle with no vertex buffer; its one
+        // bind group is the scene-style block, whose first two words are the canvas ends.
         let background_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ferrocad background"),
             source: wgpu::ShaderSource::Wgsl(include_str!("background.wgsl").into()),
@@ -215,7 +218,7 @@ impl ScenePipelines {
         let background_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("ferrocad background"),
-                bind_group_layouts: &[],
+                bind_group_layouts: &[Some(style)],
                 immediate_size: 0,
             });
         let background = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

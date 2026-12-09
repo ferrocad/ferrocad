@@ -93,27 +93,31 @@ is a surface, and returning a shell would let a body adopt a shape it cannot use
 object records the normal proxy failure, `Invalid: proxy.execute failed: the cage is not
 closed: …`.
 
-## Moving a control point
+## Editing the cage
 
-The cage's one interaction is a **control-point grip**:
+The cage has **one grip with three kinds of handle**. The display hook publishes the
+subdivision preview as the surface, the control hull as named edges, every control point
+as a stage vertex named `Point0`, `Point1`, …, every hull edge as `Edge<a>-<b>`, and every
+face as a vertex at its centroid named `Face0`, `Face1`, … A drag never has an axis to
+choose: the handle moves in the plane through its press point that faces the camera.
 
-- the display hook publishes the subdivision preview as the surface, the control hull as
-  edges, and every control point as a stage vertex named `Point0`, `Point1`, …;
-- `crates/ferrocad_sculpt` declares one octahedron handle per `PointN`; a drag moves the
-  grabbed point in the plane through the press point that faces the camera, and its typed
-  twin is X/Y/Z;
-- the commit is `cage_point` / `move` with the world-space `[x, y, z]`;
-  `python/Sculpt/interaction.py` inverts the cage's `Placement`, writes
-  `CagePoints[index]`, recomputes and commits one named transaction. The skin is ordered
-  after the cage by its link, so the preview and the sewn solid follow in the same
-  recompute and one drag is one undo step.
+| Drag | What it does | Typed twin |
+| --- | --- | --- |
+| a **control point** | moves that point; commit `cage_point` / `move`, world `[x, y, z]` | X / Y / Z |
+| a **hull edge** (its midpoint) | slides both endpoints by one delta, so the edge keeps its shape; commit `cage_edge` / `slide`, world `[dx, dy, dz]` | ΔX / ΔY / ΔZ |
+| a **face** (its centroid) | extrudes the face along its normal: the corner loop is duplicated, the original face becomes the new loop and four side quads join them; commit `cage_face` / `extrude` | X / Y / Z |
 
-A cage point has no `VertexN` name: it is not on the resulting shape, because the
+`python/Sculpt/interaction.py` applies each commit in **one named transaction**. A point
+move and an edge delta are inverted through the cage's placement (only the rotation for a
+delta — it is a direction, not a position); a face extrude projects the centroid move onto
+the face normal and rewrites `CagePoints`/`CageFaces` together. The skin is ordered after
+the cage by its link, so the preview and the sewn solid follow in the same recompute and
+one drag is one undo step.
+
+A control point has no `VertexN` name: it is not on the resulting shape, because the
 subdivision moves it. The published `PointN` part is what gives the drag a stable name
-across a rebuild.
-
-The grip arms from a selection on the cage's item that publishes a `Point*` part — a face
-pick is enough.
+across a rebuild. The grip arms from a selection on the cage's item that publishes a
+`Point*` part — a face pick is enough.
 
 ## Persistence
 
@@ -129,8 +133,6 @@ call an add-on makes after opening its own file — and returns the names it re-
 
 - **No GUI beyond the six `Sculpt_*` commands**, and no workbench switcher entry: the
   shell's Search palette is the surface that lists them.
-- **No cage edge or face handles.** The grip moves one control point; extruding a cage face
-  or sliding a hull edge needs a different commit shape.
 - **No limit-surface patches** (G1/G2 continuity), no n-gon output (any polygon is accepted
   as input and comes back as quads), and no vendored `Curves`/`SubD` add-ons.
 - **No general surface modeler.** It is a cage → subdivision → sewn solid workflow, not a
@@ -148,8 +150,8 @@ call an add-on makes after opening its own file — and returns the names it re-
 
 ## Evidence
 
-`tests/test_sculpt_workflow.py` has **29** cases over the rules, the objects, the solid,
-the body, the display row, the interaction verb and persistence. `crates/ferrocad_sculpt`
-adds **6** unit tests for the grip and **3** composition tests that boot the edition's
-script through the host. `cargo xtask editions --check` is green over **14 editions**,
+`tests/test_sculpt_workflow.py` has **35** cases over the rules, the objects, the solid,
+the body, the display row, the three interaction verbs and persistence.
+`crates/ferrocad_sculpt` adds **10** unit tests for the grip and **3** composition tests
+that boot the edition's script through the host. `cargo xtask editions --check` is green over **14 editions**,
 with `ferrocad_sculpt` at 34 crates.

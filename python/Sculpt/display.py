@@ -9,13 +9,16 @@ one row that carries
 * every control point as a stage vertex whose part is named ``Point0``,
   ``Point1``, …
 
-That last part is the contract with the cage grip
-(`crates/ferrocad_sculpt/src/cage.rs`): the manipulator finds the vertices whose
-part name starts with ``Point`` and commits ``cage_point/move`` naming the same
-``PointN``, which :mod:`Sculpt.interaction` turns back into ``CagePoints[N]``.
+Every hull **edge** is published as its own segment, with its two endpoints
+duplicated so the segment can carry a name of its own (``Edge<a>-<b>``), and every
+cage **face** as a vertex at its centroid (``Face<n>``). That is the contract with
+the cage grip (`crates/ferrocad_sculpt/src/cage.rs`): the manipulator reads the
+``Point*``/``Face*`` vertices and the named hull segments, draws a handle at each,
+and commits ``cage_point/move``, ``cage_edge/slide`` or ``cage_face/extrude``; the
+interaction hook turns the name back into the document data.
 
 The row is in **world** space: the object's placement is applied here, so the
-markers sit on the drawn surface, and the interaction hook inverts it again.
+handles sit on the drawn surface, and the interaction hook inverts it again.
 """
 
 import FreeCAD
@@ -25,6 +28,12 @@ from .subdivision import cage_quads
 
 #: The part-name prefix a control point carries.
 POINT_PREFIX = "Point"
+
+#: The part-name prefix a cage face handle carries.
+FACE_PREFIX = "Face"
+
+#: The part-name prefix a hull edge carries (`Edge<a>-<b>`, ascending indices).
+EDGE_PREFIX = "Edge"
 
 #: The cage's surface colour (linear RGBA): a neutral grey so the cyan grip reads.
 DEFAULT_COLOR = (0.62, 0.63, 0.66, 1.0)
@@ -51,31 +60,63 @@ def cage_display(obj):
         for point in (placement.multVec(point) for point in local_points)
     ]
     triangles = [index for facet in facets for index in facet]
+    parts = [""]
 
-    # The control hull, as edges over the control points (which come next in the
-    # position array, so an index is `base + cage index`). Deduplicated: two faces
-    # share each hull edge, and drawing it twice would double the stroke.
+    # The control points, one vertex each. `parts` grows as the handles are added,
+    # because a segment or vertex names its part by index into it.
     control = [placement.multVec(point) for point in obj.CagePoints]
-    base = len(positions)
+    point_base = len(positions)
     positions.extend([point.x, point.y, point.z] for point in control)
+    vertices = []
+    vertex_parts = []
+    for index in range(len(control)):
+        vertices.append(point_base + index)
+        vertex_parts.append(len(parts))
+        parts.append("%s%d" % (POINT_PREFIX, index))
+
+    # The hull edges. Each edge gets its own two positions: a segment carries one
+    # part id, and the control points are shared by several edges, so reusing them
+    # would overwrite the edge's name with the point's.
     hull = set()
-    for face in cage_quads(obj.CageFaces):
+    quads = cage_quads(obj.CageFaces)
+    for face in quads:
         for slot, first in enumerate(face):
             second = face[(slot + 1) % len(face)]
             hull.add((min(first, second), max(first, second)))
     edges = []
+    segment_parts = []
     for first, second in sorted(hull):
-        edges.extend([base + first, base + second])
+        start = len(positions)
+        for index in (first, second):
+            point = control[index]
+            positions.append([point.x, point.y, point.z])
+        edges.extend([start, start + 1])
+        segment_parts.append(len(parts))
+        parts.append("%s%d-%d" % (EDGE_PREFIX, first, second))
 
-    parts = [""] + control_parts(len(control))
+    # One vertex per cage face at its centroid: the face handle. Its part name is
+    # the face index, which is what the extrude commit names.
+    for face_index, face in enumerate(quads):
+        count = float(len(face))
+        centroid = FreeCAD.Vector(
+            sum(control[index].x for index in face) / count,
+            sum(control[index].y for index in face) / count,
+            sum(control[index].z for index in face) / count,
+        )
+        vertices.append(len(positions))
+        vertex_parts.append(len(parts))
+        parts.append("%s%d" % (FACE_PREFIX, face_index))
+        positions.append([centroid.x, centroid.y, centroid.z])
+
     return {
         "positions": positions,
         "triangles": triangles,
         "edges": edges,
-        # Every control point is a topological vertex, and its `vertex_parts` entry
-        # is 1-based because part 0 is the surface.
-        "vertices": list(range(base, base + len(control))),
-        "vertex_parts": list(range(1, len(control) + 1)),
+        "segment_parts": segment_parts,
+        # Every control point and face handle is a topological vertex; a hull edge
+        # endpoint is not, so it never becomes a hover target of its own.
+        "vertices": vertices,
+        "vertex_parts": vertex_parts,
         "parts": parts,
         "color": list(DEFAULT_COLOR),
         "display": "shaded_edges",

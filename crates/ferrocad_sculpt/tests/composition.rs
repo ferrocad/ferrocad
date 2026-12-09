@@ -97,8 +97,11 @@ doc.recompute()
 # reads: the surface is part 0, then one `PointN` part per control point.
 row = FerroCAD.display_mesh(cage)
 assert row is not None, "the cage has no display row"
-assert row["parts"][1:] == ["Point%d" % index for index in range(8)], row["parts"]
-assert row["vertices"] == list(range(len(row["positions"]) - 8, len(row["positions"])))
+point_names = [name for name in row["parts"] if name.startswith("Point")]
+assert point_names == ["Point%d" % index for index in range(8)], row["parts"]
+assert row["vertex_parts"][:8] == [
+    row["parts"].index(name) for name in point_names
+], row["vertex_parts"]
 
 # The commit the grip produces: cage_point/move, Point6, the new world position.
 before = skin.Shape.Volume
@@ -116,7 +119,42 @@ assert skin.Shape.isValid(), skin.getStatusString()
 doc.undo()
 doc.recompute()
 assert abs(skin.Shape.Volume - before) < 1e-6, (before, skin.Shape.Volume)
-print("grip ok", round(before, 3))
+
+# The hull edge and the face are handles on the same row: their parts carry
+# `Edge<a>-<b>` and `Face<n>`, and the shell applies their verbs the same way.
+edge_names = [row["parts"][part] for part in row["segment_parts"]]
+assert any(name.startswith("Edge") for name in edge_names), row["segment_parts"]
+face_names = [name for name in row["parts"] if name.startswith("Face")]
+assert len(face_names) == 6, face_names
+
+volume = skin.Shape.Volume
+reply = json.loads(
+    ferrocad_shell.interaction(
+        "Cage", "cage_edge", "slide", "Edge0-1", json.dumps([0.0, 0.0, 5.0])
+    )
+)
+assert reply is not None and reply["ok"], reply
+points = len(cage.CagePoints)
+faces = len(cage.CageFaces) // 4
+reply = json.loads(
+    ferrocad_shell.interaction(
+        "Cage", "cage_face", "extrude", "Face1", json.dumps([10.0, 10.0, 30.0])
+    )
+)
+assert reply is not None and reply["ok"], reply
+assert len(cage.CagePoints) == points + 4, len(cage.CagePoints)
+assert len(cage.CageFaces) // 4 == faces + 4, len(cage.CageFaces)
+assert skin.Shape.Volume > volume, (volume, skin.Shape.Volume)
+assert skin.Shape.isValid(), skin.getStatusString()
+
+# Each drag is one transaction.
+doc.undo()
+doc.recompute()
+assert len(cage.CagePoints) == points, len(cage.CagePoints)
+doc.undo()
+doc.recompute()
+assert abs(skin.Shape.Volume - before) < 1e-6, (before, skin.Shape.Volume)
+print("grip ok", round(before, 3), round(volume, 3))
 "#,
     );
     assert!(output.contains("grip ok"), "{output}");

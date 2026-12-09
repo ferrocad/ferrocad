@@ -11,13 +11,13 @@
 //! display hooks; re-exporting the Parametric script is what keeps one definition
 //! of them instead of two that can drift.
 //!
-//! The edition contributes **one manipulator of its own**: the cage point grip
-//! ([`ferrocad_sculpt::cage_manipulator`]). It arms on a cage selection, draws a
-//! marker at every control point, and a drag commits `cage_point/move` with the
-//! point's new world position; the app script applies it in one transaction, so the
-//! preview mesh and the linked skin rebuild together. That is the same
-//! `with_manipulator` route the Parametric edition uses for the edge dress-up and
-//! the push/pull stem.
+//! The edition contributes **one manipulator of its own**: the cage grip
+//! ([`ferrocad_sculpt::cage_manipulator`]). It arms on a cage selection, draws a marker
+//! at every control point, hull edge and face centroid, and a drag commits
+//! `cage_point/move`, `cage_edge/slide` or `cage_face/extrude`; the app script applies
+//! each in one transaction, so the preview mesh and the linked skin rebuild together.
+//! That is the same `with_manipulator` route the Parametric edition uses for the edge
+//! dress-up and the push/pull stem.
 //!
 //! Run it with `cargo run -p ferrocad_sculpt` (needs a display and OCCT).
 //!

@@ -16,9 +16,13 @@ What this script adds:
   workflow rather than on an empty view: a 30 mm box cage at x = 40, its skin as
   a body's base feature, in `Sample` as ``SculptCage``/``SculptSkin``/``SculptBody``.
 
-The GUI half of the cage interaction (a point/edge manipulator) is not here yet;
-the edition's ``main`` is where it will be contributed, exactly as the Parametric
-edition contributes the dress-up and push/pull manipulators.
+The GUI half of the cage interaction is the edition's own manipulator
+(``ferrocad_sculpt::cage_manipulator``): one grip with a handle per control point,
+per hull edge and per cage face, contributed from ``main`` exactly as the
+Parametric edition contributes the dress-up and push/pull manipulators. The
+display and interaction providers below are the script halves of that contract:
+they publish the handles and apply ``cage_point``/``cage_edge``/``cage_face`` in
+one transaction each.
 
 The shell imports this module by name (the edition's ``HostConfig.entry_module``),
 so it must re-export every entry point the shell calls.

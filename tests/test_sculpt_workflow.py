@@ -315,18 +315,41 @@ class CageDisplayTests(SculptCase):
 
         row = cage_display.cage_display(cage)
         self.assertIsNotNone(row)
-        base = len(row["positions"]) - len(cage.CagePoints)
-        self.assertEqual(base, cage.Mesh.CountPoints)
-        # Every control point is a stage vertex, and its part names it.
-        self.assertEqual(row["vertices"], list(range(base, base + 8)))
-        self.assertEqual(
-            row["parts"][1:], ["Point%d" % index for index in range(8)]
-        )
-        self.assertEqual(row["vertex_parts"], list(range(1, 9)))
-        # The preview is the surface and the hull is the edge set (12 edges).
+        # Part 0 is the preview surface; the control points follow it.
+        point_names = [name for name in row["parts"] if name.startswith("Point")]
+        self.assertEqual(point_names, ["Point%d" % index for index in range(8)])
+        point_parts = [row["parts"].index(name) for name in point_names]
+        self.assertEqual(row["vertex_parts"][: len(point_names)], point_parts)
+        for slot, position in enumerate(row["vertices"][: len(point_names)]):
+            self.assertEqual(row["parts"][row["vertex_parts"][slot]], "Point%d" % slot)
+            point = cage.CagePoints[slot]
+            self.assertEqual(row["positions"][position], [point.x, point.y, point.z])
+        # The preview is the surface and the hull is the edge set (12 edges, each
+        # with its own two endpoints so the segment can be named).
         self.assertEqual(len(row["triangles"]), 3 * cage.Mesh.CountFacets)
         self.assertEqual(len(row["edges"]), 24)
+        self.assertEqual(len(row["segment_parts"]), 12)
         self.assertEqual(row["display"], "shaded_edges")
+
+    def test_the_row_names_every_hull_edge_and_face(self):
+        points, faces = Sculpt.box_cage(20, 20, 20)
+        cage = Sculpt.makeCage(self.doc, "Cage", points, faces, levels=1)
+        self.doc.recompute()
+
+        row = cage_display.cage_display(cage)
+        edge_names = [
+            row["parts"][part] for part in row["segment_parts"]
+        ]
+        self.assertEqual(len(edge_names), 12)
+        self.assertTrue(all(name.startswith("Edge") for name in edge_names), edge_names)
+        self.assertEqual(len(set(edge_names)), 12, "every hull edge is named once")
+        # The six cage faces each publish a centroid as a `Face<n>` vertex.
+        face_names = [name for name in row["parts"] if name.startswith("Face")]
+        self.assertEqual(face_names, ["Face%d" % index for index in range(6)])
+        # The top face's centroid (the box is 20 mm, at the origin).
+        top = row["parts"].index("Face1")
+        top_position = row["vertices"][row["vertex_parts"].index(top)]
+        self.assertEqual(row["positions"][top_position], [10.0, 10.0, 20.0])
 
     def test_a_part_object_has_no_cage_row(self):
         part = self.doc.addObject("Part::Feature", "Plain")
@@ -340,7 +363,9 @@ class CageDisplayTests(SculptCase):
         self.doc.recompute()
         row = cage_display.cage_display(cage)
         # The first control point is the box corner at the origin, now at x = 100.
-        self.assertAlmostEqual(row["positions"][-len(cage.CagePoints)][0], 100.0, places=6)
+        part = row["parts"].index("Point0")
+        position = row["vertices"][row["vertex_parts"].index(part)]
+        self.assertAlmostEqual(row["positions"][position][0], 100.0, places=6)
 
 
 class CageInteractionTests(SculptCase):
@@ -390,6 +415,108 @@ class CageInteractionTests(SculptCase):
         self.assertIsNone(
             cage_interaction.interaction(cage, "push_pull", "extrude", "Face1", [5.0])
         )
+
+    def test_a_hull_edge_slide_moves_both_points_in_one_undo(self):
+        cage, skin = self.make_bundle()
+        before = skin.Shape.Volume
+        origin = [FreeCAD.Vector(point) for point in cage.CagePoints]
+
+        result = cage_interaction.interaction(
+            cage, "cage_edge", "slide", "Edge0-1", [0.0, 0.0, 5.0]
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["edge"], [0, 1])
+        self.assertGreater(cage.CagePoints[0].z, origin[0].z)
+        self.assertGreater(cage.CagePoints[1].z, origin[1].z)
+        self.assertAlmostEqual(
+            cage.CagePoints[1].z - cage.CagePoints[0].z,
+            origin[1].z - origin[0].z,
+            places=9,
+            msg="the edge slid rigidly",
+        )
+        self.assertNotAlmostEqual(skin.Shape.Volume, before, places=6)
+        self.assertTrue(skin.Shape.isValid())
+
+        self.doc.undo()
+        self.doc.recompute()
+        self.assertAlmostEqual(cage.CagePoints[0].z, origin[0].z, places=9)
+        self.assertAlmostEqual(cage.CagePoints[1].z, origin[1].z, places=9)
+        self.assertAlmostEqual(skin.Shape.Volume, before, places=6)
+
+    def test_a_slide_inverts_the_placement_rotation_not_its_translation(self):
+        cage, _skin = self.make_bundle()
+        cage.Placement = FreeCAD.Placement(
+            V(100, 0, 0), FreeCAD.Rotation(V(0, 0, 1), 90)
+        )
+        self.doc.recompute()
+        origin = [FreeCAD.Vector(point) for point in cage.CagePoints]
+
+        result = cage_interaction.interaction(
+            cage, "cage_edge", "slide", "Edge0-1", [5.0, 0.0, 0.0]
+        )
+        self.assertTrue(result["ok"], result)
+        # A world +X direction is local -Y under a 90° turn about Z; the placement's
+        # translation must not leak into the delta.
+        self.assertAlmostEqual(cage.CagePoints[0].x, origin[0].x, places=9)
+        self.assertAlmostEqual(cage.CagePoints[0].y, origin[0].y - 5.0, places=9)
+        self.assertAlmostEqual(cage.CagePoints[1].y, origin[1].y - 5.0, places=9)
+
+    def test_a_face_extrusion_adds_a_ring_and_rebuilds_the_skin(self):
+        cage, skin = self.make_bundle()
+        before = skin.Shape.Volume
+        points_before = len(cage.CagePoints)
+        faces_before = len(cage.CageFaces) // 4
+
+        # Face1 is the top quad (4, 5, 6, 7); its centroid is (10, 10, 20).
+        result = cage_interaction.interaction(
+            cage, "cage_face", "extrude", "Face1", [10.0, 10.0, 30.0]
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertAlmostEqual(result["distance"], 10.0, places=9)
+        self.assertEqual(len(result["points"]), 4)
+        self.assertEqual(len(cage.CagePoints), points_before + 4)
+        self.assertEqual(len(cage.CageFaces) // 4, faces_before + 4)
+        for corner in result["points"]:
+            self.assertAlmostEqual(cage.CagePoints[corner].z, 30.0, places=9)
+        self.assertGreater(skin.Shape.Volume, before, "the skin followed the extrusion")
+        self.assertTrue(skin.Shape.isValid())
+        self.assertEqual(skin.Shape.ShapeType, "Solid")
+        self.assertEqual(len(skin.Shape.Solids), 1)
+
+        # One transaction: one undo removes the ring and restores the solid.
+        self.doc.undo()
+        self.doc.recompute()
+        self.assertEqual(len(cage.CagePoints), points_before)
+        self.assertEqual(len(cage.CageFaces) // 4, faces_before)
+        self.assertAlmostEqual(skin.Shape.Volume, before, places=6)
+
+    def test_a_face_drag_along_the_face_is_refused(self):
+        cage, _skin = self.make_bundle()
+        result = cage_interaction.interaction(
+            cage, "cage_face", "extrude", "Face1", [20.0, 10.0, 20.0]
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("normal", result["error"])
+
+    def test_an_edge_or_face_element_must_match_its_verb(self):
+        cage, _skin = self.make_bundle()
+        bad_edge = cage_interaction.interaction(
+            cage, "cage_edge", "slide", "Edge1", [0.0, 0.0, 1.0]
+        )
+        self.assertFalse(bad_edge["ok"])
+        missing_edge = cage_interaction.interaction(
+            cage, "cage_edge", "slide", "Edge0-99", [0.0, 0.0, 1.0]
+        )
+        self.assertFalse(missing_edge["ok"])
+        missing_face = cage_interaction.interaction(
+            cage, "cage_face", "extrude", "Face99", [0.0, 0.0, 1.0]
+        )
+        self.assertFalse(missing_face["ok"])
+        # The point verb still refuses a face element.
+        bad_point = cage_interaction.interaction(
+            cage, "cage_point", "move", "Face1", [0.0, 0.0, 0.0]
+        )
+        self.assertFalse(bad_point["ok"])
 
     def test_a_bad_element_or_index_is_refused(self):
         cage, _skin = self.make_bundle()

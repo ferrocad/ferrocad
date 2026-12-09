@@ -108,33 +108,50 @@ Measured on the cube cage: `makeCage` + recompute is 5 ms at level 2, the skin's
 first rebuild is about 140 ms (level 2, 96 patches) and 520 ms at level 3, in the
 debug extension. Sewing dominates; the subdivision itself is milliseconds.
 
-## The cage grip
+## The cage vocabulary
 
-Dragging a control point is the one interaction the bundle owns. It is split across
-two halves that never name each other's layer:
+The bundle owns three drags, and each is split across two halves that never name each
+other's layer:
 
 **The display hook** (`python/Sculpt/display.py`). For a cage it answers one stage row
 in world space: the subdivision preview as the surface (part 0, no element name), the
-**control hull** as edges, and every control point as a stage *vertex* whose part is
-named `Point0`, `Point1`, … A Part object, a plain mesh or the toy slab produces no
-such row, so nothing else can accidentally arm the grip.
+**control hull** as edges, every control point as a stage *vertex* named `Point0`,
+`Point1`, …, every hull edge as its own segment named `Edge<a>-<b>`, and every face
+as a vertex at its centroid named `Face0`, `Face1`, … The hull segments carry their
+own duplicated endpoints: a segment names one part, and the control points are shared
+by several edges, so reusing them would overwrite the edge's name. A Part object, a
+plain mesh or the toy slab produces no such row, so nothing else can accidentally arm
+the grip.
 
 **The manipulator** (`crates/ferrocad_sculpt/src/cage.rs`). A `ManipulatorFactory`
 is handed only the selection and the stage, so the stage is the only place the grip
-can learn where the control points are — hence the row above. It arms when any
-selection on the cage's item publishes `Point*` parts (a face pick is enough, as for
-the toy grip), draws a screen-invariant octahedron at every control point, and a drag
-moves the grabbed one in the plane through its press position that faces the camera
-(the right behaviour for a free vertex: no axis to choose). Its typed twin is X/Y/Z,
-so a coordinate can be typed or nudged instead of dragged.
+can learn where the handles are — hence the row above. It arms when any selection on
+the cage's item publishes `Point*` parts (a face pick is enough, as for the toy grip),
+draws one screen-invariant octahedron per handle (full size on a point, smaller on an
+edge midpoint and a face centroid), and a drag moves the grabbed handle in the plane
+through its press position that faces the camera. The typed twin follows the handle:
+X/Y/Z for a point or a face centroid, and ΔX/ΔY/ΔZ for an edge (a slide is a delta).
 
-**The commit** is `cage_point` / `move`, element `Point3`, values `[x, y, z]` in
-world space. The release is data; whoever registered the verb applies it.
-`python/Sculpt/interaction.py` does: it inverts the cage's `Placement` to get the
-local coordinate, writes `CagePoints[3]`, recomputes and commits **one named
-transaction**. The skin is ordered after the cage by its `Cage` link, so that
-recompute rebuilds the preview mesh and the sewn solid together — one drag is one
-undo step, and the B-rep follows live.
+| Drag | Commit | Element | Values |
+| --- | --- | --- | --- |
+| control point | `cage_point` / `move` | `Point3` | the new world position `[x, y, z]` |
+| hull edge | `cage_edge` / `slide` | `Edge0-1` | one world **delta** `[dx, dy, dz]` |
+| cage face | `cage_face` / `extrude` | `Face1` | the new world **centroid** `[x, y, z]` |
+
+The release is data; whoever registered the verb applies it.
+`python/Sculpt/interaction.py` does, each in **one named transaction**:
+
+- a point move inverts the cage's `Placement` and writes `CagePoints[3]`;
+- an edge slide inverts the placement's **rotation** only (a delta is a direction,
+  not a point) and adds it to both endpoints, so the edge moves rigidly;
+- a face extrude projects the centroid move onto the face normal (Newell's normal),
+  duplicates the face's corner loop at that offset, replaces the original face with
+  the new loop and adds four side quads. The cage stays closed, so the skin stays a
+  solid.
+
+The skin is ordered after the cage by its `Cage` link, so the recompute rebuilds the
+preview mesh and the sewn solid together — one drag is one undo step, and the B-rep
+follows live.
 
 Returning `None` for every other verb is part of the contract: the facade asks its
 interaction providers in order and the first non-`None` answer owns the commit, so the
@@ -163,12 +180,10 @@ it re-attached.
 - **No GUI commands beyond the six `Sculpt_*` ones**, and no workbench switcher
   entry: the commands are registered and listed, but the shell's palette is the
   only surface that shows them.
-- **No cage edge/face handles.** The grip moves one control point; extruding a cage
-  face or sliding a hull edge is the next interaction, and it needs a different
-  commit shape (a face needs two points, not one).
-- **No vendored add-ons.** `Curves`/`SubD` are not bundled; the payload records them
-  as `planned` and Silk as excluded, and the synthetic call surface they document is
-  measured in
+- **No vendored add-ons.** `Curves`/`SubD` are not bundled. The add-on review is
+  closed for this release: SubD Modeler (MIT) stays `planned`, Curves is **excluded**
+  because its redistribution licence could not be established, and Silk is excluded
+  as GPL-3.0. The synthetic call surface they document is measured in
   [`../../project/research/p3-addon-surface-spike.md`](../../project/research/p3-addon-surface-spike.md).
   The **edition and packaging** are done: `ferrocad_sculpt` builds, `--edition sculpt`
   stages a curated payload, and `release.yml` has the matrix legs
@@ -179,22 +194,23 @@ it re-attached.
 
 ## Testing
 
-`tests/test_sculpt_workflow.py` (29 cases, `workbenches` extension set) covers the
+`tests/test_sculpt_workflow.py` (35 cases, `workbenches` extension set) covers the
 rules (a quad's corner stays, a crease vertex follows the curve rule, a closed cage
 refines closed and quad-for-quad), the objects (preview counts and volume, an edit
 re-running the proxy, placement), the solid (valid, closed, one solid, one face per
 refined quad, convergence over levels, an open cage reported), the body (support/base
 roles, the body shape being the skin, the body placement, a second base refused, a
 non-cage feature refused, a PartDesign feature taking the tip), the display row (the
-`Point*` parts, the hull edges, world space) and the interaction verb (one undo, the
-placement inverted, other verbs left alone, a bad element refused) and persistence
-(native round trip, `.FCStd` + `attach`).
+`Point*`/`Edge*`/`Face*` parts, the hull edges, world space), the three interaction
+verbs (one undo each, the point and the edge deltas inverted through the placement,
+the extrusion adding one ring and keeping the solid valid, other verbs left alone, a
+bad element refused) and persistence (native round trip, `.FCStd` + `attach`).
 
-`crates/ferrocad_sculpt` adds six unit tests for the grip (arming, the marker overlay,
-the screen-parallel drag, the X/Y/Z twin, a miss) and three composition tests that
-boot the edition's own app script through the host: the startup sample, the command
-flow, and the grip's contract end to end (`FerroCAD.display_mesh` →
-`ferrocad_shell.interaction` → one undo).
+`crates/ferrocad_sculpt` adds ten unit tests for the grip (arming, the marker overlay,
+the screen-parallel drag, the X/Y/Z and ΔX/ΔY/ΔZ twins, the edge and face commits, a
+miss) and three composition tests that boot the edition's own app script through the
+host: the startup sample, the command flow, and the grip's contract end to end
+(`FerroCAD.display_mesh` → `ferrocad_shell.interaction` → one undo per verb).
 
 The body half is pinned twice: this module through the public API and
 `crates/ferrocad_part_py/tests/body_membership.rs`

@@ -55,10 +55,12 @@ DEFAULT_SCREEN = (1800, 1200)
 #: * ``scale`` resizes the crop (the Fillet close-up is enlarged 2×).
 #: * ``fps`` is the default frame duration.
 #: * ``steps`` is the action list. Each action captures one frame:
-#:   ``wait``, ``key``, ``click``, ``right_click``, ``right_press``,
-#:   ``right_release``, ``move``, ``press``, ``release`` and ``drag`` (a list
-#:   of points while the button is held). ``wait`` is the post-action settle
-#:   before the frame; ``caption`` is carried forward to later frames.
+#:   ``wait``, ``key``, ``combo`` (a real chord, ``("shift", "2")``),
+#:   ``click``, ``right_click``, ``right_press``, ``right_release``, ``move``,
+#:   ``press``, ``release`` and ``drag`` (a list of points while the button is
+#:   held). ``wait`` is the post-action settle before the frame, so an action
+#:   that starts an animation (a camera fit, a dialog opening) gets the settled
+#:   frame; ``caption`` is carried forward to later frames.
 GIFS = {
     "tools": {
         "crop": (0, 250, 1360, 730),
@@ -255,7 +257,90 @@ GIFS = {
             {"caption": "✓ applies the edit, ✗ or Esc discards", "wait": 0.5, "duration": 2.6},
         ],
     },
+
+    # --- Sculpt from an empty document -----------------------------------------
+    #
+    # `document: "empty"` starts the session on a saved document with no objects
+    # instead of the packaged sample, so the figure shows the whole story: a blank
+    # viewport, the cage the tool builds at the origin, and the view framed on it.
+    # The cage is 40 × 30 × 20 mm, so the startup camera (a 2-unit sample) sits
+    # **inside** it until `Fit` runs; that step is part of the demo.
+    "cage-place": {
+        "document": "empty",
+        "mutates": True,
+        "crop": (600, 240, 800, 560),
+        "scale": 0.75,
+        "fps": 4,
+        "steps": [
+            {"caption": "An empty document", "wait": 0.6, "duration": 1.8},
+            {"caption": "Mesh: Create Cage", "click": (786, 970), "anchor": "chrome:creation-pill-2", "wait": 1.2, "duration": 1.6},
+            {"caption": "Fit brings the new cage into view", "move": (1519, 200), "wait": 0.4, "duration": 0.6},
+            {"click": (1519, 200), "duration": 0.3},
+            {"wait": 1.4, "duration": 1.6},
+            {"caption": "A 40 × 30 × 20 cage and its preview", "wait": 0.6, "duration": 2.4},
+        ],
+    },
+    "cage-points": {
+        "document": "empty",
+        "mutates": True,
+        "crop": (700, 280, 620, 440),
+        "scale": 1.0,
+        "fps": 5,
+        "steps": [
+            {"caption": "Create the cage on an empty document", "click": (786, 970), "anchor": "chrome:creation-pill-2", "wait": 1.2, "duration": 1.0},
+            {"move": (1519, 200), "wait": 0.3, "duration": 0.3},
+            {"click": (1519, 200), "wait": 1.4, "duration": 1.0},
+            {"caption": "2 · Push/Pull arms the grip", "key": "2", "wait": 0.4, "duration": 0.8},
+            {"click": (960, 470), "wait": 0.9, "duration": 1.0},
+            {"caption": "Drag a control point", "move": (1171, 546), "anchor": "handle:manipulator:cage_point:Point2", "wait": 0.4, "duration": 0.6},
+            {"press": (1171, 546), "anchor": "handle:manipulator:cage_point:Point2", "duration": 0.4},
+            {"drag": [(1191, 537), (1211, 528), (1231, 519), (1251, 510)]},
+            {"caption": "The hull and preview follow the drag", "release": (1251, 510), "wait": 0.9, "duration": 1.6},
+            {"caption": "Enter applies, Esc puts it back", "wait": 0.5, "duration": 2.0},
+            {"key": "Return", "wait": 1.2, "duration": 0.4},
+            {"caption": "The point is committed", "wait": 2.0, "duration": 2.4},
+        ],
+    },
+    "cage-fullness": {
+        "document": "empty",
+        "mutates": True,
+        "crop": (620, 280, 760, 440),
+        "scale": 1.0,
+        "fps": 4,
+        "steps": [
+            {"caption": "Create the cage on an empty document", "click": (786, 970), "anchor": "chrome:creation-pill-2", "wait": 1.2, "duration": 1.0},
+            {"move": (1519, 200), "wait": 0.3, "duration": 0.3},
+            {"click": (1519, 200), "wait": 1.4, "duration": 1.0},
+            {"caption": "7 · the Mesh pill, then Shift+2 for Edit Cage", "key": "7", "wait": 0.5, "duration": 0.6},
+            {"combo": ("shift", "2"), "wait": 1.2, "duration": 1.4},
+            {"caption": "Levels and Fullness", "move": (1120, 447), "wait": 0.4, "duration": 0.6},
+            {"click": (1120, 447), "wait": 0.5, "duration": 0.8},
+            {"key": "BackSpace", "wait": 0.2, "duration": 0.2},
+            {"key": "BackSpace", "wait": 0.2, "duration": 0.2},
+            {"key": "BackSpace", "wait": 0.2, "duration": 0.2},
+            {"caption": "Fullness 0.3", "key": "0", "wait": 0.2, "duration": 0.3},
+            {"key": "period", "wait": 0.2, "duration": 0.3},
+            {"key": "3", "wait": 0.5, "duration": 0.8},
+            {"caption": "Enter applies", "key": "Return", "wait": 1.6, "duration": 0.4},
+            {"caption": "Fullness 0.3: the surface follows the cage", "wait": 2.0, "duration": 3.0},
+        ],
+    },
 }
+
+
+#: The native serializer's shape for a document with no objects.
+#:
+#: A saved `.ferrocad` is JSON (see `Sculpt`'s persistence note), so an empty document
+#: is this and nothing else: no interpreter, no app boot, no hidden objects.
+def empty_document(path: Path) -> Path:
+    """Write an empty native document and return its path."""
+    path.write_text(
+        json.dumps(
+            {"format": "ferrocad", "version": 1, "name": "CageDemo", "objects": []}
+        ),
+        encoding="utf-8",
+    )
+    return path
 
 
 def _launch(
@@ -842,10 +927,21 @@ def capture_session(section: str, spec: dict, args, session) -> Path:
                     session._move_to(px, py)
                     snap(hold=0.12)
                 continue
+            elif "combo" in step:
+                modifier, name = step["combo"]
+                stills._send_combo(session.xd, modifier, name)
+                session.last_rev = session.wait_render(session.last_rev)
             elif "wait" in step:
                 session.wait_settle(step["wait"])
             else:  # pragma: no cover - a malformed GIFS entry
                 raise RuntimeError(f"unknown step {step!r}")
+            # A key or a click can start an animation (a camera fit, a dialog opening or
+            # closing, a mesh recompute); its frame has to be the settled one, or the
+            # snapshot shows the pre-action state and the GIF loses the beat. The
+            # explicit `wait` step does the same thing, so this only covers the actions
+            # that carry their own settle time.
+            if step.get("wait") and "wait" not in step:
+                session.wait_settle(step["wait"])
             snap(hold=step.get("duration"))
 
     out = Path(args.out_dir) / f"ui-{section}.gif"
@@ -1078,11 +1174,23 @@ def main(argv: list[str]) -> int:
             session = stills._DesktopSession(args, settings)
             try:
                 dirty = False
+                # The session boots on the `--open-doc` (or the packaged sample); a section
+                # that asks for a different start restarts it before its gesture runs.
+                cli_document = getattr(args, "open_doc", "")
+                current = cli_document
+                empty = Path(settings_workspace.name) / "empty.ferrocad"
                 for section in ordered:
                     spec = GIFS[section]
-                    if dirty:
+                    wanted = (
+                        str(empty_document(empty))
+                        if spec.get("document") == "empty"
+                        else cli_document
+                    )
+                    args.open_doc = wanted
+                    if wanted != current or dirty:
                         session.restart()
                         dirty = False
+                        current = wanted
                     else:
                         session.reset()
                     out = capture_session(section, spec, args, session)

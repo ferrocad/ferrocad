@@ -245,6 +245,9 @@ desktop gestures and writes `ui-<section>.gif`:
 | `fillet` | select an edge, drag the radius arc, release |
 | `chamfer` | open a chamfer document, select its band, seed `D1`/`D2`, drag the edit and apply it with `✓` |
 | `wheel` | right-press, flick to Rotate, release, re-pick the rings |
+| `cage-place` | on an empty document: `Mesh: Create Cage`, then `Fit` frames the cage |
+| `cage-points` | on an empty document: create, arm Push/Pull, drag a control point, `Enter` commits |
+| `cage-fullness` | on an empty document: `Mesh: Edit Cage`, set `Fullness` to 0.8, apply it |
 
 The source is the same Xephyr session as the `*-desktop` stills. The tool synthesises
 XTEST input, captures the window with `xwd` between events, crops and scales each frame,
@@ -262,11 +265,24 @@ python3 tools/ui_gifs.py --section chamfer --open-doc /tmp/ChamferSample.FCStd
 
 `--open-doc PATH` opens a saved document instead of the packaged sample, so a section can
 start from geometry the sample does not carry (the `chamfer` figure's `Part::Chamfer`).
+A section that sets `"document": "empty"` gets a saved document **with no objects**
+written into the capture workspace instead (`{"format": "ferrocad", "version": 1,
+"objects": []}` — the native serializer's shape), so those figures start from a genuinely
+empty viewport rather than the sample behind the model. The session restarts whenever the
+document a section asks for differs from the one it is running.
+
+Each step captures one frame. A `key`/`click` step's `wait` is the settle time *before*
+that frame, and a step that starts an animation (a camera fit, a dialog opening or
+closing, a mesh recompute) needs one: without it the frame shows the pre-action state
+and the GIF loses the beat.
 
 The Sculpt sections run that edition's binary:
 
 ```sh
 python3 tools/ui_gifs.py --section cage-add cage-edit \
+    --app-bin target/debug/ferrocad_sculpt
+
+python3 tools/ui_gifs.py --section cage-place cage-points cage-fullness \
     --app-bin target/debug/ferrocad_sculpt
 ```
 
@@ -275,6 +291,13 @@ Push/Pull (`2`), picks the sample cage and drags a control point. The grip draws
 marker into one overlay item, so `cage-edit` resolves the point it presses through the
 new per-handle inspect anchors (`handle:manipulator:cage_point:Point0`) instead of the
 item's bounding box.
+
+The empty-document figures (`cage-place`, `cage-points`, `cage-fullness`) show the whole
+story on a blank document — the cage is placed at the origin, so `Fit` (the `Home`/`Fit`
+control beside the navigation cube) is part of the demo. The crosshair buttons float over
+the canvas and do **not** take a synthetic click (the deferred overlay's hit test
+regresses a frame); the keyboard routes (`Enter` apply, `Esc` discard, digit = a flyout
+row) are what these figures drive.
 
 Like the stills, these are manual artefacts: they depend on the app, the X server and
 the font stack, so `--check` does not pin them. `xwd` can move the X input focus back to

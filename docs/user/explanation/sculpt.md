@@ -47,6 +47,43 @@ In the browser the same edition is `?edition=sculpt`. It builds the patch shell
 through the shared `Part` classes over the geometry doorway (the WIT kernel), so the
 cage, skin and body are the same objects the desktop tree shows.
 
+### From an empty document
+
+The sample is a shortcut, not a requirement. An empty document (`New`, or `--open` on a
+saved document with no objects) gives an empty viewport, and the pill builds the first
+cage in it:
+
+![An empty document, then Mesh: Create Cage, then Fit brings the cage into view](../images/ui-cage-place.gif)
+
+`Mesh: Create Cage` adds a 40 × 30 × 20 mm box cage at the **origin**, with its level-2
+preview. An empty document has no sample for the camera to have been framed on, so the
+view is still at the startup scale and the cage is larger than it: **Fit** (beside the
+navigation cube's Home) frames the stage, exactly as `App_Fit` does from the palette.
+
+The same pill's caret lists `Mesh: Edit Cage`; the command palette has both. Push/Pull
+(`2`) then picks the cage and arms the grip, and a control point drags in the plane that
+faces the camera:
+
+![Arming Push/Pull and dragging a control point: the hull follows the drag](../images/ui-cage-points.gif)
+
+`Enter` (or `✓`) applies the point in one transaction — one undo step — and `Esc`
+(or `✗`) puts the handle back. The surface follows on the commit, so a drag is a preview
+of the hull, not of the subdivided skin.
+
+**`Mesh: Edit Cage`** edits the cage as a whole. Its floating form carries the two numbers
+the subdivision solver reads, and the preview surface follows them when the form is
+applied:
+
+![Setting the cage's Fullness to 0.3 in the Edit Cage form](../images/ui-cage-fullness.gif)
+
+`Fullness` is the cage's pull on its control vertices. At `0` the surface is plain
+Catmull-Clark, which shrinks inside the cage; raising it blends every control vertex back
+toward its cage point, so the corners stay near the hull instead of being rounded away
+from it — the same cage reads leaner or fuller without a single point moving. `Levels` is
+how many refinement passes the preview and the B-rep get. Both are ordinary document
+properties (`Cage.Levels`, `Cage.Fullness`), so the skin, the body and a saved file keep
+them.
+
 ## The document recipe
 
 ```python

@@ -7,9 +7,15 @@
 #
 # `component-model` is opt-in, like the other Wasmtime host in this workspace,
 # so a default `cargo build` does not pull Wasmtime.
+#
+# `ferrocad_shell_rust`'s default `wit-kernel` feature depends on this crate, so it
+# publishes. Its version is pinned literally, not inherited: crates.io already has a
+# `0.1.6` of it that was packaged without the generated `wit/` copy below, and a
+# published version cannot be replaced. `0.1.7` is the first packageable release;
+# the workspace stays at its own release version.
 [package]
 name = "ferrocad_geom_wasm_host"
-version.workspace = true
+version = "0.1.7"
 edition.workspace = true
 license.workspace = true
 readme.workspace = true

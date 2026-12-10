@@ -1,0 +1,778 @@
+package ferrocad:geometry@0.1.0;
+
+interface types {
+    enum invalid-reason {
+        non-positive-value,
+        empty-selection,
+        null-shape,
+        edge-not-on-shape,
+        unresolvable-element,
+        degenerate-profile,
+        fillet-on-fillet-edge,
+        radius-exceeds-local-curvature,
+        other,
+    }
+
+    record invalid-error {
+        reason: invalid-reason,
+        message: string,
+    }
+
+    record kernel-error {
+        operation: string,
+        message: string,
+    }
+
+    /// Mirrors `FailureKind`. Host-lifecycle errors and traps stay host-side.
+    variant error {
+        invalid(invalid-error),
+        not-done(string),
+        unsupported(string),
+        kernel(kernel-error),
+    }
+
+    record vec3 {
+        x: f64,
+        y: f64,
+        z: f64,
+    }
+
+    /// Mirrors `ferrocad_types::Rotation` (quaternion + raw axis).
+    record rotation {
+        q: list<f64>,
+        raw-axis: option<vec3>,
+    }
+
+    /// Mirrors `ferrocad_types::Placement`.
+    record placement {
+        base: vec3,
+        rotation: rotation,
+    }
+
+    /// Mirrors `ferrocad_types::Matrix4` (16 values, row-major).
+    record mat4x4 {
+        m: list<f64>,
+    }
+
+    record bounds {
+        min: vec3,
+        max: vec3,
+    }
+
+    record mass-properties {
+        volume: f64,
+        area: f64,
+        length: f64,
+        center: vec3,
+    }
+
+    // BEGIN GENERATED: wit-types (tools/gen_geometry_wit.py)
+    /// The kernel's own shape type (`TopoDS_Shape::ShapeType`).
+    enum shape-type {
+        compound,
+        comp-solid,
+        solid,
+        shell,
+        face,
+        wire,
+        edge,
+        vertex,
+        shape,
+    }
+
+    /// The shape orientation (`TopAbs_Orientation`).
+    enum orientation {
+        forward,
+        reversed,
+        internal,
+        external,
+    }
+
+    /// Which sub-shapes a tolerance query selects (`ferrocad_geom::ToleranceKind`).
+    enum tolerance-kind {
+        all,
+        vertex,
+        edge,
+        face,
+        wire,
+        shell,
+        solid,
+    }
+
+    /// How smoothly two elements meet (`ferrocad_geom::Continuity`).
+    enum continuity {
+        c0,
+        g1,
+        c1,
+        g2,
+        c2,
+    }
+
+    /// Mirrors `ferrocad_geom::PrincipalProperties`.
+    ///
+    /// `moments` and `radius-of-gyration` carry 3 values; `axes` carries 3
+    /// vectors. Lists (not tuples) match `rotation.q`/`mat4x4.m`; the guest
+    /// and host validate the lengths.
+    record principal-properties {
+        symmetry-axis: bool,
+        symmetry-point: bool,
+        moments: list<f64>,
+        axes: list<vec3>,
+        radius-of-gyration: list<f64>,
+    }
+
+    /// A curve parameter range `(first, last)`.
+    record parameter-range {
+        first: f64,
+        last: f64,
+    }
+
+    /// A surface parameter rectangle `(u0, u1, v0, v1)`.
+    record parameter-bounds {
+        u0: f64,
+        u1: f64,
+        v0: f64,
+        v1: f64,
+    }
+
+    /// A `(min, max)` pair of curvature values.
+    record min-max {
+        min: f64,
+        max: f64,
+    }
+
+    /// A surface parameter pair `(u, v)`.
+    record uv {
+        u: f64,
+        v: f64,
+    }
+
+    /// Surface periodicity: flags and periods, `(u, v)` order.
+    record surface-periodicity {
+        u-periodic: bool,
+        v-periodic: bool,
+        u-period: f64,
+        v-period: f64,
+    }
+
+    /// The partial derivatives `(du, dv)` of a surface.
+    record derivatives {
+        du: vec3,
+        dv: vec3,
+    }
+
+    /// Mirrors `ferrocad_geom::ShapeDistance`.
+    record shape-distance {
+        distance: f64,
+        first: vec3,
+        second: vec3,
+    }
+    // END GENERATED: wit-types
+
+    /// A straight line (`ferrocad_curves::Line`).
+    record line {
+        origin: vec3,
+        direction: vec3,
+    }
+
+    /// A bounded straight segment.
+    record line-segment {
+        start: vec3,
+        end: vec3,
+    }
+
+    /// A full circle with an explicit frame.
+    record circle {
+        center: vec3,
+        normal: vec3,
+        x-axis: vec3,
+        radius: f64,
+    }
+
+    /// A circular arc over `[first, last]` angles.
+    record arc {
+        circle: circle,
+        first: f64,
+        last: f64,
+    }
+
+    /// A full ellipse (`major-radius` names the longer axis).
+    record ellipse {
+        center: vec3,
+        normal: vec3,
+        x-axis: vec3,
+        major-radius: f64,
+        minor-radius: f64,
+    }
+
+    /// A portion of an ellipse.
+    record elliptical-arc {
+        ellipse: ellipse,
+        first: f64,
+        last: f64,
+    }
+
+    /// A branch of a hyperbola.
+    record hyperbola {
+        center: vec3,
+        normal: vec3,
+        x-axis: vec3,
+        major-radius: f64,
+        minor-radius: f64,
+    }
+
+    /// A portion of a hyperbola.
+    record arc-of-hyperbola {
+        hyperbola: hyperbola,
+        first: f64,
+        last: f64,
+    }
+
+    /// A parabola; `x-axis` is its symmetry axis direction.
+    record parabola {
+        vertex: vec3,
+        normal: vec3,
+        x-axis: vec3,
+        focal: f64,
+    }
+
+    /// A portion of a parabola.
+    record arc-of-parabola {
+        parabola: parabola,
+        first: f64,
+        last: f64,
+    }
+
+    /// A rational or non-rational Bezier curve.
+    record bezier-curve {
+        poles: list<vec3>,
+        weights: list<f64>,
+        first: f64,
+        last: f64,
+    }
+
+    /// A rational B-spline (`ferrocad_curves::NurbsCurve`).
+    record bspline-curve {
+        degree: s32,
+        knots: list<f64>,
+        mults: list<s32>,
+        poles: list<vec3>,
+        weights: list<f64>,
+        periodic: bool,
+    }
+
+    /// The analytic curve behind an edge (`edge.Curve`, `ferrocad_curves::EdgeCurve`).
+    ///
+    /// The recursive offset variant is deliberately absent: no product shape
+    /// returns one, and leaving it out keeps this a finite contract. `curve-of`
+    /// reports an offset curve as `unsupported`, and `make-edge` rejects one.
+    variant edge-curve {
+        line(line),
+        line-segment(line-segment),
+        circle(circle),
+        arc(arc),
+        ellipse(ellipse),
+        elliptical-arc(elliptical-arc),
+        hyperbola(hyperbola),
+        arc-of-hyperbola(arc-of-hyperbola),
+        parabola(parabola),
+        arc-of-parabola(arc-of-parabola),
+        bezier(bezier-curve),
+        bspline(bspline-curve),
+    }
+
+    /// A plane's analytic frame (`SurfaceData::Plane`).
+    record plane-data {
+        origin: vec3,
+        x-dir: vec3,
+        y-dir: vec3,
+        normal: vec3,
+    }
+    record cylinder-data {
+        origin: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        direct: bool,
+    }
+    record sphere-data {
+        center: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        direct: bool,
+    }
+    record cone-data {
+        origin: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        semi-angle: f64,
+        direct: bool,
+    }
+    record torus-data {
+        center: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        major-radius: f64,
+        minor-radius: f64,
+        direct: bool,
+    }
+    record other-surface {
+        type-id: string,
+    }
+    /// The elementary description of a face's backing surface (`Face.Surface`).
+    variant surface-data {
+        plane(plane-data),
+        cylinder(cylinder-data),
+        sphere(sphere-data),
+        cone(cone-data),
+        torus(torus-data),
+        other(other-surface),
+    }
+
+    /// An elementary surface to build a face on (`Part.Face(surface, wires)`).
+    record plane-spec {
+        origin: vec3,
+        normal: vec3,
+        x-dir: vec3,
+        direct: bool,
+    }
+    record cylinder-spec {
+        origin: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        direct: bool,
+    }
+    record cone-spec {
+        origin: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        semi-angle: f64,
+        direct: bool,
+    }
+    record sphere-spec {
+        center: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        radius: f64,
+        direct: bool,
+    }
+    record torus-spec {
+        center: vec3,
+        axis: vec3,
+        x-dir: vec3,
+        major-radius: f64,
+        minor-radius: f64,
+        direct: bool,
+    }
+    variant surface-spec {
+        plane(plane-spec),
+        cylinder(cylinder-spec),
+        cone(cone-spec),
+        sphere(sphere-spec),
+        torus(torus-spec),
+    }
+
+    /// A face edge's 2-D curve, a pcurve (`ferrocad_geom::Bspline2dData`).
+    record pcurve-data {
+        degree: s32,
+        periodic: bool,
+        rational: bool,
+        poles: list<uv>,
+        weights: list<f64>,
+        knots: list<f64>,
+        multiplicities: list<s32>,
+        first-parameter: f64,
+        last-parameter: f64,
+    }
+
+    /// An interpolating B-spline surface's knots and bounds (`BsplineSurfaceData`).
+    record bspline-surface-data {
+        u-knots: list<f64>,
+        v-knots: list<f64>,
+        u-bounds: parameter-range,
+        v-bounds: parameter-range,
+    }
+
+    /// A rational B-spline curve (`ferrocad_curves::NurbsCurve`).
+    record nurbs-curve {
+        degree: s32,
+        knots: list<f64>,
+        mults: list<s32>,
+        poles: list<vec3>,
+        weights: list<f64>,
+        periodic: bool,
+    }
+
+    /// One mutating edit on a B-spline curve (`ferrocad_geom::BsplineEdit`).
+    record bspline-edit-increase-degree { degree: s32 }
+    record bspline-edit-increase-multiplicity { index: s32, multiplicity: s32 }
+    record bspline-edit-increase-multiplicity-range { from-index: s32, to-index: s32, multiplicity: s32 }
+    record bspline-edit-increment-multiplicity { from-index: s32, to-index: s32, increment: s32 }
+    record bspline-edit-insert-knots { knots: list<f64>, multiplicities: list<s32>, tolerance: f64, add: bool }
+    record bspline-edit-set-knot { index: s32, value: f64, multiplicity: option<s32> }
+    record bspline-edit-segment { u1: f64, u2: f64 }
+    record bspline-edit-remove-knot { index: s32, multiplicity: s32, tolerance: f64 }
+    record bspline-edit-set-periodicity { periodic: bool }
+    variant bspline-edit {
+        increase-degree(bspline-edit-increase-degree),
+        increase-multiplicity(bspline-edit-increase-multiplicity),
+        increase-multiplicity-range(bspline-edit-increase-multiplicity-range),
+        increment-multiplicity(bspline-edit-increment-multiplicity),
+        insert-knots(bspline-edit-insert-knots),
+        set-knot(bspline-edit-set-knot),
+        segment(bspline-edit-segment),
+        remove-knot(bspline-edit-remove-knot),
+        set-periodicity(bspline-edit-set-periodicity),
+    }
+
+    /// A triangle facet for `make-shape-from-mesh`.
+    record triangle {
+        a: u32,
+        b: u32,
+        c: u32,
+    }
+
+    enum element-kind {
+        solid,
+        shell,
+        face,
+        wire,
+        edge,
+        vertex,
+    }
+
+    record tessellation-options {
+        linear: option<f64>,
+        angular: f64,
+        relative: bool,
+    }
+
+    record capability-set {
+        supported-ops: list<string>,
+    }
+}
+
+interface backend {
+    // BEGIN GENERATED: wit-use (tools/gen_geometry_wit.py)
+    use types.{
+        error,
+        placement,
+        mat4x4,
+        vec3,
+        bounds,
+        mass-properties,
+        element-kind,
+        tessellation-options,
+        capability-set,
+        edge-curve,
+        surface-data,
+        surface-spec,
+        pcurve-data,
+        bspline-surface-data,
+        nurbs-curve,
+        bspline-edit,
+        triangle,
+        principal-properties,
+        parameter-range,
+        parameter-bounds,
+        min-max,
+        uv,
+        surface-periodicity,
+        derivatives,
+        shape-distance,
+        shape-type,
+        orientation,
+        tolerance-kind,
+        continuity,
+    };
+    // END GENERATED: wit-use
+
+    resource shape {
+        /// Element names for one kind (Slice 1: no resource fanout).
+        elements: func(kind: element-kind) -> result<list<string>, error>;
+        /// Resolve a positional name (Edge1) to a handle.
+        resolve: func(name: string) -> result<option<shape>, error>;
+        /// Owned handles for the same enumeration `elements` names (Slice 2).
+        /// Additive: `elements` stays for the cheap-name path.
+        sub-shapes: func(kind: element-kind) -> result<list<shape>, error>;
+        /// Per-edge degeneracy (the trait's `is_degenerate` takes an edge).
+        is-edge-degenerate: func(edge: string) -> result<bool, error>;
+
+        /// Operations return only the new shape (lineage stays host-side).
+        fillet: func(edges: list<string>, radius: f64) -> result<shape, error>;
+        fuse: func(other: borrow<shape>, tolerance: f64) -> result<shape, error>;
+        cut: func(other: borrow<shape>, tolerance: f64) -> result<shape, error>;
+
+        /// Location-only placement vs. baked geometry (drops lineage).
+        place: func(placement: placement) -> result<shape, error>;
+        moved: func(placement: placement) -> result<shape, error>;
+        transform-geometry: func(matrix: mat4x4) -> result<shape, error>;
+
+        /// Queries: unbounded / empty shapes return none, not an error.
+        bounds: func() -> result<option<bounds>, error>;
+        mass-properties: func() -> result<option<mass-properties>, error>;
+        /// The shape-aware centre of mass: a face measures its surface, not a
+        /// zero-volume solid whose centre is the origin.
+        center-of-mass: func() -> result<option<vec3>, error>;
+        shape-tolerance: func() -> result<f64, error>;
+
+        // BEGIN GENERATED: wit-backend (tools/gen_geometry_wit.py)
+        /// First moments of volume `(lx, ly, lz)`, straight from the kernel.
+        static-moments: func() -> result<option<vec3>, error>;
+        /// The 3x3 inertia matrix in the top-left of a 4x4 (16 row-major values).
+        inertia-matrix: func() -> result<option<mat4x4>, error>;
+        /// Principal moments, axes and radii of gyration; `none` when unmeasurable.
+        principal-properties: func() -> result<option<principal-properties>, error>;
+        /// The kernel's own shape type (`Solid`, `Face`, …).
+        shape-type: func() -> option<shape-type>;
+        /// The shape orientation (`Forward`, `Reversed`, `Internal`, `External`).
+        orientation: func() -> option<orientation>;
+        /// Move by a **rigid** placement, keeping the kernel's native identity.
+        relocate: func(placement: placement) -> result<shape, error>;
+        /// Apply a 4x4 similarity matrix to the shape.
+        transform: func(matrix: mat4x4) -> result<shape, error>;
+        /// Apply a general affine matrix to the underlying geometry.
+        general-transform: func(matrix: mat4x4) -> result<shape, error>;
+        /// Sew the faces into shells, joining boundaries within `tolerance`.
+        sew: func(tolerance: f64) -> result<shape, error>;
+        /// A copy with the reversed orientation.
+        reversed: func() -> result<shape, error>;
+        /// The vertex an edge starts at in its own orientation.
+        edge-first-vertex: func() -> result<shape, error>;
+        /// The vertex an edge ends at in its own orientation.
+        edge-last-vertex: func() -> result<shape, error>;
+        /// The outer boundary wire of a face.
+        outer-wire: func() -> result<option<shape>, error>;
+        /// A copy with redundant edges/faces unified.
+        clean: func() -> result<option<shape>, error>;
+        /// A copy with redundant edges unified (lineage stays host-side).
+        refine: func() -> result<option<shape>, error>;
+        /// The immediate sub-shapes, one topological level down.
+        children: func() -> result<list<shape>, error>;
+        /// The sub-shapes of an aggregate kernel shape type (`Compound`, `CompSolid`).
+        sub-shapes-of-type: func(kind: string) -> result<list<shape>, error>;
+        /// The point of a vertex shape.
+        vertex-point: func() -> result<option<vec3>, error>;
+        /// The direction of a straight edge.
+        line-direction: func() -> result<option<vec3>, error>;
+        /// The normal of the plane a planar shape lies in.
+        planar-normal: func() -> result<option<vec3>, error>;
+        /// The tight bounds from `BRepBndLib::AddOptimal`.
+        optimal-bounds: func(use-triangulation: bool, use-tolerance: bool) -> result<option<bounds>, error>;
+        /// The parameter range `(first, last)` of an edge.
+        edge-parameter-range: func() -> result<parameter-range, error>;
+        /// The `(u0, u1, v0, v1)` parameter bounds of a face's boundary.
+        face-parameter-range: func() -> result<parameter-bounds, error>;
+        /// The untrimmed parameter bounds of a face's underlying surface.
+        surface-bounds: func() -> result<parameter-bounds, error>;
+        /// A face's surface periodicity `(u, v, u-period, v-period)`.
+        surface-periodicity: func() -> result<surface-periodicity, error>;
+        /// Whether `(u, v)` lies inside a face's trimmed domain.
+        face-is-part-of-domain: func(u: f64, v: f64) -> result<bool, error>;
+        /// The 3D point of an edge at curve parameter `t`.
+        edge-value-at: func(t: f64) -> result<vec3, error>;
+        /// The derivative of order `order` of an edge's curve at `t`.
+        edge-derivative-at: func(t: f64, order: s32) -> result<vec3, error>;
+        /// The curvature of an edge's curve at parameter `t`.
+        edge-curvature-at: func(t: f64) -> result<f64, error>;
+        /// The curve parameter `length` along an edge from its first parameter.
+        edge-parameter-by-length: func(length: f64, tolerance: f64) -> result<f64, error>;
+        /// Sample an edge into points.
+        edge-discretize: func(mode: s32, value: f64, curvature: f64, minimum: s32, first: f64, last: f64) -> result<list<vec3>, error>;
+        /// The 3D point of a face at surface parameters `(u, v)`.
+        face-value-at: func(u: f64, v: f64) -> result<vec3, error>;
+        /// The `(min, max)` principal curvatures of a face at `(u, v)`.
+        face-curvature-at: func(u: f64, v: f64) -> result<min-max, error>;
+        /// The partial derivatives `(du, dv)` of order `order` of a face at `(u, v)`.
+        face-derivative-at: func(u: f64, v: f64, order: s32) -> result<derivatives, error>;
+        /// The `(u, v)` nodes of a face's triangulation.
+        face-uv-nodes: func() -> result<list<uv>, error>;
+        /// The unit normal of a face's underlying surface at `(u, v)`.
+        surface-normal: func(u: f64, v: f64) -> result<vec3, error>;
+        /// The `(u, v)` of `point` on a face's surface.
+        surface-parameter: func(point: vec3) -> result<uv, error>;
+        /// The `(min, max)` principal curvatures of a face's surface at `(u, v)`.
+        surface-curvature: func(u: f64, v: f64) -> result<min-max, error>;
+        /// The average, maximum or minimum tolerance over the sub-shapes.
+        global-tolerance: func(mode: s32) -> result<f64, error>;
+        /// Whether the shape is closed.
+        is-closed: func() -> result<bool, error>;
+        /// Whether two shapes share TShape, location **and** orientation.
+        is-equal: func(other: borrow<shape>) -> result<bool, error>;
+        /// Whether two shapes share the same TShape, whatever their locations.
+        is-partner: func(other: borrow<shape>) -> result<bool, error>;
+        /// The minimum distance between two shapes and the closest point on each.
+        dist-to-shape: func(other: borrow<shape>) -> result<shape-distance, error>;
+        /// Convert every curve and surface to its NURBS form.
+        to-nurbs: func() -> result<shape, error>;
+        /// A copy with the complement of the shape orientation.
+        complement: func() -> result<shape, error>;
+        /// The boundary edges of a shell that have one adjacent face.
+        shell-free-edges: func() -> result<shape, error>;
+        /// A repaired copy of a face.
+        face-validate: func() -> result<shape, error>;
+        /// Repair the shape with the kernel's shape fixer.
+        fix-shape: func(precision: f64, min-tolerance: f64, max-tolerance: f64) -> result<shape, error>;
+        /// Connect the shape's edges into wires within `tolerance`.
+        connect-edges-to-wires: func(shared: bool, tolerance: f64) -> result<shape, error>;
+        /// Split an edge at `parameters`, returning a chain of edges.
+        split-edge: func(parameters: list<f64>) -> result<shape, error>;
+        /// A copy with a new orientation (`Forward`, `Reversed`, …).
+        with-orientation: func(orientation: string) -> result<shape, error>;
+        /// The intersection of the shape and `other`.
+        section: func(other: borrow<shape>) -> result<shape, error>;
+        /// The wires where the shape meets a plane.
+        slice: func(direction: vec3, distance: f64) -> result<list<shape>, error>;
+        /// Whether an edge is a seam of `face`.
+        is-seam: func(other: borrow<shape>) -> result<bool, error>;
+        /// Whether `point` lies inside the shape.
+        is-inside: func(point: vec3, tolerance: f64, check-face: bool) -> result<bool, error>;
+        /// The outward unit surface normal of a face at `(u, v)`.
+        face-normal-at: func(u: f64, v: f64) -> result<vec3, error>;
+        /// The kernel's ASCII BREP text for the shape.
+        brep-string: func() -> result<string, error>;
+        /// The `BRepTools::Dump` text of the shape.
+        dump-string: func() -> result<string, error>;
+        /// The kernel's binary BREP bytes for the shape.
+        brep-binary: func() -> result<list<u8>, error>;
+        /// The shape serialized as STEP bytes.
+        step-bytes: func() -> result<list<u8>, error>;
+        /// The shape serialized as IGES bytes.
+        iges-bytes: func() -> result<list<u8>, error>;
+        /// The shape as binary STL, meshed with `deflection`.
+        stl-bytes: func(deflection: f64) -> result<list<u8>, error>;
+        /// The sub-shapes whose tolerance lies within `[minimum, maximum]`.
+        tolerance-in: func(minimum: f64, maximum: f64, kind: tolerance-kind) -> result<list<shape>, error>;
+        /// The sub-shapes whose tolerance is greater than `value`.
+        tolerance-over: func(value: f64, kind: tolerance-kind) -> result<list<shape>, error>;
+        /// The sub-shapes of `kind`, minus those with an ancestor of type `avoid`.
+        child-shapes-of-type: func(kind: string, avoid: option<string>) -> result<list<shape>, error>;
+        /// Boolean intersection with `other` (lineage stays host-side).
+        common: func(other: borrow<shape>, tolerance: f64) -> result<shape, error>;
+        /// Chamfer `edges` by `d1`, or the two-distance form when `d2` is present.
+        chamfer: func(edges: list<string>, d1: f64, d2: option<f64>) -> result<shape, error>;
+        /// Revolve about the axis through `center` along `axis` by `angle` radians.
+        revolve: func(center: vec3, axis: vec3, angle: f64) -> result<shape, error>;
+        /// The sub-elements of `kind` related to the named `element`.
+        ancestors: func(element: string, kind: element-kind) -> result<list<string>, error>;
+        /// How smoothly two named elements meet, when they are adjacent.
+        continuity: func(a: string, b: string) -> option<continuity>;
+        // END GENERATED: wit-backend
+
+        /// Hollow a solid by `thickness`, leaving `closing-faces` open.
+        make-thickness: func(closing-faces: list<borrow<shape>>, thickness: f64, tolerance: f64) -> result<shape, error>;
+        /// Offset the shape by `distance`; `join` is the kernel JoinType (0 arc, 1 tangent, 2 intersection).
+        make-offset: func(distance: f64, join: s32) -> result<shape, error>;
+        /// Add `wire` to the face as a boundary (no orientation or containment test).
+        add-wire-to-face: func(wire: borrow<shape>) -> result<shape, error>;
+        /// Remove `faces` from the shape, returning a new shape.
+        defeature: func(faces: list<borrow<shape>>) -> result<shape, error>;
+        /// Project `tools` onto the shape along its normal.
+        project: func(tools: list<borrow<shape>>) -> result<shape, error>;
+        /// Project `tool` onto the shape along `direction` (parallel) or from the viewpoint.
+        project-shape: func(tool: borrow<shape>, direction: vec3, parallel: bool) -> result<shape, error>;
+        /// Sweep `profile` along the shape (the spine); `join` is the kernel JoinType index.
+        make-evolved: func(profile: borrow<shape>, join: s32, axe-profile: bool, solid: bool, profile-on-spine: bool, tolerance: f64) -> result<shape, error>;
+        /// Enforce `value` as the tolerance of every sub-shape `kind` selects (in place).
+        fix-tolerance: func(value: f64, kind: tolerance-kind) -> result<_, error>;
+        /// Limit the tolerances of the sub-shapes `kind` selects; whether any changed.
+        limit-tolerance: func(tmin: f64, tmax: f64, kind: tolerance-kind) -> result<bool, error>;
+        /// The center of curvature of an edge's curve at parameter `t`.
+        edge-center-of-curvature-at: func(t: f64) -> result<vec3, error>;
+
+        /// The analytic curve behind an edge (`edge.Curve`), as a basis curve.
+        curve-of: func() -> result<edge-curve, error>;
+        /// The kernel's FreeCAD surface type id for a face (`Face.Surface.TypeId`).
+        surface-type: func() -> option<string>;
+        /// The elementary description of a face's backing surface.
+        surface-data: func() -> option<surface-data>;
+        /// The 2-D curve an edge follows in this face's `(u, v)` space.
+        face-curve-on-surface: func(edge: borrow<shape>) -> result<option<pcurve-data>, error>;
+        /// Connect the edges into wires (`make_wires`).
+        make-wires: func(op: string, tolerance: f64) -> result<shape, error>;
+        /// Remove internal wires (holes) below `minimum-area`.
+        remove-internal-wires: func(minimum-area: f64) -> result<shape, error>;
+        /// The outline of the shape seen from a view (`Shape.reflectLines`).
+        reflect-lines: func(view: vec3, position: vec3, up: vec3, edge-type: string, visible: bool, on-shape: bool) -> result<shape, error>;
+        /// Round each edge with a radius running from `start-radii[i]` to `end-radii[i]`.
+        fillet-variable: func(edges: list<borrow<shape>>, start-radii: list<f64>, end-radii: list<f64>) -> result<shape, error>;
+        /// Sweep the shape along `vector` (`Shape.extrude`).
+        extrude: func(vector: vec3) -> result<shape, error>;
+
+        /// Cheap queries.
+        shape-hash: func() -> result<u64, error>;
+        is-valid: func() -> bool;
+        element-kind: func() -> option<element-kind>;
+        count-sub-shapes: func(kind: string) -> result<u64, error>;
+
+        /// Hot viewport path: shipped FCMB payload with part topology.
+        tessellate-binary: func(options: tessellation-options) -> result<list<u8>, error>;
+
+        /// Fallible native-shape serialization; the bytes are opaque to the contract.
+        save-shape: func() -> result<list<u8>, error>;
+    }
+
+    // BEGIN GENERATED: wit-backend-top (tools/gen_geometry_wit.py)
+    /// Fuse `shapes`; the combined shape crosses the wire, lineage stays host-side.
+    general-fuse: func(shapes: list<borrow<shape>>, tolerance: f64) -> result<shape, error>;
+    /// A compound of `shapes`.
+    make-compound: func(shapes: list<borrow<shape>>) -> result<shape, error>;
+    /// Read a shape from STEP bytes.
+    from-step-bytes: func(bytes: list<u8>) -> result<shape, error>;
+    /// Read a shape from ASCII BREP text.
+    from-brep-string: func(brep: string) -> result<shape, error>;
+    /// Read a shape from binary BREP bytes.
+    from-brep-binary: func(bytes: list<u8>) -> result<shape, error>;
+    /// A sphere of `radius` centred at `center`.
+    make-sphere: func(radius: f64, center: vec3) -> result<shape, error>;
+    /// A cylinder of `radius` and `height`, growing from `base` along `direction`.
+    make-cylinder: func(radius: f64, height: f64, base: vec3, direction: vec3) -> result<shape, error>;
+    /// A (truncated) cone: `radius1` at `base`, `radius2` at `base + height * direction`.
+    make-cone: func(radius1: f64, radius2: f64, height: f64, base: vec3, direction: vec3) -> result<shape, error>;
+    /// A vertex at `point`.
+    make-vertex: func(point: vec3) -> result<shape, error>;
+    // END GENERATED: wit-backend-top
+
+    /// A comp-solid of `solids` (`Part.CompSolid`).
+    make-comp-solid: func(solids: list<borrow<shape>>) -> result<shape, error>;
+    /// A shell from boundary wires, one planar face per wire (`Part.makeShellFromWires`).
+    make-shell-from-wires: func(wires: list<borrow<shape>>) -> result<shape, error>;
+    /// One face per group of wires (`Part.makeFaces`).
+    make-faces: func(wires: list<borrow<shape>>) -> result<shape, error>;
+    /// Read a shape from IGES bytes (`Part.read` / `Shape.importIges`).
+    from-iges-bytes: func(bytes: list<u8>) -> result<shape, error>;
+    /// A handle whose kernel shape is null (`Shape.nullify`).
+    null-shape: func() -> option<shape>;
+
+    capabilities: func() -> capability-set;
+    make-box: func(dx: f64, dy: f64, dz: f64) -> result<shape, error>;
+    make-edge: func(curve: edge-curve) -> result<shape, error>;
+    make-face-on-surface: func(surface: surface-spec, wires: list<borrow<shape>>) -> result<shape, error>;
+    make-face-on-band: func(surface: surface-spec, u1: f64, u2: f64, v1: f64, v2: f64) -> result<shape, error>;
+    bspline-surface-interpolate: func(rows: list<list<vec3>>) -> result<bspline-surface-data, error>;
+    bspline-edit-curve: func(curve: nurbs-curve, edit: bspline-edit) -> result<nurbs-curve, error>;
+    make-wire: func(edges: list<borrow<shape>>) -> result<shape, error>;
+    make-face: func(wires: list<borrow<shape>>) -> result<shape, error>;
+    make-shell: func(faces: list<borrow<shape>>) -> result<shape, error>;
+    make-solid: func(shell: borrow<shape>) -> result<shape, error>;
+    make-filled-face: func(edges: list<borrow<shape>>) -> result<shape, error>;
+    make-loft: func(wires: list<borrow<shape>>, solid: bool) -> result<shape, error>;
+    make-ruled-surface: func(first: borrow<shape>, second: borrow<shape>) -> result<shape, error>;
+    make-pipe: func(spine: borrow<shape>, profile: borrow<shape>, tolerance: f64) -> result<shape, error>;
+    make-bspline-edge: func(points: list<vec3>, periodic: bool) -> result<shape, error>;
+    make-bspline-poles: func(poles: list<vec3>, degree: s32, periodic: bool) -> result<shape, error>;
+    bspline-surface-face: func(rows: list<list<vec3>>) -> result<shape, error>;
+    make-shape-from-mesh: func(points: list<vec3>, facets: list<triangle>, tolerance: f64, sew: bool) -> result<shape, error>;
+    make-helix: func(pitch: f64, height: f64, radius: f64, angle: f64, left: bool) -> result<shape, error>;
+    make-thread: func(pitch: f64, depth: f64, height: f64, radius: f64) -> result<shape, error>;
+    load-shape: func(data: list<u8>) -> result<shape, error>;
+}
+
+world geometry-kernel {
+    export types;
+    export backend;
+}

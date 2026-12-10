@@ -2399,6 +2399,11 @@ def render_baseline() -> str:
 
 
 WIT = "crates/ferrocad_geom_wit/wit/geometry.wit"
+# The host crate publishes on its own: a proc macro cannot reach a sibling
+# crate's directory once the crate is in the registry, so it carries a copy of
+# the contract. The generator mirrors the canonical file here so they cannot
+# drift.
+MIRROR = "crates/ferrocad_geom_wasm_host/wit/geometry.wit"
 GUEST = "crates/ferrocad_occt_wasm/src/geometry_wit.rs"
 HOST = "crates/ferrocad_geom_wasm_host/src/geometry.rs"
 FIXTURE = "crates/ferrocad_geom_wasm_host/fixtures/geometry/guest/src/lib.rs"
@@ -2535,6 +2540,15 @@ def main(argv: list[str]) -> int:
         if text != original:
             stale.append(rel_path)
             pending[rel_path] = text
+
+    # Mirror the canonical WIT into the published host crate (see `MIRROR`).
+    canonical = pending.get(WIT)
+    if canonical is None:
+        canonical = (root / WIT).read_text()
+    mirror = root / MIRROR
+    if not mirror.exists() or mirror.read_text() != canonical:
+        stale.append(MIRROR)
+        pending[MIRROR] = canonical
 
     if check:
         if drift:

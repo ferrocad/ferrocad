@@ -2841,7 +2841,7 @@ dependencies = [
 
 [[package]]
 name = "ferrocad_geom_wasm_host"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "ferrocad_curves",
  "ferrocad_geom",

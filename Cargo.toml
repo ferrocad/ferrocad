@@ -152,7 +152,7 @@ ferrocad_core = { path = "crates/ferrocad_core", version = "0.1.6" }
 ferrocad_protocol = { path = "crates/ferrocad_protocol", version = "0.1.6" }
 ferrocad_geom = { path = "crates/ferrocad_geom", version = "0.1.6" }
 ferrocad_geom_wit = { path = "crates/ferrocad_geom_wit", version = "0.1.6" }
-ferrocad_geom_wasm_host = { path = "crates/ferrocad_geom_wasm_host", version = "0.1.6" }
+ferrocad_geom_wasm_host = { path = "crates/ferrocad_geom_wasm_host", version = "0.1.7" }
 ferrocad_mesh = { path = "crates/ferrocad_mesh", version = "0.1.6" }
 ferrocad_mesh_py = { path = "crates/ferrocad_mesh_py", version = "0.1.6" }
 ferrocad_combined_py = { path = "crates/ferrocad_combined_py", version = "0.1.6" }

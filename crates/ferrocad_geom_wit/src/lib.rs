@@ -7,8 +7,11 @@
 //!
 //! `wit_bindgen::generate!` and `wasmtime::component::bindgen!` resolve `path:`
 //! relative to the calling crate's `CARGO_MANIFEST_DIR`, not relative to a
-//! dependency, so guests and hosts point at `../ferrocad_geom_wit/wit`. Use
-//! [`WIT_DIR`] from tests and tooling.
+//! dependency, so workspace guests and hosts point at `../ferrocad_geom_wit/wit`.
+//! A crate that publishes (the Wasmtime host) cannot reach a sibling directory
+//! from a `.crate`, so it carries a generated copy of `geometry.wit` in its own
+//! tree (`tools/gen_geometry_wit.py` mirrors it). Use [`WIT_DIR`] from tests and
+//! tooling.
 
 /// The directory holding `geometry.wit`.
 ///

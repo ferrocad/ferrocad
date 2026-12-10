@@ -50,7 +50,7 @@ use ferrocad_types::{Matrix4, Placement, Vector3};
 use crate::{Error, engine, load};
 
 wasmtime::component::bindgen!({
-    path: "../ferrocad_geom_wit/wit",
+    path: "wit",
     world: "geometry-kernel",
 });
 

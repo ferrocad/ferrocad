@@ -1,9 +1,11 @@
 # The backend-neutral WIT contract for the geometry seam.
 #
 # Zero dependencies: it packages `wit/geometry.wit` and exposes its directory so
-# tests and tooling can locate the contract. Guests and hosts point their
-# bindgen macros at `../ferrocad_geom_wit/wit` directly, because a proc macro
-# cannot evaluate a `const` from another crate at expansion time.
+# tests and tooling can locate the contract. Workspace guests and hosts point their
+# bindgen macros at `../ferrocad_geom_wit/wit` directly, because a proc macro cannot
+# evaluate a `const` from another crate at expansion time. The one crate that
+# publishes with bindgen (the Wasmtime host) carries a generated copy of the file
+# in its own tree instead, so it can reach it from a `.crate`.
 [package]
 name = "ferrocad_geom_wit"
 version.workspace = true

@@ -118,6 +118,11 @@ jobs:
           # `ferrocad_shell_doc` is a normal dependency of `ferrocad_shell_rust`
           # and `ferrocad_shell_python`, so it publishes before both.
           #
+          # `ferrocad_shell_rust`'s default `wit-kernel` feature pulls in
+          # `ferrocad_geom_wasm_host` (a normal optional dependency), so that host
+          # publishes before the Rust shell half. It is a packaging-only change: the
+          # published shell still builds without Wasmtime unless the feature is on.
+          #
           # The script halves `ferrocad_shell_python` composes are libraries too:
           # `ferrocad_doc_api` and the three `ferrocad_shell_*` halves publish
           # before it, and `ferrocad_shell_pywasm` also needs `ferrocad_mesh`.
@@ -139,7 +144,7 @@ jobs:
           export OCCT_INCLUDE_DIR="$PWD/.occt/prefix/include/opencascade"
           export LD_LIBRARY_PATH="$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH"
 
-          crates="ferrocad_lineage ferrocad_protocol ferrocad_python_payload ferrocad_text ferrocad_theme ferrocad_types ferrocad_ui ferrocad_widgets ferrocad_core ferrocad_curves ferrocad_graphics ferrocad_doc_api ferrocad_geom ferrocad_sketch_solver ferrocad_inventor ferrocad_mesh ferrocad_occt ferrocad_part ferrocad_stage ferrocad_inventor_py ferrocad_shell_api ferrocad_stage_py ferrocad_viewport ferrocad_wgpu ferrocad_py ferrocad_python_host ferrocad_shell_doc ferrocad_shell_js ferrocad_shell_wasm ferrocad_shell_core ferrocad_part_py ferrocad_shell_pywasm ferrocad_shell_rust ferrocad_shell_python ferrocad"
+          crates="ferrocad_lineage ferrocad_protocol ferrocad_python_payload ferrocad_text ferrocad_theme ferrocad_types ferrocad_ui ferrocad_widgets ferrocad_core ferrocad_curves ferrocad_graphics ferrocad_doc_api ferrocad_geom ferrocad_geom_wasm_host ferrocad_sketch_solver ferrocad_inventor ferrocad_mesh ferrocad_occt ferrocad_part ferrocad_stage ferrocad_inventor_py ferrocad_shell_api ferrocad_stage_py ferrocad_viewport ferrocad_wgpu ferrocad_py ferrocad_python_host ferrocad_shell_doc ferrocad_shell_js ferrocad_shell_wasm ferrocad_shell_core ferrocad_part_py ferrocad_shell_pywasm ferrocad_shell_rust ferrocad_shell_python ferrocad"
 
           on_crates_io() {
             code=$(curl -s -o /dev/null -w '%{http_code}' \

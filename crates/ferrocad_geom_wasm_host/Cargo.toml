@@ -20,7 +20,6 @@ description = "Backend-neutral Wasmtime component host for FerroCAD's geometry s
 keywords = ["cad", "geometry", "wasm", "wasmtime"]
 categories = ["science"]
 documentation = "https://docs.rs/ferrocad_geom_wasm_host"
-publish = false
 
 [features]
 default = []

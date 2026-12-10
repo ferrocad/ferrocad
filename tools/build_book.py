@@ -44,6 +44,18 @@ GENERAL = DOCS / "general"
 THEME = DOCS / "theme"
 DEFAULT_OUT = REPO / "target" / "user-book"
 GITHUB = "https://github.com/ferrocad/ferrocad/blob/main"
+
+
+def shown(path: Path) -> Path:
+    """The path to print: repo-relative when it is under the repo, else as given.
+
+    `--out` may be relative (the release workflow passes `target/user-book`), and
+    `Path.relative_to` only accepts an absolute path under the repo.
+    """
+    try:
+        return path.relative_to(REPO)
+    except ValueError:
+        return path
 BOOK_TITLE = "FerroCAD User Guide"
 
 #: (folder under `src/`, part title), in Diátaxis reading order. The `user/`
@@ -352,13 +364,7 @@ def main(argv: list[str]) -> int:
         print(f"book is consistent ({chapters} chapters)")
         return 0
 
-    try:
-        shown = out.relative_to(REPO)
-    except ValueError:
-        # `--out` may be relative (the release workflow passes `target/user-book`),
-        # and `relative_to` only accepts an absolute path under the repo.
-        shown = out
-    print(f"assembled {chapters} chapters into {shown}")
+    print(f"assembled {chapters} chapters into {shown(out)}")
     if not args.build:
         print("run with --build to render it with mdbook")
         return 0
@@ -379,7 +385,7 @@ def main(argv: list[str]) -> int:
         print(result.stderr, file=sys.stderr)
         return result.returncode
     index = out / "book" / "index.html"
-    print(f"built {index.relative_to(REPO)}")
+    print(f"built {shown(index)}")
     return 0
 
 

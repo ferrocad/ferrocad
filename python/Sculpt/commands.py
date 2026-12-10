@@ -15,7 +15,7 @@ error.
 import FreeCAD
 import FreeCADGui
 
-from . import DEFAULT_BOX, DEFAULT_LEVELS, attach, box_cage, makeCage, makeSkin, nest
+from . import attach, makeSkin, nest
 from .objects import is_cage, is_skin
 
 GROUP = "Sculpt"
@@ -25,6 +25,7 @@ GROUP = "Sculpt"
 MAX_LEVELS = 4
 
 MAKE_CAGE = "Sculpt_MakeCage"
+EDIT_CAGE = "Sculpt_EditCage"
 MAKE_SKIN = "Sculpt_MakeSkin"
 NEST_IN_BODY = "Sculpt_NestInBody"
 LEVEL_UP = "Sculpt_LevelUp"
@@ -75,12 +76,18 @@ def _names(objects):
 
 
 class _CreateCage:
-    """``Sculpt_MakeCage`` — a box cage with its subdivision preview."""
+    """``Sculpt_MakeCage`` — arm the cage placement session.
+
+    The cage is placed like a box: the tool shows its hull as a ghost that follows the
+    pointer on the active plane, a click places the corner, `W`/`L`/`H` are the numbers,
+    and `Enter` creates it. The commit (`cage`/`create`) carries the size, the corner and
+    the placement frame, and :mod:`Sculpt.interaction` builds the cage object from it.
+    """
 
     def GetResources(self):
         return {
             "MenuText": "Create Cage",
-            "ToolTip": "Add a box cage and its Catmull-Clark preview",
+            "ToolTip": "Place a box cage and its Catmull-Clark preview",
             "Group": GROUP,
             "CmdType": "ForEdit",
             "FerroCAD_Surface": "creation",
@@ -91,17 +98,100 @@ class _CreateCage:
         return FreeCAD.ActiveDocument is not None
 
     def Activated(self):
-        document = _document()
-        cage = _transaction(
-            document,
-            "Sculpt cage",
-            lambda: makeCage(document, "Cage", *box_cage(*DEFAULT_BOX), levels=DEFAULT_LEVELS),
-        )
-        _select(cage)
+        # Arm the **cage tool**: the ghost follows the pointer, a click places the
+        # corner, `Enter` (or the shared ✓) creates the cage. Nothing is written here,
+        # so a cancelled placement leaves the document untouched.
+        return {"tool": "cage"}
+
+
+class _EditCage:
+    """``Sculpt_EditCage`` — the cage's mode: handles plus a Levels/Fullness form.
+
+    Selects the cage (or the document's only one), returns ``"hand": "cage"`` so the
+    shell arms the cage manipulator as its own hand (without borrowing Push/Pull), and
+    returns a **docked** form above the pill bar. The form edits the cage as a whole
+    (``Levels``/``Fullness``); its control points, hull edges and faces stay draggable
+    on the canvas, so one mode covers whole-cage and per-point edits. The form's
+    ``on_accept`` writes both properties in one transaction, and the dialog closes
+    after applying.
+    """
+
+    def GetResources(self):
         return {
-            "status": "created %s (%d control points, %d preview facets)"
-            % (cage.Name, len(cage.CagePoints), cage.Mesh.CountFacets),
-            "object": cage.Name,
+            "MenuText": "Edit Cage",
+            "ToolTip": "Handles plus the cage's Levels and Fullness",
+            "Group": GROUP,
+            "CmdType": "ForEdit",
+            # The Mesh pill's family: Create Cage and Edit Cage are the same loadout.
+            "FerroCAD_Surface": "creation",
+            "FerroCAD_Category": "Mesh",
+        }
+
+    def _subject(self):
+        """The selected cage, else the document's only one."""
+        document = FreeCAD.ActiveDocument
+        if document is None:
+            return None
+        chosen = _chosen(is_cage)
+        if chosen:
+            return chosen[0]
+        available = cages(document)
+        return available[0] if len(available) == 1 else None
+
+    def IsActive(self):
+        return self._subject() is not None
+
+    def Activated(self):
+        document = _document()
+        cage = self._subject()
+        if cage is None:
+            raise RuntimeError("select a cage first")
+        _select(cage)
+
+        def apply(values):
+            def write():
+                cage.Levels = max(
+                    0, min(MAX_LEVELS, int(values.get("Levels", cage.Levels)))
+                )
+                cage.Fullness = min(
+                    max(float(values.get("Fullness", cage.Fullness)), 0.0), 1.0
+                )
+
+            _transaction(document, "Sculpt cage", write)
+            return {
+                "status": "cage %s: %d levels, fullness %.2f"
+                % (cage.Name, int(cage.Levels), float(cage.Fullness)),
+                "object": cage.Name,
+            }
+
+        return {
+            "status": "editing %s: drag a handle, or set its fullness" % cage.Name,
+            "select": cage.Name,
+            # A dedicated workbench hand: it arms the cage grip and this form without
+            # borrowing the Push/Pull loadout slot.
+            "hand": "cage",
+            "title": "Edit Cage",
+            "accept": "Apply",
+            "presentation": "docked",
+            "fields": [
+                {
+                    "name": "Levels",
+                    "label": "Levels",
+                    "kind": "int",
+                    "value": int(cage.Levels),
+                    "min": 0,
+                    "max": MAX_LEVELS,
+                },
+                {
+                    "name": "Fullness",
+                    "label": "Fullness",
+                    "kind": "float",
+                    "value": float(cage.Fullness),
+                    "min": 0.0,
+                    "max": 1.0,
+                },
+            ],
+            "on_accept": apply,
         }
 
 
@@ -308,6 +398,7 @@ class _AttachProxies:
 
 COMMANDS = (
     (MAKE_CAGE, _CreateCage),
+    (EDIT_CAGE, _EditCage),
     (MAKE_SKIN, _CreateSkin),
     (NEST_IN_BODY, _NestInBody),
     (LEVEL_UP, _LevelUp),

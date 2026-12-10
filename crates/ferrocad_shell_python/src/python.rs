@@ -30,7 +30,7 @@ use ferrocad_types::Vector3;
 pub use ferrocad_shell_core::types::{
     ApplyResult, AxisSummary, Bootstrap, DocumentNode, EvalResult, GpuPreferenceOutcome,
     GridProvider, GridSummary, ObjectNode, OpenedDocument, PropRow, ProviderFeature, ProviderSkin,
-    SelectionRequest, SetResult, VisibilityOutcome, WorkbenchError, WorkbenchReport,
+    SampleInfo, SelectionRequest, SetResult, VisibilityOutcome, WorkbenchError, WorkbenchReport,
 };
 
 /// The Python module the shell boots and then calls. It is the app's script, so
@@ -366,6 +366,23 @@ pub fn open_startup_document(boot: &mut Bootstrap) -> Result<Option<OpenedDocume
     Ok(Some(opened))
 }
 
+/// The samples the app script registered for the shell's Samples pill.
+///
+/// The app script owns the list (the base script registers none); the shell reads it
+/// once at boot. A payload too old to answer is an empty list, which leaves the pill
+/// empty rather than showing rows that cannot load.
+pub fn samples() -> Result<Vec<SampleInfo>, String> {
+    call_json("samples", None)
+}
+
+/// Build one registered sample in a new document and make it active.
+///
+/// The app script's `load_sample` creates a fresh document (never opens the bundled
+/// asset), so the loaded sample has no file name and Save asks for a destination.
+pub fn load_sample(id: &str) -> Result<OpenedDocument, String> {
+    call_json("load_sample", Some(id))
+}
+
 /// The workbench directories to scan: explicit config, then `FERROCAD_MODS_PATH`,
 /// then a `mods/` directory beside the discovered `python/` tree.
 pub(crate) fn mods_dirs() -> Vec<PathBuf> {
@@ -423,8 +440,10 @@ pub fn model_tree() -> Result<Vec<DocumentNode>, String> {
 
 /// The tessellated document shapes the viewport draws.
 ///
-/// Empty when no module can display the document, which the shell treats as "keep the
-/// sample scene".
+/// Empty for an empty document as well as for an edition with no display provider: the
+/// two are told apart by [`display_surface`], which is what decides whether the
+/// viewport's placeholder scene is drawn (and whether a headless run treats an empty
+/// stage as an empty view or as a misconfiguration).
 ///
 /// Reads `stage_meshes_typed` through PyO3 rather than the JSON string `stage_meshes`
 /// returns: the JSON form turns every coordinate into text and parses it back, and that
@@ -1037,7 +1056,15 @@ root.addChild(_events)
 /// The scene layer is registered into the embedded interpreter on demand (so the
 /// demo works without a full [`bootstrap`]), and the tree is copied into a
 /// [`Scene`] the renderer compiles — the same path the Rust sample uses.
+///
+/// This is the **placeholder** scene, drawn only when the edition cannot draw the
+/// document: an empty document in an edition with a display provider must stay empty,
+/// or the pane shows an object the tree cannot select (see [`display_surface`]). The
+/// RustPython host answers the same way for the browser.
 pub fn inventor_scene() -> Result<Scene, String> {
+    if display_surface() {
+        return Ok(Scene::default());
+    }
     Python::with_gil(|py| -> Result<Scene, String> {
         ferrocad_inventor_py::install(py).map_err(|e| e.to_string())?;
         let globals = PyDict::new(py);
@@ -1050,6 +1077,29 @@ pub fn inventor_scene() -> Result<Scene, String> {
             .ok_or_else(|| "the scene script did not leave a `root` node".to_string())?;
         ferrocad_inventor_py::extract_scene(&root).map_err(|e| e.to_string())
     })
+}
+
+/// Whether this edition registers a display provider — a workbench that draws the
+/// document itself.
+///
+/// The host's fallback scene is for a build **without** one: the base app has no kernel,
+/// so its pane would be blank, and the demo cube is what exercises the render and pick
+/// path there. An edition that registered a provider owns the pane, where an empty
+/// document has to read as an empty view. A payload too old to answer is treated as
+/// "no provider", which is the base script's own case.
+///
+/// The headless run uses the same answer: an empty stage is a legitimate empty view for
+/// an edition that draws the document, but it means "nothing is configured to draw"
+/// for one that does not.
+pub(crate) fn display_surface() -> bool {
+    #[derive(serde::Deserialize)]
+    struct Surface {
+        #[serde(default)]
+        providers: usize,
+    }
+    call_json::<Surface>("display_surface", None)
+        .map(|surface| surface.providers > 0)
+        .unwrap_or(false)
 }
 
 /// Dispatch an input event (with its pick) to the active Python `SoEventCallback`s.
@@ -1099,13 +1149,84 @@ mod tests {
 
     /// The host builds its viewport scene from a `pivy.coin` script; check
     /// that it extracts and compiles to the expected cube without a GPU.
+    ///
+    /// The base script registers no display provider, so the demo cube *is* the pane
+    /// there — that is the case this placeholder exists for.
     #[test]
     fn inventor_scene_script_builds_a_compilable_cube() {
         let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        Python::with_gil(add_python_dir);
+        assert!(
+            !display_surface(),
+            "the geometry-free base script registers no display provider"
+        );
         let scene = inventor_scene().expect("build the scene from Python");
         let (queue, _) = compile(&scene);
         assert_eq!(queue.len(), 1, "one mesh in the cube");
         assert_eq!(queue.packets[0].state.color, [0.9, 0.6, 0.2, 1.0]);
+    }
+
+    /// An edition whose workbench draws the document owns the pane: an empty document
+    /// gets an empty scene, not the demo cube (which nothing could select in the tree).
+    #[test]
+    fn a_display_provider_empties_the_placeholder_scene() {
+        let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // A callable that answers `None` for every object: it claims nothing, but its
+        // presence is exactly what makes an edition the owner of the viewport.
+        let provider = Python::with_gil(|py| {
+            let code = std::ffi::CString::new("lambda obj: None").unwrap();
+            let function = py.eval(&code, None, None).expect("evaluate the probe");
+            display_registry(py).append(&function).expect("register the probe");
+            function.unbind()
+        });
+        assert!(display_surface(), "one provider is a display surface");
+        let scene = inventor_scene();
+        Python::with_gil(|py| {
+            display_registry(py)
+                .call_method1("remove", (provider,))
+                .expect("unregister the probe");
+        });
+        let scene = scene.expect("an empty scene, not an error");
+        assert!(
+            scene.root.children.is_empty(),
+            "an empty document in a document-drawing edition stays empty"
+        );
+    }
+
+    /// `FerroCAD._DISPLAY_PROVIDERS`, the paid-in list the probe above edits.
+    fn display_registry<'py>(py: Python<'py>) -> Bound<'py, pyo3::types::PyList> {
+        add_python_dir(py);
+        py.import("FerroCAD")
+            .expect("import FerroCAD")
+            .getattr("_DISPLAY_PROVIDERS")
+            .expect("the display registry")
+            .downcast_into()
+            .expect("a list")
+    }
+
+    /// Put the facade directory on `sys.path`, as a completed boot leaves it.
+    ///
+    /// A test that runs before [`bootstrap`](super::bootstrap) has an interpreter with
+    /// no `python/` on the path, so the app script — and the `FerroCAD` module
+    /// [`display_surface`] asks — would not import.
+    fn add_python_dir(py: Python<'_>) {
+        let dir = find_python_dir()
+            .expect("locate python/")
+            .to_string_lossy()
+            .into_owned();
+        let path: Bound<'_, pyo3::types::PyList> = py
+            .import("sys")
+            .unwrap()
+            .getattr("path")
+            .unwrap()
+            .downcast_into()
+            .unwrap();
+        let present = path
+            .iter()
+            .any(|entry| entry.extract::<String>().is_ok_and(|value| value == dir));
+        if !present {
+            path.call_method1("insert", (0, dir)).unwrap();
+        }
     }
 
     /// The script registers an `SoEventCallback`; dispatching a mouse-button event

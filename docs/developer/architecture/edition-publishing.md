@@ -101,11 +101,12 @@ ship, and writes `PAYLOAD.json` into the payload root so the artifact describes
 itself.
 
 `sculpt.json` is the first descriptor. It ships the viewport providers and none of
-the demo mods; it names SubD Modeler (MIT) and Curves (review open) as the add-ons
-the bundle is *for*, and records Silk (GPL-3.0) as excluded because an LGPL-2.1
-edition cannot ship it. Neither add-on is vendored yet, so `bundled_addons`
-currently reads `planned`: the descriptor is the place the licence review lands,
-not a claim that they ship today.
+the demo mods; it names SubD Modeler (MIT) as the add-on the bundle is *for*, and
+records Silk (GPL-3.0) as excluded because an LGPL-2.1 edition cannot ship it. The
+add-on review is **closed** in the descriptor: SubD Modeler stays `planned` (no
+source is vendored), and Curves is recorded as **excluded** because its
+redistribution licence could not be established. The descriptor is the place that
+disposition lands, not a claim that the add-on ships today.
 
 ## 3. Naming
 

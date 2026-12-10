@@ -315,6 +315,16 @@ window.__ferrocad = {
     console.log("ferrocad harness: open requested");
     fileInput.click();
   },
+  switchEdition(edition) {
+    // The browser has one interpreter and one document per page, so an edition
+    // switch is a reload with a different `?edition=` rather than an in-place
+    // swap. Keep every other query parameter (capture harness, runtime, mods).
+    const url = new URL(window.location.href);
+    if (edition) url.searchParams.set("edition", edition);
+    else url.searchParams.delete("edition");
+    console.log("ferrocad harness: switch edition", edition);
+    window.location.assign(url.toString());
+  },
   download(name, bytes) {
     console.log("ferrocad harness: save", name, bytes.length);
     if (captureSave) {

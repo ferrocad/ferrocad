@@ -109,6 +109,7 @@ pub fn main() {
                 // The page is not an edition, so it has no edition name to show.
                 app: match entry {
                     "ferrocad_parametric" => "FerroCAD: Parametric".to_string(),
+                    "ferrocad_sculpt" => "FerroCAD: Sculpt".to_string(),
                     "ferrocad_simplecad" => "FerroCAD: SimpleCAD".to_string(),
                     _ => "FerroCAD".to_string(),
                 },
@@ -129,6 +130,22 @@ pub fn main() {
             },
         );
         ferrocad_shell_core::app::install_backend(cx, backend);
+        // The browser can boot another edition by reloading with a new
+        // `?edition=`; the title bar's `Ferro: …` chip is the switch. A desktop
+        // edition installs no switcher, so it keeps the plain title bar.
+        ferrocad_shell_core::app::install_edition_switcher(
+            cx,
+            ferrocad_shell_core::app::EditionSwitcher {
+                current: edition_id().to_string(),
+                editions: vec![
+                    edition_offer("parametric", "Parametric"),
+                    edition_offer("sculpt", "Sculpt"),
+                    edition_offer("simplecad", "SimpleCAD"),
+                    edition_offer("shell", "Shell"),
+                ],
+                select: std::sync::Arc::new(host::switch_edition),
+            },
+        );
         // The About card's controls: what this page read, and the store a click writes
         // through. The pack names arrive with the fetched index (`note_prefs_mods`).
         ferrocad_shell_core::app::install_prefs(
@@ -254,6 +271,14 @@ fn contributions() -> ferrocad_shell_core::Contributions {
     ferrocad_shell_core::base_contributions()
         .with_manipulator(ferrocad_part_gui::fillet_manipulator)
         .with_manipulator(ferrocad_part_gui::push_pull_manipulator)
+        // The Sculpt cage grip: point, hull-edge and face handles, applied by
+        // `Sculpt.interaction` in the page's Python half.
+        .with_manipulator(ferrocad_sculpt::cage_manipulator)
+        // `Mesh: Create Cage` arms the cage placement session: the box tool's gesture,
+        // committing as `cage` so the page's Python half builds the cage.
+        .with_tool(ferrocad_sculpt::CAGE_TOOL_ID, || {
+            Box::new(ferrocad_sculpt::cage_tool()) as Box<dyn ferrocad_stage::Tool>
+        })
         // The Parametric/SimpleCAD app scripts arm these from `Part_Polyline` and
         // `Sketch_Polyline`; the factories are the edition's own (see
         // `ferrocad_parametric`'s `contributions`).
@@ -280,15 +305,36 @@ fn contributions() -> ferrocad_shell_core::Contributions {
         })
 }
 
+/// The edition id `?edition=` names, defaulting to Parametric.
+///
+/// The id is the value the page reloads with; the menu offers the editions this
+/// build can actually boot.
+fn edition_id() -> &'static str {
+    let value = ferrocad_shell_web::parameter(&ferrocad_shell_web::page_query(), "edition");
+    match value.as_deref() {
+        Some("shell" | "base" | "none") => "shell",
+        Some("simplecad") => "simplecad",
+        Some("sculpt") => "sculpt",
+        _ => "parametric",
+    }
+}
+
+fn edition_offer(id: &str, label: &str) -> ferrocad_shell_core::app::EditionOffer {
+    ferrocad_shell_core::app::EditionOffer {
+        id: id.to_string(),
+        label: label.to_string(),
+    }
+}
+
 /// The app script `?edition=` names, defaulting to Parametric.
 ///
 /// `shell` keeps the generic browser shell; `parametric` and `simplecad` boot the
 /// edition scripts, which register the creation commands and Part providers.
 fn edition_entry() -> &'static str {
-    let value = ferrocad_shell_web::parameter(&ferrocad_shell_web::page_query(), "edition");
-    match value.as_deref() {
-        Some("shell" | "base" | "none") => "ferrocad_shell",
-        Some("simplecad") => "ferrocad_simplecad",
+    match edition_id() {
+        "shell" => "ferrocad_shell",
+        "simplecad" => "ferrocad_simplecad",
+        "sculpt" => "ferrocad_sculpt",
         _ => "ferrocad_parametric",
     }
 }

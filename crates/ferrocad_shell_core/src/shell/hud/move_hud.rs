@@ -89,7 +89,8 @@ impl Shell {
     /// and no tool taking it off the canvas. Both handle sets have a form: the arrows
     /// show `ΔX/ΔY/ΔZ` in millimetres, the rings show one `Δθ` in degrees.
     fn move_hud_wanted(&self) -> bool {
-        self.loadout.slot().wants_gizmo()
+        self.workbench_hand.is_none()
+            && self.loadout.slot().wants_gizmo()
             && self.active_tool.is_none()
             && !self.model.lock().unwrap().selection.is_empty()
     }

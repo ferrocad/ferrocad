@@ -26,10 +26,14 @@ pub struct DialogSpec {
     /// The cancel button's label.
     #[serde(default)]
     pub cancel: String,
-    /// How the shell presents the spec: `"modal"` (the default) or `"float"`.
+    /// How the shell presents the spec: `"modal"` (the default), `"float"`, or
+    /// `"docked"`.
     ///
     /// A floating dialog is a compact glass HUD with **no backdrop**, anchored beside
-    /// the gizmo, so the canvas stays bright and the pointer keeps working.
+    /// the gizmo, so the canvas stays bright and the pointer keeps working. A docked
+    /// dialog is a row in the bottom-left stack above the pill bar, in the same dock
+    /// family as the tool fields (`W`/`L`/`H`), so a parameter form reads as a pill
+    /// rather than a HUD.
     #[serde(default)]
     pub presentation: String,
     /// A live preview the shell drives while the dialog is edited.
@@ -63,6 +67,12 @@ impl DialogSpec {
     /// dimmed backdrop.
     pub fn is_floating(&self) -> bool {
         self.presentation == "float"
+    }
+
+    /// Whether the shell should dock the dialog above the pill bar instead of
+    /// centring it (modal) or floating it beside the gizmo.
+    pub fn is_docked(&self) -> bool {
+        self.presentation == "docked"
     }
 
     /// Whether the spec asks for a live translation preview.

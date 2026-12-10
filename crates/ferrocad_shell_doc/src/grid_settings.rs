@@ -66,6 +66,7 @@ pub fn root_node() -> DocumentNode {
         objects: vec![grid_node()],
         undo_names: Vec::new(),
         redo_names: Vec::new(),
+        modified: false,
     }
 }
 
@@ -586,6 +587,7 @@ mod tests {
                 .collect(),
             undo_names: Vec::new(),
             redo_names: Vec::new(),
+            modified: false,
         }
     }
 
@@ -636,6 +638,7 @@ mod tests {
             objects: Vec::new(),
             undo_names: Vec::new(),
             redo_names: Vec::new(),
+            modified: false,
         }];
         merge(&mut nodes);
         assert_eq!(nodes.len(), 1, "{nodes:?}");

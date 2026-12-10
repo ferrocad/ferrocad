@@ -201,12 +201,20 @@ pub(crate) fn register() {
 }
 
 /// `Mesh` + `Placement`, shared by `Mesh::Feature` and `Mesh::FeaturePython`.
-fn feature_properties() -> Vec<(String, Property, u32)> {
+///
+/// `output` marks the mesh as the feature's computed result: a Python proxy writes
+/// it during `execute`, and an output write must not re-enforce the object.
+fn feature_properties(output: bool) -> Vec<(String, Property, u32)> {
+    let mesh_status = if output {
+        prop_status::OUTPUT
+    } else {
+        prop_status::NONE
+    };
     vec![
         (
             "Mesh".to_string(),
             make_mesh_property(MeshProperty::empty()),
-            prop_status::NONE,
+            mesh_status,
         ),
         (
             "Placement".to_string(),
@@ -221,7 +229,7 @@ struct Feature;
 
 impl ObjectType for Feature {
     fn default_properties(&self) -> Vec<(String, Property, u32)> {
-        feature_properties()
+        feature_properties(false)
     }
 
     fn property_meta(&self, name: &str) -> Option<(String, String)> {
@@ -244,7 +252,7 @@ struct FeaturePython;
 
 impl ObjectType for FeaturePython {
     fn default_properties(&self) -> Vec<(String, Property, u32)> {
-        feature_properties()
+        feature_properties(true)
     }
 
     fn property_meta(&self, name: &str) -> Option<(String, String)> {

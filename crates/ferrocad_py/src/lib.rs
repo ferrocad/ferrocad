@@ -904,14 +904,15 @@ fn run_python_execute(
     doc_py: &Py<PyDocument>,
     inner: &Arc<Mutex<CoreDocument>>,
     id: ObjectId,
-) {
+) -> Option<String> {
     let obj = get_or_create_object(py, doc_py, inner, id);
     let obj = obj.bind(py);
     let Some(proxy) = object_proxy(obj) else {
         let mut doc = inner.lock().unwrap();
         doc.purge_touched(id);
-        doc.mark_invalid_with(id, "the feature has no Python proxy to execute");
-        return;
+        const REASON: &str = "the feature has no Python proxy to execute";
+        doc.mark_invalid_with(id, REASON);
+        return Some(REASON.to_string());
     };
     let result = proxy.bind(py).call_method1("execute", (obj,));
     {
@@ -921,12 +922,19 @@ fn run_python_execute(
             doc.enforce_recompute(dependent);
         }
     }
-    if let Err(error) = result {
-        let message = error.value(py).to_string();
-        inner
-            .lock()
-            .unwrap()
-            .mark_invalid_with(id, format!("proxy.execute failed: {message}"));
+    // Return the message rather than only storing it: the next `recompute` clears
+    // an object's error before re-running its proxy, so a convergence failure has
+    // to keep the last reason beside the object names.
+    match result {
+        Ok(_) => None,
+        Err(error) => {
+            let message = error.value(py).to_string();
+            inner
+                .lock()
+                .unwrap()
+                .mark_invalid_with(id, format!("proxy.execute failed: {message}"));
+            Some(message)
+        }
     }
 }
 
@@ -2361,6 +2369,7 @@ impl PyDocument {
         let doc_py: Py<PyDocument> = slf.clone().unbind();
         let mut executed: Vec<ObjectId> = Vec::new();
         let mut rounds = 0usize;
+        let mut last_error: Option<String> = None;
         loop {
             let pass = inner
                 .lock()
@@ -2378,12 +2387,33 @@ impl PyDocument {
             }
             rounds += 1;
             if rounds > 64 {
-                return Err(PyRuntimeError::new_err(
-                    "recompute did not converge: Python proxies keep touching their objects",
-                ));
+                let names: Vec<String> = {
+                    let doc = inner.lock().unwrap();
+                    pending
+                        .iter()
+                        .filter_map(|id| {
+                            doc.object(*id).map(|object| match &object.error {
+                                Some(error) => format!(
+                                    "{} ({}, last error: {error})",
+                                    object.name, object.type_id
+                                ),
+                                None => format!("{} ({})", object.name, object.type_id),
+                            })
+                        })
+                        .collect()
+                };
+                let detail = match &last_error {
+                    Some(error) => format!("{}; last proxy error: {error}", names.join(", ")),
+                    None => names.join(", "),
+                };
+                return Err(PyRuntimeError::new_err(format!(
+                    "recompute did not converge: Python proxies keep touching their objects: {detail}"
+                )));
             }
             for id in pending {
-                run_python_execute(py, &doc_py, &inner, id);
+                if let Some(error) = run_python_execute(py, &doc_py, &inner, id) {
+                    last_error = Some(error);
+                }
             }
         }
         for id in &executed {
@@ -2445,6 +2475,7 @@ impl PyDocument {
         capture_all_python_states(py, &doc_py, &inner);
         let saved = inner.lock().unwrap().to_saved(&name);
         doc_format::write(&saved, path, format).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        inner.lock().unwrap().mark_saved();
         {
             let mut this = slf.borrow_mut();
             this.file_name = Some(path.to_string());
@@ -2475,6 +2506,7 @@ impl PyDocument {
         capture_all_python_states(py, &doc_py, &inner);
         let saved = inner.lock().unwrap().to_saved(&name);
         doc_format::write(&saved, &path, format).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        inner.lock().unwrap().mark_saved();
         slf.borrow_mut().format = Some(format);
         fire_doc_str("slotFinishSaveDocument", slf, &path);
         Ok(())
@@ -2556,6 +2588,17 @@ impl PyDocument {
     #[getter]
     fn UndoNames(&self) -> Vec<String> {
         self.inner.lock().unwrap().undo_names()
+    }
+
+    /// Whether the document has unsaved edits (the Samples card's dirty guard).
+    #[getter]
+    fn Modified(&self) -> bool {
+        self.inner.lock().unwrap().is_modified()
+    }
+
+    /// Adopt the current content as clean (a freshly built sample, or after a save).
+    fn markSaved(&self) {
+        self.inner.lock().unwrap().mark_saved();
     }
 
     #[getter]

@@ -94,18 +94,16 @@ slots, then one pill per category.
   (`on_modifiers_changed`) rather than a key press: a modifier key emits no key event of
   its own — a Wayland session sends none at all — so a key-up hook would work on some
   desktops and silently not on others.
-- **Nothing placed, no completion row.** Equipping a tool is quiet: the canvas shows the
-  hover ghost of what the first click would make (for a two-click tool, the anchor marker
-  in the placement plane) and **no row at all**. The completion row — `Rectangle ·
-  1 point · click the opposite corner` — is a response to a click, and appears
-  directly above the hands' bar in the bottom-left column; the `✗`/`✓` pair that ends the
-  session floats beside the shape (`render::tool_finish_overlay`), the same decision pill
-  the Move form and a released manipulator use. That includes the parameter
-  tools: `BoxTool` anchors on the press and only then offers `W`/`L`/`H`, so its numbers
-  are typed *after* the placement — before the click there is no row and no live field for
-  a digit to fall into, which is what keeps `5`–`9` on the hand while a Solid pill is
-  merely equipped. The tool stays armed throughout; `Esc` and another pill are the way out
-  of one that has placed nothing.
+- **A field-bearing tool shows its row while armed; a point tool waits for a click.**
+  Equipping a tool is quiet: the canvas shows the hover ghost of what the first click would
+  make. A tool with fields (`BoxTool`, `Create Cage`) publishes its `W`/`L`/`H` row
+  immediately — `tool_pill` in the bottom-left column — so a size can be typed before the
+  placement. A point-based tool (`Rectangle`, `Circle`) shows the row only once a click has
+  placed the anchor. The `✗`/`✓` pair that ends the session floats beside the shape
+  (`render::tool_finish_overlay`), the same decision pill the Move form and a released
+  manipulator use, and appears once `tool_has_begun` (a point is placed). The fields are
+  unfocused on arming, so the hand digits (`5`–`9`) still work until the user `Tab`s into a
+  field; `Esc` and another pill are the way out of a tool.
 - **The list is numbered.** Its rows carry `1`–`8` in a column of their own (separate
   from the gate's requirement hint, which a disabled row shows in the same menu), and
   pressing a number while the flyout is open picks that row into its pill: the same

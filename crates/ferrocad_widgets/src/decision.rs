@@ -10,8 +10,8 @@
 //! `✓` on `CHROME_ACTIVE_BG` with `CHROME_ACTIVE` ink.
 
 use gpui::{
-    App, ClickEvent, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px, rgb,
-    rgba,
+    App, Bounds, ClickEvent, MouseButton, MouseDownEvent, Pixels, SharedString, Window, div,
+    prelude::*, px, rgb, rgba,
 };
 
 use ferrocad_theme::ui::{
@@ -80,6 +80,9 @@ pub struct DecisionOptions {
     pub outer_id: Option<SharedString>,
     /// A right-press handler on the strip (the Move pill opens the object wheel there).
     pub on_right_press: Option<Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>>,
+    /// Receives the segments' bounds during prepaint (`cancel`, `accept`), so a capture
+    /// tool or an inspector can address each button by selector instead of by pixel.
+    pub on_segments: Option<Box<dyn Fn(&[Bounds<Pixels>]) + 'static>>,
 }
 
 /// Render the decision pill: `cancel` then `accept`, separated by one hairline.
@@ -102,9 +105,11 @@ pub fn decision_pill(
         .bg(rgba(WHEEL_GLASS))
         .border_1()
         .border_color(rgba(DOCK_BORDER))
-        .occlude()
-        .id(outer)
-        .debug_selector(move || selector.to_string());
+        .occlude();
+    if let Some(on_segments) = options.on_segments {
+        pill = pill.on_children_prepainted(move |bounds, _window, _cx| on_segments(&bounds));
+    }
+    let mut pill = pill.id(outer).debug_selector(move || selector.to_string());
     if let Some(handler) = options.on_right_press {
         pill = pill.on_mouse_down(MouseButton::Right, handler);
     }

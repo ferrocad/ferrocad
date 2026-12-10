@@ -221,8 +221,26 @@ impl Shell {
     /// dialog at a time — a second request while one is open is rejected and its
     /// token dropped, so the facade never keeps an unreachable callback.
     pub(crate) fn run_command(&mut self, id: &str, cx: &mut Context<Self>) {
+        // The palette's sample entries are shell-owned: `Sample_Load_<id>` selects the
+        // catalog row and opens it through the same dirty guard the card uses.
+        if let Some(sample_id) = id.strip_prefix("Sample_Load_") {
+            // `SESSION_HOLD`: an uncommitted edit refuses the palette load too.
+            if self.session_hold(cx) {
+                return;
+            }
+            let sample_id = sample_id.to_string();
+            self.close_popover(cx);
+            self.documents.selected = Some(CardSelection::Sample(sample_id));
+            self.open_selected(cx);
+            return;
+        }
         // Running any command dismisses the open popover: its menu has served its
         // purpose, and a new dialog should not sit under a still-open menu.
+        if self.open_popover.as_deref() == Some("samples") {
+            self.documents.open = false;
+            self.documents.launch_hold = false;
+            self.restore_sample_preview(cx);
+        }
         self.open_popover = None;
         // The Add hand's slots repeat the **last armed creation tool**. Any command on
         // the `creation` surface fills its family's slot; everything else (a selection
@@ -395,6 +413,33 @@ impl Shell {
                 self.set_gizmo_mode(&mode, cx);
                 self.rearm_selection(cx);
             }
+        }
+
+        // A hand directive equips the loadout slot a workbench mode edits with:
+        // Sculpt's `Edit Cage` asks for Push/Pull, so running the command arms the
+        // same grip a `2` press would. It is session state, applied before the dialog
+        // so the grip is live while the fields are up.
+        if let Some(name) = outcome.slot.as_deref() {
+            let slot = match name {
+                "move" => Some(Slot::Move),
+                "pushpull" | "push-pull" | "push_pull" => Some(Slot::PushPull),
+                "fillet" => Some(Slot::Fillet),
+                "inspect" => Some(Slot::Inspect),
+                _ => None,
+            };
+            match slot {
+                Some(slot) => self.set_loadout_slot(slot, cx),
+                None => self.console_line(format!("slot: unknown hand {name:?}"), cx),
+            }
+        }
+
+        // A **workbench manipulator hand**: arm the selection's contributed manipulator
+        // without equipping a loadout slot (Sculpt's Edit Cage). Session state, applied
+        // before the dialog so the grip is live while the form is up.
+        if let Some(hand) = outcome.hand.as_deref() {
+            self.workbench_hand = Some(hand.to_string());
+            self.workbench_object = None;
+            self.rearm_selection(cx);
         }
 
         if let (Some(spec), Some(token)) = (outcome.dialog.clone(), outcome.token.clone()) {
@@ -768,6 +813,9 @@ impl Shell {
             let status = self.model.lock().unwrap().status.clone();
             return status;
         }
+        // A tool takes the canvas; any workbench manipulator hand gives way.
+        self.workbench_hand = None;
+        self.workbench_object = None;
         let tool = match self.tool_for(cx, id) {
             Ok(tool) => tool,
             Err(error) => return error,

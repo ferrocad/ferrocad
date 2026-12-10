@@ -64,6 +64,8 @@ EDITIONS = {
     "toy": ("ferrocad_toy", "ferrocad_toy"),
     "base": ("ferrocad", "ferrocad"),
     "parametric": ("ferrocad_parametric", "ferrocad_parametric"),
+    "simplecad": ("ferrocad_simplecad", "ferrocad_simplecad"),
+    "sculpt": ("ferrocad_sculpt", "ferrocad_sculpt"),
 }
 
 #: How long to wait for the app window (seconds).

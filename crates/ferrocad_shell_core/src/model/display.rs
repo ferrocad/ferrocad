@@ -78,8 +78,9 @@ impl DisplaySync {
     /// Rebuild the stage from `meshes`, replacing the entity map.
     ///
     /// A mesh with no positions is skipped (a shape the workbench could not
-    /// tessellate), and an empty result means "nothing to show" — the caller keeps the
-    /// sample scene.
+    /// tessellate), and an empty result means "nothing to show": the pane is empty
+    /// unless the backend has no display surface at all, in which case it draws its
+    /// own placeholder scene.
     ///
     /// The default preset's inks: the shipped look.
     pub fn build(&mut self, meshes: impl IntoIterator<Item = StageMesh>) -> Stage {

@@ -1108,6 +1108,20 @@ class _SharedObject:
         request.update(extra)
         return _shared_call(request)
 
+    def addObject(self, other):
+        """Add `other` to this group or body (FreeCAD `DocumentObject.addObject`)."""
+        name = getattr(other, "Name", None)
+        if name is None:
+            raise TypeError("addObject expects a DocumentObject")
+        self._request("groupAdd", member=name)
+
+    def getPropertyByName(self, name):
+        """The property's value, or `None` when the object has no such property."""
+        try:
+            return getattr(self, name)
+        except AttributeError:
+            return None
+
     def _row(self, properties=True):
         """The object's own row: label, type, state, status — and, when asked, its
         property rows (about 5 KB per object)."""
@@ -1394,6 +1408,15 @@ class _SharedDocument:
     @property
     def RedoNames(self):
         return list(self._row().get("redo_names", []))
+
+    @property
+    def Modified(self):
+        """Whether the document has unsaved edits (the shell's dirty guard)."""
+        return bool(self._row().get("modified", False))
+
+    def markSaved(self):
+        """Adopt the current content as clean; the host owns the flag."""
+        return None
 
     def undo(self):
         """Undo the newest transaction, answering whether one was undone."""

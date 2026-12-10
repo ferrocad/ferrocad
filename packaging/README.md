@@ -54,9 +54,10 @@ and the `excluded_addons` with their licences and status. An edition with no des
 does what every edition did before: it stages every mod in the checkout.
 
 `packaging/editions/sculpt.json` is the first one. It ships the viewport providers and
-none of the demo mods, records SubD Modeler (MIT) and Curves (licence review open) as
-the add-ons the bundle is for, and records Silk (GPL-3.0) as excluded — an edition
-under LGPL-2.1 cannot ship it.
+none of the demo mods, records SubD Modeler (MIT, still planned) as the add-on the
+bundle is for, and records Silk (GPL-3.0) and Curves (redistribution licence not
+established) as excluded — an edition under LGPL-2.1 cannot ship the former, and the
+latter has no verified terms.
 
 On Windows the closure's `.dll`s are staged in `bin/` beside `ferrocad.exe`
 rather than in `lib/`, so the loader's default search order finds them.

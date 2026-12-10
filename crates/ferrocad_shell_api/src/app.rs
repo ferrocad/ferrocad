@@ -34,8 +34,8 @@ use crate::selection::SelectionItem;
 use crate::settings::SettingValue;
 use crate::types::{
     ApplyResult, AxisSummary, Bootstrap, DocumentNode, EvalResult, GpuPreferenceOutcome,
-    GridSummary, ManipulatorProbe, OpenedDocument, PropRow, ProviderFeature, SelectionRequest,
-    SetResult, VisibilityOutcome, WorkbenchReport,
+    GridSummary, ManipulatorProbe, OpenedDocument, PropRow, ProviderFeature, SampleInfo,
+    SelectionRequest, SetResult, VisibilityOutcome, WorkbenchReport,
 };
 use crate::view::ViewState;
 
@@ -75,6 +75,22 @@ pub trait AppBackend {
         match self.script_host() {
             Some(host) => host.open_startup_document(boot),
             None => Ok(None),
+        }
+    }
+
+    /// The samples the edition registered for the shell's Samples pill.
+    fn samples(&self) -> Result<Vec<SampleInfo>, String> {
+        match self.script_host() {
+            Some(host) => host.samples(),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Build one registered sample in a new document and make it active.
+    fn load_sample(&mut self, id: &str) -> Result<OpenedDocument, String> {
+        match self.script_host() {
+            Some(host) => host.load_sample(id),
+            None => Err("samples are not available in this build".to_string()),
         }
     }
 
@@ -553,6 +569,19 @@ pub trait ScriptHost {
         _boot: &mut Bootstrap,
     ) -> Result<Option<OpenedDocument>, String> {
         Ok(None)
+    }
+
+    /// The samples the app script registered for the shell's Samples pill.
+    ///
+    /// The default is none: a half with no builder (the document half alone, or a
+    /// read-only scripting surface) offers no rows rather than rows that cannot load.
+    fn samples(&self) -> Result<Vec<crate::types::SampleInfo>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Build one registered sample in a new document and make it active.
+    fn load_sample(&self, _id: &str) -> Result<OpenedDocument, String> {
+        Err("samples are not available in this build".to_string())
     }
 
     /// Open a file by path, in whatever format this app accepts.

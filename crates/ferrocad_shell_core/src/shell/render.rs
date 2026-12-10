@@ -137,6 +137,11 @@ pub(super) fn dialog_overlay(shell: &mut Shell, window: &Window, cx: &mut Contex
     let Some(dialog) = shell.dialog.as_ref() else {
         return div().into_any_element();
     };
+    // A docked dialog lives in the bottom-left stack (`docked_dialog_row`), not as an
+    // overlay: paint nothing here, so there is neither a HUD nor a backdrop.
+    if dialog.spec.is_docked() {
+        return div().into_any_element();
+    }
     let floating = dialog.spec.is_floating();
     let spec = dialog.spec.clone();
     let states = dialog.states.clone();
@@ -202,11 +207,17 @@ pub(super) fn dialog_overlay(shell: &mut Shell, window: &Window, cx: &mut Contex
                 .child(format!("unsupported kind {}", field.kind))
                 .into_any_element(),
             _ => match inputs.get(index).and_then(Option::as_ref) {
-                Some(input) => div()
-                    .w(px(if floating { 84. } else { 170. }))
-                    .flex_shrink_0()
-                    .child(input.clone())
-                    .into_any_element(),
+                Some(input) => {
+                    // Publish the field's rectangle so a capture can click it by
+                    // selector instead of a pixel that moves with the HUD anchor.
+                    let selector = format!("dialog-field-{index}");
+                    div()
+                        .w(px(if floating { 84. } else { 170. }))
+                        .flex_shrink_0()
+                        .on_children_prepainted(crate::inspect::record_children(vec![selector]))
+                        .child(input.clone())
+                        .into_any_element()
+                }
                 None => div().into_any_element(),
             },
         };
@@ -408,6 +419,157 @@ pub(super) fn dialog_overlay(shell: &mut Shell, window: &Window, cx: &mut Contex
         .into_any_element()
 }
 
+/// A command dialog presented as a **dock row** above the pill bar, not a HUD.
+///
+/// The Edit Cage form uses this: `Levels`/`Fullness` belong to the same control family
+/// as the tool fields (`W`/`L`/`H`), so the form sits in the bottom-left stack above the
+/// loadout and shares the dock glass instead of floating beside the gizmo. The field
+/// controls, the focus order (`Tab`) and the accept/cancel path are the floating
+/// panel's; only the placement and the chrome differ.
+pub(super) fn docked_dialog_row(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
+    let Some(dialog) = shell.dialog.as_ref() else {
+        return div().into_any_element();
+    };
+    if !dialog.spec.is_docked() {
+        return div().into_any_element();
+    }
+    let spec = dialog.spec.clone();
+    let states = dialog.states.clone();
+    let inputs = dialog.inputs.clone();
+    let error = dialog.error.clone();
+    let focus = shell.dialog_focus.clone();
+
+    let mut fields = div().flex().flex_row().items_center().gap_2();
+    for (index, field) in spec.fields.iter().enumerate() {
+        let control: AnyElement = match field.kind() {
+            Kind::Bool => {
+                let checked = matches!(states.get(index), Some(ValueState::Flag(true)));
+                form::toggle(
+                    SharedString::from(format!("dialog-bool-{index}")),
+                    checked,
+                    cx.listener(move |this, _event, _window, cx| this.toggle_flag(index, cx)),
+                )
+                .into_any_element()
+            }
+            Kind::Enum => {
+                let choice = match states.get(index) {
+                    Some(ValueState::Choice(choice)) => *choice,
+                    _ => 0,
+                };
+                let value = field.values.get(choice).cloned().unwrap_or_default();
+                let key = format!("dialog-enum-{index}");
+                let open = shell
+                    .row_popup
+                    .as_ref()
+                    .is_some_and(|popup| popup.key == key);
+                let values = field.values.clone();
+                let click_key = key.clone();
+                let click_value = value.clone();
+                div()
+                    .w(px(132.))
+                    .flex_shrink_0()
+                    .child(form::select_box(
+                        SharedString::from(key),
+                        &value,
+                        open,
+                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                            this.open_choice_popup(
+                                &click_key,
+                                &click_value,
+                                values.clone(),
+                                Some(index),
+                                event.position(),
+                                window.window_handle().window_id(),
+                                cx,
+                            );
+                        }),
+                    ))
+                    .into_any_element()
+            }
+            Kind::Unknown => div()
+                .text_xs()
+                .text_color(rgb(0xef4444))
+                .child(format!("unsupported kind {}", field.kind))
+                .into_any_element(),
+            _ => match inputs.get(index).and_then(Option::as_ref) {
+                Some(input) => {
+                    let selector = format!("dialog-field-{index}");
+                    div()
+                        .w(px(84.))
+                        .flex_shrink_0()
+                        .on_children_prepainted(crate::inspect::record_children(vec![selector]))
+                        .child(input.clone())
+                        .into_any_element()
+                }
+                None => div().into_any_element(),
+            },
+        };
+        fields = fields.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(axis_token(field)))
+                        .child(field.label().to_string()),
+                )
+                .child(control),
+        );
+    }
+
+    let accept = spec.accept_label().to_string();
+    let cancel = spec.cancel_label().to_string();
+    let mut panel = div()
+        .id("docked-dialog")
+        .debug_selector(|| "docked-dialog".to_string())
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .bg(rgba(DOCK_BG))
+        .border_1()
+        .border_color(rgba(DOCK_BORDER))
+        // Consume pointer events so a click on a field never falls through to the
+        // canvas (the floating panel occludes for the same reason).
+        .occlude()
+        .text_xs()
+        .track_focus(&focus)
+        .focusable()
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            let handled = match event.keystroke.key.as_str() {
+                "escape" => {
+                    this.cancel_dialog(cx);
+                    true
+                }
+                "enter" => {
+                    this.accept_dialog(cx);
+                    true
+                }
+                "tab" => {
+                    this.cycle_dialog_focus(event.keystroke.modifiers.shift, window, cx);
+                    true
+                }
+                _ => false,
+            };
+            if handled {
+                cx.stop_propagation();
+            }
+        }))
+        .child(div().text_color(rgb(MUTED)).child(spec.title.clone()))
+        .child(fields)
+        .child(dialog_buttons(accept, cancel, cx));
+    if let Some(error) = &error {
+        panel = panel.child(div().text_color(rgb(0xef4444)).child(error.clone()));
+    }
+    panel.into_any_element()
+}
+
 /// The axis ink for a floating field: `dx`/`dy`/`dz` (or `x`/`y`/`z`) get their
 /// tokens, everything else stays muted.
 pub(super) fn axis_token(field: &crate::dialog::DialogField) -> u32 {
@@ -471,6 +633,9 @@ pub(super) fn hud_buttons(cx: &mut Context<Shell>) -> impl IntoElement {
                     }
                 },
             ))),
+            on_segments: Some(Box::new(|bounds| {
+                crate::inspect::record_strip(bounds, "move-finish-cancel", "move-finish-accept");
+            })),
         },
     )
 }
@@ -678,6 +843,16 @@ pub(super) fn manipulator_buttons(cx: &mut Context<Shell>) -> impl IntoElement {
                     }
                 },
             ))),
+            // The two segments are addressable by selector
+            // (`manipulator-finish-accept`), so a capture clicks the real button instead
+            // of guessing where the floating pill drew.
+            on_segments: Some(Box::new(|bounds| {
+                crate::inspect::record_strip(
+                    bounds,
+                    "manipulator-finish-cancel",
+                    "manipulator-finish-accept",
+                );
+            })),
         },
     )
 }
@@ -767,6 +942,9 @@ pub(super) fn tool_buttons(cx: &mut Context<Shell>) -> impl IntoElement {
             // A tool owns the pointer while it is armed, so a right-press here names no
             // verb: the radial is suppressed until the session ends.
             on_right_press: None,
+            on_segments: Some(Box::new(|bounds| {
+                crate::inspect::record_strip(bounds, "tool-cancel", "tool-finish");
+            })),
         },
     )
 }

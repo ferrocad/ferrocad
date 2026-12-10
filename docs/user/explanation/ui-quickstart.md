@@ -20,9 +20,10 @@ Also in the window:
   title bar, over the command registry.
 - **Dev Tools** — the application menu's second window, or the inspector column in the
   browser build.
-- **Tool row** — joins the bottom-left column above the hands' bar once a tool has begun
-  (its first click has placed the anchor). Before that the armed tool only shows a hover
-  ghost on the canvas.
+- **Tool row** — joins the bottom-left column above the hands' bar. A tool with numeric
+  fields (`Create Box`, `Create Cage`) shows its `W`/`L`/`H` row as soon as it is armed; a
+  point-based tool shows the row once its first click places the anchor. The armed tool
+  also shows a hover ghost on the canvas.
 - **Pending-transform form** — the docked coordinate or angle row and the `✓`/`✗` pill.
 - **Dialogs, the settings card and popovers** — transient surfaces over the canvas;
   `Esc` closes the topmost one.
@@ -77,8 +78,7 @@ natural surface:
 ![Create Box adds a box](../images/ui-create.gif)
 
 *Add: click the `⊕ Box` pill in the create dock (or pick a tool from its `▾` menu), then
-press `Enter`. The armed tool adds its own pill over the canvas with `W`/`L`/`H` fields,
-and the status
+press `Enter`. The armed tool adds its `W`/`L`/`H` row above the pill bar, and the status
 line confirms that the box was created.*
 
 *Add on a face: press `⊕ Box` on a body instead of empty space and the strip grows an

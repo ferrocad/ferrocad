@@ -1,9 +1,12 @@
 //! A sample Inventor scene and camera for the app shell's viewport.
 //!
-//! Until the geometry kernel and the workbench `ViewProvider`s produce real document
-//! geometry, the shell's 3D pane draws this fixed cube, so the render pipeline and
-//! the interaction path (hover → pick → highlight) are exercised end to end. It is
-//! also what the `inventor_roundtrip` example renders.
+//! The **base app** draws this fixed cube in its 3D pane, so the render pipeline and
+//! the interaction path (hover → pick → highlight) are exercised end to end there. An
+//! edition that displays the document draws its own shapes instead — and an empty
+//! document in such an edition is an empty view, never a placeholder object the tree
+//! cannot select (see `ferrocad_shell_python::python::inventor_scene`).
+//!
+//! It is also what the `inventor_roundtrip` example renders.
 
 use ferrocad_graphics::{Camera, Hit, Projection, Topology, Viewport};
 use ferrocad_inventor::{Directives, Event, EventListener, Node, NodeKind, Scene};

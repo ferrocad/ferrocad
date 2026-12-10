@@ -65,6 +65,7 @@ fn main() {
         "ferrocad_toy",
         contributions,
         args.open,
+        args.sample,
         args.script_hosts,
         args.addons,
         args.geometry,

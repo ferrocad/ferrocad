@@ -509,19 +509,16 @@ print("ok")
     run("Part_Chamfer");
     let band = evaluate(
         r#"
+import ferrocad_parametric as part
 doc.recompute()
 chamfer = doc.getObject("Body_Chamfer")
 assert chamfer is not None, "the feature exists"
 assert str(chamfer.TypeId) == "Part::Chamfer", chamfer.TypeId
-base_edges = doc.getObject("Body").Shape.Edges
-# The band is the one face whose every edge the feature added.
-band = next(
-    "Face%d" % index
-    for index, face in enumerate(chamfer.Shape.Faces, 1)
-    if face.Edges and all(
-        not any(edge.isSame(base) for base in base_edges) for edge in face.Edges
-    )
-)
+# The band is the new plane the feature added over its base; edge identity cannot find
+# it because the chamfer rebuilds the solid.
+bands = part._chamfer_bands(chamfer, doc.getObject("Body"))
+assert len(bands) == 1, bands
+band = bands[0]
 assert abs(float(chamfer.Distance) - float(chamfer.Distance2)) < 1e-9
 print(band)
 "#,
@@ -533,7 +530,10 @@ print(band)
         reopened[0]["action"], "chamfer",
         "the band re-opens as the chamfer it is, not as a fillet"
     );
-    assert_eq!(reopened[0]["label"], "D");
+    // A chamfer's declared handle carries both distances: `D1` and `D2`.
+    assert_eq!(reopened[0]["label"], "D1");
+    assert_eq!(reopened[0]["second_label"], "D2");
+    assert!(reopened[0]["value_v"].is_number(), "{reopened:?}");
 
     // The feature is one transaction, so one undo removes it.
     let undone = evaluate(

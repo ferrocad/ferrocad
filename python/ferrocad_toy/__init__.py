@@ -39,7 +39,7 @@ import FerroCADGui
 # The shell's data functions (`bootstrap`, `model_tree`, `properties`,
 # `set_property`, `evaluate`, `add_namespace`, `stage_meshes`, `interaction`, ...).
 from ferrocad_shell import *  # noqa: F401,F403
-from ferrocad_shell import bootstrap as _base_bootstrap
+from ferrocad_shell import _sample_document, bootstrap as _base_bootstrap
 
 DEFAULT_WIDTH = 40.0
 DEFAULT_DEPTH = 40.0
@@ -463,14 +463,29 @@ class _Console:
     makeSlab = staticmethod(makeSlab)
 
 
-def bootstrap(doc_name: str = "Toy") -> str:
-    """The base sample document plus one toy slab, and the ``Toy`` console name."""
+def bootstrap(doc_name: str = "Untitled") -> str:
+    """Start with an empty document; the Samples pill offers the toy slab."""
     # Materialise the edition preset under the user's persisted values. The
     # settings facades read that store, so every later command sees the preset.
     FerroCADGui.installAppearancePresets()
     payload = _base_bootstrap(doc_name)
-    doc = FreeCAD.ActiveDocument
-    _add_slab(doc, DEFAULT_WIDTH, DEFAULT_DEPTH, DEFAULT_HEIGHT, 0.0, 0.0, "Slab")
-    doc.recompute()
     add_namespace("Toy", _Console)
     return payload
+
+
+def _sample_toy():
+    """The toy workbench's sample: one slab, in a fresh copy-on-write document."""
+    doc = _sample_document("ToySample")
+    _add_slab(doc, DEFAULT_WIDTH, DEFAULT_DEPTH, DEFAULT_HEIGHT, 0.0, 0.0, "Slab")
+    doc.recompute()
+    return doc
+
+
+register_sample(
+    "toy",
+    "Toy slab",
+    "The kernel-free reference slab",
+    _sample_toy,
+    ops=1,
+    size=(DEFAULT_WIDTH, DEFAULT_DEPTH, DEFAULT_HEIGHT),
+)

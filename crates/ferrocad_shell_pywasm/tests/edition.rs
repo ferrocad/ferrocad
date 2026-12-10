@@ -182,3 +182,69 @@ fn the_creation_command_builds_a_box_in_the_browser_document() {
         .join()
         .expect("join");
 }
+
+/// The Sculpt app script boots in the browser's interpreter: the cage is a
+/// `Mesh::FeaturePython`, the skin a `Part::FeaturePython`, and the body adopts the
+/// skin as its base. The geometry is built through the shared `Part` classes
+/// (`GeometryBackend`), which is what lets the same script run on the WIT kernel.
+#[test]
+fn the_sculpt_script_boots_the_cage_sample() {
+    let _guard = serial();
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            // Insert the document *before* the runtime boots: the shared facade caches
+            // the active document when the console namespace is seeded.
+            let (document, _handle) = {
+                let mut application = ferrocad_core::application()
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                for name in application.names() {
+                    application.close_document(&name);
+                }
+                application.insert_document("Sample", ferrocad_core::Document::new())
+            };
+            let host = ferrocad_shell_pywasm::live_as("ferrocad_sculpt").expect("boot");
+            // `live_as` boots the document half; the app script's `seed_sample` adds
+            // its own objects to the active document (the shell calls it at boot).
+            let boot = host.bootstrap().expect("bootstrap runs").expect("a sample");
+            assert_eq!(boot.document, document);
+            let answer = host
+                .call(
+                    "evaluate",
+                    &[r#"import FreeCAD, FerroCAD
+doc = FreeCAD.getDocument("Sample")
+assert doc is not None, [d.Name for d in FreeCAD.listDocuments()]
+cage = doc.getObject("SculptCage")
+skin = doc.getObject("SculptSkin")
+body = doc.getObject("SculptBody")
+assert cage is not None and skin is not None and body is not None, doc.Objects
+assert cage.TypeId == "Mesh::FeaturePython", cage.TypeId
+assert skin.TypeId == "Part::FeaturePython", skin.TypeId
+assert body.Shape.isValid(), body.getStatusString()
+assert body.Shape.Volume > 0.0, body.Shape.Volume
+row = FerroCAD.display_mesh(cage)
+assert row is not None, "the cage publishes a display row"
+parts = row["parts"]
+points = sum(1 for name in parts if name.startswith("Point"))
+edges = sum(1 for name in parts if name.startswith("Edge"))
+faces = sum(1 for name in parts if name.startswith("Face"))
+assert points == 8 and edges >= 12 and faces == 6, (points, edges, faces)
+print("sculpt ok", round(body.Shape.Volume, 3), points, edges, faces)
+"#],
+                )
+                .expect("evaluate runs");
+            let answer: Value = serde_json::from_str(&answer).expect("evaluate returns JSON");
+            assert_eq!(answer["ok"], true, "{answer}");
+            assert!(
+                answer["output"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .starts_with("sculpt ok"),
+                "{answer}"
+            );
+        })
+        .expect("thread")
+        .join()
+        .expect("join");
+}

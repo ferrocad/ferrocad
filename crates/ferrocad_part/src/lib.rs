@@ -56,6 +56,7 @@ mod handles;
 mod io_types;
 mod offset_types;
 mod partdesign;
+pub use partdesign::BODY_TYPE;
 mod placement;
 mod polygon;
 mod primitives;

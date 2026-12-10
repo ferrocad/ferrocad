@@ -55,10 +55,12 @@ DEFAULT_SCREEN = (1800, 1200)
 #: * ``scale`` resizes the crop (the Fillet close-up is enlarged 2×).
 #: * ``fps`` is the default frame duration.
 #: * ``steps`` is the action list. Each action captures one frame:
-#:   ``wait``, ``key``, ``click``, ``right_click``, ``right_press``,
-#:   ``right_release``, ``move``, ``press``, ``release`` and ``drag`` (a list
-#:   of points while the button is held). ``wait`` is the post-action settle
-#:   before the frame; ``caption`` is carried forward to later frames.
+#:   ``wait``, ``key``, ``combo`` (a real chord, ``("shift", "2")``),
+#:   ``click``, ``right_click``, ``right_press``, ``right_release``, ``move``,
+#:   ``press``, ``release`` and ``drag`` (a list of points while the button is
+#:   held). ``wait`` is the post-action settle before the frame, so an action
+#:   that starts an animation (a camera fit, a dialog opening) gets the settled
+#:   frame; ``caption`` is carried forward to later frames.
 GIFS = {
     "tools": {
         "crop": (0, 250, 1360, 730),
@@ -207,10 +209,10 @@ GIFS = {
             {"caption": "D1 / D2 seeded from the feature", "wait": 0.6, "duration": 1.4},
             {"caption": "Drag to edit", "move": (1080, 357), "snap": "handle", "wait": 0.3, "duration": 0.5},
             {"press": (1080, 357), "snap": "handle", "duration": 0.4},
-            {"drag": [(1086, 362), (1092, 367), (1098, 372)]},
-            {"caption": "Pending: ✓ applies · ✗ discards", "release": (1098, 372), "wait": 1.0, "duration": 2.0},
-            {"move": (1170, 444), "wait": 0.4, "duration": 0.6},
-            {"caption": "Click ✓ to apply", "click": (1170, 444), "wait": 3.0, "duration": 1.4},
+            {"drag": [(1088, 364), (1098, 371), (1108, 378), (1118, 385), (1128, 392)]},
+            {"caption": "Pending: ✓ applies · ✗ discards", "release": (1128, 392), "wait": 1.0, "duration": 2.0},
+            {"move": (1146, 422), "anchor": "chrome:manipulator-finish-accept", "wait": 0.4, "duration": 0.6},
+            {"caption": "Click ✓ to apply", "click": (1146, 422), "anchor": "chrome:manipulator-finish-accept", "wait": 3.0, "duration": 1.4},
             {"key": "4", "wait": 0.6, "duration": 0.6},
             {"caption": "Chamfer applied", "click": (300, 760), "wait": 1.2, "duration": 2.4},
         ],
@@ -227,7 +229,26 @@ GIFS = {
             {"caption": "Click the body to re-arm the rings", "click": (900, 450), "wait": 0.8, "duration": 1.4},
         ],
     },
+
+    # The Sculpt figures (`cage-add`, `cage-edit`, `cage-fullness`) live in
+    # `tools/sculpt_docs.py`: they share one app boot and a document across two of
+    # them, which this generic per-section loop cannot express.
 }
+
+
+#: The native serializer's shape for a document with no objects.
+#:
+#: A saved `.ferrocad` is JSON (see `Sculpt`'s persistence note), so an empty document
+#: is this and nothing else: no interpreter, no app boot, no hidden objects.
+def empty_document(path: Path) -> Path:
+    """Write an empty native document and return its path."""
+    path.write_text(
+        json.dumps(
+            {"format": "ferrocad", "version": 1, "name": "CageDemo", "objects": []}
+        ),
+        encoding="utf-8",
+    )
+    return path
 
 
 def _launch(
@@ -814,10 +835,21 @@ def capture_session(section: str, spec: dict, args, session) -> Path:
                     session._move_to(px, py)
                     snap(hold=0.12)
                 continue
+            elif "combo" in step:
+                modifier, name = step["combo"]
+                stills._send_combo(session.xd, modifier, name)
+                session.last_rev = session.wait_render(session.last_rev)
             elif "wait" in step:
                 session.wait_settle(step["wait"])
             else:  # pragma: no cover - a malformed GIFS entry
                 raise RuntimeError(f"unknown step {step!r}")
+            # A key or a click can start an animation (a camera fit, a dialog opening or
+            # closing, a mesh recompute); its frame has to be the settled one, or the
+            # snapshot shows the pre-action state and the GIF loses the beat. The
+            # explicit `wait` step does the same thing, so this only covers the actions
+            # that carry their own settle time.
+            if step.get("wait") and "wait" not in step:
+                session.wait_settle(step["wait"])
             snap(hold=step.get("duration"))
 
     out = Path(args.out_dir) / f"ui-{section}.gif"
@@ -1050,11 +1082,23 @@ def main(argv: list[str]) -> int:
             session = stills._DesktopSession(args, settings)
             try:
                 dirty = False
+                # The session boots on the `--open-doc` (or the packaged sample); a section
+                # that asks for a different start restarts it before its gesture runs.
+                cli_document = getattr(args, "open_doc", "")
+                current = cli_document
+                empty = Path(settings_workspace.name) / "empty.ferrocad"
                 for section in ordered:
                     spec = GIFS[section]
-                    if dirty:
+                    wanted = (
+                        str(empty_document(empty))
+                        if spec.get("document") == "empty"
+                        else cli_document
+                    )
+                    args.open_doc = wanted
+                    if wanted != current or dirty:
                         session.restart()
                         dirty = False
+                        current = wanted
                     else:
                         session.reset()
                     out = capture_session(section, spec, args, session)

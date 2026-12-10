@@ -19,16 +19,18 @@ _Every entry point returns a JSON string._
 | `add_namespace(name: str, value) -> None` | Expose ``value`` to the console under ``name``. |
 | `appearance_view() -> str` | The appearance policy the shell should apply at boot, as JSON. |
 | `axis_summary() -> str` | The axis's provider and stem size for the shell's popover. |
-| `bootstrap(doc_name: str = 'Sample') -> str` | Open the canonical startup sample and report host status. |
+| `bootstrap(doc_name: str = 'Untitled') -> str` | Start with an empty document and report host status. |
 | `close_document(name: str) -> str` | Close a document by name. |
 | `commands() -> str` | The registered workbench commands, with resources and live state, as JSON. |
 | `dialog_accept(payload_json: str) -> str` | Accept an open dialog: ``{"token": ..., "values": {...}}``. |
 | `dialog_cancel(token: str) -> str` | Cancel an open dialog and drop its token. |
+| `display_surface() -> str` | Whether this edition draws the document itself, as JSON. |
 | `evaluate(code: str) -> str` | Evaluate one console line, capturing stdout/stderr and any traceback. |
 | `gpu_adapter() -> str` | The persisted viewport GPU adapter setting (``auto`` by default). |
 | `grid_summary() -> str` | The grid's provider and spacing for the shell's popover. |
 | `hello() -> str` | A first console line, proving the interpreter is live. |
 | `interaction(object_name: str, manipulator: str, action: str, element: str, values_json: str, host_json: str = '') -> str` | Apply a manipulator commit through the module that supports it. |
+| `load_sample(sample_id: str) -> str` | Build one registered sample in a new document and make it active. |
 | `load_workbench_sources(payload_json: str = '[]') -> str` | Load workbench scripts **from data**: a fetched mod pack, with no filesystem. |
 | `load_workbenches(dirs_json: str = '[]') -> str` | Best-effort workbench loading. |
 | `manipulator_probe(payload_json: str) -> str` | What a workbench's kernel knows about one manipulator on one element, as JSON. |
@@ -39,8 +41,10 @@ _Every entry point returns a JSON string._
 | `provider_features() -> str` | Every registered provider feature, with its backends and active flag. |
 | `provider_skin(payload_json: str) -> str` | One feature's provider-supplied WGSL source, for the shell to build. |
 | `refresh_providers(feature: str) -> str` | Ask a feature's active backend to re-read the shared state. |
+| `register_sample(sample_id: str, label: str, description: str, build, *, ops: int = 0, size=None) -> None` | Offer a sample in the shell's Samples popover. |
 | `release_provider(feature: str) -> str` | Deactivate a feature's applied provider without selecting another. |
 | `run_command(name: str) -> str` | Invoke a workbench command by id; returns ``{ok, status?, dialog?, token?}``. |
+| `samples() -> str` | The registered samples as JSON, in registration order. |
 | `save_document(path: str) -> str` | Save the active document to ``path`` (the shell picked it). |
 | `set_gpu_adapter(payload_json: str) -> str` | Persist the viewport's GPU adapter choice from the Dev Tools panel. |
 | `set_property(object_name: str, prop: str, text: str) -> str` | Set one property from its editor string, in a named transaction. |

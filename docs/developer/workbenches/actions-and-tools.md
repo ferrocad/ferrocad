@@ -331,6 +331,15 @@ shell  run_command("Toy_MakeSlab")
   `dialog` object with `title`, `fields`, `accept`, `cancel`, `presentation` and
   `preview`; `on_accept` never crosses the JSON boundary. The outcome is
   `{ok, dialog, token, status?}`.
+- **A hand directive.** The outcome may carry `slot` (`move`, `pushpull`, `fillet`,
+  `inspect`); the shell equips that loadout slot before opening the dialog, so a
+  workbench mode's grip is armed while its form is up. It is session state, not a
+  document edit, and an unknown name is logged rather than refused.
+- **A workbench hand directive.** The outcome may instead carry `hand: <id>` (Sculpt's
+  `Edit Cage` returns `hand: "cage"`). The shell arms the selection's contributed
+  manipulator as a **dedicated hand** without equipping a loadout slot, and suppresses
+  the slot's own gizmo. Picking a numbered slot, starting a tool, or selecting something
+  the manipulator cannot grip drops the hand. Push/Pull is left untouched for bodies.
 - **Fields.** `text`, `int`, `float`, `quantity`, `bool`, `enum`. A quantity is
   parsed by `ferrocad_types::Quantity` (so `25 mm` and `1 in` work) and sent to the
   callback as canonical millimetres. `min`/`max` apply to the numeric kinds;

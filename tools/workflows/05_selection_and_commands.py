@@ -28,7 +28,8 @@ def run(cap):
             import ferrocad_shell
             import ferrocad_toy
 
-            ferrocad_toy.bootstrap("Toy")
+            ferrocad_toy.bootstrap()
+            ferrocad_shell.load_sample("toy")
             """
         )
         cap.result("Objects", [obj.Name for obj in FreeCAD.ActiveDocument.Objects])
@@ -169,9 +170,13 @@ def run(cap):
         )
 
     with cap.step("Close the document"):
-        # The base bootstrap opens the canonical `Sample`; `doc_name` is kept for
-        # callers, but the asset names the document.
-        cap.exec("FreeCAD.closeDocument(FreeCAD.ActiveDocument.Name)")
+        # `bootstrap` made the empty `Toy` placeholder; the sample built `ToySample`.
+        cap.exec(
+            """
+            for name in list(FreeCAD.listDocuments()):
+                FreeCAD.closeDocument(name)
+            """
+        )
         cap.result("Open documents", sorted(FreeCAD.listDocuments()))
 
 

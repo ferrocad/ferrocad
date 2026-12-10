@@ -22,7 +22,22 @@ impl Shell {
     /// a filesystem-aware engine opens the file itself, so the document keeps its real
     /// file name (and a later save goes back to it rather than prompting again).
     pub fn open_path(&mut self, path: &std::path::Path, cx: &mut Context<Self>) -> String {
-        self.replace_document(|cx| crate::app::open_path(cx, path), cx)
+        let status = self.replace_document(|cx| crate::app::open_path(cx, path), cx);
+        // A failed open reports `open: …` and must not enter the RECENT list.
+        if !status.starts_with("open:") {
+            self.record_recent(path, cx);
+        }
+        status
+    }
+
+    /// Replace the active document with a sample the edition registered.
+    ///
+    /// The app script builds the sample into a **new** document (so it has no file
+    /// name and Save asks for a destination); the shell then resets the model, stage
+    /// and selection exactly as it does for an opened file.
+    pub fn load_sample(&mut self, id: &str, cx: &mut Context<Self>) -> String {
+        let id = id.to_string();
+        self.replace_document(|cx| crate::app::load_sample(cx, &id), cx)
     }
 
     /// The one place a document is replaced.

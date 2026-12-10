@@ -433,6 +433,30 @@ there; see the note below. The crates themselves are a patch bump of the same 21
 `Color`/`DisplayMode` properties and `Part_Box`. **From the next tag the Windows
 Parametric zip is included too**, so a `v*` tag yields four.
 
+**`v0.1.6` (the interaction/manipulator round).** The release gate for the
+two-edition tag; the decisions that were open when it was cut:
+
+- **Lockstep bump.** `[workspace.package] version`, every
+  `[workspace.dependencies]` pin and every manifest that declares its own
+  `[package] version` move to `0.1.6`; the browser binding's `__version__`
+  constants move with them. A coordinated release is simpler to explain than a
+  per-crate bump, and the publish job skips the versions already on crates.io.
+- **Publish set audited.** `ferrocad_shell_doc` and `ferrocad_doc_api` were
+  already in `crates.yml`'s list. `ferrocad_mesh_py` (only a path dev-dependency
+  of `ferrocad_part_py`, stripped when packaging), `ferrocad_part_gui` (linked
+  only by the unpublished edition binaries) and `ferrocad_ui_py` (no dependent)
+  are deliberately absent; the comment above the list records the audit.
+- **Six desktop artifacts.** `release.yml` builds base, Parametric and Sculpt,
+  each as a Linux AppImage and a Windows zip; the kernel is attached beside them.
+- **Book artifact.** A `book` job renders `docs/user` with `mdbook` and attaches
+  `ferrocad-book.zip` to the release; the Pages site still comes from the
+  separate `ferrocad/docs` repository.
+- **Build-job cap.** The `edition` legs set `CARGO_BUILD_JOBS=2`, the one place
+  the release compiles GPUI + OCCT + CPython together.
+- **Forked sys crate.** `crates.yml` fails the tag early with publish
+  instructions when `Cargo.lock`'s `ferrocad_occt_cxx` is not on crates.io; that
+  stays a manual pre-tag step in the fork's repository.
+
 **macOS is absent from `v0.1.3`.** The release with these crates published is
 Linux and Windows only. The macOS release leg has not been enabled because the
 Mach-O closure/signing/packaging work is still unverified. The same applies to

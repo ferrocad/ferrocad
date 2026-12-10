@@ -35,6 +35,7 @@ fn boot() {
         python::configure("ferrocad_toy", &[], &[], false);
     });
     python::bootstrap().expect("boot the toy app");
+    python::load_sample("toy").expect("build the toy sample");
 }
 
 fn camera() -> Camera {

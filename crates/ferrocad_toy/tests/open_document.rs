@@ -30,6 +30,7 @@ fn the_shell_opens_a_saved_document_and_lists_its_objects() {
 
     // Build the sample toy document and save it, as the demo scripts do.
     python::bootstrap().expect("bootstrap the toy app");
+    python::load_sample("toy").expect("build the toy sample");
     let saved = python::evaluate(&format!("doc.saveAs({path_text:?})")).expect("save");
     assert!(saved.ok, "saveAs failed: {}", saved.output);
 

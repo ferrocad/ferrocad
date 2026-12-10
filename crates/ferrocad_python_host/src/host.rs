@@ -28,7 +28,7 @@ use ferrocad_shell_api::settings::SettingValue;
 use ferrocad_shell_api::types::{
     ApplyResult, AxisSummary, Bootstrap, DocumentNode, EvalResult, GpuPreferenceOutcome,
     GridSummary, ManipulatorProbe, OpenedDocument, PropRow, ProviderFeature, ProviderSkin,
-    SelectionRequest, SetResult, WorkbenchReport,
+    SampleInfo, SelectionRequest, SetResult, WorkbenchReport,
 };
 use ferrocad_shell_api::view::ViewState;
 use ferrocad_stage::{InteractionCommit, Tool};
@@ -275,6 +275,16 @@ impl<R: PythonRuntime> ScriptHost for PythonHost<R> {
         boot: &mut Bootstrap,
     ) -> Result<Option<OpenedDocument>, String> {
         self.runtime.open_startup_document(boot)
+    }
+
+    /// The samples the app script registered for the shell's Samples pill.
+    fn samples(&self) -> Result<Vec<SampleInfo>, String> {
+        self.runtime.samples()
+    }
+
+    /// Build one registered sample in a new document and make it active.
+    fn load_sample(&self, id: &str) -> Result<OpenedDocument, String> {
+        self.runtime.load_sample(id)
     }
 
     /// The file formats this app accepts (`.FCStd`, the native `.ferrocad`, a `.py`

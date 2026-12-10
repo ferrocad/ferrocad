@@ -132,6 +132,18 @@ def display_mesh_override(obj):
     return None
 
 
+def display_providers():
+    """The display providers registered so far, in registration order.
+
+    A host uses this to tell an edition that **draws its own objects** from the
+    geometry-free base script: the first owns the viewport, so an empty document
+    has to be an empty view rather than the placeholder the base app shows. It is
+    the one part of the registry a host needs, so it is the one part exported
+    (the list itself stays private, and a copy is returned).
+    """
+    return list(_DISPLAY_PROVIDERS)
+
+
 def register_interaction_provider(provider):
     """Let ``provider(obj, manipulator, action, element, values, host=None)`` apply an edit.
 
@@ -426,6 +438,7 @@ __all__ = [
     "Gizmo",
     "register_display_provider",
     "display_mesh",
+    "display_providers",
     "register_interaction_provider",
     "interaction",
     "register_manipulator_provider",

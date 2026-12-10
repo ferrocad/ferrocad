@@ -116,6 +116,7 @@ pub fn run_edition_with_document(
         entry_module,
         contributions,
         open,
+        None,
         Vec::new(),
         Vec::new(),
         None,
@@ -135,6 +136,7 @@ pub fn run_edition_with_script(
     entry_module: &str,
     contributions: Contributions,
     open: Option<std::path::PathBuf>,
+    sample: Option<String>,
     script_hosts: Vec<Runtime>,
     addons: Vec<std::path::PathBuf>,
     geometry: Option<GeometryKernel>,
@@ -142,7 +144,10 @@ pub fn run_edition_with_script(
     register_core_module();
     let mut config = app_config(app_name, entry_module);
     config.contributions = contributions;
+    let cold_start = open.is_none() && sample.is_none();
     config.open_document = open;
+    config.sample = sample;
+    config.cold_start = cold_start;
     config.script_hosts = script_hosts;
     config.addons = addons;
     config.geometry = geometry;
@@ -194,6 +199,7 @@ pub fn render_edition_headless(
     register_core_module();
     let mut config = app_config(app_name, entry_module);
     config.open_document = args.open.clone();
+    config.sample = args.sample.clone();
     config.addons = args.addons.clone();
     config.geometry = args.geometry;
     ferrocad_shell_python::headless::run(
@@ -218,6 +224,8 @@ pub struct EditionArgs {
     pub script: Option<std::path::PathBuf>,
     /// `--open <file>`: open a saved document at boot (windowed or headless).
     pub open: Option<std::path::PathBuf>,
+    /// `--sample <id>`: build an edition sample at boot instead of the empty draft.
+    pub sample: Option<String>,
     /// `--geometry-backend <name>`: which kernel the Part composition installs.
     ///
     /// `wasm` (the default) runs OCCT in the sandboxed raw wasm guest, `wit` runs it
@@ -251,6 +259,7 @@ impl Default for EditionArgs {
             size: [800, 600],
             script: None,
             open: None,
+            sample: None,
             geometry: None,
             script_hosts: Vec::new(),
             addons: Vec::new(),
@@ -294,6 +303,15 @@ pub fn edition_args() -> Result<EditionArgs, String> {
                     .next()
                     .ok_or_else(|| "--open wants a path".to_string())?;
                 parsed.open = Some(std::path::PathBuf::from(path));
+            }
+            "--sample" => {
+                let id = args
+                    .next()
+                    .ok_or_else(|| "--sample wants a sample id".to_string())?;
+                parsed.sample = Some(id);
+            }
+            flag if flag.starts_with("--sample=") => {
+                parsed.sample = Some(flag["--sample=".len()..].to_string());
             }
             "--geometry-backend" => {
                 let name = args
@@ -364,6 +382,7 @@ Usage: {program} [options]
 
 Options:
   --open <file>              Open a saved document at boot
+  --sample <id>              Build an edition sample at boot (parametric, sculpt, toy, empty)
   --addons <path>            Load only these mods (repeatable; all load when absent)
   --script-host <names>      Script halves: plain, cpython, pywasm, js (comma-separated)
   --geometry-backend <name>  Kernel: wit (default), wasm or native
@@ -405,6 +424,8 @@ fn app_config(app_name: &str, entry_module: &str) -> HostConfig {
         mods_paths: payload.mods_paths,
         contributions: Contributions::default(),
         open_document: None,
+        sample: None,
+        cold_start: false,
         geometry: None,
         script_hosts: Vec::new(),
         addons: Vec::new(),

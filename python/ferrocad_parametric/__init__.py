@@ -65,6 +65,7 @@ except Exception:  # noqa: BLE001 - Part alone is enough for everything below
 # The shell's data functions (`bootstrap`, `model_tree`, `properties`,
 # `set_property`, `evaluate`, `stage_meshes`, `interaction`, ...).
 from ferrocad_shell import *  # noqa: F401,F403
+from ferrocad_shell import _sample_document
 # `import *` skips the underscore-prefixed entry points, but the host reaches these two
 # by name on the entry module (`PythonHost::set_setting` / `on_document_event`). The
 # browser imports a settings file into the *host* store, so `_seed_setting` is how it
@@ -333,6 +334,21 @@ def _edit_extrusion(obj, target, distance):
     return {"ok": True, "feature": feature_name}
 
 
+def _rollback(doc):
+    """Undo the open transaction, then rebuild from the restored inputs.
+
+    A rebuild the kernel refused marks the feature ``Invalid`` even though
+    ``abortTransaction`` restores the values it was fed. Without a recompute that flag
+    outlives the attempt and the inspector reports a healthy body as failed; the
+    recompute rebuilds the previous shape from the rolled-back inputs and clears it.
+    """
+    doc.abortTransaction()
+    try:
+        doc.recompute()
+    except Exception:  # noqa: BLE001 - a rollback that cannot rebuild is still rolled back
+        pass
+
+
 def _edit_dress_up(obj, mode, first, second):
     """Change an existing ``Part::Fillet``/``Chamfer`` in place, as one transaction.
 
@@ -350,7 +366,7 @@ def _edit_dress_up(obj, mode, first, second):
         doc.recompute()
         if _invalid(obj):
             failure = _failure_of(obj)
-            doc.abortTransaction()
+            _rollback(doc)
             return {
                 "ok": False,
                 "error": f"{mode.lower()} edit failed; the body is unchanged",
@@ -358,7 +374,7 @@ def _edit_dress_up(obj, mode, first, second):
             }
         doc.commitTransaction()
     except Exception as exc:
-        doc.abortTransaction()
+        _rollback(doc)
         return {"ok": False, "error": str(exc)}
     return {"ok": True, "feature": obj.Name}
 
@@ -477,7 +493,7 @@ def _apply_dress_up(obj, mode, edges, first, second):
         doc.recompute()
         if _invalid(feature):
             failure = _failure_of(feature)
-            doc.abortTransaction()
+            _rollback(doc)
             return {
                 "ok": False,
                 "error": f"{mode.lower()} on {edges[0] if edges else 'the selection'} failed; the body is unchanged",
@@ -485,7 +501,7 @@ def _apply_dress_up(obj, mode, edges, first, second):
             }
         doc.commitTransaction()
     except Exception as exc:
-        doc.abortTransaction()
+        _rollback(doc)
         return {"ok": False, "error": str(exc)}
     return {"ok": True, "feature": feature_name}
 
@@ -627,6 +643,66 @@ def _fillet_rounds(obj, base_obj, edges, radius):
     return rounds
 
 
+def _plane_of(face):
+    """``(normal, point)`` for a planar face, or ``None`` for any other surface."""
+    try:
+        surface = face.Surface
+        if type(surface).__name__ != "Plane":
+            return None
+        return (surface.Axis, surface.Position)
+    except Exception:  # noqa: BLE001 - a surface without a plane is not a band
+        return None
+
+
+def _same_plane(a, b):
+    """Whether two ``(normal, point)`` planes are the same infinite plane."""
+    normal_a, point_a = a
+    normal_b, point_b = b
+    try:
+        if normal_a.cross(normal_b).Length > 1e-6:
+            return False
+        return abs((point_a - point_b).dot(normal_b)) <= 1e-6
+    except Exception:  # noqa: BLE001 - a vector without these operations is not a plane
+        return False
+
+
+def _chamfer_bands(obj, base_obj):
+    """The faces a chamfer added over its base: the result's planes the base lacks.
+
+    A chamfer **rebuilds** its solid, so its edges are new ``TopoDS`` shapes and topology
+    identity (``isSame``) never matches them to the base's edges — every edge would look
+    added and every pick would re-open the feature. The band, however, is the one face
+    that sits on a plane the base body does not have, so it is recognised by geometry
+    instead: a plane is new when its normal is the base plane's normal (or its negative)
+    and one of its points lies on it.
+    """
+    try:
+        base_planes = [
+            plane
+            for plane in (_plane_of(face) for face in base_obj.Shape.Faces)
+            if plane is not None
+        ]
+    except Exception:  # noqa: BLE001 - a base without a shape is not a chamfer
+        return []
+    if not base_planes:
+        return []
+    try:
+        parts = list(obj.Shape.mesh().get("parts") or ())
+    except Exception:  # noqa: BLE001 - a shape without a mesh has no bands
+        return []
+    bands = []
+    for name in parts:
+        if not name.startswith("Face"):
+            continue
+        try:
+            plane = _plane_of(obj.Shape.getElement(name))
+        except Exception:  # noqa: BLE001 - an element the shape cannot resolve
+            continue
+        if plane is not None and not any(_same_plane(plane, other) for other in base_planes):
+            bands.append(name)
+    return bands
+
+
 def _dress_up_target(obj, element):
     """``(mode, first, second)`` when ``element`` belongs to an existing dress-up.
 
@@ -640,8 +716,8 @@ def _dress_up_target(obj, element):
     `("Chamfer", d1, d2)`: the declared handle now carries **both** distances (its
     second is `value_v` labelled `D2`), so an asymmetric chamfer re-opens instead of
     being declined. A fillet's round is a cylinder at `Radius`; a chamfer's is a band of
-    planes, so it is recognised by the edges the feature **added** to its base (its own
-    boundary edges), which is exact and needs no radius.
+    planes, so it is recognised by the **new plane** the feature added over its base (see
+    :func:`_chamfer_bands`), which survives the rebuild that makes identity checks fail.
     """
     type_id = str(getattr(obj, "TypeId", ""))
     if type_id not in ("Part::Fillet", "Part::Chamfer"):
@@ -675,38 +751,33 @@ def _dress_up_target(obj, element):
                 return ("Fillet", radius, 0.0)
         return None
 
-    # A chamfer: the picked element must be the band the feature added over its base.
+    # A chamfer: the picked element must be the band the feature added over its base, or
+    # one of the band's own boundary edges (where the compiled scrubber arms).
     distance = float(getattr(obj, "Distance", 0.0) or 0.0)
     second = float(getattr(obj, "Distance2", distance) or distance)
     if distance <= 0.0:
         return None
-    try:
-        base_edges = base_obj.Shape.Edges
-    except Exception:  # noqa: BLE001 - a base without a shape is not a chamfer
+    bands = _chamfer_bands(obj, base_obj)
+    if not bands:
         return None
-
-    def added(edge):
-        return not any(edge.isSame(candidate) for candidate in base_edges)
-
     if element.startswith("Face"):
-        # The band is the one face whose **every** edge is new: a neighbouring face keeps
-        # most of its boundary and gains only the band's own edge, so it is not mistaken
-        # for the feature.
-        try:
-            picked = obj.Shape.getElement(element)
-            edges = picked.Edges
-        except Exception:  # noqa: BLE001 - a face without edges is not the band
-            return None
-        if edges and all(added(edge) for edge in edges):
-            return ("Chamfer", distance, second)
-        return None
+        return ("Chamfer", distance, second) if element in bands else None
     if not element.startswith("Edge"):
         return None
     try:
         picked = obj.Shape.getElement(element)
     except Exception:  # noqa: BLE001 - an element the shape cannot resolve
         return None
-    return ("Chamfer", distance, second) if added(picked) else None
+    # The picked edge and the band's edges both belong to `obj.Shape`, so identity holds
+    # here even though the body was rebuilt.
+    for name in bands:
+        try:
+            boundary = obj.Shape.getElement(name).Edges
+        except Exception:  # noqa: BLE001 - a face without edges is not the band
+            continue
+        if any(picked.isSame(edge) for edge in boundary):
+            return ("Chamfer", distance, second)
+    return None
 
 
 def _face_frame(obj, element):
@@ -2603,8 +2674,53 @@ FreeCADGui.addCommand("Part_HealFaces", _HealFacesCommand())
 FreeCADGui.addCommand("Part_Chamfer", _ChamferCommand())
 
 
-def bootstrap(doc_name: str = "Sample") -> str:
-    """Open the canonical sample — the same ``Sample.FCStd`` the browser boots."""
+def _sample_parametric():
+    """The canonical sample as a builder: parameters, an expression, a filleted box.
+
+    Building it (rather than opening ``Sample.FCStd``) keeps the loaded sample
+    copy-on-write: the document has no file name, so Save asks for a destination
+    and never writes the bundled asset. The object names and values match the
+    checked-in sample.
+    """
+    document = _sample_document("ParametricSample")
+
+    params = document.addObject("App::FeaturePython", "Params")
+    params.addProperty("App::PropertyLength", "Length", "Params", "Input length")
+    params.addProperty("App::PropertyEnumeration", "Mode", "Params", "Mode")
+    params.Mode = ["Fast", "Accurate"]
+    params.Length = 10.0
+    params.Mode = "Fast"
+
+    derived = document.addObject("App::FeaturePython", "Derived")
+    derived.addProperty("App::PropertyLength", "Result", "Derived", "Computed")
+    derived.setExpression("Result", "Params.Length * 2")
+
+    group = document.addObject("App::DocumentObjectGroup", "Group")
+    group.addObject(params)
+
+    box = document.addObject("Part::Box", "Box")
+    box.Length = box.Width = box.Height = 10.0
+
+    fillet = document.addObject("Part::Fillet", "Fillet")
+    fillet.Base = (box, ["Edge1"])
+    fillet.Radius = 3.0
+
+    document.recompute()
+    return document
+
+
+register_sample(
+    "parametric",
+    "Parametric",
+    "A filleted box driven by parameters and an expression",
+    _sample_parametric,
+    ops=3,
+    size=(10.0, 10.0, 10.0),
+)
+
+
+def bootstrap(doc_name: str = "Untitled") -> str:
+    """Start with an empty document; the Samples pill loads a sample."""
     # Materialise the edition preset under the user's persisted values. The
     # settings facades read that store, so every later command sees the preset.
     FerroCADGui.installAppearancePresets()

@@ -442,19 +442,30 @@ The image fallback in `ferrocad_viewport` is untouched.
 
 ### Diagnosis
 
-`FERROCAD_TRACE=1` adds, alongside the existing frame lines:
+At the time of this run the hand-rolled ring logged its slot choice
+(`presenter slot=… reuse_distance=… via_release=…`). That ring was replaced by
+`gpui_interop`'s `WgpuSharedBufferRing` (commit `e64aa850`), which owns slot
+selection, so those lines no longer exist: a caller cannot see the slot index.
+The current events, emitted from `interop.rs`'s `present`, are:
 
 ```text
 presenter: ring depth=3 target=dma-buf + sync_file size=1176x938 release_capable=true
-frame 7: presenter slot=2 depth=3 reuse_distance=2 via_release=true submission=5
-presenter: repainted last frame slot=1 age=2 (no frame drawn since the last present)
+presenter: painted a fresh frame (pending=0)
+presenter: repainted the last good frame (pending=1)
+presenter: 1 submitted frame(s) never reached the canvas (expired or overtaken ...)
 presenter: skipped a frame (every ring slot may still be in flight); depth=3
 presenter: nothing to present (reason)
+presenter: <stage> failed: <error>
 presenter: disabled after present (reason); the image path takes over
 ```
 
-`reuse_distance` counts submissions since that slot was last written;
-`via_release` says whether the consumer's own completion signal chose it.
+`painted a fresh frame` is the black-frame probe's inference point for the
+zero-copy path: a frame reached the canvas, so a black canvas after one is
+content, not presentation. `repainted … pending>0` that never gives way to a
+fresh frame, or `N submitted frame(s) never reached the canvas`, name a
+presentation failure. The full rule is in
+[`../../developer/viewport/render-diagnostics.md`](../../developer/viewport/render-diagnostics.md)
+§"The black-frame probe".
 
 ### Validation
 

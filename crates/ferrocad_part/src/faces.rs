@@ -10,7 +10,7 @@ use ferrocad_doc_api::schema::{Kind, arg};
 use ferrocad_doc_api::verb_group;
 use serde_json::Value;
 
-use crate::geometry::{backend, handle_id, handle_of_shape, shape_by_id, shape_list};
+use crate::geometry::{backend, handle_id, handle_of_shape, shape_by_id, shape_list, vector_grid};
 use crate::schema::SHAPE;
 use crate::surface::surface_spec;
 
@@ -79,6 +79,22 @@ fn make_shell_from_wires(request: &Value) -> Result<Value, String> {
     Ok(handle_of_shape(shape))
 }
 
+/// The face of the interpolating B-spline surface through a point grid.
+///
+/// This is the shared Python `BSplineSurface.toShape` path: the browser has no
+/// native `Part.BSplineSurface`, and the desktop's shared class keeps the shape in
+/// the document's own backend (native OCCT or the WIT component).
+fn bspline_surface_face(request: &Value) -> Result<Value, String> {
+    let rows = vector_grid(request, "rows")?;
+    if rows.len() < 2 || rows.iter().any(|row| row.len() < 2) {
+        return Err("bsplineSurfaceFace needs a grid of at least 2 x 2 points".to_string());
+    }
+    let shape = backend()?
+        .bspline_surface_face(&rows)
+        .map_err(|error| format!("bsplineSurfaceFace failed: {error}"))?;
+    Ok(handle_of_shape(shape))
+}
+
 verb_group! {
     "makeFaceOnSurface": "Build a face on an elementary surface, bounded by wires.",
     writes: false,
@@ -129,6 +145,14 @@ verb_group! {
     ],
     result: "{shape}",
     handler: make_shell_from_wires,
+
+    "bsplineSurfaceFace": "The face of the interpolating B-spline surface through a point grid.",
+    writes: false,
+    args: [
+        arg("rows", Kind::Array, true, None, "row-major grid of [x, y, z] points"),
+    ],
+    result: "{shape}",
+    handler: bspline_surface_face,
 }
 
 #[cfg(test)]

@@ -25,6 +25,7 @@ fn boot() {
         python::configure("ferrocad_parametric", &[], &[], false);
     });
     python::bootstrap().expect("boot the edition");
+    python::load_sample("parametric").expect("build the parametric sample");
 }
 
 /// Run a script on the console surface (the app script's namespace).
@@ -153,21 +154,28 @@ assert applied['ok'], applied
 chamfer = doc.getObject(applied['feature'])
 assert abs(chamfer.Distance - 2.0) < 1e-9 and abs(chamfer.Distance2 - 1.0) < 1e-9
 
-base = box.Shape.Edges
-parts = list(chamfer.Shape.mesh()['parts'])
-band = next(
-    name
-    for name in parts
-    if name.startswith('Face')
-    and chamfer.Shape.getElement(name).Edges
-    and all(
-        not any(edge.isSame(other) for other in base)
-        for edge in chamfer.Shape.getElement(name).Edges
-    )
-)
+# The band is the new plane the chamfer added over the base. It is *not* found by edge
+# identity: a chamfer rebuilds the solid, so none of the result's edges are the base's
+# `TopoDS` edges and `isSame` would call every face a band.
+bands = part._chamfer_bands(chamfer, box)
+assert len(bands) == 1, bands
+band = bands[0]
+band_edges = list(chamfer.Shape.getElement(band).Edges)
 probe = FerroCAD.manipulator_probe(chamfer, band, 'dress_up')
 assert probe['mode'] == 'chamfer', probe
 assert probe['values'] == [2.0, 1.0], probe
+
+parts = list(chamfer.Shape.mesh()['parts'])
+for name in parts:
+    if not name.startswith('Edge'):
+        continue
+    picked = chamfer.Shape.getElement(name)
+    on_band = any(picked.isSame(boundary) for boundary in band_edges)
+    answer = FerroCAD.manipulator_probe(chamfer, name, 'dress_up')
+    if on_band:
+        assert answer and answer['values'] == [2.0, 1.0], (name, answer)
+    else:
+        assert answer is None, ('a plain edge is not the band', name, answer)
 
 specs = FerroCAD.manipulator_specs(chamfer, band)
 assert specs and specs[0]['label'] == 'D1', specs
@@ -175,10 +183,51 @@ assert specs[0]['value'] == 2.0 and specs[0]['value_v'] == 1.0, specs[0]
 assert specs[0]['second_label'] == 'D2', specs[0]
 
 before = len(doc.Objects)
+volume = chamfer.Shape.Volume
 edited = part._interaction(chamfer, 'dress_up', 'chamfer', band, [3.0, 0.5])
 assert edited['ok'], edited
 assert abs(chamfer.Distance - 3.0) < 1e-9 and abs(chamfer.Distance2 - 0.5) < 1e-9
 assert len(doc.Objects) == before, 'the chamfer was edited, not stacked'
+assert abs(chamfer.Shape.Volume - volume) > 1e-6, 'the edit rebuilt the shape'
+
+# A refused in-place edit must leave the feature healthy. The rollback restores the
+# inputs, and the recompute clears the kernel's `Invalid` mark; without it the inspector
+# reports a healthy body as failed until some later rebuild.
+volume = chamfer.Shape.Volume
+refused = part._interaction(
+    chamfer, 'dress_up', 'chamfer', part._chamfer_bands(chamfer, box)[0], [100.0, 0.5]
+)
+assert not refused['ok'], refused
+assert refused.get('failure'), 'the refusal carries the typed failure'
+assert 'Invalid' not in chamfer.State, (chamfer.State, refused)
+assert abs(chamfer.Distance - 3.0) < 1e-9 and abs(chamfer.Distance2 - 0.5) < 1e-9
+assert abs(chamfer.Shape.Volume - volume) < 1e-6, 'the refused edit wrote nothing'
+
+# Re-read the band from the current shape: the edit rebuilt it, so the old element
+# handles no longer name the new topology.
+bands = part._chamfer_bands(chamfer, box)
+assert len(bands) == 1, bands
+band = bands[0]
+band_edges = list(chamfer.Shape.getElement(band).Edges)
+parts = list(chamfer.Shape.mesh()['parts'])
+
+# A plain edge of the chamfered body is a *new* chamfer over the result: re-opening the
+# existing feature there is the regression the `ui-chamfer` figure showed (the handle
+# armed on a plain edge but the hidden original band moved).
+plain = next(
+    name
+    for name in parts
+    if name.startswith('Edge')
+    and not any(
+        chamfer.Shape.getElement(name).isSame(boundary) for boundary in band_edges
+    )
+)
+assert FerroCAD.manipulator_probe(chamfer, plain, 'dress_up') is None, plain
+before = len(doc.Objects)
+stacked = part._interaction(chamfer, 'dress_up', 'chamfer', plain, [1.0, 1.0])
+assert stacked['ok'], stacked
+assert stacked['feature'] != chamfer.Name, stacked
+assert len(doc.Objects) == before + 1, 'a plain edge adds a second chamfer'
 print('asymmetric')
 "#,
     );

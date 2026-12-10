@@ -337,6 +337,40 @@ if "Test_Dialog" not in FreeCADGui.listCommands():
     assert!(!spent.ok, "the cancelled token is gone");
 }
 
+/// A command may equip the loadout hand its mode edits with (`slot`), so a
+/// workbench's grip is armed while its dialog is up.
+#[gpui::test]
+fn a_command_can_equip_a_loadout_hand(cx: &mut TestAppContext) {
+    let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let model = boot_shell(cx);
+    let shell = cx.update(|cx| cx.new(|cx| Shell::from_model(model.clone(), cx)));
+    assert_eq!(
+        shell.read_with(cx, |shell, _| shell.loadout.slot()),
+        Slot::Move,
+        "the triad is the default hand"
+    );
+
+    let script = r#"
+import FreeCADGui
+class _TestHand:
+    def GetResources(self):
+        return {"MenuText": "Hand"}
+    def Activated(self):
+        return {"slot": "pushpull", "status": "editing"}
+if "Test_Hand" not in FreeCADGui.listCommands():
+    FreeCADGui.addCommand("Test_Hand", _TestHand())
+"#;
+    let registered = crate::python::evaluate(script).expect("evaluate");
+    assert!(registered.ok, "{}", registered.output);
+
+    cx.update(|cx| shell.update(cx, |shell, cx| shell.run_command("Test_Hand", cx)));
+    assert_eq!(
+        shell.read_with(cx, |shell, _| shell.loadout.slot()),
+        Slot::PushPull,
+        "the command equipped the hand it asked for"
+    );
+}
+
 /// G2: a dialog callback may return a `{"view": …}` request. `finish_dialog`
 /// applies it exactly as a plain command's request is applied.
 #[gpui::test]

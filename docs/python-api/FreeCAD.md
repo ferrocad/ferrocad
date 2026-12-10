@@ -32,6 +32,7 @@ A drop-in, Rust-backed stand-in for FreeCAD's Python ``App`` module.
 | `Label` (attribute) | — |
 | `MemSize` (attribute) | — |
 | `Meta` (attribute) | — |
+| `Modified` (attribute) | — |
 | `Name` (attribute) | — |
 | `Objects` (attribute) | — |
 | `RedoCount` (attribute) | — |
@@ -61,6 +62,7 @@ A drop-in, Rust-backed stand-in for FreeCAD's Python ``App`` module.
 | getTempFileName(basename) | A file name inside the transient directory (`getTempFileName`). |
 | isAutoCreated() | — |
 | load(path) | — |
+| markSaved() | Adopt the current content as clean (a freshly built sample, or after a save). |
 | openTransaction(name='') | — |
 | recompute(objs=None, force=False, mode=False) | Recompute the document (FreeCAD `Document.recompute(objs, force, mode)`). |
 | redo() | — |

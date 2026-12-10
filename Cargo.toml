@@ -107,7 +107,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 license = "LGPL-2.1-or-later"
 readme = "README.md"
@@ -139,32 +139,32 @@ unicode-segmentation = "1"
 #
 # Versions are per crate, not workspace-wide: a release may bump only the crates
 # whose sources changed, so the publish workflow skips the rest (their version is
-# already on crates.io). This release bumps all of them to 0.1.5 in lockstep.
+# already on crates.io). This release bumps all of them to 0.1.6 in lockstep.
 # `[workspace.package] version` is the release/product version, which the release
 # workflow checks the git tag against.
-ferrocad_types = { path = "crates/ferrocad_types", version = "0.1.5" }
-ferrocad_theme = { path = "crates/ferrocad_theme", version = "0.1.5" }
-ferrocad_curves = { path = "crates/ferrocad_curves", version = "0.1.5" }
-ferrocad_sketch_solver = { path = "crates/ferrocad_sketch_solver", version = "0.1.5" }
-ferrocad_text = { path = "crates/ferrocad_text", version = "0.1.5" }
-ferrocad_lineage = { path = "crates/ferrocad_lineage", version = "0.1.5" }
-ferrocad_core = { path = "crates/ferrocad_core", version = "0.1.5" }
-ferrocad_protocol = { path = "crates/ferrocad_protocol", version = "0.1.5" }
-ferrocad_geom = { path = "crates/ferrocad_geom", version = "0.1.5" }
-ferrocad_geom_wit = { path = "crates/ferrocad_geom_wit", version = "0.1.5" }
+ferrocad_types = { path = "crates/ferrocad_types", version = "0.1.6" }
+ferrocad_theme = { path = "crates/ferrocad_theme", version = "0.1.6" }
+ferrocad_curves = { path = "crates/ferrocad_curves", version = "0.1.6" }
+ferrocad_sketch_solver = { path = "crates/ferrocad_sketch_solver", version = "0.1.6" }
+ferrocad_text = { path = "crates/ferrocad_text", version = "0.1.6" }
+ferrocad_lineage = { path = "crates/ferrocad_lineage", version = "0.1.6" }
+ferrocad_core = { path = "crates/ferrocad_core", version = "0.1.6" }
+ferrocad_protocol = { path = "crates/ferrocad_protocol", version = "0.1.6" }
+ferrocad_geom = { path = "crates/ferrocad_geom", version = "0.1.6" }
+ferrocad_geom_wit = { path = "crates/ferrocad_geom_wit", version = "0.1.6" }
 ferrocad_geom_wasm_host = { path = "crates/ferrocad_geom_wasm_host" }
-ferrocad_mesh = { path = "crates/ferrocad_mesh", version = "0.1.5" }
-ferrocad_mesh_py = { path = "crates/ferrocad_mesh_py", version = "0.1.5" }
-ferrocad_combined_py = { path = "crates/ferrocad_combined_py", version = "0.1.5" }
-ferrocad_occt = { path = "crates/ferrocad_occt", version = "0.1.5" }
-ferrocad_part = { path = "crates/ferrocad_part", version = "0.1.5" }
-ferrocad_part_py = { path = "crates/ferrocad_part_py", version = "0.1.5" }
-ferrocad_py = { path = "crates/ferrocad_py", version = "0.1.5" }
-ferrocad_graphics = { path = "crates/ferrocad_graphics", version = "0.1.5" }
-ferrocad_inventor = { path = "crates/ferrocad_inventor", version = "0.1.5" }
-ferrocad_stage = { path = "crates/ferrocad_stage", version = "0.1.5" }
-ferrocad_part_gui = { path = "crates/ferrocad_part_gui", version = "0.1.5" }
-ferrocad_wgpu = { path = "crates/ferrocad_wgpu", version = "0.1.5" }
+ferrocad_mesh = { path = "crates/ferrocad_mesh", version = "0.1.6" }
+ferrocad_mesh_py = { path = "crates/ferrocad_mesh_py", version = "0.1.6" }
+ferrocad_combined_py = { path = "crates/ferrocad_combined_py", version = "0.1.6" }
+ferrocad_occt = { path = "crates/ferrocad_occt", version = "0.1.6" }
+ferrocad_part = { path = "crates/ferrocad_part", version = "0.1.6" }
+ferrocad_part_py = { path = "crates/ferrocad_part_py", version = "0.1.6" }
+ferrocad_py = { path = "crates/ferrocad_py", version = "0.1.6" }
+ferrocad_graphics = { path = "crates/ferrocad_graphics", version = "0.1.6" }
+ferrocad_inventor = { path = "crates/ferrocad_inventor", version = "0.1.6" }
+ferrocad_stage = { path = "crates/ferrocad_stage", version = "0.1.6" }
+ferrocad_part_gui = { path = "crates/ferrocad_part_gui", version = "0.1.6" }
+ferrocad_wgpu = { path = "crates/ferrocad_wgpu", version = "0.1.6" }
 # Not published: link-time stubs for the prebuilt wasm OCCT, used by the browser
 # shell host (`ferrocad_web_gpui`).
 ferrocad_wasm = { path = "crates/ferrocad_wasm" }
@@ -176,40 +176,40 @@ ferrocad_occt_wasm_host = { path = "crates/ferrocad_occt_wasm_host" }
 ferrocad_occt_artifacts = { path = "crates/ferrocad_occt_artifacts" }
 # Not published: the shared GeometryBackend conformance suite.
 ferrocad_occt_conformance = { path = "crates/ferrocad_occt_conformance" }
-ferrocad_viewport = { path = "crates/ferrocad_viewport", version = "0.1.5" }
-ferrocad_inventor_py = { path = "crates/ferrocad_inventor_py", version = "0.1.5" }
-ferrocad_stage_py = { path = "crates/ferrocad_stage_py", version = "0.1.5" }
-ferrocad_ui = { path = "crates/ferrocad_ui", version = "0.1.5" }
-ferrocad_widgets = { path = "crates/ferrocad_widgets", version = "0.1.5" }
+ferrocad_viewport = { path = "crates/ferrocad_viewport", version = "0.1.6" }
+ferrocad_inventor_py = { path = "crates/ferrocad_inventor_py", version = "0.1.6" }
+ferrocad_stage_py = { path = "crates/ferrocad_stage_py", version = "0.1.6" }
+ferrocad_ui = { path = "crates/ferrocad_ui", version = "0.1.6" }
+ferrocad_widgets = { path = "crates/ferrocad_widgets", version = "0.1.6" }
 # The platform-neutral shell (no CPython) and its native assembly. Both are new
 # packages: the published `ferrocad_gpui` (up to 0.1.5) is retired; see
 # `docs/developer/architecture/releasing.md` for the discontinuity.
-ferrocad_shell_api = { path = "crates/ferrocad_shell_api", version = "0.1.5" }
+ferrocad_shell_api = { path = "crates/ferrocad_shell_api", version = "0.1.6" }
 # The document as JSON calls: the doorway a non-Rust script runtime shares. Core-only
 # on purpose, so the wasm-Python half can depend on it without the kernel.
-ferrocad_doc_api = { path = "crates/ferrocad_doc_api", version = "0.1.5" }
-ferrocad_shell_doc = { path = "crates/ferrocad_shell_doc", version = "0.1.5" }
+ferrocad_doc_api = { path = "crates/ferrocad_doc_api", version = "0.1.6" }
+ferrocad_shell_doc = { path = "crates/ferrocad_shell_doc", version = "0.1.6" }
 # The Python pack the wasm half embeds. A data-only leaf: no deps, so it publishes
 # first and its `include_str!`s stay inside its own `.crate` tarball.
-ferrocad_python_payload = { path = "crates/ferrocad_python_payload", version = "0.1.5" }
-ferrocad_shell_rust = { path = "crates/ferrocad_shell_rust", version = "0.1.5" }
-ferrocad_shell_js = { path = "crates/ferrocad_shell_js", version = "0.1.5" }
+ferrocad_python_payload = { path = "crates/ferrocad_python_payload", version = "0.1.6" }
+ferrocad_shell_rust = { path = "crates/ferrocad_shell_rust", version = "0.1.6" }
+ferrocad_shell_js = { path = "crates/ferrocad_shell_js", version = "0.1.6" }
 # The wasm-addon script half: a bundle's doorway over the document, hosted by
 # `wasmi` on a native build.
-ferrocad_shell_wasm = { path = "crates/ferrocad_shell_wasm", version = "0.1.5" }
-ferrocad_shell_pywasm = { path = "crates/ferrocad_shell_pywasm", version = "0.1.5" }
+ferrocad_shell_wasm = { path = "crates/ferrocad_shell_wasm", version = "0.1.6" }
+ferrocad_shell_pywasm = { path = "crates/ferrocad_shell_pywasm", version = "0.1.6" }
 # The Python script half written once: `PythonHost<R>` over whichever interpreter a
 # host linked (PyO3 natively, RustPython in the browser and behind `--script-host`).
-ferrocad_python_host = { path = "crates/ferrocad_python_host", version = "0.1.5" }
+ferrocad_python_host = { path = "crates/ferrocad_python_host", version = "0.1.6" }
 # The browser host's runtime switch: it composes the document half above with one of
 # the two browser script halves, or with none. Not published with the others (it is
 # the browser's assembly, not a library a native host installs).
-ferrocad_shell_web = { path = "crates/ferrocad_shell_web", version = "0.1.5" }
+ferrocad_shell_web = { path = "crates/ferrocad_shell_web", version = "0.1.6" }
 # Default features are off here so the browser host (which inherits this entry) does
 # not compile the zero-copy presenter; the native assembly turns `gpu-interop` on.
-ferrocad_shell_core = { path = "crates/ferrocad_shell_core", version = "0.1.5", default-features = false }
-ferrocad_shell_python = { path = "crates/ferrocad_shell_python", version = "0.1.5" }
-ferrocad = { path = "crates/ferrocad", version = "0.1.5" }
+ferrocad_shell_core = { path = "crates/ferrocad_shell_core", version = "0.1.6", default-features = false }
+ferrocad_shell_python = { path = "crates/ferrocad_shell_python", version = "0.1.6" }
+ferrocad = { path = "crates/ferrocad", version = "0.1.6" }
 
 # Cargo cannot express "gpu-allocator must use the same `windows` crate as
 # wgpu-hal". `gpu-allocator 0.28` accepts 0.53–0.62 while `sysinfo` caps at 0.57,

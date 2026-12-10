@@ -411,6 +411,18 @@ pub trait Manipulator {
         false
     }
 
+    /// The grab targets the overlay offers, as `(name, world position)` pairs.
+    ///
+    /// A manipulator with several handles draws them into one item, so the projected
+    /// item report cannot name an individual target: a cage grip's control points,
+    /// hull edges and face centroids all share one marker item. This list lets a
+    /// capture tool, an MCP client or a DevTools inspector address a handle by the
+    /// same name its commit carries. The default is empty — a single-handle
+    /// manipulator's item rect is already the whole target.
+    fn anchors(&self) -> Vec<(String, Vector3)> {
+        Vec::new()
+    }
+
     /// Where the readout sits, in device pixels.
     fn readout_anchor(&self, _camera: &Camera) -> Option<[f64; 2]> {
         None

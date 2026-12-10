@@ -11,13 +11,13 @@
 //! display hooks; re-exporting the Parametric script is what keeps one definition
 //! of them instead of two that can drift.
 //!
-//! The edition contributes **one manipulator of its own**: the cage point grip
-//! ([`ferrocad_sculpt::cage_manipulator`]). It arms on a cage selection, draws a
-//! marker at every control point, and a drag commits `cage_point/move` with the
-//! point's new world position; the app script applies it in one transaction, so the
-//! preview mesh and the linked skin rebuild together. That is the same
-//! `with_manipulator` route the Parametric edition uses for the edge dress-up and
-//! the push/pull stem.
+//! The edition contributes **one manipulator of its own**: the cage grip
+//! ([`ferrocad_sculpt::cage_manipulator`]). It arms on a cage selection, draws a marker
+//! at every control point, hull edge and face centroid, and a drag commits
+//! `cage_point/move`, `cage_edge/slide` or `cage_face/extrude`; the app script applies
+//! each in one transaction, so the preview mesh and the linked skin rebuild together.
+//! That is the same `with_manipulator` route the Parametric edition uses for the edge
+//! dress-up and the push/pull stem.
 //!
 //! Run it with `cargo run -p ferrocad_sculpt` (needs a display and OCCT).
 //!
@@ -51,8 +51,16 @@ assert roles == ["support", "base"], roles
 assert body.Shape.ShapeType == "Solid", body.Shape.ShapeType
 assert body.Shape.isValid(), body.getStatusString()
 assert body.Shape.Volume > 0.0, body.Shape.Volume
+# The cage's fullness is part of the shape, and the linked skin follows it.
+assert abs(float(cage.Fullness) - Sculpt.DEFAULT_FULLNESS) < 1e-9, cage.Fullness
+smooth = body.Shape.Volume
+cage.Fullness = 1.0
+doc.recompute()
+assert body.Shape.isValid(), body.getStatusString()
+assert body.Shape.Volume > smooth, (body.Shape.Volume, smooth)
 commands = FreeCADGui.listCommands()
 assert "Sculpt_MakeCage" in commands, [name for name in commands if name.startswith("Sculpt_")]
+assert "Sculpt_EditCage" in commands, [name for name in commands if name.startswith("Sculpt_")]
 assert "Part_Box" in commands, "the Parametric command set did not arrive"
 FreeCAD.closeDocument(name)
 "#;
@@ -100,7 +108,13 @@ fn main() {
     // The cage grip joins the base triad; the shell hosts it through the generic
     // `Manipulator` seam and routes its commits to the app script.
     let contributions =
-        ferrocad::base_contributions().with_manipulator(ferrocad_sculpt::cage_manipulator);
+        ferrocad::base_contributions()
+            .with_manipulator(ferrocad_sculpt::cage_manipulator)
+            // `Mesh: Create Cage` arms this placement session: the box tool's gesture
+            // (hover ghost, W/L/H, click the corner, Enter) committing as a cage.
+            .with_tool(ferrocad_sculpt::CAGE_TOOL_ID, || {
+                Box::new(ferrocad_sculpt::cage_tool()) as Box<dyn ferrocad_stage::Tool>
+            });
 
     if args.render.is_some() || args.stl.is_some() {
         match ferrocad::render_edition_headless("FerroCAD: Sculpt", "ferrocad_sculpt", &args) {
@@ -140,6 +154,7 @@ fn main() {
         "ferrocad_sculpt",
         contributions,
         args.open,
+        args.sample,
         args.script_hosts,
         args.addons,
         args.geometry,

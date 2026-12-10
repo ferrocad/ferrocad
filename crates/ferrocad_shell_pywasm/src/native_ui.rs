@@ -1740,7 +1740,7 @@ mod ferrocad_ui_py {
     // ---------------------------------------------------------------------------
 
     #[pyattr]
-    const __version__: &str = "0.1.5";
+    const __version__: &str = "0.1.6";
 
     /// A Qt Designer `.ui` form could not be read or parsed.
     #[pyattr]

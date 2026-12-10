@@ -13,4 +13,5 @@ pub mod loadout;
 pub mod palette;
 pub mod popovers;
 pub mod properties;
+pub mod samples;
 pub mod tool_fields;

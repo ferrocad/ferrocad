@@ -68,6 +68,11 @@ export interface DocFacade {
    */
   delete(object: string, document?: string): unknown;
   /**
+   * Add an existing object to a group or body (`DocumentObject.addObject`).
+   * @returns {unknown} {object, member}
+   */
+  groupAdd(object: string, member: string, document?: string): unknown;
+  /**
    * Execute the document's dependency graph.
    * @returns {unknown} {recomputed: number}
    */
@@ -786,6 +791,11 @@ export interface PartFacade {
    * @returns {unknown} {shape}
    */
   makeShellFromWires(wires: unknown[]): unknown;
+  /**
+   * The face of the interpolating B-spline surface through a point grid.
+   * @returns {unknown} {shape}
+   */
+  bsplineSurfaceFace(rows: unknown[]): unknown;
   /**
    * Project tool shapes onto a shape along its normals and park the result.
    * @returns {unknown} {shape}

@@ -104,8 +104,9 @@ if not getattr(FerroCAD, '_surface_transform', False):
 /// The composition, booted the way the desktop boots it, on a fresh document.
 ///
 /// The caller holds [`PYTHON`]: the interpreter and the registry are process-wide.
-/// `bootstrap()` is what starts the interpreter and makes the sample document, so it
-/// runs before the cleanup; the second call then makes the sample the only document.
+/// `bootstrap()` starts the interpreter (and an empty placeholder); the cleanup drops
+/// it and everything a previous test left, then the canonical sample is opened as the
+/// only document.
 fn fresh() -> DocumentBackend {
     BOOT.call_once(|| {
         ferrocad_combined_py::register_builtins();
@@ -127,7 +128,14 @@ fn fresh() -> DocumentBackend {
     });
     let cleared = python::evaluate(CLOSE_ALL).expect("evaluate");
     assert!(cleared.ok, "close-all failed: {}", cleared.output);
-    let booted = backend.bootstrap().expect("the composition re-boots");
+    // `bootstrap` now starts an empty document. These tests describe the canonical
+    // sample, so open the asset whose bytes the browser embeds; after `CLOSE_ALL` it
+    // is the only document, exactly as the old seeded bootstrap left it.
+    let sample = python::find_python_dir()
+        .expect("the python tree")
+        .join("ferrocad_shell")
+        .join("Sample.FCStd");
+    let booted = python::open_document(&sample).expect("the sample opens");
     assert_eq!(
         booted.document, DOCUMENT,
         "the app script made the document"

@@ -118,6 +118,14 @@ jobs:
           # against OCCT. `ferrocad_occt` also depends on the forked
           # `ferrocad_occt_cxx`, a normal crates.io dependency published from its
           # own repository (checked above).
+          #
+          # Audit (v0.1.6, 2026-12-09): every crate reachable from the published
+          # graph is listed. The publishable-but-absent crates are deliberately not
+          # needed: `ferrocad_mesh_py` is only a dev-dependency of `ferrocad_part_py`
+          # (Cargo strips path-only dev-dependencies), `ferrocad_part_gui` is linked
+          # only by the `publish = false` edition binaries, and `ferrocad_ui_py` has
+          # no crate dependent at all. Add one here only when a *published* crate
+          # gains a normal or build dependency on it.
           export CMAKE_POLICY_VERSION_MINIMUM=3.5
           export OpenCASCADE_DIR="$PWD/.occt/prefix/lib/cmake/opencascade"
           export OCCT_INCLUDE_DIR="$PWD/.occt/prefix/include/opencascade"

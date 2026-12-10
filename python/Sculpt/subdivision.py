@@ -23,6 +23,14 @@ routinely left open while it is being built:
 An edge used by more than two faces is treated as a boundary, so a non-manifold
 cage refines without tearing instead of failing.
 
+``fullness`` (``0..1``) is the fraction of the way from the smooth Catmull-Clark
+surface to the cage's piecewise-linear surface. ``subdivide`` builds both endpoints
+(same topology and point order) and lerps each vertex, so ``0.5`` is literally
+halfway; ``catmull_clark`` is the per-pass rule that makes the cage endpoint by pulling
+each point back toward its pre-refinement vertex or edge midpoint. It is the coarse
+dial for how much of the cage the surface fills — supporting loops, crease weights and
+vertex distribution are the construction-level controls.
+
 The output point order is stable and is part of the contract — original points
 first (moved), then one point per face in face order, then one per edge in
 first-seen order — because the patch builder and the preview read it by index.
@@ -43,10 +51,16 @@ def cage_quads(flat):
     return [tuple(flat[i:i + 4]) for i in range(0, len(flat), 4)]
 
 
-def catmull_clark(points, faces):
+def catmull_clark(points, faces, fullness=0.0):
     """One Catmull-Clark refinement of ``(points, faces)``.
 
-    Returns ``(points, quads)``. The input is not modified.
+    Returns ``(points, quads)``. The input is not modified. ``fullness`` in
+    ``0..1`` pulls the surface back toward the cage: ``0`` is the standard
+    Catmull-Clark rule, and ``1`` reproduces the cage's piecewise-linear surface.
+    Every point the pass keeps or inserts is blended toward its pre-pass position
+    (the vertex, or the edge midpoint), not only the vertices already in the cage;
+    otherwise the inserted edge points still sag and a full box cage comes out
+    pinched along its edges instead of flat.
     """
     points = [FreeCAD.Vector(point) for point in points]
     faces = [tuple(face) for face in faces]
@@ -126,6 +140,25 @@ def catmull_clark(points, faces):
                 face_average + edge_average * 2.0 + point * (valence - 3.0)
             ) * (1.0 / valence)
 
+    # Fullness is the cage's pull on the whole surface. Every point this pass
+    # keeps or inserts is blended toward its pre-pass position: a vertex toward
+    # its cage point, and an inserted edge point toward the cage edge's midpoint.
+    # Blending only the pre-existing vertices leaves the edge points at the
+    # smoothed (inward) position, so a box cage at fullness 1 is pinched along
+    # all twelve edges; blending the edge points too makes ``1`` the flat cage.
+    # A corner or an isolated point already keeps its position, so blending it is
+    # a no-op. The face points are already the face centroids, which lie on the
+    # cage face, so they need no blend.
+    weight = min(max(float(fullness), 0.0), 1.0)
+    if weight:
+        pull = 1.0 - weight
+        for vi, point in enumerate(points):
+            new_points[vi] = point + (new_points[vi] - point) * pull
+        for key, index in edge_index.items():
+            first, second = key
+            midpoint = (points[first] + points[second]) * 0.5
+            new_points[index] = midpoint + (new_points[index] - midpoint) * pull
+
     quads = []
     for fi, face in enumerate(faces):
         count = len(face)
@@ -140,6 +173,39 @@ def catmull_clark(points, faces):
             ]
             quads.append((corner, after, len(points) + fi, before))
     return new_points, quads
+
+
+def subdivide(points, faces, levels=1, fullness=0.0):
+    """Catmull-Clark ``levels`` times, returning ``(points, quads)``.
+
+    ``fullness`` is the fraction of the distance from the smooth mesh to the
+    cage-surface mesh, per vertex: the two endpoints are refined independently
+    (``catmull_clark`` at ``0`` and ``1``, which share one topology and point
+    order) and the result is their per-vertex lerp. Applying the pull inside each
+    refinement pass instead compounds it across levels, so ``0.5`` was not the
+    halfway point — this is the literal "percentage of the way to the cage".
+    """
+    weight = min(max(float(fullness), 0.0), 1.0)
+    levels = int(levels)
+    if levels <= 0:
+        return points, faces
+    if weight <= 0.0:
+        for _ in range(levels):
+            points, faces = catmull_clark(points, faces, 0.0)
+        return points, faces
+    if weight >= 1.0:
+        for _ in range(levels):
+            points, faces = catmull_clark(points, faces, 1.0)
+        return points, faces
+
+    smooth, cage = points, points
+    current = faces
+    for _ in range(levels):
+        smooth, refined = catmull_clark(smooth, current, 0.0)
+        cage, _ = catmull_clark(cage, current, 1.0)
+        current = refined
+    blended = [a + (b - a) * weight for a, b in zip(smooth, cage)]
+    return blended, current
 
 
 def triangles(quads):

@@ -139,8 +139,16 @@ def scan_source(text: str) -> list[tuple[int, str, str]]:
 
 
 def closure(entries) -> tuple[list[dict], str]:
-    """The workspace packages reachable from `entries`, and why it failed."""
-    command = [
+    """The workspace packages a wasm build compiles for `entries`, and why it failed.
+
+    `cargo tree --target wasm32-unknown-unknown --edges normal` resolves the graph the
+    browser build actually sees: dev- and build-dependencies are out, and a crate taken
+    with `default-features = false` is not dragged back in by another workspace member's
+    defaults. `cargo metadata` unifies features across the whole workspace, so it would
+    pull the desktop's embedded-CPython host in through the Sculpt edition's `native`
+    default even though the browser disables it.
+    """
+    metadata = [
         "cargo",
         "metadata",
         "--format-version",
@@ -151,7 +159,7 @@ def closure(entries) -> tuple[list[dict], str]:
     ]
     try:
         result = subprocess.run(
-            command, capture_output=True, text=True, cwd=REPO, check=False
+            metadata, capture_output=True, text=True, cwd=REPO, check=False
         )
     except FileNotFoundError:
         return [], "cargo is not on PATH"
@@ -161,36 +169,49 @@ def closure(entries) -> tuple[list[dict], str]:
 
     data = json.loads(result.stdout)
     packages = {package["id"]: package for package in data["packages"]}
-    # Normal dependencies only: `cargo metadata` also reports dev- and build-deps by
-    # default, and a dev-dependency on a native host would drag the whole desktop stack
-    # into an audit of what a wasm build compiles. Target-specific normal deps stay in:
-    # the closure is then a superset, and a native-only module marks itself out.
-    edges = {}
-    for node in data["resolve"]["nodes"]:
-        edges[node["id"]] = [
-            dep["pkg"]
-            for dep in node.get("deps") or []
-            if any(kind.get("kind") is None for kind in dep.get("dep_kinds") or [{}])
-        ]
 
-    by_name = {}
+    by_name: dict[str, str] = {}
     for member in data["workspace_members"]:
         by_name.setdefault(packages[member]["name"], member)
 
-    pending = [by_name[name] for name in entries if name in by_name]
     missing = [name for name in entries if name not in by_name]
     if missing:
         return [], f"no workspace package named {', '.join(missing)}"
 
-    reached: dict[str, dict] = {}
-    while pending:
-        current = pending.pop()
-        if current in reached:
-            continue
-        reached[current] = packages[current]
-        pending.extend(edges.get(current, []))
+    # Walk each entry's own wasm graph, not the workspace-unified one: `cargo tree`
+    # resolves features for that root, so `default-features = false` is honoured.
+    reached: set[str] = set()
+    for entry in entries:
+        tree = [
+            "cargo",
+            "tree",
+            "-p",
+            entry,
+            "--edges",
+            "normal",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--prefix",
+            "none",
+            "--locked",
+            "--manifest-path",
+            str(REPO / "Cargo.toml"),
+        ]
+        try:
+            result = subprocess.run(
+                tree, capture_output=True, text=True, cwd=REPO, check=False
+            )
+        except FileNotFoundError:
+            return [], "cargo is not on PATH"
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip().splitlines()
+            return [], detail[-1] if detail else "cargo tree failed"
+        for line in result.stdout.splitlines():
+            name = line.split(maxsplit=1)[0] if line.strip() else ""
+            if name in by_name:
+                reached.add(by_name[name])
 
-    members = [package for pid, package in reached.items() if pid in set(data["workspace_members"])]
+    members = [packages[pid] for pid in reached]
     members.sort(key=lambda package: package["name"])
     return members, ""
 

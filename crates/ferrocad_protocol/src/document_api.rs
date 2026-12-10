@@ -88,6 +88,7 @@ pub fn is_write(call: &str) -> bool {
             | "set"
             | "declare"
             | "delete"
+            | "groupAdd"
             | "recompute"
             | "undo"
             | "redo"
@@ -118,6 +119,7 @@ mod tests {
             "set",
             "declare",
             "delete",
+            "groupAdd",
             "recompute",
             "undo",
             "redo",

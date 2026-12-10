@@ -28,6 +28,14 @@ import ferrocad as _fc
 # The namespace the console evaluates in; populated by :func:`bootstrap`.
 _NAMESPACE: dict = {}
 
+#: The samples an edition offers, in registration order. The shell's Samples pill
+#: lists them and asks the backend to build the selected one.
+#:
+#: A sample is a **builder**, not a file: it creates a fresh document, so the loaded
+#: sample has no file name and Save asks where to write instead of overwriting the
+#: bundled asset. The app script registers its edition's samples at import time.
+_SAMPLES: list = []
+
 # Beyond the model, the shell asks for the pieces the UI needs: the tessellated
 # shapes to draw (:func:`stage_meshes`), the document edit a manipulator commit
 # produces (:func:`interaction`), the workbench actions (:func:`commands`,
@@ -251,25 +259,22 @@ def load_workbench_sources(payload_json: str = "[]") -> str:
     return _json({"loaded": loaded, "errors": errors})
 
 
-def bootstrap(doc_name: str = "Sample") -> str:
-    """Open the canonical startup sample and report host status.
+def bootstrap(doc_name: str = "Untitled") -> str:
+    """Start with an empty document and report host status.
 
-    The sample is one checked-in ``Sample.FCStd`` beside this module: the same bytes
-    the browser embeds, so both hosts boot the same document name and object tree.
-    ``doc_name`` is kept for callers that pass it, but the asset names the document.
+    The startup document is deliberately empty: the edition's Samples pill (or
+    ``--open``/``--sample``) chooses what to load. A default sample here would make
+    the window's first state a document the user did not ask for, and an edition's
+    demo objects would have to be seeded into it.
     """
     # A dialog token belongs to the document that requested it: opening a fresh
     # document drops any callback still waiting for the old one.
     FreeCADGui._cancel_all()
-    # ``FerroCAD.closeDocument``/``openDocument`` are the lifecycle entry points:
-    # they fire ``FerroCADGui``'s document-observer slot (deactivated before the
-    # closed document disappears, then closed; created/activated for the new
-    # one), so a provider detaches its per-document effects immediately. The
-    # upstream ``FreeCAD`` functions keep their exact semantics and do not.
-    sample = pathlib.Path(__file__).with_name("Sample.FCStd")
-    if FreeCAD.getDocument("Sample") is not None:
-        FerroCAD.closeDocument("Sample")
-    doc = FerroCAD.openDocument(str(sample))
+    # The lifecycle entry point fires the document observers, so a provider detaches
+    # its per-document effects before the old document disappears.
+    if FreeCAD.getDocument(doc_name) is not None:
+        FerroCAD.closeDocument(doc_name)
+    doc = FreeCAD.newDocument(doc_name)
 
     _NAMESPACE.clear()
     _NAMESPACE.update({"FreeCAD": FreeCAD, "App": FreeCAD, "doc": doc})
@@ -281,6 +286,111 @@ def bootstrap(doc_name: str = "Sample") -> str:
             "document": doc.Name,
         }
     )
+
+
+def register_sample(
+    sample_id: str,
+    label: str,
+    description: str,
+    build,
+    *,
+    ops: int = 0,
+    size=None,
+) -> None:
+    """Offer a sample in the shell's Samples popover.
+
+    ``build`` takes no arguments, creates a **new** document with ``_sample_document``
+    (or ``FreeCAD.newDocument``), fills it, and returns the document. The app script
+    calls this at import time; a later registration with the same id replaces the
+    earlier one. The base script registers none, so the base app's pill is empty.
+
+    ``ops`` is the number of operations the sample performs and ``size`` the sample's
+    bounding box in millimetres. Both are declared here rather than measured, so the
+    popover can show them and draw the preview wireframe **without building the sample**
+    (the selection is a cheap wireframe, not a kernel rebuild).
+    """
+    _SAMPLES[:] = [entry for entry in _SAMPLES if entry["id"] != sample_id]
+    _SAMPLES.append(
+        {
+            "id": sample_id,
+            "label": label,
+            "description": description,
+            "ops": int(ops),
+            "size": [float(value) for value in (size or (0.0, 0.0, 0.0))][:3],
+            "build": build,
+        }
+    )
+
+
+def samples() -> str:
+    """The registered samples as JSON, in registration order."""
+    return _json(
+        [
+            {
+                "id": entry["id"],
+                "label": entry["label"],
+                "description": entry["description"],
+                "ops": entry["ops"],
+                "size": entry["size"],
+            }
+            for entry in _SAMPLES
+        ]
+    )
+
+
+def load_sample(sample_id: str) -> str:
+    """Build one registered sample in a new document and make it active.
+
+    Returns the ``OpenedDocument`` shape the shell already reads
+    (``{"document": …, "objects": …}``). An unknown id is an error; a builder that
+    raises is reported through the interpreter's traceback.
+    """
+    for entry in _SAMPLES:
+        if entry["id"] == sample_id:
+            document = entry["build"]()
+            # A freshly loaded sample is the draft's starting point, not a user edit:
+            # mark it clean so opening another sample does not trigger the dirty guard.
+            mark_saved = getattr(document, "markSaved", None)
+            if callable(mark_saved):
+                mark_saved()
+            # Keep the console's convenience name pointing at the document the user
+            # now sees; `bootstrap`'s `doc` named the placeholder the sample replaced.
+            _NAMESPACE["doc"] = document
+            _NAMESPACE.setdefault("FreeCAD", FreeCAD)
+            _NAMESPACE.setdefault("App", FreeCAD)
+            return _json(
+                {"document": document.Name, "objects": len(document.Objects)}
+            )
+    raise RuntimeError("no sample %r" % sample_id)
+
+
+def _sample_document(name: str):
+    """A named document for a sample, **replacing** the active document.
+
+    The card's `Open` is a document replacement, not a switch: the draft it replaces
+    is closed first (the shell's dirty guard has already confirmed it has no unsaved
+    edits), so the tree never accumulates a sample beside the draft. The new document
+    has no file name, which is what makes a sample's Save prompt for a destination.
+    """
+    current = FreeCAD.ActiveDocument
+    if current is not None:
+        FerroCAD.closeDocument(current.Name)
+    return FreeCAD.newDocument(name)
+
+
+def _sample_empty():
+    """A blank ``Untitled`` document — the catalog's "start over" row."""
+    return _sample_document("Untitled")
+
+
+register_sample(
+    "empty",
+    "Empty",
+    "A blank Untitled document",
+    _sample_empty,
+    ops=0,
+    size=(0.0, 0.0, 0.0),
+)
 
 
 def _active_doc():
@@ -389,6 +499,7 @@ def model_tree() -> str:
                 "objects": objects,
                 "undo_names": list(getattr(doc, "UndoNames", [])),
                 "redo_names": list(getattr(doc, "RedoNames", [])),
+                "modified": bool(getattr(doc, "Modified", False)),
             }
         )
     return _json(docs)
@@ -755,8 +866,11 @@ def stage_meshes() -> str:
     ones. ``entity`` is the object's 1-based position in the document, so the host can
     map a pick back to a name.
 
-    Returns ``[]`` when no module is loaded, leaving the shell's `pivy.coin` sample
-    scene in place.
+    Returns ``[]`` for an empty document as well as for an edition with no display
+    provider. The host tells the two apart with :func:`display_surface`: the viewport
+    falls back to its `pivy.coin` placeholder only when the edition has no provider,
+    and a headless run treats an empty stage as an empty view for an edition that has
+    one.
 
     The Rust host does **not** call this: it uses :func:`stage_meshes_typed`, which
     skips the ``json.dumps``. This form stays for scripts and the docs tooling, which
@@ -815,6 +929,24 @@ def stage_meshes_typed(have_json: str = "[]") -> list:
     except Exception:
         have = []
     return _stage_mesh_rows(have)
+
+
+def display_surface() -> str:
+    """Whether this edition draws the document itself, as JSON.
+
+    ``{"providers": <n>}``: ``n > 0`` means a workbench registered a display
+    provider, so the edition owns what the viewport shows and an empty document
+    is an empty view. ``n == 0`` is the geometry-free base script, where the host
+    may fall back to its demo scene — that placeholder is the only thing that
+    exercises the render and pick path there.
+
+    The host asks this once, when it creates the viewport, so a slow answer is
+    fine and a missing function (an older payload) reads as "no providers".
+    """
+    try:
+        return _json({"providers": len(FerroCAD.display_providers())})
+    except Exception:
+        return _json({"providers": 0})
 
 
 def active_document() -> str:

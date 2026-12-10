@@ -79,6 +79,29 @@
 use ferrocad_protocol::{DocumentApi, DocumentEvent, DocumentEventSink};
 use serde_json::{Value, json};
 
+thread_local! {
+    /// Depth of nested `suspend_recompute` scopes (a proxy may write several
+    /// outputs in one `execute`).
+    static RECOMPUTE_SUSPENDED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Run `f` without letting a property `set` start a recompute.
+///
+/// The browser's shared facade writes a Python proxy's `Shape`/`Mesh` through the
+/// `set` verb while the proxy is already running inside a recompute; a nested
+/// recompute would re-request that proxy and never converge. Foreground edits (a
+/// script assigning a property outside `execute`) keep the normal behaviour.
+pub fn suspend_recompute<T>(f: impl FnOnce() -> T) -> T {
+    RECOMPUTE_SUSPENDED.with(|depth| depth.set(depth.get() + 1));
+    let result = f();
+    RECOMPUTE_SUSPENDED.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    result
+}
+
+fn recompute_suspended() -> bool {
+    RECOMPUTE_SUSPENDED.with(|depth| depth.get() > 0)
+}
+
 pub mod base64;
 pub mod handles;
 pub mod namespace;
@@ -559,6 +582,82 @@ pub(crate) fn get(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String
     ))
 }
 
+/// Add an existing object to a group or body (`DocumentObject.addObject`).
+///
+/// This is the shared facade's path for `body.addObject(skin)`: the browser has no
+/// `ferrocad_part_py` wrapper, so the membership rules and the body's Tip/BaseFeature
+/// bookkeeping run here instead of in the binding.
+pub(crate) fn group_add(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
+    let group = text(request, "object")?;
+    let member = text(request, "member")?;
+    let (_, handle) = document_for(request)?;
+    let mut document = payload::lock(&handle);
+    let group_id = document
+        .get_by_name(&group)
+        .ok_or_else(|| format!("no object {group:?}"))?;
+    let member_id = document
+        .get_by_name(&member)
+        .ok_or_else(|| format!("no object {member:?}"))?;
+    if group_id == member_id {
+        return Err("a group cannot contain itself".to_string());
+    }
+    let type_id = document
+        .object(group_id)
+        .map(|object| object.type_id.clone())
+        .unwrap_or_default();
+    let link_group = matches!(type_id.as_str(), "App::LinkGroup" | "App::LinkList");
+    if !document.is_group_like(group_id) && !link_group {
+        return Err(format!(
+            "'{type_id}' is not a group; add a group extension first"
+        ));
+    }
+    let body_role = if ferrocad_core::Document::is_body_type(&type_id) {
+        Some(document.body_add_check(group_id, member_id)?)
+    } else {
+        None
+    };
+    // A member has one parent; a rejected add leaves both objects as they were.
+    document.unlink_from_groups(member_id);
+    let mut links = match document
+        .object(group_id)
+        .and_then(|object| object.properties.get("Group"))
+    {
+        Some(ferrocad_core::Property::LinkList(links)) => links.clone(),
+        _ => Vec::new(),
+    };
+    if !links.contains(&member) {
+        links.push(member.clone());
+    }
+    document.set_property(
+        group_id,
+        "Group",
+        ferrocad_core::Property::LinkList(links),
+    )?;
+    // A feature becomes the `Tip`, a base solid the `BaseFeature`; a support member
+    // changes neither (upstream `Body::addObject`).
+    match body_role {
+        Some(ferrocad_core::object_registry::BodyMembership::Feature) => document
+            .set_property(
+                group_id,
+                "Tip",
+                ferrocad_core::Property::Link(member.clone()),
+            )?,
+        Some(ferrocad_core::object_registry::BodyMembership::Base) => document.set_property(
+            group_id,
+            "BaseFeature",
+            ferrocad_core::Property::Link(member.clone()),
+        )?,
+        _ => {}
+    }
+    if link_group {
+        document.add_dependency(group_id, member_id);
+    }
+    Ok((
+        json!({ "object": group, "member": member }),
+        Vec::new(),
+    ))
+}
+
 pub(crate) fn create(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String> {
     let type_id = text(request, "type")?;
     // An empty name asks `add_object` for FreeCAD's default (`Box`, `Box001`, …).
@@ -664,7 +763,11 @@ pub(crate) fn set(request: &Value) -> Result<(Value, Vec<DocumentEvent>), String
     // The edit is committed; a failing recompute is reported beside it rather than
     // rolled back, because the value is what the user asked for. Only a successful
     // recompute is announced.
-    if !rename {
+    //
+    // A Python proxy writing its own output during `execute` suspends this: the
+    // browser's shared facade sends `obj.Shape = …` through this verb, and a nested
+    // recompute would re-request the proxy that is already running.
+    if !rename && !recompute_suspended() {
         match document.recompute() {
             Ok(executed) => {
                 events.push(DocumentEvent::recomputed(&ops::names(&document, &executed)))

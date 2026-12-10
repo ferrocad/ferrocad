@@ -145,6 +145,15 @@ pub enum PickScope {
 /// small enough that empty background does not snap to a distant body.
 pub const EDGE_PICK_PIXELS: f64 = 8.0;
 
+/// The distance an **empty** document opens at, in millimetres.
+///
+/// The startup camera is the sample cube's scale (a 2-unit object, the eye 4 units
+/// out), which is right for the base app's demo scene and wrong for a CAD document:
+/// an empty document then resolved its adaptive grid to tenths of a millimetre, and a
+/// 40 mm primitive placed with a creation tool opened around the eye. 250 mm puts a
+/// part of tens of millimetres comfortably in the view with a working grid step.
+pub const DEFAULT_EMPTY_DISTANCE: f64 = 250.0;
+
 /// A live gizmo drag, reported to a host that previews the whole selection itself.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TransformPreview {
@@ -2828,6 +2837,26 @@ impl<V: InventorView> InventorViewport<V> {
                     origin,
                 ));
             }
+            // A multi-handle manipulator draws every marker into one item, so its
+            // rect is the whole group. The handles it names individually are what a
+            // capture or an inspector addresses, so publish one zero-size anchor at
+            // each handle's projected position.
+            for (name, position) in manipulator.anchors() {
+                let Some(window) = self
+                    .camera
+                    .project(position)
+                    .and_then(|device| self.device_to_window(device))
+                else {
+                    continue;
+                };
+                out.push(ScreenAnchor {
+                    id: format!("manipulator:{id}:{name}"),
+                    entity: 0,
+                    origin: None,
+                    rect: Some([window[0], window[1], 0.0, 0.0]),
+                    points: Vec::new(),
+                });
+            }
         }
         out
     }
@@ -3389,6 +3418,40 @@ impl<V: InventorView> InventorViewport<V> {
         // Fit moves the camera only; the queue is world space.
         self.camera_moved();
         true
+    }
+
+    /// Open an **empty** document at the default working scale.
+    ///
+    /// [`frame_stage`](Self::frame_stage) has nothing to frame when the document draws
+    /// nothing, so an empty document kept the startup camera's distance — the **sample
+    /// cube's** scale (a 2-unit object, the eye 4 units out). That is right for the base
+    /// app's demo scene and wrong for a CAD document: on an empty document the adaptive
+    /// grid resolved to tenths of a millimetre, and a 40 mm primitive placed with a
+    /// creation tool opened around the eye instead of in front of it.
+    ///
+    /// This puts the eye at [`DEFAULT_EMPTY_DISTANCE`] on the same orientation and
+    /// recomputes the clip window. Returns whether it moved.
+    pub fn frame_empty_document(&mut self) -> bool {
+        let moved = match &mut self.camera.projection {
+            Projection::Perspective { .. } => {
+                self.set_camera_distance(DEFAULT_EMPTY_DISTANCE);
+                true
+            }
+            Projection::Orthographic { extent, .. } => {
+                if (*extent - DEFAULT_EMPTY_DISTANCE).abs() <= f64::EPSILON {
+                    false
+                } else {
+                    *extent = DEFAULT_EMPTY_DISTANCE;
+                    true
+                }
+            }
+            Projection::Matrix(_) => false,
+        };
+        if moved {
+            self.camera.fit_clip();
+            self.camera_moved();
+        }
+        moved
     }
 
     /// Put the eye `distance` from the pivot along the current view direction, keeping
@@ -11724,6 +11787,12 @@ mod tests {
             Some(format!("{:.2}", self.value))
         }
 
+        fn anchors(&self) -> Vec<(String, Vector3)> {
+            // The fake stands in for a cage-like set: one named grab target at its
+            // origin, drawn together with the item above.
+            vec![("origin".to_string(), Vector3::zero())]
+        }
+
         fn readout_anchor(&self, camera: &Camera) -> Option<[f64; 2]> {
             ferrocad_stage::screen::project_device(camera, Vector3::zero())
         }
@@ -11890,6 +11959,29 @@ mod tests {
             view.handle_pointer(viewport.to_logical([5, 5])),
             "moving away clears the hover"
         );
+    }
+
+    #[test]
+    fn a_manipulator_publishes_its_grab_targets_to_the_inspector() {
+        let (view, viewport) = manipulator_view();
+        let anchors = view.inspect_anchors();
+
+        // The overlay's own item is still reported as a whole…
+        assert!(
+            anchors
+                .iter()
+                .any(|anchor| anchor.id == "manipulator:fake:0"),
+            "the item anchor stays"
+        );
+        // …and each grab target it names gets an exact, zero-size point, so a capture
+        // can press a marker instead of the group's bounding-box centre.
+        let target = anchors
+            .iter()
+            .find(|anchor| anchor.id == "manipulator:fake:origin")
+            .expect("the grab target is reported");
+        let rect = target.rect.expect("a projected point");
+        assert_eq!([rect[0], rect[1]], viewport.to_logical([50, 50]));
+        assert_eq!([rect[2], rect[3]], [0.0, 0.0]);
     }
 
     #[test]

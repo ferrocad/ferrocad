@@ -28,6 +28,7 @@ fn boot() {
         python::configure("ferrocad_parametric", &[], &[], false);
     });
     python::bootstrap().expect("boot the edition");
+    python::load_sample("parametric").expect("build the parametric sample");
 }
 
 fn camera() -> Camera {

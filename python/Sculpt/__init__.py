@@ -47,23 +47,20 @@ import FreeCAD
 
 from .objects import CageProxy, SkinProxy
 from .patches import bicubic_patch, patch_shell, patch_solid
-from .subdivision import cage_quads, catmull_clark, triangles
+from .subdivision import cage_quads, catmull_clark, subdivide, triangles
 
 #: Extra subdivision levels used when an object does not say otherwise.
 DEFAULT_LEVELS = 2
+
+#: The cage's pull toward its control points when it does not say otherwise. `0`
+#: is the standard Catmull-Clark surface; `1` reproduces the cage's flat faces.
+DEFAULT_FULLNESS = 0.0
 
 #: The box cage `Sculpt_MakeCage` creates (length, width, height, mm).
 DEFAULT_BOX = (40.0, 30.0, 20.0)
 
 #: The sewing tolerance of the patch shell (mm).
 DEFAULT_TOLERANCE = 1e-3
-
-
-def subdivide(points, faces, levels=1):
-    """Catmull-Clark ``levels`` times, returning ``(points, quads)``."""
-    for _ in range(int(levels)):
-        points, faces = catmull_clark(points, faces)
-    return points, faces
 
 
 def box_cage(length, width, height, origin=(0.0, 0.0, 0.0)):
@@ -95,15 +92,19 @@ def box_cage(length, width, height, origin=(0.0, 0.0, 0.0)):
     return points, [index for face in faces for index in face]
 
 
-def makeCage(document, name, points, faces, levels=DEFAULT_LEVELS):
-    """Add a cage object: ``CagePoints``, ``CageFaces`` and a mesh preview."""
+def makeCage(
+    document, name, points, faces, levels=DEFAULT_LEVELS, fullness=DEFAULT_FULLNESS
+):
+    """Add a cage object: ``CagePoints``, ``CageFaces``, ``Fullness`` and a preview."""
     cage = document.addObject("Mesh::FeaturePython", name, CageProxy(), None)
     cage.addProperty("App::PropertyVectorList", "CagePoints", "Cage")
     cage.addProperty("App::PropertyIntegerList", "CageFaces", "Cage")
     cage.addProperty("App::PropertyInteger", "Levels", "Cage")
+    cage.addProperty("App::PropertyFloat", "Fullness", "Cage")
     cage.CagePoints = [FreeCAD.Vector(point) for point in points]
     cage.CageFaces = list(faces)
     cage.Levels = int(levels)
+    cage.Fullness = min(max(float(fullness), 0.0), 1.0)
     return cage
 
 
@@ -188,6 +189,7 @@ def nest(body, *objects):
 __all__ = [
     "CageProxy",
     "DEFAULT_BOX",
+    "DEFAULT_FULLNESS",
     "DEFAULT_LEVELS",
     "DEFAULT_TOLERANCE",
     "SkinProxy",

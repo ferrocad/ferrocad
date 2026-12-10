@@ -246,6 +246,10 @@ desktop gestures and writes `ui-<section>.gif`:
 | `chamfer` | open a chamfer document, select its band, seed `D1`/`D2`, drag the edit and apply it with `✓` |
 | `wheel` | right-press, flick to Rotate, release, re-pick the rings |
 
+The Sculpt figures are not in this table; they are captured by
+[`tools/sculpt_docs.py`](#toolssculpt_docspy--the-sculpt-figures) so the still and the
+three gestures can share one app boot.
+
 The source is the same Xephyr session as the `*-desktop` stills. The tool synthesises
 XTEST input, captures the window with `xwd` between events, crops and scales each frame,
 draws a synthetic cursor (red while a button is down) and a carried caption, then writes
@@ -262,11 +266,74 @@ python3 tools/ui_gifs.py --section chamfer --open-doc /tmp/ChamferSample.FCStd
 
 `--open-doc PATH` opens a saved document instead of the packaged sample, so a section can
 start from geometry the sample does not carry (the `chamfer` figure's `Part::Chamfer`).
+A section that sets `"document": "empty"` gets a saved document **with no objects**
+written into the capture workspace instead (`{"format": "ferrocad", "version": 1,
+"objects": []}` — the native serializer's shape), so those figures start from a genuinely
+empty viewport rather than the sample behind the model. The session restarts whenever the
+document a section asks for differs from the one it is running.
+
+Each step captures one frame. A `key`/`click` step's `wait` is the settle time *before*
+that frame, and a step that starts an animation (a camera fit, a dialog opening or
+closing, a mesh recompute) needs one: without it the frame shows the pre-action state
+and the GIF loses the beat.
+
+### `tools/sculpt_docs.py` — the Sculpt figures
+
+The Sculpt explanation page's still and three GIFs share one app boot, so they live in
+their own script instead of the generic per-section loops:
+
+```sh
+python3 tools/sculpt_docs.py                       # still + three GIFs
+python3 tools/sculpt_docs.py --only cage-fullness  # one figure
+python3 tools/sculpt_docs.py --keep-frames
+```
+
+It boots `ferrocad_sculpt` once and writes:
+
+| Figure | What it shows |
+| --- | --- |
+| `sculpt-edition-window.png` | the cold-start window: `Ferro: Sculpt` and the `Samples` pill over an empty viewport (a tight top-left crop, so the 11 px chrome stays legible) |
+| `ui-cage-add.gif` | the `Mesh: Create Cage` placement tool: the hull ghost, the corner click, `Enter` |
+| `ui-cage-edit.gif` | Push/Pull on the cage `cage-add` just placed, dragging one control point — the recording continues in the same document |
+| `ui-cage-fullness.gif` | the default `Fullness 0.0`, then `1.0` applied through `Mesh: Edit Cage` |
+
+`cage-edit` depends on `cage-add` (its document is the one the add left behind), so
+`--only cage-edit` runs the add first. The dialog moves with the cage, so the Fullness
+field is clicked through its published inspect rectangle (`chrome:dialog-field-1`),
+not a fixed pixel. The grip draws every marker into one overlay item, so the point drag
+resolves through the per-handle inspect anchor (`handle:manipulator:cage_point:Point0`).
+
+The browser still (`--only web`) uses the checked-in `www/pkg` wasm. It refuses to write
+the image when that build predates the current shell (no `samples-pill` in the inspect
+report, and `?edition=sculpt` ignored); rebuild it with
+`crates/ferrocad_web_gpui/run.sh --build-only` first.
 
 Like the stills, these are manual artefacts: they depend on the app, the X server and
 the font stack, so `--check` does not pin them. `xwd` can move the X input focus back to
 the root, so the tool restores focus after every capture; without that the next
 synthetic key never reaches the app.
+
+#### The inspect report
+
+Both capture tools launch the app with `FERROCAD_INSPECT_OUT` pointing at a throwaway
+`inspect.json` under the capture workspace, and the shell rewrites it on every render.
+A figure resolves its anchors from the report instead of hard-coding pixels, and a
+debugging session can read what the frame actually contains:
+
+| key | what it holds |
+| --- | --- |
+| `rev` | the render counter, so a gesture waits for the frame its action produced |
+| `frame` | the viewport's rectangle in window logical pixels |
+| `chrome` | the rectangle of every loadout slot and creation pill (`loadout-N`, `creation-pill-N`) |
+| `handles` | the projected origin, rectangle and stroke of each gizmo/manipulator handle (`handle:manipulator:…`) |
+| `document`, `objects` | the active document's name and its objects' names and types |
+| `items` | one row per drawn stage item: entity id, object name, vertex/triangle/part counts and the world bounding box |
+
+`items` is what tells an empty scene from a populated one: a frame with `objects: []`
+and `items: []` that still draws something is not the document — the ink is either an
+Inventor scene draw (the base app's placeholder) or a shader **program** (an overlay).
+That is how the phantom cube in an empty Sculpt document was traced to the CPython host's
+placeholder scene rather than to a stage item.
 
 The browser host can supply these gestures now: its Part Push/Pull and Fillet
 manipulators are the same ones the edition installs, and the page's
@@ -424,9 +491,11 @@ committed PNGs and the manifest untouched.
   and Chrome/Chromium; the `*-desktop` and `wheel-menu` sections need Xephyr, an X11
   parent (X11 or Xwayland), the Parametric binary and a GPU adapter. All are manual, so
   their pixels are not pinned in CI.
-- Interaction GIFs (`tools/ui_gifs.py`) need the same Xephyr/X11/Parametric stack as
-  the `*-desktop` stills, plus Pillow for the GIF encoder. They are manual and their
-  pixels are not pinned.
+- Interaction GIFs (`tools/ui_gifs.py`) and the Sculpt figures (`tools/sculpt_docs.py`)
+  need the same Xephyr/X11 stack, plus Pillow for the GIF encoder. The Sculpt script
+  runs the `ferrocad_sculpt` binary. They are manual and their pixels are not pinned.
+- The Sculpt **browser** still additionally needs a `www/pkg` wasm built from the current
+  shell; a stale build is detected and skipped rather than written.
 - Browser capture (`ferrocad_web_gpui` + headless Chrome) needs a built `www/pkg`
   (Docker for the build) and Chrome/Chromium, but no display server. It has no
   desktop title bar or Dev Tools and runs the Rust document backend; `?type=` and the

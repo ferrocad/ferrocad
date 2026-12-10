@@ -58,6 +58,7 @@ __all__ = [
     "Ellipse",
     "ArcOfEllipse",
     "BSplineCurve",
+    "BSplineSurface",
     "makeBox",
     "makeCylinder",
     "makeSphere",
@@ -121,6 +122,7 @@ def install(module):
         "Ellipse",
         "ArcOfEllipse",
         "BSplineCurve",
+        "BSplineSurface",
         "makeBox",
         "makeCylinder",
         "makeSphere",
@@ -3483,6 +3485,51 @@ class Sphere(GeometrySurface):
                 "radius": float(radius),
                 "direct": True,
             },
+        )
+
+
+class BSplineSurface:
+    """A B-spline surface from a pole grid (`Part.BSplineSurface`).
+
+    `buildFromPolesMultsKnots` accepts upstream's signature; the doorway builds the
+    interpolating surface through the poles. Sculpt's quad patch is a 4 x 4 grid
+    whose boundary points are collinear with the shared corners, so the sewn shell
+    stays G0 either way.
+    """
+
+    def __init__(self):
+        self._poles = None
+
+    def __repr__(self):
+        return "<BSplineSurface object>"
+
+    def buildFromPolesMultsKnots(
+        self,
+        poles,
+        mults=None,
+        knots=None,
+        udegree=3,
+        vdegree=3,
+        uperiodic=False,
+        vperiodic=False,
+        ucheck=False,
+        vcheck=False,
+    ):
+        """Adopt the pole grid (upstream `Geom_BSplineSurface` builder)."""
+        del mults, knots, udegree, vdegree, uperiodic, vperiodic, ucheck, vcheck
+        rows = [[_vector(point) for point in row] for row in poles]
+        if len(rows) < 2 or any(len(row) < 2 for row in rows):
+            raise ValueError("a B-spline surface needs at least a 2 x 2 pole grid")
+        self._poles = rows
+
+    def toShape(self):
+        """The face over the whole parameter domain (`BSplineSurface.toShape`)."""
+        if self._poles is None:
+            raise ValueError(
+                "BSplineSurface.toShape needs buildFromPolesMultsKnots first"
+            )
+        return _shape_from_handle(
+            _call(call="bsplineSurfaceFace", rows=self._poles)["shape"]
         )
 
 

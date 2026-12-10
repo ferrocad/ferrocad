@@ -263,6 +263,11 @@ struct Edition {
     payload: &'static str,
     /// The edition links OCCT, so a bundle without `--occt` would be broken.
     requires_occt: bool,
+    /// Features to re-enable after `--no-default-features`. `bundle` strips the
+    /// defaults so the loose `python/`/`mods/` payload is not baked into the binary,
+    /// but an edition whose `[[bin]]` has `required-features` (Sculpt's `native`)
+    /// would then produce no binary at all.
+    features: Option<&'static str>,
 }
 
 impl Edition {
@@ -273,6 +278,7 @@ impl Edition {
             binary: "ferrocad",
             payload: "ferrocad",
             requires_occt: false,
+            features: None,
         }
     }
 
@@ -286,6 +292,7 @@ impl Edition {
                     binary: "ferrocad_parametric",
                     payload: "ferrocad-parametric",
                     requires_occt: true,
+                    features: None,
                 })
             }
             Some("sculpt") | Some("ferrocad_sculpt") | Some("ferrocad-sculpt") => Ok(Self {
@@ -294,6 +301,10 @@ impl Edition {
                 binary: "ferrocad_sculpt",
                 payload: "ferrocad-sculpt",
                 requires_occt: true,
+                // `ferrocad_sculpt`'s binary is `required-features = ["native"]`; the
+                // browser links the same crate with `default-features = false`, so
+                // `native` is a default feature and `--no-default-features` drops it.
+                features: Some("native"),
             }),
             Some(other) => Err(format!(
                 "unknown edition `{other}`; known editions: parametric, sculpt \
@@ -343,6 +354,10 @@ fn bundle(opts: &Options) -> Result<(), String> {
     // `python/` and `mods/` loose beside the binary, so baking a duplicate copy
     // into it would only bloat the binary.
     let mut app = vec!["build", "-p", edition.package, "--no-default-features"];
+    if let Some(features) = edition.features {
+        app.push("--features");
+        app.push(features);
+    }
     if opts.release {
         app.push("--release");
     }

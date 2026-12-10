@@ -352,7 +352,13 @@ def main(argv: list[str]) -> int:
         print(f"book is consistent ({chapters} chapters)")
         return 0
 
-    print(f"assembled {chapters} chapters into {out.relative_to(REPO)}")
+    try:
+        shown = out.relative_to(REPO)
+    except ValueError:
+        # `--out` may be relative (the release workflow passes `target/user-book`),
+        # and `relative_to` only accepts an absolute path under the repo.
+        shown = out
+    print(f"assembled {chapters} chapters into {shown}")
     if not args.build:
         print("run with --build to render it with mdbook")
         return 0

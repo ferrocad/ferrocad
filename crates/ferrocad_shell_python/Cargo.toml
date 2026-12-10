@@ -47,9 +47,6 @@ serde_json.workspace = true
 # The image path wraps readback pixels as a gpui `RenderImage`, which holds
 # `image::Frame`s; gpui does not re-export the `image` crate.
 image = "0.25"
-# A `std::time` alias on native and a web-safe clock on wasm: this crate is in the
-# browser's dependency closure, where `std::time::Instant` panics on first use.
-web-time = "1"
 
 [dev-dependencies]
 # `test-support` enables TestAppContext / VisualTestContext / #[gpui::test].

@@ -179,14 +179,17 @@ fn the_shell_helpers_tessellate_and_dress_up_a_document_shape() {
         assert!(ferrocad.hasattr("display_mesh").unwrap());
         assert!(ferrocad.hasattr("interaction").unwrap());
 
-        // `bootstrap` opens the canonical sample: `Sample.FCStd`, whose body is built
-        // by Part (a `Part::Box` consumed by a `Part::Fillet`). The document names its
-        // objects; this test reads them from the stage instead of assuming them.
+        // `bootstrap` opens an **empty** document now; the edition's Samples pill
+        // chooses what to load. Build the body these helpers act on here: the edition's
+        // own box helper creates the `Part::Feature` the canonical sample used to supply.
         let _: String = shell
             .call_method0("bootstrap")
             .expect("bootstrap")
             .extract()
             .unwrap();
+        shell
+            .call_method1("makeBox", (10.0, 10.0, 10.0))
+            .expect("makeBox");
 
         let meshes: String = shell
             .call_method0("stage_meshes")
@@ -202,7 +205,7 @@ fn the_shell_helpers_tessellate_and_dress_up_a_document_shape() {
         assert_eq!(
             drawn.len(),
             1,
-            "the sample draws its body and nothing else: {drawn:?}"
+            "the document draws its body and nothing else: {drawn:?}"
         );
         let base = drawn[0].to_string();
         let base_mesh = &rows[0];

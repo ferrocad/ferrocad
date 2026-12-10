@@ -133,6 +133,16 @@
       return send("doc", "delete", { object: object, document: document });
     },
     /**
+     * Add an existing object to a group or body (`DocumentObject.addObject`).
+     * @param {string} object the group or body name
+     * @param {string} member the object to add
+     * @param {string} document the document name; absent means the active document
+     * @returns {unknown} {object, member}
+     */
+    groupAdd: function (object, member, document) {
+      return send("doc", "groupAdd", { object: object, member: member, document: document });
+    },
+    /**
      * Execute the document's dependency graph.
      * @param {string} document the document name; absent means the active document
      * @returns {unknown} {recomputed: number}
@@ -1433,6 +1443,14 @@
      */
     makeShellFromWires: function (wires) {
       return send("part", "makeShellFromWires", { wires: wires });
+    },
+    /**
+     * The face of the interpolating B-spline surface through a point grid.
+     * @param {unknown[]} rows row-major grid of [x, y, z] points
+     * @returns {unknown} {shape}
+     */
+    bsplineSurfaceFace: function (rows) {
+      return send("part", "bsplineSurfaceFace", { rows: rows });
     },
     /**
      * Project tool shapes onto a shape along its normals and park the result.

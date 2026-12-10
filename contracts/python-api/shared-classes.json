@@ -350,6 +350,27 @@
           "name": "BSplineCurve"
         },
         {
+          "bases": [],
+          "members": [
+            {
+              "decorators": [],
+              "name": "__init__",
+              "signature": "()"
+            },
+            {
+              "decorators": [],
+              "name": "buildFromPolesMultsKnots",
+              "signature": "(poles, mults=None, knots=None, udegree=3, vdegree=3, uperiodic=False, vperiodic=False, ucheck=False, vcheck=False)"
+            },
+            {
+              "decorators": [],
+              "name": "toShape",
+              "signature": "()"
+            }
+          ],
+          "name": "BSplineSurface"
+        },
+        {
           "bases": [
             "GeometryCurve"
           ],
@@ -2185,6 +2206,13 @@
               "decorators": [
                 "property"
               ],
+              "name": "Modified",
+              "signature": "()"
+            },
+            {
+              "decorators": [
+                "property"
+              ],
               "name": "Name",
               "signature": "()"
             },
@@ -2262,6 +2290,11 @@
               "decorators": [],
               "name": "getObjectsByLabel",
               "signature": "(label)"
+            },
+            {
+              "decorators": [],
+              "name": "markSaved",
+              "signature": "()"
             },
             {
               "decorators": [],
@@ -2383,12 +2416,22 @@
             },
             {
               "decorators": [],
+              "name": "addObject",
+              "signature": "(other)"
+            },
+            {
+              "decorators": [],
               "name": "addProperty",
               "signature": "(type_id, name, group='', doc='', attr=0, read_only=False, hidden=False, locked=False, enum_vals=None)"
             },
             {
               "decorators": [],
               "name": "getEnumerationsOfProperty",
+              "signature": "(name)"
+            },
+            {
+              "decorators": [],
+              "name": "getPropertyByName",
               "signature": "(name)"
             },
             {

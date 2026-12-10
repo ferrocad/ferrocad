@@ -303,7 +303,7 @@ pub fn bootstrap() -> Result<Bootstrap, String> {
 /// restore, and on a large `.FCStd` it is the first thing to check.
 pub fn open_document(path: &Path) -> Result<OpenedDocument, String> {
     let timing = std::env::var_os("FERROCAD_TIMING").is_some();
-    let started = std::time::Instant::now();
+    let started = web_time::Instant::now();
     let path = path.to_string_lossy();
     let opened = call_json("open_document", Some(path.as_ref()));
     if timing {

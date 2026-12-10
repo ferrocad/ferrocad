@@ -25,5 +25,9 @@ serde_json.workspace = true
 
 [dev-dependencies]
 # The end-to-end test is its own host: it registers Part and creates a real box.
-ferrocad_part.workspace = true
-ferrocad_occt.workspace = true
+# Path-only on purpose: a published `ferrocad_doc_api` strips them, so the publish
+# order does not need `ferrocad_part`/`ferrocad_occt`. `ferrocad_part` itself
+# depends on this crate, so a versioned dev-dependency here would deadlock the
+# crates.io publish (each would wait for the other).
+ferrocad_part = { path = "../ferrocad_part" }
+ferrocad_occt = { path = "../ferrocad_occt" }

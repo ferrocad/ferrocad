@@ -747,6 +747,59 @@ mod tests {
         assert_eq!(face_count(&second), 7);
     }
 
+    /// Editing a chamfer's distances must rebuild the solid **and** invalidate the display
+    /// tessellation memo. A chamfer that only changed its properties would redraw at the old
+    /// size; this pins the mesh to the rebuild, which is the seam the `ui-chamfer` figure was
+    /// wrong about.
+    #[test]
+    fn editing_a_chamfers_distance_rebuilds_and_re_tessellates() {
+        setup();
+        let mut doc = Document::new();
+        box_feature(&mut doc, 10.0);
+        let chamfer = doc.add_object("Chamfer", CHAMFER_TYPE);
+        doc.set_property(
+            chamfer,
+            BASE,
+            Property::LinkSub("Box".to_string(), vec!["Edge1".to_string()]),
+        )
+        .unwrap();
+        doc.set_property(chamfer, "Distance", Property::Float(2.0))
+            .unwrap();
+        doc.set_property(chamfer, "Distance2", Property::Float(2.0))
+            .unwrap();
+        doc.recompute().unwrap();
+
+        // The engine's own path: the shape property's memoised display mesh.
+        let before = shape_of(doc.object(chamfer).unwrap().properties.get(SHAPE).unwrap())
+            .unwrap()
+            .tessellate_rigid(0.2, 0.5)
+            .unwrap()
+            .0;
+        let before_sum: f32 = before.positions.iter().map(|p| p[0] + p[1] + p[2]).sum();
+        let first = stored_shape(&doc, chamfer).unwrap();
+
+        doc.set_property(chamfer, "Distance", Property::Float(5.0))
+            .unwrap();
+        doc.recompute().unwrap();
+
+        let second = stored_shape(&doc, chamfer).unwrap();
+        assert!(
+            !first.is_same(&second),
+            "the edit produces a new shape handle"
+        );
+        assert_eq!(face_count(&second), 7);
+        let after = shape_of(doc.object(chamfer).unwrap().properties.get(SHAPE).unwrap())
+            .unwrap()
+            .tessellate_rigid(0.2, 0.5)
+            .unwrap()
+            .0;
+        let after_sum: f32 = after.positions.iter().map(|p| p[0] + p[1] + p[2]).sum();
+        assert!(
+            (before_sum - after_sum).abs() > 1e-3,
+            "the display mesh reflects the edit: {before_sum} -> {after_sum}"
+        );
+    }
+
     #[test]
     fn the_feature_follows_changes_to_its_base_shape() {
         setup();

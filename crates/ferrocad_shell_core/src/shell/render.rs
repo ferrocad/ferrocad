@@ -633,6 +633,9 @@ pub(super) fn hud_buttons(cx: &mut Context<Shell>) -> impl IntoElement {
                     }
                 },
             ))),
+            on_segments: Some(Box::new(|bounds| {
+                crate::inspect::record_strip(bounds, "move-finish-cancel", "move-finish-accept");
+            })),
         },
     )
 }
@@ -840,6 +843,16 @@ pub(super) fn manipulator_buttons(cx: &mut Context<Shell>) -> impl IntoElement {
                     }
                 },
             ))),
+            // The two segments are addressable by selector
+            // (`manipulator-finish-accept`), so a capture clicks the real button instead
+            // of guessing where the floating pill drew.
+            on_segments: Some(Box::new(|bounds| {
+                crate::inspect::record_strip(
+                    bounds,
+                    "manipulator-finish-cancel",
+                    "manipulator-finish-accept",
+                );
+            })),
         },
     )
 }
@@ -929,6 +942,9 @@ pub(super) fn tool_buttons(cx: &mut Context<Shell>) -> impl IntoElement {
             // A tool owns the pointer while it is armed, so a right-press here names no
             // verb: the radial is suppressed until the session ends.
             on_right_press: None,
+            on_segments: Some(Box::new(|bounds| {
+                crate::inspect::record_strip(bounds, "tool-cancel", "tool-finish");
+            })),
         },
     )
 }

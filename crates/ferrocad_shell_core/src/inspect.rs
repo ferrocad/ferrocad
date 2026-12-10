@@ -93,15 +93,32 @@ pub fn record_children(
 ) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
     move |children, _window, _cx| {
         for (selector, bounds) in selectors.iter().zip(children.iter()) {
-            record(
-                selector,
-                [
-                    bounds.origin.x.0,
-                    bounds.origin.y.0,
-                    bounds.size.width.0,
-                    bounds.size.height.0,
-                ],
-            );
+            record(selector, window_bounds(bounds));
         }
+    }
+}
+
+/// The `[x, y, width, height]` a report carries for one bounds.
+fn window_bounds(bounds: &Bounds<Pixels>) -> [f32; 4] {
+    [
+        bounds.origin.x.0,
+        bounds.origin.y.0,
+        bounds.size.width.0,
+        bounds.size.height.0,
+    ]
+}
+
+/// Record a decision strip's two segment bounds under two selectors.
+///
+/// A decision pill lays out `✗ │ ✓` as three children (the middle is the hairline), so
+/// its two segments are the ends. A caller passes this to `DecisionOptions::on_segments`,
+/// which makes the accept/discard buttons addressable by selector instead of by guessed
+/// pixels.
+pub fn record_strip(children: &[Bounds<Pixels>], first: &str, last: &str) {
+    if let Some(bounds) = children.first() {
+        record(first, window_bounds(bounds));
+    }
+    if let Some(bounds) = children.last() {
+        record(last, window_bounds(bounds));
     }
 }

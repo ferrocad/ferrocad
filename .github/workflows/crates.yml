@@ -98,14 +98,22 @@ jobs:
           set -eu
 
           # Dependency order (docs/developer/architecture/releasing.md §2.1): leaves first,
-          # then the app. Dev-dependency edges are included: ferrocad_part needs
-          # ferrocad_occt, ferrocad_part_py needs ferrocad_stage_py, and
-          # ferrocad_wgpu needs ferrocad_stage. `ferrocad_gen` (a wheel-only
-          # cdylib), `xtask` and the edition binary set `publish = false`.
+          # then the app. Only normal and build edges constrain the order: `cargo
+          # publish` strips path-only dev-dependencies, so a dev edge to a crate that
+          # publishes later (e.g. `ferrocad_doc_api` -> `ferrocad_part`) does not
+          # matter. `ferrocad_gen` (a wheel-only cdylib), `xtask` and the edition
+          # binary set `publish = false`.
           #
           # `ferrocad_types` holds the typed operation failure (`OperationFailure`),
           # so `ferrocad_core` stores it without a `ferrocad_geom` dependency.
           # `ferrocad_geom` re-exports it for the seam's own callers.
+          #
+          # `ferrocad_protocol` is a normal dependency of `ferrocad_doc_api` and
+          # `ferrocad_shell_api`, so it publishes before both.
+          #
+          # `ferrocad_doc_api` is a normal dependency of `ferrocad_mesh` (and of
+          # `ferrocad_part`, `ferrocad_py` and the script halves), so it publishes
+          # before the mesh kernel.
           #
           # `ferrocad_shell_doc` is a normal dependency of `ferrocad_shell_rust`
           # and `ferrocad_shell_python`, so it publishes before both.
@@ -119,19 +127,19 @@ jobs:
           # `ferrocad_occt_cxx`, a normal crates.io dependency published from its
           # own repository (checked above).
           #
-          # Audit (v0.1.6, 2026-12-09): every crate reachable from the published
+          # Audit (v0.1.6, 2026-12-10): every crate reachable from the published
           # graph is listed. The publishable-but-absent crates are deliberately not
           # needed: `ferrocad_mesh_py` is only a dev-dependency of `ferrocad_part_py`
           # (Cargo strips path-only dev-dependencies), `ferrocad_part_gui` is linked
-          # only by the `publish = false` edition binaries, and `ferrocad_ui_py` has
-          # no crate dependent at all. Add one here only when a *published* crate
-          # gains a normal or build dependency on it.
+          # only by the `publish = false` edition binaries, and `ferrocad_ui_py` and
+          # `ferrocad_geom_wit` have no published crate dependent at all. Add one here
+          # only when a *published* crate gains a normal or build dependency on it.
           export CMAKE_POLICY_VERSION_MINIMUM=3.5
           export OpenCASCADE_DIR="$PWD/.occt/prefix/lib/cmake/opencascade"
           export OCCT_INCLUDE_DIR="$PWD/.occt/prefix/include/opencascade"
           export LD_LIBRARY_PATH="$PWD/.occt/prefix/lib:$LD_LIBRARY_PATH"
 
-          crates="ferrocad_types ferrocad_theme ferrocad_lineage ferrocad_curves ferrocad_sketch_solver ferrocad_text ferrocad_ui ferrocad_geom ferrocad_core ferrocad_graphics ferrocad_widgets ferrocad_inventor ferrocad_stage ferrocad_mesh ferrocad_inventor_py ferrocad_stage_py ferrocad_occt ferrocad_part ferrocad_py ferrocad_wgpu ferrocad_viewport ferrocad_part_py ferrocad_shell_api ferrocad_doc_api ferrocad_python_host ferrocad_shell_core ferrocad_shell_doc ferrocad_python_payload ferrocad_shell_js ferrocad_shell_wasm ferrocad_shell_pywasm ferrocad_shell_rust ferrocad_shell_python ferrocad"
+          crates="ferrocad_lineage ferrocad_protocol ferrocad_python_payload ferrocad_text ferrocad_theme ferrocad_types ferrocad_ui ferrocad_widgets ferrocad_core ferrocad_curves ferrocad_graphics ferrocad_doc_api ferrocad_geom ferrocad_sketch_solver ferrocad_inventor ferrocad_mesh ferrocad_occt ferrocad_part ferrocad_stage ferrocad_inventor_py ferrocad_shell_api ferrocad_stage_py ferrocad_viewport ferrocad_wgpu ferrocad_py ferrocad_python_host ferrocad_shell_doc ferrocad_shell_js ferrocad_shell_wasm ferrocad_shell_core ferrocad_part_py ferrocad_shell_pywasm ferrocad_shell_rust ferrocad_shell_python ferrocad"
 
           on_crates_io() {
             code=$(curl -s -o /dev/null -w '%{http_code}' \

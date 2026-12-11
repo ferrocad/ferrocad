@@ -672,6 +672,29 @@ impl DocumentBackend {
         *name = proposed.to_string();
         proposed.to_string()
     }
+
+    /// Open the canonical sample in the shared registry when nothing is open.
+    ///
+    /// The browser's RustPython half *seeds* an already-open document and cannot create
+    /// one (`FreeCAD.newDocument` is refused); it also captures `FreeCAD.ActiveDocument`
+    /// into its console namespace when the interpreter boots. The browser therefore
+    /// opens the sample *before* booting the interpreter, and an edition's `seed_sample`
+    /// adds its own objects to it. A registry that already has an active document (or an
+    /// isolated backend, which installs its sample in the constructor) is left alone.
+    pub fn open_starting_sample(&mut self) -> Result<(), String> {
+        if self.active_document().is_some() {
+            return Ok(());
+        }
+        let (document, boot_error) = self.engine.sample();
+        self.install_document(DOCUMENT, document);
+        match boot_error {
+            Some(error) => {
+                self.boot_error = Some(error.clone());
+                Err(error)
+            }
+            None => Ok(()),
+        }
+    }
 }
 
 impl Default for DocumentBackend {
@@ -703,18 +726,10 @@ impl AppBackend for DocumentBackend {
             self.boot_error = None;
             return Ok(boot);
         }
-        // No script half, and nothing in the registry: build the sample now. This is
-        // deliberately after the script half's chance to boot, so a host that makes
-        // its own document never leaves the sample behind it.
-        let shared = matches!(&self.state.borrow().source, DocSource::SharedRegistry);
-        if shared && self.active_document().is_none() {
-            let (document, boot_error) = self.engine.sample();
-            self.install_document(DOCUMENT, document);
-            if let Some(error) = boot_error {
-                self.boot_error = Some(error.clone());
-                return Err(error);
-            }
-        }
+        // No script half (or one that returned `None`), and nothing open: build the
+        // sample now. This is deliberately after the script half's chance to boot, so a
+        // host that makes its own document never leaves the sample behind it.
+        self.open_starting_sample()?;
         Ok(Bootstrap {
             version: env!("CARGO_PKG_VERSION").to_string(),
             backend: "rust".to_string(),

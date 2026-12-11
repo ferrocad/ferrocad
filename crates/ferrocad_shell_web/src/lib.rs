@@ -151,6 +151,17 @@ pub fn backend_with_edition(
 ) -> Result<Box<dyn AppBackend>, String> {
     Runtime::validate_list(runtimes)?;
 
+    // The RustPython half cannot create a document (`FreeCAD.newDocument` is refused)
+    // and *seeds* an already-open one; its console namespace also captures
+    // `FreeCAD.ActiveDocument` when the interpreter boots. An edition therefore opens
+    // the canonical sample before the interpreter starts, and its `seed_sample` (Sculpt)
+    // adds to it. The base shell lets the document half open the sample after boot, as
+    // it always has.
+    if entry != "ferrocad_shell" && runtimes.iter().any(|runtime| *runtime != Runtime::Plain) {
+        let mut document_half = ferrocad_shell_rust::PartEngine::shared_backend();
+        document_half.open_starting_sample()?;
+    }
+
     let mut hosts: Vec<Box<dyn ferrocad_shell_api::ScriptHost>> = Vec::new();
     let mut installed: Vec<&'static str> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
@@ -451,6 +462,14 @@ pub fn page_query() -> String {
 mod tests {
     use super::*;
 
+    /// The document registry is process-wide; tests that boot an edition and write a
+    /// document take this one at a time (cargo runs a binary's tests in parallel).
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
     #[test]
     fn no_query_boots_both_script_halves() {
         assert_eq!(from_query("").unwrap(), vec![Runtime::Pywasm, Runtime::Js]);
@@ -663,6 +682,7 @@ mod tests {
     /// document, read by both halves.
     #[test]
     fn the_pywasm_configuration_boots_one_document() {
+        let _guard = serial();
         std::thread::Builder::new()
             // RustPython's compiler recurses; the interpreter's own tests use the same
             // size. The browser gets it from `ferrocad_web_gpui`'s link argument.
@@ -697,6 +717,42 @@ mod tests {
                 // which scripting surface booted.
                 let hello = composed.hello().expect("a greeting");
                 assert!(hello.contains("RustPython"), "{hello}");
+            })
+            .expect("a worker thread")
+            .join()
+            .expect("the thread did not panic");
+    }
+
+    /// The page boots an edition by default (`?edition=parametric`). Its RustPython half
+    /// *seeds an already-open* document and cannot create one (the native
+    /// `FreeCAD.newDocument` is refused), so the composition must open the sample before
+    /// the interpreter starts. This is the boot that failed in the browser with
+    /// `ValueError: no active document`.
+    #[test]
+    fn the_default_edition_boots_the_sample_document() {
+        let _guard = serial();
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(|| {
+                let mut composed =
+                    backend_with_edition(&[Runtime::Pywasm], None, "ferrocad_parametric")
+                        .expect("the edition composes");
+                let boot = composed.bootstrap().expect("the edition boots");
+                assert_eq!(boot.document, "Sample");
+
+                // The sample is the canonical one, and the edition's commands are loaded.
+                let tree = composed.model_tree().expect("a model tree");
+                let objects: Vec<&str> = tree
+                    .iter()
+                    .flat_map(|document| &document.objects)
+                    .map(|object| object.label.as_str())
+                    .collect();
+                assert!(objects.contains(&"Box"), "the sample's objects: {objects:?}");
+                let commands = composed.commands().expect("commands");
+                assert!(
+                    commands.iter().any(|command| command.id == "Part_Box"),
+                    "the parametric edition loaded"
+                );
             })
             .expect("a worker thread")
             .join()

@@ -1,0 +1,42 @@
+#!/bin/sh
+# Run a Python script against FerroCAD's native modules, headless.
+#
+# This is the `freecadcmd` equivalent: CPython with `FreeCAD`, `Part`, `Mesh` and
+# `MeshPart` importable, no window and no GPU. It is what the cads-last-stand
+# adapter drives (`adapters/ferrocad.py --cmd PATH/ferrocadcmd`).
+#
+#   ./ferrocadcmd script.py [args...]
+#
+# It needs the extensions `./build.sh` writes into `python/` and the OCCT prefix
+# `tools/occt-prepare.sh` fetches into `.occt/prefix`. It does not build them: a
+# missing prefix or extension is reported, not guessed at.
+set -eu
+
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+if [ ! -d "$HERE/python" ]; then
+    echo "ferrocadcmd: no $HERE/python; run ./build.sh first" >&2
+    exit 2
+fi
+if [ ! -f "$HERE/python/ferrocad.abi3.so" ] || [ ! -f "$HERE/python/ferrocad_combined.abi3.so" ]; then
+    echo "ferrocadcmd: the Python extensions are missing; run ./build.sh first" >&2
+    exit 2
+fi
+
+if [ -d "$HERE/.occt/prefix/lib" ]; then
+    LD_LIBRARY_PATH="$HERE/.occt/prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LD_LIBRARY_PATH
+else
+    echo "ferrocadcmd: no $HERE/.occt/prefix/lib; run 'sh tools/occt-prepare.sh' first" >&2
+    exit 2
+fi
+
+PYTHONPATH="$HERE/python${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+
+# `PYO3_USE_ABI3_FORWARD_COMPATIBILITY` lets the abi3 extensions load on a CPython
+# newer than PyO3's declared maximum, the same allowance `build.sh` uses.
+PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1
+export PYO3_USE_ABI3_FORWARD_COMPATIBILITY
+
+exec python3 "$@"

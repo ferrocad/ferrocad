@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use ferrocad_core::object_registry::{self, ObjectType};
 use ferrocad_core::{Document, ObjectId, Property, prop_status};
+use ferrocad_curves::{Circle, EdgeCurve};
 use ferrocad_geom::{AUTO_FUZZY, ElementKind, Lineage, Shape};
 use ferrocad_types::{Matrix4, Vector3};
 
@@ -349,12 +350,49 @@ fn wire_extent(shape: &Shape) -> f64 {
     }
 }
 
+/// The circle a wire is, when it is one closed circular edge (a full circle, or a
+/// full-turn arc).
+fn circular_wire(wire: &Shape) -> Option<Circle> {
+    let edges = backend().elements(wire, ElementKind::Edge);
+    if edges.len() != 1 {
+        return None;
+    }
+    match backend().curve_of(&edges[0].shape).ok()? {
+        EdgeCurve::Circle(circle) => Some(circle),
+        EdgeCurve::Arc(arc) if arc.is_closed() => Some(arc.circle()),
+        _ => None,
+    }
+}
+
 /// Offset `wire` by `distance` in the direction that grows (`grow`) or shrinks it. The
 /// kernel offset's sign depends on the wire orientation, so both signs are tried and the
 /// result's extent decides.
 fn offset_wire(wire: &Shape, distance: f64, grow: bool) -> Result<Shape, String> {
     if distance.abs() < CONFUSION {
         return Ok(wire.clone());
+    }
+    // OCCT 8's planar wire offset takes a degenerate medial-axis path for an inward
+    // offset of a closed circle and dereferences a null bisector — a SIGSEGV the FFI
+    // cannot catch — at any distance. A circle's offset is a circle, so build that one
+    // here rather than asking the kernel.
+    if let Some(circle) = circular_wire(wire) {
+        let radius = if grow {
+            circle.radius() + distance.abs()
+        } else {
+            circle.radius() - distance.abs()
+        };
+        let offset = Circle::new(circle.center(), circle.normal(), radius).map_err(|_| {
+            format!(
+                "Extrusion: a taper of {} would collapse the section",
+                distance.abs()
+            )
+        })?;
+        let edge = backend()
+            .make_edge(&EdgeCurve::Circle(offset))
+            .map_err(|error| error.to_string())?;
+        return backend()
+            .make_wire(std::slice::from_ref(&edge))
+            .map_err(|error| error.to_string());
     }
     let backend = backend();
     let mut options: Vec<Shape> = [distance, -distance]

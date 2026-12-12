@@ -1030,6 +1030,77 @@ fn extrusion_dir_modes_use_the_edge_and_the_base_normal() {
     });
 }
 
+/// A tapered extrusion of a closed circle builds the offset circle itself: OCCT 8's
+/// inward wire offset takes a degenerate medial-axis path and segfaults at any distance.
+/// A taper that would collapse the circle is a refusal, not a crash.
+#[test]
+fn a_circular_taper_is_analytic_and_a_collapse_is_refused() {
+    boot();
+    Python::with_gil(|py| {
+        let part = PyModule::import(py, "Part").expect("import Part");
+        let freecad = PyModule::import(py, "ferrocad").expect("import ferrocad");
+        let doc = freecad
+            .call_method1("newDocument", ("CircularTaper",))
+            .expect("newDocument");
+
+        let circle_face = |radius: f64| {
+            let circle = part
+                .getattr("Circle")
+                .expect("Part.Circle")
+                .call1((
+                    vector(py, 0.0, 0.0, 0.0),
+                    vector(py, 0.0, 0.0, 1.0),
+                    radius,
+                ))
+                .expect("a circle");
+            let edge = circle.call_method0("toShape").expect("the circle edge");
+            let wire = part
+                .call_method1("Wire", (PyList::new(py, [edge]).expect("wire edges"),))
+                .expect("the circle wire");
+            part.call_method1("Face", (wire,)).expect("the circle face")
+        };
+        let base = doc
+            .call_method1("addObject", ("Part::Feature", "Base"))
+            .expect("addObject base");
+        base.setattr("Shape", circle_face(10.0)).expect("set Base shape");
+        let extrusion = doc
+            .call_method1("addObject", ("Part::Extrusion", "Extrusion"))
+            .expect("addObject Part::Extrusion");
+        extrusion.setattr("Base", &base).expect("set Base");
+        extrusion.setattr("Solid", true).expect("set Solid");
+        extrusion.setattr("LengthFwd", 5.0).expect("set LengthFwd");
+
+        // A half-tangent taper: radius 10 at the base, 10 - 0.5 * 5 = 7.5 at the top.
+        let angle = (-0.5_f64).atan().to_degrees();
+        extrusion.setattr("TaperAngle", angle).expect("set taper");
+        extrusion.setattr("TaperAngleRev", angle).expect("set taper rev");
+        let shrunk = recomputed_shape(&doc, "Extrusion");
+        assert_eq!(shape_type(&shrunk), "Solid");
+        let frustum = std::f64::consts::PI * 5.0 / 3.0 * (100.0 + 75.0 + 56.25);
+        assert_close(volume(&shrunk), frustum, "the circular taper's frustum volume");
+
+        // A taper that takes the radius below zero is refused, not a crash.
+        base.setattr("Shape", circle_face(0.15)).expect("set the small base");
+        extrusion.setattr("LengthFwd", 0.2).expect("set LengthFwd");
+        let collapse = (-0.75_f64).atan().to_degrees();
+        extrusion
+            .setattr("TaperAngle", collapse)
+            .expect("set the collapse taper");
+        extrusion
+            .setattr("TaperAngleRev", collapse)
+            .expect("set the collapse taper rev");
+        let refused = recomputed_shape(&doc, "Extrusion");
+        assert!(
+            !is_valid(&refused),
+            "a taper that collapses the circle is refused"
+        );
+
+        freecad
+            .call_method1("closeDocument", ("CircularTaper",))
+            .expect("closeDocument");
+    });
+}
+
 /// `Part::Sweep` builds the lateral surface, and a solid when asked.
 #[test]
 fn sweep_feature_recomputes() {

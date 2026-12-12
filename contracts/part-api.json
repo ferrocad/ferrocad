@@ -1300,7 +1300,7 @@
         "crates/ferrocad_part/src",
         "crates/ferrocad_part_py/src"
       ],
-      "files": 49,
+      "files": 50,
       "constants": 67,
       "registered": 68,
       "names": [
@@ -3706,7 +3706,7 @@
         {
           "kind": "not_implemented_yet",
           "file": "crates/ferrocad_part_py/src/solids.rs",
-          "line": 539,
+          "line": 538,
           "text": "\"importing .{extension} files is not implemented yet; read the file with Import instead\""
         }
       ]

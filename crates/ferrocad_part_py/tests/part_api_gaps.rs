@@ -170,13 +170,15 @@ assert tuple(e.toShape().Vertexes[0].Point) != (0, 0, 0)
 e.Location = V(1, 1, 1)
 assert tuple(e.Center) == (1, 1, 1)
 
-# `AngleXU` rotates the major axis in the plane; zero is the default frame.
-assert abs(e.AngleXU) < 1e-12, e.AngleXU
+# `AngleXU` rotates the major axis in the plane, measured from the conic's
+# default frame: upstream's `gp_Ax2(center, normal)` X direction. For a normal of
+# +y that is +z, so a major axis along +x sits a quarter turn off it.
+assert abs(e.AngleXU - math.pi / 2) < 1e-9, e.AngleXU
 e.AngleXU = math.pi / 2
 assert abs(abs(e.AngleXU) - math.pi / 2) < 1e-9, e.AngleXU
 assert abs(e.value(0).sub(e.Center).Length - e.MajorRadius) < 1e-9
 
-# The same property exists on a circle.
+# The same property exists on a circle, whose default frame here is +x.
 c = Part.Circle()
 c.Center = V(1, 2, 3)
 c.Axis = V(0, 0, 1)

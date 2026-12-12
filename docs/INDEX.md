@@ -133,6 +133,7 @@ here.
 - [developer/architecture/api-namespaces.md](developer/architecture/api-namespaces.md) — the namespace rule: which names stay FreeCAD-compatible and which are FerroCAD-only.
 - [developer/architecture/distribution.md](developer/architecture/distribution.md) — how the app runs and is packaged: payload, bundled runtime and artifacts.
 - [developer/architecture/edition-publishing.md](developer/architecture/edition-publishing.md) — publishing `FerroCAD: Parametric` with its linked `Part`/OCCT binary.
+- [developer/architecture/headless-scripting.md](developer/architecture/headless-scripting.md) — `ferrocadcmd`: running a Python script against the native modules with no window or GPU, and the conformance adapter it drives.
 - [developer/architecture/host-backends.md](developer/architecture/host-backends.md) — hosts vs backends: the `AppBackend`/`ScriptHost` seam, the host-owned file verbs, the four runtime configurations (Rust, CPython, JS, wasm Python) and the dependency rules that keep them composable.
 - [developer/architecture/kernel-state-sharing.md](developer/architecture/kernel-state-sharing.md) — the one-process-wide-core invariant, the state scopes, the linking options and decision, the supported compositions, and the deferred `PyCapsule` C-ABI.
 - [developer/architecture/lineage-and-naming.md](developer/architecture/lineage-and-naming.md) — topological naming as a lineage layer rather than a kernel concern.

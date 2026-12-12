@@ -376,22 +376,30 @@ fn offset_wire(wire: &Shape, distance: f64, grow: bool) -> Result<Shape, String>
     // cannot catch — at any distance. A circle's offset is a circle, so build that one
     // here rather than asking the kernel.
     if let Some(circle) = circular_wire(wire) {
-        let radius = if grow {
-            circle.radius() + distance.abs()
+        // A circle's offset is a circle: scale it about its centre, which keeps the
+        // seam, the orientation and the surface type (the loft through two circles is
+        // then a real cone). `gp_Trsf` carries the uniform scale exactly.
+        let factor = if grow {
+            1.0 + distance.abs() / circle.radius()
         } else {
-            circle.radius() - distance.abs()
+            1.0 - distance.abs() / circle.radius()
         };
-        let offset = Circle::new(circle.center(), circle.normal(), radius).map_err(|_| {
-            format!(
+        if !(factor > 0.0) || !factor.is_finite() {
+            return Err(format!(
                 "Extrusion: a taper of {} would collapse the section",
                 distance.abs()
-            )
-        })?;
-        let edge = backend()
-            .make_edge(&EdgeCurve::Circle(offset))
-            .map_err(|error| error.to_string())?;
+            ));
+        }
+        let center = circle.center();
+        let mut values = Matrix4::identity().m;
+        values[0] = factor;
+        values[5] = factor;
+        values[10] = factor;
+        values[3] = center.x * (1.0 - factor);
+        values[7] = center.y * (1.0 - factor);
+        values[11] = center.z * (1.0 - factor);
         return backend()
-            .make_wire(std::slice::from_ref(&edge))
+            .transform(wire, &Matrix4::from_values(values))
             .map_err(|error| error.to_string());
     }
     let backend = backend();

@@ -114,14 +114,14 @@ class BSplineSurfaceTests(unittest.TestCase):
         surface = self.wavy_surface()
         face = surface.toShape()
         self.assertTrue(face.isValid())
-        self.assertAlmostEqual(face.Area, 83.071692, places=5)
+        self.assertAlmostEqual(face.Area, 83.13498789998096, places=5)
 
     def test_a_periodic_tube(self):
         surface = self.tube_surface()
         self.assertTrue(surface.isVPeriodic())
         face = surface.toShape()
         self.assertTrue(face.isValid())
-        self.assertAlmostEqual(face.Area, 67.995767, places=5)
+        self.assertAlmostEqual(face.Area, 67.99586899428954, places=5)
 
     @staticmethod
     def wavy_surface():
@@ -168,7 +168,10 @@ class BSplineSurfaceTests(unittest.TestCase):
         slab = self.wavy_surface().toShape().extrude((0.0, 0.0, 3.0))
         self.assertEqual(slab.ShapeType, "Solid")
         self.assertTrue(slab.isValid())
-        self.assertAlmostEqual(slab.Volume, 190.4042448629122, places=5)
+        # A vertical extrusion is height × the projected footprint: 3 × (7 × 9).
+        # The fixed-order integration used to say 190.404 here; the Gauss-Kronrod
+        # volume with span splitting lands on the exact 189.
+        self.assertAlmostEqual(slab.Volume, 189.0, places=5)
 
     def test_capping_a_closed_surface_makes_a_solid(self):
         tube = self.tube_surface().toShape()
@@ -178,7 +181,7 @@ class BSplineSurfaceTests(unittest.TestCase):
         solid = Part.makeSolid(shell)
         self.assertEqual(solid.ShapeType, "Solid")
         self.assertTrue(solid.isValid())
-        self.assertAlmostEqual(solid.Volume, 61.31958336992129, places=5)
+        self.assertAlmostEqual(solid.Volume, 61.31953817917077, places=5)
 
 
 class FaceTests(unittest.TestCase):
@@ -197,6 +200,24 @@ class FaceTests(unittest.TestCase):
         closed_wire = Part.Wire([bottom, side, top, left])
         self.assertTrue(closed_wire.isClosed())
         self.assertTrue(Part.Face(closed_wire).isValid())
+
+
+class ShapeMirrorTests(unittest.TestCase):
+    def test_mirror_returns_a_new_shape_and_leaves_the_source_alone(self):
+        # Upstream's `Shape.mirror` is const; unlike `translate`/`rotate`/`scale`
+        # it must not move `self`. Mirroring in place made `fuse(shape, shape)`
+        # when a mirrored copy was joined, so the copy was silently lost.
+        import FreeCAD
+
+        vector = FreeCAD.Vector
+        box = Part.makeBox(60, 40, 25)
+        mirrored = box.mirror(vector(15, 0, 0), vector(1, 0, 0))
+
+        self.assertFalse(box.isSame(mirrored))
+        self.assertAlmostEqual(box.BoundBox.XMin, 0.0)
+        self.assertAlmostEqual(box.BoundBox.XMax, 60.0)
+        self.assertAlmostEqual(mirrored.BoundBox.XMin, -30.0)
+        self.assertAlmostEqual(mirrored.BoundBox.XMax, 30.0)
 
 
 class ShapePropertyTests(unittest.TestCase):

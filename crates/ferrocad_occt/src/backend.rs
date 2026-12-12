@@ -2585,6 +2585,22 @@ impl GeometryBackend for OcctBackend {
         let occt = downcast(shape).ok()?;
         let guard = occt.borrow();
         let inner = guard.as_ref()?;
+        // Gauss-Kronrod with span splitting is the only integrator that gets a
+        // swept B-spline solid right, but it can refine for minutes on a *rotated*
+        // trimmed surface (a half-torus after an ordinary `move`), while the
+        // adaptive `Eps` call is fast there and accurate for analytic faces. Use
+        // GK only in the case that needs it: a shape with no placement of its own
+        // that carries a B-spline face. The test sees the *original* shape —
+        // `localize` adds a translation location, which GK tolerates.
+        let gauss_kronrod = inner.Location().IsIdentity() && has_bspline_face(inner);
+        // Integrate in a frame centred on the body. Mass properties of a shape far
+        // from the origin are ill-conditioned in world coordinates: the Gauss-Kronrod
+        // volume on a 0.3 mm half-torus moved to x = 100000 took 100 s, and the fixed
+        // order loses digits there. Volume, area and the inertia about the centre are
+        // translation invariant, so the local result is exact and only the centre
+        // moves back with `offset`.
+        let (local, offset) = localize(inner);
+        let inner = local.as_ref()?;
 
         let mut linear = ffi::g_prop::GProps_new();
         ffi::b_rep_g_prop::BRepGProp::LinearProperties(inner, linear.pin_mut(), false, false);
@@ -2600,19 +2616,49 @@ impl GeometryBackend for OcctBackend {
         let area = surface.Mass();
 
         let mut volume = ffi::g_prop::GProps_new();
+        if gauss_kronrod {
+            // Only the volume is wanted, so the centre and inertia flags stay off
+            // (asking for them is much slower).
+            ffi::b_rep_g_prop::BRepGProp::VolumePropertiesGKProps(
+                inner,
+                volume.pin_mut(),
+                crate::shape_ops::PROPERTY_GK_EPS,
+                false,
+                true,
+                false,
+                false,
+                false,
+            );
+        } else {
+            ffi::b_rep_g_prop::BRepGProp::VolumePropertiesEps(
+                inner,
+                volume.pin_mut(),
+                crate::shape_ops::PROPERTY_EPS,
+                false,
+                false,
+            );
+        }
+        // The GK refinement does not compute a centre unless asked (and asking is
+        // slow), so take it from the adaptive call, which the `CenterOfMass` API
+        // uses as well.
+        let mut centroid = ffi::g_prop::GProps_new();
         ffi::b_rep_g_prop::BRepGProp::VolumePropertiesEps(
             inner,
-            volume.pin_mut(),
+            centroid.pin_mut(),
             crate::shape_ops::PROPERTY_EPS,
             false,
             false,
         );
-        let centre = ffi::g_prop::GProp_GProps_CentreOfMass(&volume);
+        let centre = ffi::g_prop::GProp_GProps_CentreOfMass(&centroid);
         Some(MassProperties {
             length,
             area,
             volume: volume.Mass(),
-            center_of_mass: Vector3::new(centre.X(), centre.Y(), centre.Z()),
+            center_of_mass: Vector3::new(
+                centre.X() + offset.x,
+                centre.Y() + offset.y,
+                centre.Z() + offset.z,
+            ),
         })
     }
 
@@ -4504,6 +4550,68 @@ fn tolerance_shape_type(kind: ToleranceKind) -> TopAbs_ShapeEnum {
     }
 }
 
+/// The shape moved so its bounding-box centre sits at the origin, and that centre.
+///
+/// Mass-property integration is translation invariant for volume, area and the
+/// inertia about the centre, but it is numerically much better conditioned near
+/// the origin. Callers add the returned offset back to a centre of mass.
+fn localize(shape: &TopoDS_Shape) -> (UniquePtr<TopoDS_Shape>, Vector3) {
+    let mut bnd = ffi::bnd::Bnd_Box_new();
+    ffi::b_rep_bnd_lib::BRepBndLib::Add(shape, bnd.pin_mut(), false);
+    if bnd.IsVoid() {
+        // A shape with no 3D extent (an empty compound, say) has no centre to
+        // remove; `Bnd_Box::Get` raises on a void box.
+        return (ffi::topo_ds::TopoDS_Shape_to_owned(shape), Vector3::zero());
+    }
+    bnd.pin_mut().SetGap(0.0);
+    let (mut xmin, mut ymin, mut zmin) = (0.0, 0.0, 0.0);
+    let (mut xmax, mut ymax, mut zmax) = (0.0, 0.0, 0.0);
+    bnd.Get(
+        &mut xmin, &mut ymin, &mut zmin, &mut xmax, &mut ymax, &mut zmax,
+    );
+    let centre = Vector3::new(
+        (xmin + xmax) * 0.5,
+        (ymin + ymax) * 0.5,
+        (zmin + zmax) * 0.5,
+    );
+    if !centre.x.is_finite() || !centre.y.is_finite() || !centre.z.is_finite() {
+        return (ffi::topo_ds::TopoDS_Shape_to_owned(shape), Vector3::zero());
+    }
+    let mut trsf = ffi::gp::new_transform();
+    let from = ffi::gp::new_point(centre.x, centre.y, centre.z);
+    let to = ffi::gp::new_point(0.0, 0.0, 0.0);
+    trsf.pin_mut().SetTranslation(&from, &to);
+    // Attach a location (`copy = false`) instead of baking a copy: the geometry
+    // stays where it is, under a translation to the origin. That is cheap, and it
+    // is also what makes the integration well conditioned — a *baked* copy of a
+    // 0.3 mm half-torus from x = 100000 still took 217 s in Gauss-Kronrod while
+    // the same shape under a location took 0.5 ms.
+    let mut op = ffi::b_rep_builder_api::BRepBuilderAPI_Transform_new(shape, &trsf, false);
+    let moved = if op.IsDone() {
+        ffi::topo_ds::TopoDS_Shape_to_owned(op.pin_mut().Shape())
+    } else {
+        ffi::topo_ds::TopoDS_Shape_to_owned(shape)
+    };
+    (moved, centre)
+}
+
+/// Whether any face of `shape` is trimmed from a B-spline surface.
+fn has_bspline_face(shape: &TopoDS_Shape) -> bool {
+    let mut faces =
+        ffi::top_exp::TopExp_Explorer_new(shape, TopAbs_ShapeEnum::TopAbs_FACE);
+    while faces.More() {
+        let face = ffi::topo_ds::TopoDS::Face(faces.Current());
+        let surface = ffi::b_rep::BRep_Tool_Surface(face);
+        if let Some(surface) = surface.as_ref() {
+            if ffi::standard::type_name(ffi::geom::DynamicType(surface)) == "Geom_BSplineSurface" {
+                return true;
+            }
+        }
+        faces.pin_mut().Next();
+    }
+    false
+}
+
 /// A copy of every shape in a bridged `TopTools_ListOfShape`.
 fn list_shapes(list: &TopTools_ListOfShape) -> Vec<Shape> {
     ffi::topo_ds::shape_list_to_vector(list)
@@ -6345,6 +6453,33 @@ mod shape_query_tests {
             "area {}",
             mass.area
         );
+    }
+
+    #[test]
+    fn mass_properties_are_stable_far_from_the_origin() {
+        // Mass properties are integrated in a frame centred on the body; a body
+        // moved far away must report the same volume and area and a centre whose
+        // offset is exactly the move. (Gauss-Kronrod at x = 100000 used to take
+        // minutes on a small trimmed torus.)
+        use ferrocad_types::Rotation;
+
+        let backend = OcctBackend::new();
+        let local = backend.make_box(2.0, 3.0, 4.0).expect("a box");
+        let base = backend.mass_properties(&local).expect("mass properties");
+        let offset = Vector3::new(100_000.0, -200_000.0, 50_000.0);
+        let far_shape = backend
+            .moved(&local, &Placement::new(offset, Rotation::identity()))
+            .expect("a moved box");
+        let far = backend
+            .mass_properties(&far_shape)
+            .expect("mass properties");
+
+        assert!((far.volume - base.volume).abs() < 1e-9, "volume {}", far.volume);
+        assert!((far.area - base.area).abs() < 1e-9, "area {}", far.area);
+        let centre = far.center_of_mass;
+        assert!((centre.x - base.center_of_mass.x - offset.x).abs() < 1e-6, "centre {centre:?}");
+        assert!((centre.y - base.center_of_mass.y - offset.y).abs() < 1e-6, "centre {centre:?}");
+        assert!((centre.z - base.center_of_mass.z - offset.z).abs() < 1e-6, "centre {centre:?}");
     }
 
     #[test]

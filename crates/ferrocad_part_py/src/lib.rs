@@ -987,24 +987,22 @@ impl PartShape {
         self.transformed_by(&ferrocad_part::geometry::scale_matrix(factor, center))
     }
 
-    /// Mirror this shape across the plane through `point` with `normal`, in place
+    /// A copy mirrored across the plane through `point` with `normal`
     /// (`Shape.mirror`).
+    ///
+    /// Upstream's `mirror` is `const`: it returns a new shape and leaves `self`
+    /// alone, unlike `translate`/`rotate`/`scale`, which move the shape in place.
     fn mirror(
-        slf: &Bound<'_, Self>,
+        &self,
         point: &Bound<'_, PyAny>,
         normal: &Bound<'_, PyAny>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<PartShape> {
         let point = curves::vector(point)?;
         let normal = curves::vector(normal)?;
         let matrix = ferrocad_part::geometry::mirror_matrix(normal, point).ok_or_else(|| {
             curves::OCCError::new_err("a mirror plane needs a non-zero normal")
         })?;
-        let shape = slf.borrow().named_shape()?;
-        let moved = ferrocad_part::backend()
-            .transform(&shape, &matrix)
-            .map_err(kernel_error)?;
-        slf.borrow_mut().replace_shape(Some(moved));
-        Ok(slf.clone().into_any().unbind())
+        self.transformed_by(&matrix)
     }
 
     /// The direct children (`Shape.childShapes`): one topological level down.

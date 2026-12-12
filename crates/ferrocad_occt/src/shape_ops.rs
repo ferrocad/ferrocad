@@ -568,21 +568,34 @@ pub(crate) fn optimal_box(
     ))
 }
 
-/// The relative error the adaptive Gauss *mass* integration aims for.
+/// The relative error the adaptive Gauss integration of an **area** aims for.
 ///
-/// `BRepGProp`'s fixed-order `VolumeProperties`/`SurfaceProperties` use one
-/// quadrature rule per face. A trimming boundary that turns sharply — the
-/// intersection of two near-tangent cylinders is the classic case — then gets
-/// an area or volume that is visibly wrong even though the solid is right
-/// (ferrocad/ferrocad#106). The `Eps` overloads refine until two successive
-/// estimates differ by less than this. `1e-5` reproduced a bicylinder's
-/// closed-form volume and area to about `1e-10` relative; `1e-3` did not.
+/// `BRepGProp`'s fixed-order `SurfaceProperties` uses one quadrature rule per
+/// face. A trimming boundary that turns sharply — the intersection of two
+/// near-tangent cylinders is the classic case — then gets an area that is
+/// visibly wrong even though the solid is right (ferrocad/ferrocad#106). The
+/// `Eps` overload refines until two successive estimates differ by less than
+/// this. `1e-5` reproduced a bicylinder's closed-form area to about `1e-10`
+/// relative; `1e-3` did not. It also supplies the centre of mass, since the GK
+/// volume call does not compute one unless asked, and asking is much slower.
 ///
-/// The refinement is driven by the mass (volume or area), not by the first or
-/// second moments, so the moment-based properties keep the fixed-order calls:
-/// for a large-coordinate body the adaptive moments can be *less* accurate
-/// (see [`inertia_matrix`]).
+/// The refinement is driven by the mass, not by the first or second moments, so
+/// the moment-based properties keep the fixed-order calls: for a
+/// large-coordinate body the adaptive moments can be *less* accurate (see
+/// [`inertia_matrix`]).
 pub(crate) const PROPERTY_EPS: f64 = 1e-5;
+
+/// The relative error the Gauss-Kronrod **volume** integration aims for.
+///
+/// Volume cannot use [`PROPERTY_EPS`]'s `VolumeProperties(…, Eps)` overload: its
+/// error estimator can report convergence while the value is still percent-level
+/// wrong on a swept B-spline solid. (A wavy B-spline sheet extruded 3 mm is
+/// exactly 189 = 3 × its 7 × 9 projected footprint; the `Eps` overload said
+/// 191.759 and claimed `1e-15`, the fixed order said 190.404, and
+/// `VolumePropertiesGK(…, use_span = true)` says `189.0000000000`.) Splitting a
+/// B-spline face at its knots is what makes the quadrature correct, and it is
+/// also faster than the adaptive call on these shapes.
+pub(crate) const PROPERTY_GK_EPS: f64 = 1e-6;
 
 /// The 3x3 inertia matrix (row-major), from `BRepGProp::VolumeProperties`.
 ///

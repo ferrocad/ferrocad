@@ -568,7 +568,29 @@ pub(crate) fn optimal_box(
     ))
 }
 
+/// The relative error the adaptive Gauss *mass* integration aims for.
+///
+/// `BRepGProp`'s fixed-order `VolumeProperties`/`SurfaceProperties` use one
+/// quadrature rule per face. A trimming boundary that turns sharply — the
+/// intersection of two near-tangent cylinders is the classic case — then gets
+/// an area or volume that is visibly wrong even though the solid is right
+/// (ferrocad/ferrocad#106). The `Eps` overloads refine until two successive
+/// estimates differ by less than this. `1e-5` reproduced a bicylinder's
+/// closed-form volume and area to about `1e-10` relative; `1e-3` did not.
+///
+/// The refinement is driven by the mass (volume or area), not by the first or
+/// second moments, so the moment-based properties keep the fixed-order calls:
+/// for a large-coordinate body the adaptive moments can be *less* accurate
+/// (see [`inertia_matrix`]).
+pub(crate) const PROPERTY_EPS: f64 = 1e-5;
+
 /// The 3x3 inertia matrix (row-major), from `BRepGProp::VolumeProperties`.
+///
+/// This stays on the fixed-order call on purpose: the `Eps` overload's adaptive
+/// refinement is driven by the *mass* error, not the second moments, so on a
+/// large-coordinate body it can leave the inertia less accurate than the
+/// fixed-order Gauss rule (a torus at R=30000 was 1e-5 off adaptively and exact
+/// fixed). Volume and area want the adaptive call; moments do not.
 pub(crate) fn inertia_matrix(shape: &TopoDS_Shape) -> Option<[f64; 9]> {
     if shape.IsNull() {
         return None;
@@ -600,19 +622,23 @@ fn measure_properties(shape: &TopoDS_Shape) -> Option<UniquePtr<ffi::g_prop::GPr
         }
         let mut props = ffi::g_prop::GProps_new();
         match kind {
-            TopAbs_ShapeEnum::TopAbs_SOLID => ffi::b_rep_g_prop::BRepGProp::VolumeProperties(
-                shape,
-                props.pin_mut(),
-                false,
-                false,
-                false,
-            ),
-            TopAbs_ShapeEnum::TopAbs_FACE => ffi::b_rep_g_prop::BRepGProp::SurfaceProperties(
-                shape,
-                props.pin_mut(),
-                false,
-                false,
-            ),
+            TopAbs_ShapeEnum::TopAbs_SOLID => {
+                ffi::b_rep_g_prop::BRepGProp::VolumePropertiesEps(
+                    shape,
+                    props.pin_mut(),
+                    PROPERTY_EPS,
+                    false,
+                    false,
+                );
+            }
+            TopAbs_ShapeEnum::TopAbs_FACE => {
+                ffi::b_rep_g_prop::BRepGProp::SurfacePropertiesEps(
+                    shape,
+                    props.pin_mut(),
+                    PROPERTY_EPS,
+                    false,
+                );
+            }
             _ => ffi::b_rep_g_prop::BRepGProp::LinearProperties(shape, props.pin_mut(), false, false),
         }
         return Some(props);

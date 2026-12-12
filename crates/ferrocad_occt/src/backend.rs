@@ -2591,14 +2591,19 @@ impl GeometryBackend for OcctBackend {
         let length = linear.Mass();
 
         let mut surface = ffi::g_prop::GProps_new();
-        ffi::b_rep_g_prop::BRepGProp::SurfaceProperties(inner, surface.pin_mut(), false, false);
+        ffi::b_rep_g_prop::BRepGProp::SurfacePropertiesEps(
+            inner,
+            surface.pin_mut(),
+            crate::shape_ops::PROPERTY_EPS,
+            false,
+        );
         let area = surface.Mass();
 
         let mut volume = ffi::g_prop::GProps_new();
-        ffi::b_rep_g_prop::BRepGProp::VolumeProperties(
+        ffi::b_rep_g_prop::BRepGProp::VolumePropertiesEps(
             inner,
             volume.pin_mut(),
-            false,
+            crate::shape_ops::PROPERTY_EPS,
             false,
             false,
         );
@@ -6306,6 +6311,39 @@ mod shape_query_tests {
                 .iter()
                 .any(|length| ((last - first) - length).abs() < 1e-9),
             "a box edge spans one of the box's dimensions: {first}..{last}"
+        );
+    }
+
+    #[test]
+    fn a_bicylinders_volume_and_area_are_integrated_adaptively() {
+        // Two perpendicular cylinders whose radii nearly match. The common is a
+        // correct solid, but its trimming curves turn sharply at the ends of each
+        // loop, and the fixed-order Gauss rule used to report a volume ~4.5e-4
+        // high and an area ~2.7e-4 high. The adaptive mass integration must reach
+        // the closed-form values (ferrocad/ferrocad#106).
+        let backend = OcctBackend::new();
+        let a = backend
+            .make_cylinder(5.0, 30.0, Vector3::new(-15.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0))
+            .expect("the first cylinder");
+        let b = backend
+            .make_cylinder(4.99, 30.0, Vector3::new(0.0, -15.0, 0.0), Vector3::new(0.0, 1.0, 0.0))
+            .expect("the second cylinder");
+        let common = backend
+            .common(&a, &b, 0.0)
+            .expect("the cylinders intersect")
+            .shape;
+
+        let mass = backend.mass_properties(&common).expect("mass properties");
+        // 4 ∫ sqrt(r1² - z²) sqrt(r2² - z²) dz over [-r2, r2].
+        assert!(
+            (mass.volume - 664.660_880_726_467_4).abs() < 1e-5,
+            "volume {}",
+            mass.volume
+        );
+        assert!(
+            (mass.area - 399.198_641_460_3).abs() < 1e-4,
+            "area {}",
+            mass.area
         );
     }
 

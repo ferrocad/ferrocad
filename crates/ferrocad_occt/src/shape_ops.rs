@@ -597,6 +597,27 @@ pub(crate) const PROPERTY_EPS: f64 = 1e-5;
 /// also faster than the adaptive call on these shapes.
 pub(crate) const PROPERTY_GK_EPS: f64 = 1e-6;
 
+/// Whether a `TopLoc_Location` is a pure translation (its rotation is identity).
+///
+/// Gauss-Kronrod tolerates a translation location but can refine for minutes
+/// after a rotation location, so the mass-property path treats the two
+/// differently.
+pub(crate) fn location_is_translation(location: &ffi::top_loc::TopLoc_Location) -> bool {
+    let trsf = ffi::top_loc::TopLoc_Location_Transformation(location);
+    let Some(trsf) = trsf.as_ref() else {
+        return false;
+    };
+    for row in 1..=3 {
+        for column in 1..=3 {
+            let wanted = if row == column { 1.0 } else { 0.0 };
+            if (trsf.Value(row, column) - wanted).abs() > 1e-12 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// The 3x3 inertia matrix (row-major), from `BRepGProp::VolumeProperties`.
 ///
 /// This stays on the fixed-order call on purpose: the `Eps` overload's adaptive

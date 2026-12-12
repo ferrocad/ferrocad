@@ -143,6 +143,16 @@ fn recorded_element(
     recorded_lineage(backend, shape).and_then(|lineage| lineage.map().get(name).cloned())
 }
 
+/// The sub-shape a public element name names, the way `Shape.getElement` resolves it.
+///
+/// Part-design features use this rather than the document lineage: after a
+/// boolean the lineage's `Face6` can point at a different face than the shape's
+/// element map does, and a caller names faces the way `getElement` reads them.
+pub(crate) fn element_by_name(shape: &ferrocad_geom::Shape, name: &str) -> Option<ferrocad_geom::Shape> {
+    let backend = crate::backend();
+    recorded_element(backend.as_ref(), shape, name).or_else(|| backend.resolve(shape, name))
+}
+
 fn get_element(request: &Value) -> Result<Value, String> {
     let name = request
         .get("name")

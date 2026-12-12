@@ -35,7 +35,7 @@ use ferrocad_core::{Document, ObjectId, Placement, Property, prop_status};
 use ferrocad_geom::{ElementKind, Lineage, Shape, SurfaceData};
 use ferrocad_types::Vector3;
 
-use crate::shape_property::{ShapeProperty, make_shape_property, resolve_element_in, shape_of};
+use crate::shape_property::{ShapeProperty, make_shape_property, shape_of};
 
 /// `PartDesign::Plane`: the hinge datum.
 pub const PLANE_TYPE: &str = "PartDesign::Plane";
@@ -395,14 +395,61 @@ fn rebuild(doc: &Document, id: ObjectId) -> Result<Shape, String> {
     let reversed = matches!(property(doc, id, "Reversed"), Some(Property::Bool(true)));
     let plane = neutral_plane(doc, id)?;
 
-    let (source, lineage) = source_shape(doc, &base_name)?;
-    let request = analyse(&source, &lineage, &subs, &plane, angle, reversed)?;
-    crate::extrusion::draft_section(
-        &request.section,
-        request.direction,
-        request.length,
-        request.taper,
-    )
+    let (source, _lineage) = source_shape(doc, &base_name)?;
+    // Upstream's `PartDesign::Draft` tilts the selected faces with
+    // `BRepOffsetAPI_DraftAngle` and heals the neighbours, so ask for that first:
+    // it keeps every tilted wall a plane, which the measurement relies on (a
+    // ruled loft of the same walls is only a B-spline approximation of a plane).
+    // The exact prism sweep stays as the fallback: for what DraftAngle cannot
+    // heal, and for a degenerate draft that DraftAngle builds as an invalid body.
+    match general_draft(&source, &subs, &plane, angle, reversed) {
+        Ok(shape) if crate::backend().is_valid(&shape) => Ok(shape),
+        other => {
+            let occt_error = match other {
+                Ok(_) => "the general draft built an invalid body".to_string(),
+                Err(error) => format!("the general draft failed: {error}"),
+            };
+            analyse(&source, &subs, &plane, angle, reversed)
+                .map_err(|prism_error| {
+                    format!("{occt_error}; the prism sweep also failed: {prism_error}")
+                })
+                .and_then(|request| {
+                    crate::extrusion::draft_section(
+                        &request.section,
+                        request.direction,
+                        request.length,
+                        request.taper,
+                    )
+                })
+        }
+    }
+}
+
+/// Tilt the selected faces with `BRepOffsetAPI_DraftAngle`.
+fn general_draft(
+    source: &Shape,
+    subs: &[String],
+    plane: &Placement,
+    angle_degrees: f64,
+    reversed: bool,
+) -> Result<Shape, String> {
+    let selected: Vec<Shape> = subs
+        .iter()
+        .map(|name| {
+            crate::elements::element_by_name(source, name)
+                .ok_or_else(|| format!("the draft cannot resolve {name} on its base"))
+        })
+        .collect::<Result<_, _>>()?;
+    let direction = plane
+        .rotation
+        .to_matrix()
+        .transform(&Vector3::new(0.0, 0.0, 1.0))
+        .normalize();
+    let radians = angle_degrees.to_radians();
+    let signed = if reversed { -radians } else { radians };
+    crate::backend()
+        .draft_angle(source, &selected, direction, signed, plane.base, direction)
+        .map_err(|error| error.to_string())
 }
 
 /// The base object and its selected face names: `Base` first, then `BaseFeature`.
@@ -457,7 +504,6 @@ fn source_shape(doc: &Document, name: &str) -> Result<(Shape, Lineage), String> 
 /// the sweeping taper.
 fn analyse(
     source: &Shape,
-    lineage: &Lineage,
     subs: &[String],
     plane: &Placement,
     angle_degrees: f64,
@@ -473,11 +519,15 @@ fn analyse(
         .transform(&Vector3::new(0.0, 0.0, 1.0));
     let direction = direction.normalize();
 
+    // Resolve through the same path as the public `Shape.getElement`, not the
+    // document lineage: after a boolean the lineage's `Face6` can name a
+    // different face than the shape's element map does, and a caller (the
+    // conformance adapter included) names faces the way `getElement` reads them.
     let selected: Vec<Shape> = subs
         .iter()
         .map(|name| {
-            resolve_element_in(source, lineage, name)
-                .map_err(|_| format!("the draft cannot resolve {name} on its base"))
+            crate::elements::element_by_name(source, name)
+                .ok_or_else(|| format!("the draft cannot resolve {name} on its base"))
         })
         .collect::<Result<_, _>>()?;
 

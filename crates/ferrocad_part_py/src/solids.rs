@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use ferrocad_core::object_registry::{self, BodyMembership, ObjectType};
 use ferrocad_core::{Document, Matrix4, ObjectId, Placement, Property, Rotation, prop_status};
-use ferrocad_curves::{Arc as CurveArc, Circle, EdgeCurve, LineSegment, Vector2, Vector3};
+use ferrocad_curves::{Circle, EdgeCurve, LineSegment, Vector2, Vector3};
 use ferrocad_geom::{ElementKind, Lineage, Shape, SurfaceSpec};
 use ferrocad_occt::surface_ops;
 use ferrocad_part::{
@@ -4091,12 +4091,12 @@ fn locate(shape: Shape, base: Vector3, direction: Vector3) -> Result<Shape, Stri
         .map_err(|error| error.to_string())
 }
 
-/// The kernel's `BRepPrimAPI_MakeTorus`, built from the seam's face/revolve pair.
+/// The kernel's `BRepPrimAPI_MakeTorus`, at the origin about `+z`.
 ///
-/// Upstream's `TopoShape::makeTorus` makes exactly this construction: a circular
-/// arc of `radius2` in the XZ plane centred at `(radius1, 0, 0)`, closed with two
-/// radial segments into a sector, turned about the Z axis. A full section is a
-/// plain circle, so no closing segments are added.
+/// `Part.makeTorus` builds `BRepPrimAPI_MakeTorus(gp_Ax2(p, d), r1, r2, a1, a2,
+/// a)`. A revolved circle is the same solid but not the same face: OCCT's
+/// revolution of the seam's circle turns the torus inside out (axis `-z`, face
+/// reversed), and a near-tangent boolean then meets the reversed face.
 fn torus_shape(
     radius1: f64,
     radius2: f64,
@@ -4120,60 +4120,16 @@ fn torus_shape(
     if revolution.abs() <= 1e-12 || revolution.abs() > std::f64::consts::TAU + 1e-9 {
         return Err("Revolution angle of torus is invalid".to_string());
     }
-
-    let backend = ferrocad_part::backend();
-    let circle = Circle::with_axis(
-        Vector3::new(radius1, 0.0, 0.0),
-        Vector3::new(0.0, 1.0, 0.0),
-        Vector3::new(1.0, 0.0, 0.0),
-        radius2,
-    )
-    .map_err(|error| error.to_string())?;
-
-    let mut edges = Vec::new();
-    if (sweep.abs() - std::f64::consts::TAU).abs() <= 1e-9 {
-        edges.push(
-            backend
-                .make_edge(&EdgeCurve::Circle(circle))
-                .map_err(|error| error.to_string())?,
-        );
-    } else {
-        let arc = CurveArc::new(circle, first, last).map_err(|error| error.to_string())?;
-        let start = arc.start();
-        let end = arc.end();
-        let center = circle.center();
-        edges.push(
-            backend
-                .make_edge(&EdgeCurve::Arc(arc))
-                .map_err(|error| error.to_string())?,
-        );
-        edges.push(
-            backend
-                .make_edge(&EdgeCurve::LineSegment(
-                    LineSegment::new(end, center).map_err(|error| error.to_string())?,
-                ))
-                .map_err(|error| error.to_string())?,
-        );
-        edges.push(
-            backend
-                .make_edge(&EdgeCurve::LineSegment(
-                    LineSegment::new(center, start).map_err(|error| error.to_string())?,
-                ))
-                .map_err(|error| error.to_string())?,
-        );
-    }
-
-    let wire = backend.make_wire(&edges).map_err(|error| error.to_string())?;
-    let face = backend
-        .make_face(&[wire])
-        .map_err(|error| error.to_string())?;
-    let axis = if revolution < 0.0 {
-        Vector3::new(0.0, 0.0, -1.0)
-    } else {
-        Vector3::new(0.0, 0.0, 1.0)
-    };
-    backend
-        .revolve(&face, Vector3::zero(), axis, revolution.abs())
+    ferrocad_part::backend()
+        .make_torus(
+            radius1,
+            radius2,
+            Vector3::zero(),
+            Vector3::new(0.0, 0.0, 1.0),
+            first,
+            last,
+            revolution,
+        )
         .map_err(|error| error.to_string())
 }
 

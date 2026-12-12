@@ -90,31 +90,44 @@ fn unit(vector: Vector3) -> Option<Vector3> {
 }
 
 /// A unit vector perpendicular to the (unit) `normal`.
+///
+/// This reproduces OCCT's own choice, `gce_MakeCirc`'s X direction for a conic
+/// built from a centre, a normal and a radius (and `gp_Ax2`'s default). It is
+/// the direction `Part.Circle(center, normal, radius)` gives angle `0`, so a
+/// conic built here starts where upstream's does. The start point, not just the
+/// geometry, matters to anything that walks the curve — a sweep's seam, for
+/// example.
 fn perpendicular(normal: Vector3) -> Vector3 {
-    let axes = [
-        Vector3::new(1.0, 0.0, 0.0),
-        Vector3::new(0.0, 1.0, 0.0),
-        Vector3::new(0.0, 0.0, 1.0),
-    ];
-    // Pick the axis least aligned with the normal, then project it into the plane.
-    let candidate = axes
-        .into_iter()
-        .min_by(|a, b| {
-            normal
-                .dot(a)
-                .abs()
-                .total_cmp(&normal.dot(b).abs())
-        })
-        .expect("three axes");
-    unit(candidate.sub(&normal.scale(normal.dot(&candidate)))).expect("a perpendicular exists")
+    let Vector3 { x: a, y: b, z: c } = normal;
+    let (aa, ba, ca) = (a.abs(), b.abs(), c.abs());
+    // One coordinate of the result is zero; the largest component divides.
+    let reference = if ba <= aa && ba <= ca {
+        if aa > ca {
+            Vector3::new(-c, 0.0, a)
+        } else {
+            Vector3::new(c, 0.0, -a)
+        }
+    } else if aa <= ba && aa <= ca {
+        if ba > ca {
+            Vector3::new(0.0, -c, b)
+        } else {
+            Vector3::new(0.0, c, -b)
+        }
+    } else if aa > ba {
+        Vector3::new(-b, a, 0.0)
+    } else {
+        Vector3::new(b, -a, 0.0)
+    };
+    unit(reference).expect("a perpendicular exists")
 }
 
 /// The unit reference direction a circle or ellipse uses when it is created
 /// without an explicit X axis (angle `0` of the parameterisation).
 ///
-/// This is the in-plane world axis least aligned with the normal, projected into
-/// the plane — the same choice `Circle::new` and `Ellipse::new` make, so a
-/// freshly constructed conic reports `AngleXU == 0`.
+/// This is the X direction OCCT gives a conic built from a centre, a normal and
+/// a radius (`gce_MakeCirc`, and so upstream's `Part.Circle`), so a freshly
+/// constructed conic reports `AngleXU == 0` and starts at the same point as
+/// upstream's.
 pub fn reference_x_axis(normal: Vector3) -> Vector3 {
     let normal = unit(normal).unwrap_or_else(|| Vector3::new(0.0, 0.0, 1.0));
     perpendicular(normal)

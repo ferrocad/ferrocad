@@ -1012,6 +1012,26 @@ pub trait GeometryBackend: Send + Sync {
         Err(unsupported("make_sphere"))
     }
 
+    /// A torus about `direction` at `center`: `radius1` is the centre-circle radius
+    /// and `radius2` the tube radius. `angle1`/`angle2` bound the tube section and
+    /// `angle` the revolution, in radians.
+    ///
+    /// This is `BRepPrimAPI_MakeTorus`, not a revolved circle: the two agree
+    /// geometrically but not in the face's orientation and the surface's axis, and
+    /// the seams decide where downstream booleans meet.
+    fn make_torus(
+        &self,
+        _radius1: f64,
+        _radius2: f64,
+        _center: Vector3,
+        _direction: Vector3,
+        _angle1: f64,
+        _angle2: f64,
+        _angle: f64,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("make_torus"))
+    }
+
     /// A (truncated) cone: `radius1` at `base`, `radius2` at `base + height * direction`.
     fn make_cone(
         &self,
@@ -2551,6 +2571,27 @@ pub trait GeometryBackend: Send + Sync {
         _d2: Option<f64>,
     ) -> Result<OpResult, GeomError> {
         Err(unsupported("chamfer"))
+    }
+
+    /// Tilt `faces` of `shape` about their intersection with a neutral plane.
+    ///
+    /// The faces lean by `angle` radians along `direction` (the pull
+    /// direction). The neutral plane passes through `neutral_point` with normal
+    /// `neutral_normal`, and points on it do not move. This is the general
+    /// partial draft (`BRepOffsetAPI_DraftAngle`) — any subset of faces, not
+    /// only a whole straight prism. Backends without it return [`unsupported`]
+    /// (the default).
+    #[allow(clippy::too_many_arguments)]
+    fn draft_angle(
+        &self,
+        _shape: &Shape,
+        _faces: &[Shape],
+        _direction: Vector3,
+        _angle: f64,
+        _neutral_point: Vector3,
+        _neutral_normal: Vector3,
+    ) -> Result<Shape, GeomError> {
+        Err(unsupported("draft_angle"))
     }
 
     /// Apply one `Geom_BSplineCurve` mutator to `curve` and return the edited

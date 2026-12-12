@@ -1082,13 +1082,13 @@ fn offset_passes_curvature(surface: &SurfaceData, offset: f64, reversed: bool) -
         SurfaceData::Cylinder { radius, .. } | SurfaceData::Sphere { radius, .. } => {
             *radius + offset * sign <= 0.0
         }
-        SurfaceData::Torus {
-            major_radius,
-            minor_radius,
-            ..
-        } => {
-            let new_minor = *minor_radius + offset * sign;
-            new_minor <= 0.0 || (*major_radius > 0.0 && new_minor >= *major_radius)
+        SurfaceData::Torus { minor_radius, .. } => {
+            // Only a minor radius that reaches zero collapses the tube. A fillet
+            // on a small cylinder routinely creates a spindle torus (minor larger
+            // than major) — the cup/crown shapes — and offsetting it inward by
+            // less than the tube radius is perfectly valid; the checked build below
+            // is the backstop for the rest.
+            *minor_radius + offset * sign <= 0.0
         }
         _ => false,
     }
@@ -1218,6 +1218,34 @@ impl GeometryBackend for OcctBackend {
         .map_err(|e| occt_exception("make_cone", e))?;
         let shape = ffi::b_rep_prim_api::BRepPrimAPI_MakeCone_shape(make.pin_mut())
             .map_err(|e| occt_exception("make_cone", e))?;
+        Ok(erase(&shape))
+    }
+
+    fn make_torus(
+        &self,
+        radius1: f64,
+        radius2: f64,
+        center: Vector3,
+        direction: Vector3,
+        angle1: f64,
+        angle2: f64,
+        angle: f64,
+    ) -> Result<Shape, GeomError> {
+        positive(radius1, "torus major radius must be positive and finite")?;
+        positive(radius2, "torus minor radius must be positive and finite")?;
+        if !(angle1.is_finite() && angle2.is_finite() && angle.is_finite()) {
+            return Err(OcctError::InvalidInput {
+                what: "torus angles must be finite",
+            }
+            .into());
+        }
+        let axis = axis_from(center, direction)?;
+        let mut make = ffi::b_rep_prim_api::BRepPrimAPI_MakeTorus_new(
+            &axis, radius1, radius2, angle1, angle2, angle,
+        )
+        .map_err(|e| occt_exception("make_torus", e))?;
+        let shape = ffi::b_rep_prim_api::BRepPrimAPI_MakeTorus_shape(make.pin_mut())
+            .map_err(|e| occt_exception("make_torus", e))?;
         Ok(erase(&shape))
     }
 
@@ -2308,13 +2336,35 @@ impl GeometryBackend for OcctBackend {
             let inner = guard
                 .as_ref()
                 .ok_or(OcctError::InvalidInput { what: "null wire" })?;
-            if !is_wire(inner) {
-                return Err(OcctError::InvalidInput {
-                    what: "make_loft expects wires",
+            // Upstream's `makeLoft` also takes an edge (wrapped into a wire) and a
+            // vertex, which is how a loft ends in an apex.
+            match inner.ShapeType() {
+                TopAbs_ShapeEnum::TopAbs_VERTEX => {
+                    make.pin_mut().AddVertex(ffi::topo_ds::TopoDS::Vertex(inner))
                 }
-                .into());
+                TopAbs_ShapeEnum::TopAbs_EDGE => {
+                    let mut profile_wire = ffi::b_rep_builder_api::BRepBuilderAPI_MakeWire_new();
+                    profile_wire
+                        .pin_mut()
+                        .add_edge(ffi::topo_ds::TopoDS::Edge(inner));
+                    if !profile_wire.IsDone() {
+                        return Err(OcctError::NotDone {
+                            operation: "make_loft",
+                        }
+                        .into());
+                    }
+                    make.pin_mut().AddWire(profile_wire.pin_mut().Wire());
+                }
+                TopAbs_ShapeEnum::TopAbs_WIRE => {
+                    make.pin_mut().AddWire(ffi::topo_ds::TopoDS::Wire(inner));
+                }
+                _ => {
+                    return Err(OcctError::InvalidInput {
+                        what: "make_loft expects wires, edges or vertices",
+                    }
+                    .into());
+                }
             }
-            make.pin_mut().AddWire(ffi::topo_ds::TopoDS::Wire(inner));
         }
         // Upstream keeps the wires in the order given rather than letting OCCT
         // reorder them to match a common origin.
@@ -2585,21 +2635,45 @@ impl GeometryBackend for OcctBackend {
         let occt = downcast(shape).ok()?;
         let guard = occt.borrow();
         let inner = guard.as_ref()?;
-        // Gauss-Kronrod with span splitting is the only integrator that gets a
-        // swept B-spline solid right, but it can refine for minutes on a *rotated*
-        // trimmed surface (a half-torus after an ordinary `move`), while the
-        // adaptive `Eps` call is fast there and accurate for analytic faces. Use
-        // GK only in the case that needs it: a shape with no placement of its own
-        // that carries a B-spline face. The test sees the *original* shape —
-        // `localize` adds a translation location, which GK tolerates.
-        let gauss_kronrod = inner.Location().IsIdentity() && has_bspline_face(inner);
+        // Gauss-Kronrod with span splitting is accurate on both swept B-splines
+        // and spindle-torus offsets, where the adaptive `Eps` call can be
+        // percent-level or 2e-5 wrong. It can also refine for minutes on a
+        // *rotated* trimmed surface (a half-torus after an ordinary `move`),
+        // while adaptive is fast there. Gate on the shape's own placement: a
+        // `move` leaves a non-identity location, so moved bodies use adaptive,
+        // and every body still in its construction frame uses GK. The test sees
+        // the *original* shape — `localize` adds a translation location, which GK
+        // tolerates.
+        // GK is safe in the construction frame and under a pure translation
+        // (which `localize` removes); a *rotation* location is what makes a
+        // trimmed torus refine for minutes. A rotated body that still needs a
+        // non-adaptive integrator uses the fixed order, which is accurate for the
+        // spindle-torus shells that take this path.
+        let gk_safe = inner.Location().IsIdentity()
+            || crate::shape_ops::location_is_translation(inner.Location());
+        let needs_gk = needs_gauss_kronrod(inner);
+        // A rotation on the shape is what makes Gauss-Kronrod refine for minutes on
+        // a trimmed torus, so a rotated body used to fall back to the fixed order.
+        // That order is only about 1e-7 accurate on a rational B-spline, which is
+        // not enough for a sphere scaled along one axis (its volume is pi/600 and
+        // the fixed rule reads 2.3e-6 low). Take the location off instead: the
+        // geometry stays where it was built, which is the frame Gauss-Kronrod is
+        // fast in, and the centre is put back afterwards. When the location is not
+        // a rigid motion the fixed order is the only option.
+        let (stripped, frame) = if needs_gk && !gk_safe {
+            strip_location(inner)
+        } else {
+            (None, None)
+        };
+        let gauss_kronrod = needs_gk && (gk_safe || frame.is_some());
+        let fixed_order = needs_gk && !gauss_kronrod;
         // Integrate in a frame centred on the body. Mass properties of a shape far
         // from the origin are ill-conditioned in world coordinates: the Gauss-Kronrod
         // volume on a 0.3 mm half-torus moved to x = 100000 took 100 s, and the fixed
         // order loses digits there. Volume, area and the inertia about the centre are
         // translation invariant, so the local result is exact and only the centre
         // moves back with `offset`.
-        let (local, offset) = localize(inner);
+        let (local, offset) = localize(stripped.as_deref().unwrap_or(inner));
         let inner = local.as_ref()?;
 
         let mut linear = ffi::g_prop::GProps_new();
@@ -2629,6 +2703,14 @@ impl GeometryBackend for OcctBackend {
                 false,
                 false,
             );
+        } else if fixed_order {
+            ffi::b_rep_g_prop::BRepGProp::VolumeProperties(
+                inner,
+                volume.pin_mut(),
+                false,
+                false,
+                false,
+            );
         } else {
             ffi::b_rep_g_prop::BRepGProp::VolumePropertiesEps(
                 inner,
@@ -2654,11 +2736,17 @@ impl GeometryBackend for OcctBackend {
             length,
             area,
             volume: volume.Mass(),
-            center_of_mass: Vector3::new(
-                centre.X() + offset.x,
-                centre.Y() + offset.y,
-                centre.Z() + offset.z,
-            ),
+            center_of_mass: {
+                let local = Vector3::new(
+                    centre.X() + offset.x,
+                    centre.Y() + offset.y,
+                    centre.Z() + offset.z,
+                );
+                match &frame {
+                    Some(frame) => apply_frame(frame, local),
+                    None => local,
+                }
+            },
         })
     }
 
@@ -2889,6 +2977,53 @@ impl GeometryBackend for OcctBackend {
             .into());
         };
         Ok(erase_checked(thickened)?)
+    }
+
+    fn draft_angle(
+        &self,
+        shape: &Shape,
+        faces: &[Shape],
+        direction: Vector3,
+        angle: f64,
+        neutral_point: Vector3,
+        neutral_normal: Vector3,
+    ) -> Result<Shape, GeomError> {
+        if !angle.is_finite() || angle == 0.0 {
+            return Err(OcctError::InvalidInput {
+                what: "draft_angle needs a non-zero finite angle",
+            }
+            .into());
+        }
+        let occt = downcast(shape)?;
+        let guard = occt.borrow();
+        let inner = guard
+            .as_ref()
+            .ok_or(OcctError::InvalidInput { what: "null shape" })?;
+        let mut list = ffi::top_tools::new_list_of_shape();
+        for face in faces {
+            let face_occt = downcast(face)?;
+            let face_guard = face_occt.borrow();
+            let face_inner = face_guard
+                .as_ref()
+                .ok_or(OcctError::InvalidInput { what: "null face" })?;
+            if !is_face(face_inner) {
+                return Err(OcctError::InvalidInput {
+                    what: "draft_angle needs faces",
+                }
+                .into());
+            }
+            let _ = list.pin_mut().Append(face_inner);
+        }
+        let pull = ffi::gp::gp_Dir_new(direction.x, direction.y, direction.z);
+        let normal = ffi::gp::gp_Dir_new(neutral_normal.x, neutral_normal.y, neutral_normal.z);
+        let origin = ffi::gp::new_point(neutral_point.x, neutral_point.y, neutral_point.z);
+        let plane = ffi::gp::gp_Pln_new(&origin, &normal);
+        let progress = ffi::message::Message_ProgressRange_new();
+        let result = ffi::b_rep_offset_api::BRepOffsetAPI_DraftAngle_build_shape(
+            inner, &list, &pull, angle, &plane, &progress,
+        )
+        .map_err(|error| occt_exception("draft_angle", error))?;
+        Ok(erase(&result))
     }
 
     fn section(&self, a: &Shape, b: &Shape) -> Result<Shape, GeomError> {
@@ -4550,6 +4685,119 @@ fn tolerance_shape_type(kind: ToleranceKind) -> TopAbs_ShapeEnum {
     }
 }
 
+/// Whether the adaptive `Eps` volume call is known to be unreliable on `shape`.
+///
+/// It mis-integrates a B-spline (or ruled) face and a spindle torus — the minor
+/// radius larger than the major, which a fillet on a small cylinder produces.
+/// Gauss-Kronrod with span splitting is accurate for those. A normal torus (a
+/// Villarceau shape) and elementary faces are handled correctly by the adaptive
+/// call, and GK can be pathologically slow on a trimmed torus, so they stay on
+/// the adaptive path.
+fn needs_gauss_kronrod(shape: &TopoDS_Shape) -> bool {
+    let mut faces = ffi::top_exp::TopExp_Explorer_new(shape, TopAbs_ShapeEnum::TopAbs_FACE);
+    while faces.More() {
+        let face = ffi::topo_ds::TopoDS::Face(faces.Current());
+        match crate::surface_frame::of(face) {
+            Some(frame) => {
+                if let SurfaceData::Torus {
+                    major_radius,
+                    minor_radius,
+                    ..
+                } = frame.into_surface_data()
+                    && minor_radius > major_radius
+                {
+                    return true;
+                }
+            }
+            // The elementary-frame reader does not know this surface: it is a
+            // B-spline, a ruled surface, or another form the adaptive call is
+            // known to under-integrate.
+            None => return true,
+        }
+        faces.pin_mut().Next();
+    }
+    false
+}
+
+/// A rigid placement, as three rows of `[R | t]`: `world = R * local + t`.
+type Frame = [[f64; 4]; 3];
+
+/// `shape` with its top-level location taken off, and the placement that was
+/// removed.
+///
+/// The geometry itself is untouched: a translation (or rotation) location only
+/// says where the shape sits, so dropping it leaves the body where it was built.
+/// Both halves are `None` when the location is not a rigid motion (a scale or a
+/// mirror cannot be taken off this way).
+fn strip_location(shape: &TopoDS_Shape) -> (Option<UniquePtr<TopoDS_Shape>>, Option<Frame>) {
+    let location = shape.Location();
+    if location.IsIdentity() {
+        return (None, None);
+    }
+    let transform = ffi::top_loc::TopLoc_Location_Transformation(&location);
+    let Some(trsf) = transform.as_ref() else {
+        return (None, None);
+    };
+    let mut frame = [[0.0; 4]; 3];
+    for (row, values) in frame.iter_mut().enumerate() {
+        for (column, value) in values.iter_mut().enumerate() {
+            *value = trsf.Value(row as i32 + 1, column as i32 + 1);
+        }
+    }
+    // Only a rotation with a translation can be taken off.
+    for row in 0..3 {
+        for column in 0..3 {
+            let dot: f64 = (0..3).map(|k| frame[row][k] * frame[column][k]).sum();
+            let wanted = if row == column { 1.0 } else { 0.0 };
+            if (dot - wanted).abs() > 1e-9 {
+                return (None, None);
+            }
+        }
+    }
+    // The inverse is `[R^T | -R^T t]`.
+    let transposed = [
+        [frame[0][0], frame[1][0], frame[2][0]],
+        [frame[0][1], frame[1][1], frame[2][1]],
+        [frame[0][2], frame[1][2], frame[2][2]],
+    ];
+    let translation = [frame[0][3], frame[1][3], frame[2][3]];
+    let offset: [f64; 3] =
+        std::array::from_fn(|row| (0..3).map(|k| -transposed[row][k] * translation[k]).sum());
+    let mut inverse = ffi::gp::new_transform();
+    let set = ffi::gp::gp_Trsf_SetValues(
+        inverse.pin_mut(),
+        transposed[0][0],
+        transposed[0][1],
+        transposed[0][2],
+        offset[0],
+        transposed[1][0],
+        transposed[1][1],
+        transposed[1][2],
+        offset[1],
+        transposed[2][0],
+        transposed[2][1],
+        transposed[2][2],
+        offset[2],
+    );
+    if set.is_err() {
+        return (None, None);
+    }
+    let mut op = ffi::b_rep_builder_api::BRepBuilderAPI_Transform_new(shape, &inverse, false);
+    if !op.IsDone() {
+        return (None, None);
+    }
+    (Some(owned(op.pin_mut().Shape())), Some(frame))
+}
+
+/// `world = R * local + t` for a placement read by [`strip_location`].
+fn apply_frame(frame: &Frame, local: Vector3) -> Vector3 {
+    Vector3::new(
+        frame[0][0] * local.x + frame[0][1] * local.y + frame[0][2] * local.z + frame[0][3],
+        frame[1][0] * local.x + frame[1][1] * local.y + frame[1][2] * local.z + frame[1][3],
+        frame[2][0] * local.x + frame[2][1] * local.y + frame[2][2] * local.z + frame[2][3],
+    )
+}
+
 /// The shape moved so its bounding-box centre sits at the origin, and that centre.
 ///
 /// Mass-property integration is translation invariant for volume, area and the
@@ -4595,22 +4843,6 @@ fn localize(shape: &TopoDS_Shape) -> (UniquePtr<TopoDS_Shape>, Vector3) {
     (moved, centre)
 }
 
-/// Whether any face of `shape` is trimmed from a B-spline surface.
-fn has_bspline_face(shape: &TopoDS_Shape) -> bool {
-    let mut faces =
-        ffi::top_exp::TopExp_Explorer_new(shape, TopAbs_ShapeEnum::TopAbs_FACE);
-    while faces.More() {
-        let face = ffi::topo_ds::TopoDS::Face(faces.Current());
-        let surface = ffi::b_rep::BRep_Tool_Surface(face);
-        if let Some(surface) = surface.as_ref() {
-            if ffi::standard::type_name(ffi::geom::DynamicType(surface)) == "Geom_BSplineSurface" {
-                return true;
-            }
-        }
-        faces.pin_mut().Next();
-    }
-    false
-}
 
 /// A copy of every shape in a bridged `TopTools_ListOfShape`.
 fn list_shapes(list: &TopTools_ListOfShape) -> Vec<Shape> {
@@ -4820,16 +5052,36 @@ fn boolean(
     }
 
     let mut op = ffi::b_rep_algo_api::BRepAlgoAPI_Cut_new_default();
-    // The settings are taken from the *original* operands: the fuzzy value is not
-    // recomputed for the internal fuse/cut builds a compound cut performs.
-    let initial_arguments = shape_list(&[sa]);
-    let initial_tools = shape_list(&[sb]);
+
+    // Build the operands in a frame centred on them, and move the result back.
+    // The kernel classifies a face against the other solid with an absolute
+    // tolerance: a 0.4 mm socket at x = 100000 (features 0.00002 mm across) has its
+    // ball classified as wholly inside the cavity's wall instead of as the sliver
+    // between them, and the same shapes at the origin classify correctly.
+    let shift = boolean_shift(sa, sb);
+    let (local_a, local_b) = match shift {
+        Some(centre) => (
+            Some(translate_owned(sa, centre.scale(-1.0))),
+            Some(translate_owned(sb, centre.scale(-1.0))),
+        ),
+        None => (None, None),
+    };
+    let sa_build = local_a.as_deref().unwrap_or(sa);
+    let sb_build = local_b.as_deref().unwrap_or(sb);
+
+    // The settings are taken from the operands the kernel sees: the fuzzy value is
+    // not recomputed for the internal fuse/cut builds a compound cut performs. A
+    // translation does not change the automatic value (it is a diagonal).
+    let initial_arguments = shape_list(&[sa_build]);
+    let initial_tools = shape_list(&[sb_build]);
     history::configure_cut(op.pin_mut(), &initial_arguments, &initial_tools);
     policy::cut_prepare(op.pin_mut());
     policy::apply_boolean_fuzzy(op.pin_mut(), tolerance);
 
     let result = match operation {
-        CutOperation::Cut => build_cut_policy(&mut op, &[sa], &[sb], CutOperation::Cut)?,
+        CutOperation::Cut => {
+            build_cut_policy(&mut op, &[sa_build], &[sb_build], CutOperation::Cut)?
+        }
         _ => {
             history::set_boolean_operation(op.pin_mut(), operation.code());
             history::build_cut(op.pin_mut())
@@ -4846,8 +5098,8 @@ fn boolean(
 
     let result = result.as_ref().expect("the boolean result");
     let out_maps = sub_shape_maps(result);
-    let history = build_history(
-        [(OperandId::A, sa), (OperandId::B, sb)],
+    let mut history = build_history(
+        [(OperandId::A, sa_build), (OperandId::B, sb_build)],
         &out_maps,
         |sub, mods, gens| {
             history::collect(op.pin_mut().Modified(sub), mods);
@@ -4855,7 +5107,108 @@ fn boolean(
             op.pin_mut().IsDeleted(sub)
         },
     );
-    Ok(OpResult::new(erase(result), history))
+    let Some(centre) = shift else {
+        return Ok(OpResult::new(erase(result), history));
+    };
+    // Move the result and every handle the history names back together, so a name
+    // still points at the same face.
+    let moved = translate_owned(result, centre);
+    shift_history(&mut history, centre);
+    Ok(OpResult::new(erase(&moved), history))
+}
+
+/// How far two boolean operands sit from the origin, relative to their own size,
+/// above which the boolean is built in a centred frame.
+///
+/// A body five orders of magnitude further out than it is big is where the
+/// kernel's absolute classifier tolerance starts to decide the answer: the common
+/// of a ball and a socket 0.00002 mm apart came back as the whole ball at
+/// x = 100000, and as the right sliver at the origin. Ordinary work (a part within
+/// a few thousand body-lengths of the origin) keeps the kernel's own frame.
+const FAR_FROM_ORIGIN: f64 = 1.0e4;
+
+/// The translation that brings both operands to the origin, when they are far
+/// enough out for the kernel to misclassify them.
+fn boolean_shift(a: &TopoDS_Shape, b: &TopoDS_Shape) -> Option<Vector3> {
+    let mut bnd = ffi::bnd::Bnd_Box_new();
+    ffi::b_rep_bnd_lib::BRepBndLib::Add(a, bnd.pin_mut(), false);
+    ffi::b_rep_bnd_lib::BRepBndLib::Add(b, bnd.pin_mut(), false);
+    if bnd.as_ref().is_none_or(|box_| box_.IsVoid()) {
+        return None;
+    }
+    bnd.pin_mut().SetGap(0.0);
+    let (mut xmin, mut ymin, mut zmin) = (0.0, 0.0, 0.0);
+    let (mut xmax, mut ymax, mut zmax) = (0.0, 0.0, 0.0);
+    bnd.Get(
+        &mut xmin, &mut ymin, &mut zmin, &mut xmax, &mut ymax, &mut zmax,
+    );
+    let centre = Vector3::new(
+        (xmin + xmax) * 0.5,
+        (ymin + ymax) * 0.5,
+        (zmin + zmax) * 0.5,
+    );
+    let diagonal =
+        ((xmax - xmin).powi(2) + (ymax - ymin).powi(2) + (zmax - zmin).powi(2)).sqrt();
+    if !centre.length().is_finite() || !diagonal.is_finite() || diagonal <= 0.0 {
+        return None;
+    }
+    if centre.length() <= FAR_FROM_ORIGIN * diagonal {
+        return None;
+    }
+    Some(centre)
+}
+
+/// A copy of `shape` under a translation `offset`, as a location rather than a baked
+/// copy: the geometry is untouched, only where it sits changes.
+fn translate_owned(shape: &TopoDS_Shape, offset: Vector3) -> UniquePtr<TopoDS_Shape> {
+    if offset.x == 0.0 && offset.y == 0.0 && offset.z == 0.0 {
+        return owned(shape);
+    }
+    let mut trsf = ffi::gp::new_transform();
+    let from = ffi::gp::new_point(0.0, 0.0, 0.0);
+    let to = ffi::gp::new_point(offset.x, offset.y, offset.z);
+    trsf.pin_mut().SetTranslation(&from, &to);
+    let mut op = ffi::b_rep_builder_api::BRepBuilderAPI_Transform_new(shape, &trsf, false);
+    if op.IsDone() {
+        owned(op.pin_mut().Shape())
+    } else {
+        owned(shape)
+    }
+}
+
+/// Translate every sub-shape a history names by `offset`.
+fn shift_history(history: &mut History, offset: Vector3) {
+    fn one(shape: &Shape, offset: Vector3) -> Shape {
+        match downcast(shape) {
+            Ok(occt) => {
+                let guard = occt.borrow();
+                match guard.as_ref() {
+                    Some(inner) => erase(&translate_owned(inner, offset)),
+                    None => shape.clone(),
+                }
+            }
+            Err(_) => shape.clone(),
+        }
+    }
+    for (input, output) in history.generated.iter_mut() {
+        input.shape = one(&input.shape, offset);
+        output.shape = one(&output.shape, offset);
+    }
+    for (input, output) in history.modified.iter_mut() {
+        input.shape = one(&input.shape, offset);
+        output.shape = one(&output.shape, offset);
+    }
+    for entry in history.deleted.iter_mut() {
+        entry.shape = one(&entry.shape, offset);
+    }
+    for (input, output) in history.identity.iter_mut() {
+        input.shape = one(&input.shape, offset);
+        output.shape = one(&output.shape, offset);
+    }
+    for derivation in history.derived.iter_mut() {
+        derivation.source.shape = one(&derivation.source.shape, offset);
+        derivation.target.shape = one(&derivation.target.shape, offset);
+    }
 }
 
 /// The sub-shape kinds a boolean reports lineage for, coarsest first.
@@ -6480,6 +6833,79 @@ mod shape_query_tests {
         assert!((centre.x - base.center_of_mass.x - offset.x).abs() < 1e-6, "centre {centre:?}");
         assert!((centre.y - base.center_of_mass.y - offset.y).abs() < 1e-6, "centre {centre:?}");
         assert!((centre.z - base.center_of_mass.z - offset.z).abs() < 1e-6, "centre {centre:?}");
+    }
+
+    #[test]
+    fn a_boolean_far_from_the_origin_finds_the_same_overlap() {
+        // A ball 0.00002 larger than the cavity it sits in shares a thin shell
+        // with the body. At x = 100000 the kernel's absolute classifier called
+        // the whole ball part of the wall (interference = the ball); the boolean
+        // is built in a frame centred on its operands, so both placements find
+        // the sliver.
+        use ferrocad_types::Rotation;
+
+        let backend = OcctBackend::new();
+        let offset = Vector3::new(100_000.0, -200_000.0, 50_000.0);
+        let pair = |at: Vector3| {
+            let block = backend.make_box(0.4, 0.4, 0.4).expect("a block");
+            let cavity = backend
+                .make_sphere(0.1, Vector3::new(0.2, 0.2, 0.2))
+                .expect("a cavity");
+            let socket = backend.cut(&block, &cavity, 0.0).expect("a socket").shape;
+            let ball = backend
+                .make_sphere(0.10002, Vector3::new(0.2, 0.2, 0.2))
+                .expect("a ball");
+            let place = Placement::new(at, Rotation::identity());
+            (
+                backend.moved(&socket, &place).expect("a moved socket"),
+                backend.moved(&ball, &place).expect("a moved ball"),
+            )
+        };
+        let sliver = |(a, b): (Shape, Shape)| {
+            let common = backend.common(&a, &b, 0.0).expect("a common").shape;
+            backend
+                .mass_properties(&common)
+                .map(|mass| mass.volume)
+                .expect("the sliver's volume")
+        };
+        let near = sliver(pair(Vector3::zero()));
+        let far = sliver(pair(offset));
+
+        // 4 pi r^2 t for a 0.00002 shell at r = 0.1.
+        let expected = 4.0 * std::f64::consts::PI * 0.01 * 0.00002;
+        assert!((near - expected).abs() < 1e-9, "near {near} expected {expected}");
+        assert!((far - near).abs() < 1e-12, "far {far} near {near}");
+    }
+
+    #[test]
+    fn a_torus_and_a_sphere_that_just_touch_leave_a_sliver() {
+        // The sphere of radius 37999.99999 reaches 0.00001 into the torus's outer
+        // equator (30000 + 8000). The cut must leave the torus minus a thin lens.
+        // With the torus built from a revolved circle the face is turned inside
+        // out and the near-tangent boolean reports the unchanged torus.
+        let backend = OcctBackend::new();
+        let torus = backend
+            .make_torus(
+                30_000.0,
+                8_000.0,
+                Vector3::zero(),
+                Vector3::new(0.0, 0.0, 1.0),
+                0.0,
+                std::f64::consts::TAU,
+                std::f64::consts::TAU,
+            )
+            .expect("a torus");
+        let sphere = backend
+            .make_sphere(37_999.99999, Vector3::zero())
+            .expect("a sphere");
+        let cut = backend.cut(&torus, &sphere, 0.0).expect("a cut").shape;
+        let mass = backend.mass_properties(&cut).expect("mass properties");
+
+        assert!(
+            (mass.volume - 1.433_155_661_6).abs() < 0.1,
+            "volume {}",
+            mass.volume
+        );
     }
 
     #[test]

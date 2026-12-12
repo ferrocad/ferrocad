@@ -30,7 +30,7 @@ sample = json.loads(ferrocad_shell.load_sample("toy"))
 {
   "backend": "ferrocad",
   "document": "Untitled",
-  "version": "0.1.6"
+  "version": "0.1.7"
 }
 ```
 

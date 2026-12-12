@@ -21,7 +21,7 @@ import FreeCAD
 
 | Read back | Value |
 | --- | --- |
-| Version | 0.1.6 |
+| Version | 0.1.7 |
 | Backend | ferrocad |
 
 ## 2. Make a document

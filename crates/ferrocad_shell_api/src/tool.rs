@@ -156,7 +156,9 @@ impl ItemSpec {
             ..Tessellation::default()
         };
         let entity = self.entity.unwrap_or(TRANSIENT_ENTITY + index as u32);
-        let mut item = ShapeItem::from_tessellation_owned(entity, mesh).with_selectable(false);
+        let mut item = ShapeItem::from_tessellation_owned(entity, mesh)
+            .with_selectable(false)
+            .with_lit_surface();
         if let Some(mode) = self.mode.as_deref() {
             item.set_draw_mode(draw_mode(mode).map_err(|error| format!("item {index}: {error}"))?);
         }

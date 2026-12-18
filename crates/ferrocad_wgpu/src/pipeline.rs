@@ -64,6 +64,10 @@ pub struct ScenePipelines {
     pub overlay_points: wgpu::RenderPipeline,
     /// The full-screen vertical canvas gradient (drawn before the scene views).
     pub background: wgpu::RenderPipeline,
+    /// The depth-only shadow map pass (single-sampled, light projection).
+    shadow: wgpu::RenderPipeline,
+    /// The unbiased half-resolution depth prepass for SSAO.
+    prepass: wgpu::RenderPipeline,
     /// The shader module and layout shared by the base pipelines and every variant.
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
@@ -153,6 +157,7 @@ impl ScenePipelines {
     /// replace these pipelines without the render pass rebinding groups 0/1 or shifting
     /// the group indices. Group 3 is the scene-style block; the background pipeline binds
     /// the same block as its group 0, so one write per frame feeds both.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
         color_format: wgpu::TextureFormat,
@@ -160,6 +165,8 @@ impl ScenePipelines {
         textures: &wgpu::BindGroupLayout,
         program: &wgpu::BindGroupLayout,
         style: &wgpu::BindGroupLayout,
+        shadow: &wgpu::BindGroupLayout,
+        ao: &wgpu::BindGroupLayout,
         sample_count: u32,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -169,7 +176,14 @@ impl ScenePipelines {
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ferrocad scene"),
-            bind_group_layouts: &[Some(uniforms), Some(textures), Some(program), Some(style)],
+            bind_group_layouts: &[
+                Some(uniforms),
+                Some(textures),
+                Some(program),
+                Some(style),
+                Some(shadow),
+                Some(ao),
+            ],
             immediate_size: 0,
         });
 
@@ -221,6 +235,36 @@ impl ScenePipelines {
                 bind_group_layouts: &[Some(style)],
                 immediate_size: 0,
             });
+        // The shadow pass and the SSAO depth prepass share the position-only vertex
+        // stage; only the shadow pass carries the slope/constant depth bias.
+        let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ferrocad shadow"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shadow.wgsl").into()),
+        });
+        let shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ferrocad shadow"),
+            bind_group_layouts: &[Some(uniforms)],
+            immediate_size: 0,
+        });
+        let shadow_pipeline = create_depth_pipeline(
+            device,
+            &shadow_layout,
+            &shadow_shader,
+            "ferrocad shadow",
+            wgpu::DepthBiasState {
+                constant: 2,
+                slope_scale: 2.0,
+                clamp: 0.0,
+            },
+        );
+        let prepass_pipeline = create_depth_pipeline(
+            device,
+            &shadow_layout,
+            &shadow_shader,
+            "ferrocad ssao prepass",
+            wgpu::DepthBiasState::default(),
+        );
+
         let background = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ferrocad background"),
             layout: Some(&background_layout),
@@ -307,6 +351,8 @@ impl ScenePipelines {
                 none,
             ),
             background,
+            shadow: shadow_pipeline,
+            prepass: prepass_pipeline,
             shader,
             layout,
             color_format,
@@ -318,6 +364,16 @@ impl ScenePipelines {
     /// The full-screen canvas-gradient pipeline.
     pub fn background(&self) -> &wgpu::RenderPipeline {
         &self.background
+    }
+
+    /// The depth-only shadow map pipeline.
+    pub fn shadow(&self) -> &wgpu::RenderPipeline {
+        &self.shadow
+    }
+
+    /// The unbiased depth prepass pipeline used by half-resolution SSAO.
+    pub fn prepass(&self) -> &wgpu::RenderPipeline {
+        &self.prepass
     }
 
     /// The pipeline for drawing `topology` in a scene or overlay view with the default
@@ -371,6 +427,52 @@ impl ScenePipelines {
     pub fn variant_count(&self) -> usize {
         self.variants.len()
     }
+}
+
+/// Build a position-only depth pipeline (shadow map or SSAO prepass).
+fn create_depth_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    label: &str,
+    bias: wgpu::DepthBiasState,
+) -> wgpu::RenderPipeline {
+    const SHADOW_ATTRIBUTES: [wgpu::VertexAttribute; 1] =
+        wgpu::vertex_attr_array![0 => Float32x3];
+    let vertex_layout = [Some(wgpu::VertexBufferLayout {
+        array_stride: size_of::<GpuVertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &SHADOW_ATTRIBUTES,
+    })];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &vertex_layout,
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias,
+        }),
+        multisample: wgpu::MultisampleState {
+            count: 1,
+            mask: !0,
+            alpha_to_coverage_enabled: false,
+        },
+        fragment: None,
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 /// Build one pipeline from the shared scene shader.

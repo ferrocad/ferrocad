@@ -163,8 +163,12 @@ Implementation notes worth keeping:
 - Adjacency looks keys up with `IsSame` (`fc_indexed_map_find_index_same` /
   `fc_data_map_find_index_same`), because an ancestor list stores shapes with the
   orientation they have in the parent.
-- The mesh is flat-shaded. Face, edge and vertex positions share one array, so
-  per-vertex normals would have to cover all three; the renderer flat-shades instead.
+- Faces carry smooth per-vertex normals from OCCT's
+  `BRepLib_ToolTriangulatedShape::ComputeNormals`, so curved surfaces shade smoothly
+  while per-face vertex duplication keeps sharp edges crisp. Face, edge and vertex
+  positions share one array, so edge and vertex entries carry placeholder normals
+  to keep `normals.len() == positions.len()`. Reversed faces negate their normals
+  to match the flipped triangle winding.
 - An input edge can be both `deleted` and the source of a `generated` face (a fillet);
   the lineage records both, and `ElementMap::apply` retires the edge name.
 

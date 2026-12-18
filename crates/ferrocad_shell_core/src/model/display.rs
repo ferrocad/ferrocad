@@ -206,6 +206,8 @@ fn style(
     tokens: ScenePresetTokens,
 ) {
     item.set_draw_mode(display_mode(display));
+    // Document solids take the material lighting; their wires and overlays stay ink.
+    item.set_lit_surface(true);
     if display == Some(GLASS_CARD) {
         // A datum card: a low-alpha glass fill plus the front-edge rim, in the blended
         // pass. No occluded ghost edges — the card is meant to be read through, and its
@@ -379,11 +381,19 @@ mod tests {
         let item = stage.item(7).expect("the item");
         assert_eq!(item.surface_color(), theme::GLASS_TOP);
         assert!(item.ghost_edges(), "document solids opt into the ghost pass");
+        assert!(item.lit_surface(), "document solids take the material lighting");
         let queue = stage.to_queue();
         assert_eq!(
             queue.packets[0].state.shade,
             theme::GLASS_SHADE,
             "the side facets carry the glass shade"
+        );
+        assert!(queue.packets[0].state.lit_surface);
+        assert!(
+            queue.packets[1..]
+                .iter()
+                .all(|packet| !packet.state.lit_surface),
+            "the document wires and ghost passes stay ink"
         );
     }
 

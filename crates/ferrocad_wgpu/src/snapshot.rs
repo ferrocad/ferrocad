@@ -315,6 +315,12 @@ pub struct SnapshotShape {
     /// Edge colour (linear RGBA); the theme's front-edge token when absent.
     #[serde(default)]
     pub edge_color: Option<[f32; 4]>,
+    /// Occluded-edge (ghost) colour (linear RGBA); the theme's ghost token when absent.
+    #[serde(default)]
+    pub ghost_edge_color: Option<[f32; 4]>,
+    /// Whether the shape keeps its occluded (`Greater`) ghost wire pass.
+    #[serde(default)]
+    pub ghost_edges: Option<bool>,
     /// How to draw it; shaded with edges when absent.
     #[serde(default)]
     pub draw_mode: Option<SnapshotDrawMode>,
@@ -327,6 +333,8 @@ impl SnapshotShape {
             geometry: SnapshotGeometry::Box(SnapshotBox { size, origin }),
             color: None,
             edge_color: None,
+            ghost_edge_color: None,
+            ghost_edges: None,
             draw_mode: None,
         }
     }
@@ -337,7 +345,31 @@ impl SnapshotShape {
             geometry: SnapshotGeometry::Mesh(mesh),
             color: None,
             edge_color: None,
+            ghost_edge_color: None,
+            ghost_edges: None,
             draw_mode: None,
+        }
+    }
+}
+
+/// The shaded-solid surface finish a snapshot renders with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SnapshotFinish {
+    /// The calm default modeling finish.
+    Matte,
+    /// The review/hero satin finish.
+    Satin,
+    /// The hero-only machined-steel finish.
+    Steel,
+}
+
+impl From<SnapshotFinish> for ferrocad_graphics::SurfaceFinish {
+    fn from(finish: SnapshotFinish) -> Self {
+        match finish {
+            SnapshotFinish::Matte => Self::Matte,
+            SnapshotFinish::Satin => Self::Satin,
+            SnapshotFinish::Steel => Self::Steel,
         }
     }
 }
@@ -351,6 +383,9 @@ pub struct SnapshotSpec {
     pub size: [u32; 2],
     /// The fixed camera.
     pub camera: SnapshotCamera,
+    /// The shaded-solid finish (`matte` or `satin`); the shipped Matte when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish: Option<SnapshotFinish>,
     /// The shapes, drawn in order.
     pub shapes: Vec<SnapshotShape>,
 }
@@ -417,7 +452,9 @@ impl SnapshotSpec {
         let mut stage = Stage::new();
         for (index, spec) in self.shapes.iter().enumerate() {
             let mode = spec.draw_mode.unwrap_or(SnapshotDrawMode::ShadedWithEdges);
-            let mut item = ShapeItem::new((index as u32) + 1).with_draw_mode(mode.into());
+            let mut item = ShapeItem::new((index as u32) + 1)
+                .with_draw_mode(mode.into())
+                .with_lit_surface();
             match &spec.geometry {
                 SnapshotGeometry::Box(box_shape) => {
                     let (positions, triangles, edges) = box_shape.tessellate();
@@ -437,6 +474,12 @@ impl SnapshotSpec {
             }
             if let Some(color) = spec.edge_color {
                 item = item.with_edge_color(color);
+            }
+            if let Some(color) = spec.ghost_edge_color {
+                item.set_ghost_edge_color(color);
+            }
+            if spec.ghost_edges.unwrap_or(false) {
+                item = item.with_ghost_edges();
             }
             stage.add_item(item);
         }
@@ -459,6 +502,12 @@ pub fn render(spec: &SnapshotSpec) -> Result<ImageData, SnapshotError> {
     let queue = stage.to_queue();
     let camera = spec.camera();
     let mut renderer = WgpuRenderer::new_default(spec.size)?;
+    if let Some(finish) = spec.finish {
+        renderer.set_scene_style(ferrocad_graphics::SceneStyle {
+            finish: finish.into(),
+            ..Default::default()
+        });
+    }
     renderer.draw_frame(&[ViewSpec {
         queue: &queue,
         camera: &camera,
@@ -508,6 +557,7 @@ mod tests {
                 up: [0.0, 0.0, 1.0],
                 fov_y: 0.7,
             },
+            finish: None,
             shapes: vec![SnapshotShape::box_of([20.0, 10.0, 6.0], [0.0, 0.0, 0.0])],
         }
     }

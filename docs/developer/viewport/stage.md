@@ -60,9 +60,12 @@ vocabulary, camera and picking) shared with the legacy stack (T4, sub-slice 1).
 - **`ShapeItem`** — a tessellated CAD shape: `positions`, optional per-vertex `normals`
   (indexed when supplied, flat-shaded per triangle otherwise), `triangles`, `edges`, plus
   the display attributes `DrawMode` (`Shaded` / `Wireframe` / `ShadedWithEdges`),
-  `surface_color`, `edge_color`, `edge_width`, `selectable`, and a `Placement`
-  (the world transform). Constructed with `ShapeItem::new(entity_id)` + `with_*`
-  builders; geometry replaced with `set_shape(...)`.
+  `surface_color`, `edge_color`, `edge_width`, `selectable`, `lit_surface` (the
+  material-lighting opt-in for solid surfaces, including the opt-in cached cast shadow
+  and half-res ambient occlusion; wires and overlays stay legacy), and a `Placement` (the
+  world transform). Constructed
+  with `ShapeItem::new(entity_id)` + `with_*` builders; geometry replaced with
+  `set_shape(...)`.
 - **`Stage`** — an ordered list of items; `emit_batches(&mut RenderQueue)` appends, so a
   caller can merge a stage with a compiled inventor queue in one pass (`to_queue()` makes
   a fresh queue).

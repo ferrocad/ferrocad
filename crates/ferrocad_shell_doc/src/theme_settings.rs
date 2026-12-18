@@ -195,7 +195,7 @@ mod tests {
     fn an_edge_token_shows_its_alpha() {
         let rows = rows(NODE).unwrap();
         let front = rows.iter().find(|row| row.name == "EDGE_FRONT").unwrap();
-        assert_eq!(front.value, "#d6e0f0 @0.62");
+        assert_eq!(front.value, "#2b313a @0.74");
         let grid = rows.iter().find(|row| row.name == "GRID_INK").unwrap();
         assert_eq!(grid.value, "#94a3b8", "an opaque token carries no alpha");
     }

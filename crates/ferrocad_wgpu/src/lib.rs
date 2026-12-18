@@ -24,6 +24,10 @@
 //! - [`uniforms`] — the dynamic-uniform buffer (per-frame globals + per-packet
 //!   state in one allocation).
 //! - [`pick`] — the g-buffer picking pass that maps a pixel back to a pick id.
+//! - [`shadow`] — the cached directional shadow map: one depth-only pass from the key
+//!   light, rebuilt only when casters, transforms or the light direction change.
+//! - [`ssao`] — the half-resolution screen-space ambient occlusion depth prepass and
+//!   AO map sampled by the lit-surface shader.
 //!
 //! The grid overlay's WGSL (the port of the add-on's GLSL; see
 //! `docs/developer/workbenches/grid-overlay-plan.md` §3.4) is **mod-owned**: it ships in
@@ -55,7 +59,9 @@ pub mod pick;
 pub mod pipeline;
 pub mod program;
 pub mod renderer;
+pub mod shadow;
 pub mod snapshot;
+pub mod ssao;
 pub mod textures;
 pub mod trace;
 pub mod uniforms;
@@ -64,8 +70,8 @@ pub use adapter::{AdapterChoice, AdapterSummary};
 pub use context::GpuContext;
 pub use renderer::{IMAGE_BGRA_FORMAT, RenderError, WgpuRenderer, is_bgra_format};
 pub use snapshot::{
-    SnapshotBox, SnapshotCamera, SnapshotDrawMode, SnapshotError, SnapshotGeometry, SnapshotMesh,
-    SnapshotShape, SnapshotSpec,
+    SnapshotBox, SnapshotCamera, SnapshotDrawMode, SnapshotError, SnapshotFinish, SnapshotGeometry,
+    SnapshotMesh, SnapshotShape, SnapshotSpec,
 };
 pub use trace::Tone;
 

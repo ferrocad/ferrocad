@@ -128,11 +128,31 @@ fn mesh_deflections(
     Ok((linear, angular))
 }
 
+/// A unit normal from `(x, y, z)`, flipped for a reversed face.
+///
+/// Degenerate input falls back to +Z so a normal is always finite and unit length.
+fn unit_normal(x: f64, y: f64, z: f64, reversed: bool) -> [f32; 3] {
+    let sign = if reversed { -1.0 } else { 1.0 };
+    let (x, y, z) = (x * sign, y * sign, z * sign);
+    let length = (x * x + y * y + z * z).sqrt();
+    if !length.is_finite() || length < 1e-12 {
+        [0.0, 0.0, if reversed { -1.0 } else { 1.0 }]
+    } else {
+        [
+            (x / length) as f32,
+            (y / length) as f32,
+            (z / length) as f32,
+        ]
+    }
+}
+
 /// Tessellate `shape` into one mesh whose triangles, segments and vertices carry
 /// their sub-element part id.
 ///
-/// The mesh is flat-shaded (`normals` is empty): positions from faces, edges and
-/// vertices share one array, so per-vertex normals would have to cover all three.
+/// Faces get smooth per-vertex normals from OCCT's surface evaluation, while the
+/// per-face vertex duplication keeps sharp CAD edges crisp. Faces, edges and vertices
+/// share one position array, so edge and vertex entries carry placeholder normals to
+/// keep `normals` aligned with `positions`.
 pub(crate) fn tessellate(
     shape: &Shape,
     options: &TessellationOptions,
@@ -179,6 +199,10 @@ pub(crate) fn tessellate(
         if handle.IsNull() {
             continue;
         }
+        // The mesher leaves nodal normals unset; compute them from the surface so
+        // curved faces shade smoothly. Do it before taking a shared Rust reference
+        // to the triangulation, which the C++ routine mutates through its handle.
+        ffi::b_rep_lib::BRepLib_ToolTriangulatedShape_ComputeNormals(face, &handle);
         let triangulation = ffi::poly::Handle_Poly_Triangulation_Get(&handle).map_err(|_| {
             OcctError::InvalidInput {
                 what: "null triangulation",
@@ -189,6 +213,7 @@ pub(crate) fn tessellate(
             face_shape.Orientation(),
             TopAbs_Orientation::TopAbs_REVERSED
         );
+        let has_normals = triangulation.HasNormals();
 
         let base = out.positions.len() as u32;
         for node in 1..=triangulation.NbNodes() {
@@ -196,6 +221,14 @@ pub(crate) fn tessellate(
             point.pin_mut().Transform(&trsf);
             out.positions
                 .push([point.X() as f32, point.Y() as f32, point.Z() as f32]);
+            let normal = if has_normals {
+                let mut normal = ffi::poly::Poly_Triangulation_Normal(triangulation, node);
+                normal.pin_mut().Transform(&trsf);
+                unit_normal(normal.X(), normal.Y(), normal.Z(), reversed)
+            } else {
+                unit_normal(0.0, 0.0, 1.0, reversed)
+            };
+            out.normals.push(normal);
         }
         for triangle_index in 1..=triangulation.NbTriangles() {
             let triangle = triangulation.Triangle(triangle_index);
@@ -229,6 +262,7 @@ pub(crate) fn tessellate(
             let point = ffi::gc_pnts::GCPnts_TangentialDeflection_Value(&sampler, point_index);
             out.positions
                 .push([point.X() as f32, point.Y() as f32, point.Z() as f32]);
+            out.normals.push([0.0, 0.0, 1.0]);
         }
         for segment in 0..(points - 1) {
             out.edges.push(base + segment as u32);
@@ -243,6 +277,7 @@ pub(crate) fn tessellate(
         let point = ffi::b_rep::BRep_Tool_Pnt(vertex);
         out.positions
             .push([point.X() as f32, point.Y() as f32, point.Z() as f32]);
+        out.normals.push([0.0, 0.0, 1.0]);
         out.vertices.push((out.positions.len() - 1) as u32);
         out.vertex_parts
             .push(face_count + edge_count + (vertex_index - 1) as u32);

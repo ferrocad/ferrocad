@@ -37,7 +37,7 @@ pub use pick::{Hit, Ray, pick_at, pick_at_hit, pick_at_rect, pick_at_rect_hit, p
 pub use pixels::{Rect, Viewport};
 pub use ribbon::screen_ribbon;
 pub use scene::{
-    FILL, KEY, LightRig, RIM, Rig, SceneStyle, azimuth_elevation_from_key,
+    FILL, KEY, LightRig, RIM, Rig, SceneStyle, SurfaceFinish, azimuth_elevation_from_key,
     key_from_azimuth_elevation,
 };
 pub use state::{

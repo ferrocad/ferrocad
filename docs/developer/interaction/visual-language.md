@@ -130,8 +130,8 @@ no depth — not the ordered translucency V2c is about.
 | --- | --- | --- |
 | Front edge | `#D6E0F0` @ 0.62 | navicube `EDGE_COLOR = [0.84, 0.88, 0.94, 0.62]` |
 | Occluded edge | `#D6E0F0` @ 0.10 | navicube `EDGE_AWAY = [0.55, 0.60, 0.68, 0.10]` |
-| Entity edge (default) | `#D6E0F0` @ 0.62 | `theme::EDGE_FRONT` ✅ (front wire) |
-| Entity occluded edge | `#D6E0F0` @ 0.10 | `theme::EDGE_OCCLUDED` ✅ (V1 ghost pass) |
+| Entity edge (default) | `#2B313A` @ 0.74 | `theme::EDGE_FRONT` ✅ (front wire) |
+| Entity occluded edge | `#2B313A` @ 0.13 | `theme::EDGE_OCCLUDED` ✅ (V1 ghost pass) |
 | Entity surface (default) | glass-shade composite | `theme::GLASS_SHADE` ✅ |
 
 The entity defaults are now the tokens. `ferrocad_shell_python::display` opts document
@@ -329,11 +329,73 @@ separate dash pattern to maintain.
 
 ## 4. Surfaces and lighting
 
-The scene shader is one directional light (`(0.4, 0.6, 0.8)`, authored in the Z-up
-frame: mostly overhead, offset in +X/+Y so the four side facets separate), ambient
-`0.25`, a two-sided `abs(dot(normal, light))`, and **no back-face culling**. That gives
-top facets their brightest value and sides a darker one, which is the physical basis of
-the glass-top/glass-shade pair.
+The scene shader is one shaded-surface path with **no back-face culling**. Inks (wires,
+points, grids, gizmos, navigation) keep the legacy diffuse rig: three-point
+key/fill/rim weights `0.72`/`0.20`/`0.08`, two-sided `abs(dot(normal, light))`,
+ambient `0.18`.
+
+Shaded solid surfaces (`StateSnapshot::lit_surface`) use a camera-locked three-point
+rig (default `LightRig::Headlamp`): key upper-front-left (`0.65`), cool fill
+lower-right (`0.25`) and rim from behind (`0.20`), with wrapped directional
+`max(dot(normal, light) + 0.05, 0.0)` lighting instead of `abs(dot)`, so curved
+surfaces show a stable highlight-to-core-shadow gradient as the camera orbits. They
+add a cool hemisphere ambient, a uniform PBR surface finish driving a GGX specular
+lobe from the key and rim, a subtle Fresnel rim (`pow(1 - N·V, 3) * 0.12`,
+albedo-tinted), and a soft shoulder above `0.8` so highlights roll off instead of
+clipping. A cheap analytical studio-dome reflection (cool sky, darker floor, a key
+softbox and an opposing cool fill card) adds the anodized sheen on curved surfaces
+without a cubemap; there is no procedural grain or bump noise in the default viewport.
+
+The finish is a two-seat budget (`SceneStyle::finish`, independent of the hidden-edges
+toggle):
+
+| Parameter | `Matte` (default) | `Satin` (review) |
+| --- | --- | --- |
+| `roughness` / `metallic` | `0.54` / `0.08` | `0.40` / `0.20` |
+| environment reflection scale | `0.18` | `0.35` |
+| hemisphere ambient sky / ground | `0.20` / `0.08` | `0.17` / `0.05` |
+| SSAO radius × R / strength | `0.065` / `1.9` | `0.075` / `2.5` |
+
+A third, **hero-only** `Steel` finish is off the `Scene ▾` menu and selected only by
+the snapshot/hero path: rough `0.22`, metallic `0.88`, environment scale `0.78`,
+Fresnel rim `0.22`, SSAO `0.075 × R` / `2.4`. Metallic shading scales the diffuse term
+(and hemisphere ambient) by `1 - metallic`, so the bright steel `F0` reads as studio
+reflection instead of painted clay. High-metallic surfaces switch the analytical dome
+to a high-contrast studio layout — deep charcoal base, suppressed horizon band, a
+broad overhead key strip and an opposing cool fill/rim strip with roughness-dependent
+falloff — use ACES fitted tone mapping, and add a subtle `±0.035` object-space brushed
+roughness variation. The hero snapshot uses `#ABB7C6` steel and `#1B212A @ 0.45` edge
+ink with hidden edges off. (The optional screen-space curvature catchlight is omitted:
+`fwidth` spikes on triangulated B-Rep seams and aliases into speckles on the hero
+down-sample.)
+
+Wire, point, grid, gizmo and navigation inks leave `lit_surface` false, so their
+token colours do not move.
+
+Cast shadows are **opt-in** (`SceneStyle::cast_shadows`, default `false`): a cast shadow
+can muddy a small machined part's apron, while the SSAO pass already grounds contact
+creases. When enabled, the key casts one cached directional `1024²` depth-only map
+(3×3 PCF) that attenuates the key's diffuse and specular terms while leaving fill, rim
+and ambient intact; the map is rebuilt only when the light direction or a caster's
+mesh/transform changes, so a camera orbit with a fixed light reuses it; inks and
+overlays neither cast nor receive.
+
+Hidden (occluded) edges are **opt-in** too (`SceneStyle::ghost_edges`, default `false`):
+the default is shaded plus visible 1 px front edges only, so a clean solid does not read
+as frosted plastic from rear bores bleeding through. The `Hidden Edges` toggle in
+`Scene ▾` (or a contextual reveal on an active edit/selected body) enables the
+`Greater` wire pass when hidden geometry is actually the question.
+
+Solid surfaces also receive half-resolution screen-space ambient occlusion: a
+half-size depth prepass of the main view's lit surfaces, a reconstructed world
+normal and an 8-tap hemisphere kernel written to a half-res AO map and linearly
+upsampled. The kernel radius is a tight fraction of the scene's bounding radius
+(`0.065` Matte, `0.075` Satin) with a soft falloff, and the sampled result is
+contrast-curved (`pow(ao, 1.5)`) so contact darkening stays in creases
+(boss-to-plate, gusset roots, bore, bolt holes) without a grey halo across the flat
+plate. It darkens the lit base and only lightly the highlight; scenes with no lit
+surfaces skip both passes. The AO pass is the one screen-space post-process in this
+language (there is still no bloom, outline or second lighting path).
 
 - **V2b** is shipped as the two-tone threshold: the shader keeps the single light and
   selects the glass-top or glass-shade token from the world normal. The
@@ -343,20 +405,26 @@ the glass-top/glass-shade pair.
   must not become a second lighting path: one light, one shader, tokens in.
 - The spec's translucency is deferred (§1.3); the design must look right opaque first.
 
+The canvas gradient carries a 1-LSB triangular interleaved-gradient-noise dither in
+encoded sRGB space (converted back to linear before the sRGB target), so the dark
+`#0F1218 → #161B22` blend cannot band at 8 bits.
+
 Compile-time bundles that move the canvas, glass, edge and grid tokens **and** the key
 light together are specified in [`scene-lighting-presets.md`](scene-lighting-presets.md)
 (the `Scene ▾` popover); this section stays the authority for the one light and the
 V2b threshold those presets parameterise.
 
-**The rig rotates as one piece.** The three-point rig above is the shipped look
-(`LightRig::TopLeft`). A light chosen in `Scene ▾` applies the smallest rotation that
-maps the key to the chosen direction and rotates the fill and rim with it, so their
-angles to the key never change and the glass cannot flatten. `Headlamp` rotates the
-view-space offset by the inverse view rotation; `Custom` builds its key from
+**The rig is camera-locked by default and rotates as one piece.** The shipped look is
+`LightRig::Headlamp`: its view-space key/fill/rim offsets ride the inverse view
+rotation, so the key stays upper-front-left on screen while the model orbits. The
+world-fixed seats (`TopLeft`, `TopRight`) apply the smallest rotation that maps the
+shipped world key to the chosen direction and rotate the fill and rim with it, so
+their angles to the key never change; `Custom` builds its key from
 `x = cos e · cos a`, `y = cos e · sin a`, `z = sin e`. The `AZI`/`ELV` pill is derived
-from that vector, never stored (the shipped key reads `AZI 056° ┆ ELV 48°`). The facet
-split is one threshold on the same single light: `0.5` for bi-tone, `1.1` for a uniform
-surface — no second shader and no second rig.
+from the world key vector, never stored (with no camera the headlamp offset still
+reads `AZI 117° ┆ ELV 29°`). The facet split is one threshold on the same single
+light: `0.5` for bi-tone, `1.1` for a uniform surface — no second shader and no second
+rig.
 
 ---
 
@@ -510,8 +578,8 @@ V0 is the only cross-cutting slice; V1–V4 are independent afterwards.
 ## 10. Non-goals
 
 - No opaque chrome over the canvas; no modal dialogs as the primary interaction.
-- No post-processing (bloom, SSAO, outlines) in this language; weight is opacity and
-  pairing.
+- No bloom or outline passes in this language; weight is opacity and pairing. The
+  half-resolution ambient-occlusion pass in §4 is the sole screen-space effect.
 - No theme editor or user-defined palettes yet; tokens are compile-time.
 - No GPU text; labels and pills stay gpui layers.
 - No per-workbench redefinition of chrome tokens.

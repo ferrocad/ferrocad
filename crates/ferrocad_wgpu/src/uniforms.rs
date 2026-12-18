@@ -42,6 +42,14 @@ pub struct UniformData {
     /// `2 / viewport` in normalised device coordinates. The trailing pair is padding so
     /// the row is 16-byte aligned; the pick shader does not declare the field.
     pub viewport: [f32; 4],
+    /// Whether this draw is a shaded solid surface (`1`) rather than an ink overlay (`0`).
+    ///
+    /// Surface lighting (specular, hemisphere ambient, highlight tone map) applies only
+    /// when this is set, so wires, grids and gizmos keep their existing shading. The
+    /// pick shader does not declare this row.
+    pub lit_surface: u32,
+    /// Padding so the block stays 16-byte aligned.
+    pub _reserved: [u32; 3],
 }
 
 /// The size of one [`UniformData`] in bytes.
@@ -150,6 +158,27 @@ pub struct SceneStyleData {
     pub rim: [f32; 4],
     /// `[threshold, 0, 0, 0]`: `0.5` bi-tone (V2b), `1.1` uniform (V2a).
     pub params: [f32; 4],
+    /// The camera eye in world space; `w` is `1` for an orthographic view.
+    pub eye: [f32; 4],
+    /// The world-space direction toward the camera for an orthographic view (perspective
+    /// views derive it per fragment from [`eye`](Self::eye)); `w` is unused.
+    pub view_to_eye: [f32; 4],
+    /// World → light clip for the cached shadow map (column-major, as WGSL expects).
+    pub shadow_view_proj: [[f32; 4]; 4],
+    /// `[enabled, normal_bias, depth_bias, strength]`: `enabled` is `0` when the frame
+    /// has no lit casters, so the fragment shader skips the shadow taps entirely.
+    pub shadow_params: [f32; 4],
+    /// World → clip inverse for the main view, used by the half-res SSAO pass to
+    /// reconstruct world positions from depth.
+    pub ao_inv_view_proj: [[f32; 4]; 4],
+    /// `[enabled, radius_world, bias, strength]` for the half-res SSAO pass.
+    pub ao_params: [f32; 4],
+    /// `[roughness, metallic, env_scale, fresnel_rim]`: the uniform PBR surface finish.
+    pub surface: [f32; 4],
+    /// The cool sky end of the hemisphere ambient.
+    pub ambient_sky: [f32; 4],
+    /// The darker ground bounce of the hemisphere ambient.
+    pub ambient_ground: [f32; 4],
 }
 
 /// The size of one [`SceneStyleData`] in bytes.
@@ -170,6 +199,24 @@ pub fn style_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             count: None,
         }],
     })
+}
+
+/// The shadow-map payload accompanying a [`SceneStyleUniform`] write.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ShadowUniform {
+    /// World → light clip in WGSL's column-major layout.
+    pub view_proj: [[f32; 4]; 4],
+    /// `[enabled, normal_bias, depth_bias, strength]`.
+    pub params: [f32; 4],
+}
+
+/// The half-resolution SSAO payload accompanying a [`SceneStyleUniform`] write.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AoUniform {
+    /// World → clip inverse in WGSL's column-major layout.
+    pub inv_view_proj: [[f32; 4]; 4],
+    /// `[enabled, radius_world, bias, strength]`.
+    pub params: [f32; 4],
 }
 
 /// The scene-style buffer and its bind group. One per renderer.
@@ -210,9 +257,28 @@ impl SceneStyleUniform {
         queue: &wgpu::Queue,
         style: &ferrocad_graphics::SceneStyle,
         camera: Option<&ferrocad_graphics::Camera>,
+        shadow: Option<&ShadowUniform>,
+        ao: Option<&AoUniform>,
     ) {
         let tokens = style.tokens();
         let rig = style.rig(camera);
+        let finish = style.finish;
+        let (eye, view_to_eye) = match camera {
+            Some(camera) => {
+                let eye = camera.eye();
+                let ortho = f32::from(u8::from(camera.is_orthographic()));
+                let view = if camera.is_orthographic() {
+                    camera.to_viewer()
+                } else {
+                    [0.0, 0.0, 0.0]
+                };
+                (
+                    [eye.x as f32, eye.y as f32, eye.z as f32, ortho],
+                    [view[0], view[1], view[2], 0.0],
+                )
+            }
+            None => ([0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]),
+        };
         let data = SceneStyleData {
             canvas_void: tokens.canvas_void,
             canvas_far: tokens.canvas_far,
@@ -220,6 +286,26 @@ impl SceneStyleUniform {
             fill: [rig.fill[0], rig.fill[1], rig.fill[2], 0.0],
             rim: [rig.rim[0], rig.rim[1], rig.rim[2], 0.0],
             params: [style.threshold(), 0.0, 0.0, 0.0],
+            eye,
+            view_to_eye,
+            shadow_view_proj: shadow.map_or([[0.0; 4]; 4], |shadow| shadow.view_proj),
+            shadow_params: shadow.map_or([0.0; 4], |shadow| shadow.params),
+            ao_inv_view_proj: ao.map_or([[0.0; 4]; 4], |ao| ao.inv_view_proj),
+            ao_params: ao.map_or([0.0; 4], |ao| ao.params),
+            surface: [
+                finish.roughness().clamp(0.04, 1.0),
+                finish.metallic().clamp(0.0, 1.0),
+                finish.env_scale().max(0.0),
+                finish.fresnel_rim().max(0.0),
+            ],
+            ambient_sky: {
+                let sky = finish.ambient_sky();
+                [sky[0], sky[1], sky[2], 0.0]
+            },
+            ambient_ground: {
+                let ground = finish.ambient_ground();
+                [ground[0], ground[1], ground[2], 0.0]
+            },
         };
         queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(&data));
     }

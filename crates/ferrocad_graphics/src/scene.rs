@@ -29,6 +29,20 @@ pub const FILL: [f32; 3] = [-0.866_578, 0.247_594, 0.433_289];
 /// The shipped rim light: from behind, picking the silhouette out of the canvas.
 pub const RIM: [f32; 3] = [-0.150_376, -0.852_133, 0.501_255];
 
+/// The camera-locked key offset in **view space** (upper-front-left).
+///
+/// The view frame is right-handed with `+X` right, `+Y` up and `+Z` toward the camera
+/// (the camera looks down `-Z`), so a positive `Z` is in front of the model. The
+/// off-axis `X` puts the key on the viewer's upper-left, which keeps a curved boss's
+/// highlight-to-core-shadow gradient stable as the camera orbits.
+pub const HEADLAMP_KEY: [f32; 3] = [-0.400_240, 0.780_468, 0.480_288];
+
+/// The camera-locked fill offset in view space (lower-right, front).
+pub const HEADLAMP_FILL: [f32; 3] = [0.835_170, -0.417_585, 0.357_930];
+
+/// The camera-locked rim offset in view space (behind the model, slightly above).
+pub const HEADLAMP_RIM: [f32; 3] = [0.150_045, 0.450_135, -0.880_264];
+
 /// Where the key light comes from.
 ///
 /// The whole three-point rig rotates with the key, so the fill and rim keep their angles
@@ -38,9 +52,9 @@ pub const RIM: [f32; 3] = [-0.150_376, -0.852_133, 0.501_255];
 pub enum LightRig {
     /// The key is locked to the camera frustum: the offset rides the view rotation, so
     /// orbiting the model keeps the light in front of it.
-    Headlamp,
-    /// The shipped rig (`AZI 056° ┆ ELV 48°`).
     #[default]
+    Headlamp,
+    /// The shipped world-fixed rig (`AZI 056° ┆ ELV 48°`).
     TopLeft,
     /// The shipped rig turned a quarter turn about `Z` (`AZI 326° ┆ ELV 48°`).
     TopRight,
@@ -87,7 +101,8 @@ impl LightRig {
     /// is the identity view.
     pub fn key(self) -> [f32; 3] {
         match self {
-            Self::Headlamp | Self::TopLeft => KEY,
+            Self::Headlamp => HEADLAMP_KEY,
+            Self::TopLeft => KEY,
             Self::TopRight => TOP_RIGHT_KEY,
             Self::Custom {
                 azimuth_deg,
@@ -108,8 +123,108 @@ pub struct Rig {
     pub rim: [f32; 3],
 }
 
+/// The shaded-solid surface finish: two locked lighting/occlusion budgets.
+///
+/// `Matte` is the calm default modeling look (dielectric, low-glare, soft AO); `Satin`
+/// is the review/hero preset with a stronger anodized sheen and deeper contact AO.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SurfaceFinish {
+    /// Calm dielectric matte: moderate roughness, low metallic, mild sheen and AO.
+    #[default]
+    Matte,
+    /// Review/hero satin: broader specular, higher metallic, deeper AO.
+    Satin,
+    /// Hero-only machined steel: bright metallic `F0`, stronger studio reflections
+    /// and deeper contact AO. Not a `Scene ▾` seat; the snapshot/hero path selects it.
+    Steel,
+}
+
+impl SurfaceFinish {
+    /// The `Scene ▾` menu order (Matte and Satin only; `Steel` is hero-only).
+    pub fn seats() -> [SurfaceFinish; 2] {
+        [Self::Matte, Self::Satin]
+    }
+
+    /// The chrome label for the segment.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Matte => "Matte",
+            Self::Satin => "Satin",
+            Self::Steel => "Machined Steel",
+        }
+    }
+
+    /// Uniform PBR roughness for the GGX specular lobe.
+    pub fn roughness(self) -> f32 {
+        match self {
+            Self::Matte => 0.54,
+            Self::Satin => 0.40,
+            Self::Steel => 0.22,
+        }
+    }
+
+    /// Uniform PBR metallic fraction (`0` dielectric, `1` metal) for the `F0` blend.
+    pub fn metallic(self) -> f32 {
+        match self {
+            Self::Matte => 0.08,
+            Self::Satin => 0.20,
+            Self::Steel => 0.88,
+        }
+    }
+
+    /// Scale of the analytical sky/ground environment reflection.
+    pub fn env_scale(self) -> f32 {
+        match self {
+            Self::Matte => 0.18,
+            Self::Satin => 0.35,
+            Self::Steel => 0.78,
+        }
+    }
+
+    /// Strength of the albedo-tinted Fresnel rim.
+    pub fn fresnel_rim(self) -> f32 {
+        match self {
+            Self::Matte | Self::Satin => 0.12,
+            Self::Steel => 0.22,
+        }
+    }
+
+    /// The cool sky end of the hemisphere ambient.
+    pub fn ambient_sky(self) -> [f32; 3] {
+        match self {
+            Self::Matte => [0.18, 0.20, 0.24],
+            Self::Satin | Self::Steel => [0.15, 0.17, 0.20],
+        }
+    }
+
+    /// The darker ground bounce of the hemisphere ambient.
+    pub fn ambient_ground(self) -> [f32; 3] {
+        match self {
+            Self::Matte => [0.070, 0.080, 0.096],
+            Self::Satin | Self::Steel => [0.044, 0.050, 0.059],
+        }
+    }
+
+    /// The SSAO kernel radius as a fraction of the scene's bounding radius.
+    pub fn ssao_radius_fraction(self) -> f64 {
+        match self {
+            Self::Matte => 0.065,
+            Self::Satin | Self::Steel => 0.075,
+        }
+    }
+
+    /// How strongly the SSAO kernel darkens a crease.
+    pub fn ssao_strength(self) -> f32 {
+        match self {
+            Self::Matte => 1.9,
+            Self::Satin => 2.5,
+            Self::Steel => 2.4,
+        }
+    }
+}
+
 /// The viewport's scene look.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SceneStyle {
     /// The token bundle drawn with.
     pub preset: ScenePresetId,
@@ -118,16 +233,30 @@ pub struct SceneStyle {
     /// The V2b facet split (`true`) or the V2a uniform surface (`false`).
     pub bi_tone: bool,
     /// Whether document shapes keep their occluded (`Greater`) wire pass.
+    ///
+    /// Off by default: permanent hidden edges read as translucency and near-edge
+    /// doubling on a clean solid. The toggle is there for wall-thickness and alignment
+    /// checks; an explicit context (a live boolean, a selected body) can opt in.
     pub ghost_edges: bool,
+    /// Whether the key light casts a steep directional shadow map.
+    ///
+    /// Off by default: a cast shadow can muddy a small machined part's apron, and the
+    /// half-resolution SSAO already supplies contact darkening in the creases. A scene
+    /// that wants the full shadow map opts in.
+    pub cast_shadows: bool,
+    /// The shaded-solid surface finish (Matte default, Satin review preset).
+    pub finish: SurfaceFinish,
 }
 
 impl Default for SceneStyle {
     fn default() -> Self {
         Self {
             preset: ScenePresetId::VoidGradient,
-            light: LightRig::TopLeft,
+            light: LightRig::Headlamp,
             bi_tone: true,
-            ghost_edges: true,
+            ghost_edges: false,
+            cast_shadows: false,
+            finish: SurfaceFinish::Matte,
         }
     }
 }
@@ -144,13 +273,26 @@ impl SceneStyle {
     }
 
     /// One rigid three-point rig, rotated to put the key where `light` asks.
+    ///
+    /// `Headlamp` is camera-locked: its view-space three-point rig rides the inverse view
+    /// rotation, so the key stays upper-front-left on screen while the model orbits. The
+    /// world-fixed seats rotate the shipped world rig as one piece about its key.
     pub fn rig(&self, camera: Option<&Camera>) -> Rig {
-        let target = match self.light {
-            LightRig::Headlamp => camera
-                .map(|camera| view_direction_to_world(camera, KEY))
-                .unwrap_or(KEY),
-            other => other.key(),
-        };
+        if self.light == LightRig::Headlamp {
+            return match camera {
+                Some(camera) => Rig {
+                    key: view_direction_to_world(camera, HEADLAMP_KEY),
+                    fill: view_direction_to_world(camera, HEADLAMP_FILL),
+                    rim: view_direction_to_world(camera, HEADLAMP_RIM),
+                },
+                None => Rig {
+                    key: HEADLAMP_KEY,
+                    fill: HEADLAMP_FILL,
+                    rim: HEADLAMP_RIM,
+                },
+            };
+        }
+        let target = self.light.key();
         Rig {
             key: rotate_between(KEY, target, KEY),
             fill: rotate_between(KEY, target, FILL),
@@ -166,11 +308,11 @@ impl SceneStyle {
         azimuth_elevation_from_key(self.rig(camera).key)
     }
 
-    /// The `OCCLUSION / EDGES` row's label: the preset decides what "ghost" means.
+    /// The `OCCLUSION / EDGES` row's label: the preset decides what "hidden" means.
     pub fn ghost_label(&self) -> &'static str {
         match self.preset {
             ScenePresetId::Inspection => "High Contrast",
-            _ => "Ghost (10%)",
+            _ => "Hidden Edges",
         }
     }
 
@@ -343,14 +485,17 @@ mod tests {
     #[test]
     fn the_default_light_reads_the_derived_pair() {
         let style = SceneStyle::default();
-        assert_eq!(style.light, LightRig::TopLeft);
-        assert_eq!(style.azimuth_elevation(None), (56, 48));
+        assert_eq!(style.light, LightRig::Headlamp);
+        assert_eq!(style.azimuth_elevation(None), (117, 29));
     }
 
     /// `TopRight` is a quarter turn about `Z` from `TopLeft`, on the same elevation.
     #[test]
     fn top_right_is_a_quarter_turn_about_z() {
-        let left = SceneStyle::default();
+        let left = SceneStyle {
+            light: LightRig::TopLeft,
+            ..SceneStyle::default()
+        };
         let right = SceneStyle {
             light: LightRig::TopRight,
             ..left
@@ -392,7 +537,11 @@ mod tests {
             ..SceneStyle::default()
         };
         let rig = style.rig(None);
-        let base = SceneStyle::default().rig(None);
+        let base = SceneStyle {
+            light: LightRig::TopLeft,
+            ..SceneStyle::default()
+        }
+        .rig(None);
         for vector in [rig.key, rig.fill, rig.rim] {
             assert!((length(vector) - 1.0).abs() < 1e-4);
         }
@@ -428,16 +577,54 @@ mod tests {
         );
     }
 
+    /// The two finishes own the locked Matte/Satin budgets.
+    #[test]
+    fn the_two_finishes_carry_their_budgets() {
+        let matte = SurfaceFinish::Matte;
+        let satin = SurfaceFinish::Satin;
+        assert_eq!(SurfaceFinish::seats(), [matte, satin]);
+        assert_eq!(matte.label(), "Matte");
+        assert_eq!(satin.label(), "Satin");
+        assert_eq!(
+            (matte.roughness(), matte.metallic(), matte.env_scale()),
+            (0.54, 0.08, 0.18)
+        );
+        assert_eq!(
+            (satin.roughness(), satin.metallic(), satin.env_scale()),
+            (0.40, 0.20, 0.35)
+        );
+        assert_eq!(matte.ssao_radius_fraction(), 0.065);
+        assert_eq!(matte.ssao_strength(), 1.9);
+        assert_eq!(satin.ssao_radius_fraction(), 0.075);
+        assert_eq!(satin.ssao_strength(), 2.5);
+    }
+
+    /// The hero-only Machined Steel finish is wired but not a `Scene ▾` seat.
+    #[test]
+    fn the_hero_steel_finish_is_off_menu() {
+        let steel = SurfaceFinish::Steel;
+        assert!(!SurfaceFinish::seats().contains(&steel));
+        assert_eq!(steel.label(), "Machined Steel");
+        assert_eq!(
+            (steel.roughness(), steel.metallic(), steel.env_scale()),
+            (0.22, 0.88, 0.78)
+        );
+        assert_eq!(steel.fresnel_rim(), 0.22);
+        assert_eq!(steel.ssao_strength(), 2.4);
+    }
+
     /// The default style is the shipped look: the void gradient, bi-tone, ghost edges.
     #[test]
     fn the_default_style_is_the_shipped_look() {
         let style = SceneStyle::default();
         assert_eq!(style.preset, ScenePresetId::VoidGradient);
         assert!(style.bi_tone);
-        assert!(style.ghost_edges);
+        assert!(!style.ghost_edges, "hidden edges are opt-in");
+        assert!(!style.cast_shadows, "cast shadows are opt-in");
+        assert_eq!(style.finish, SurfaceFinish::Matte);
         assert_eq!(style.threshold(), 0.5);
         assert_eq!(style.tokens(), ScenePresetId::VoidGradient.tokens());
-        assert_eq!(style.ghost_label(), "Ghost (10%)");
+        assert_eq!(style.ghost_label(), "Hidden Edges");
     }
 
     /// V2a pushes the threshold past every normal; `Inspection` renames the ghost row.

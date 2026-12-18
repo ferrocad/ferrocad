@@ -28,7 +28,7 @@ use gpui::{
 use std::collections::{HashMap, HashSet};
 
 use ferrocad_stage::{DressUpKind, GizmoMode, ToolMode, ToolStatus};
-use ferrocad_inventor::{LightRig, SceneStyle};
+use ferrocad_inventor::{LightRig, SceneStyle, SurfaceFinish};
 use ferrocad_theme::ScenePresetId;
 use ferrocad_wgpu::{AdapterChoice, AdapterSummary};
 use ferrocad_widgets::icon;
@@ -1742,9 +1742,9 @@ fn scene_button(
     control
 }
 
-/// The `Scene ▾` panel: `THEME`, `LIGHT DIRECTION` and `OCCLUSION / EDGES`.
+/// The `Scene ▾` panel: `THEME`, `FINISH`, `LIGHT DIRECTION` and `OCCLUSION / EDGES`.
 ///
-/// It is not a command list, so it draws its own body instead of `menu`: three sections
+/// It is not a command list, so it draws its own body instead of `menu`: four sections
 /// separated by hairlines, each owning one state the viewport already has.
 fn scene_popover(style: SceneStyle, cx: &mut Context<Shell>) -> impl IntoElement {
     let readout = style.azimuth_elevation(crate::stage_view::published_camera().as_ref());
@@ -1757,6 +1757,19 @@ fn scene_popover(style: SceneStyle, cx: &mut Context<Shell>) -> impl IntoElement
                 style.preset == preset,
                 cx.listener(move |this, _event, _window, cx| {
                     this.set_scene_preset(preset, cx);
+                }),
+            )
+        })
+        .collect();
+    let finishes: Vec<StripSegment> = SurfaceFinish::seats()
+        .into_iter()
+        .map(|finish| {
+            StripSegment::new(
+                format!("scene-finish-{}", scene_slug(finish.label())),
+                finish.label(),
+                style.finish == finish,
+                cx.listener(move |this, _event, _window, cx| {
+                    this.set_scene_finish(finish, cx);
                 }),
             )
         })
@@ -1787,10 +1800,13 @@ fn scene_popover(style: SceneStyle, cx: &mut Context<Shell>) -> impl IntoElement
         .child(section_header("THEME"))
         .child(segmented_strip("scene-theme", themes))
         .child(hairline("scene", 1))
+        .child(section_header("FINISH"))
+        .child(segmented_strip("scene-finish", finishes))
+        .child(hairline("scene", 2))
         .child(section_header("LIGHT DIRECTION"))
         .child(segmented_strip("scene-light", lights))
         .child(scene_readout(readout, cx))
-        .child(hairline("scene", 2))
+        .child(hairline("scene", 3))
         .child(section_header("OCCLUSION / EDGES"))
         .child(setting_row(
             style.ghost_label(),

@@ -454,6 +454,7 @@ mod tests {
                 pickable: true,
                 ribbon: false,
                 sprite: false,
+                lit_surface: false,
                 program: None,
             },
         }

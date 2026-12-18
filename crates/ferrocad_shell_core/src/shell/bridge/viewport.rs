@@ -1953,11 +1953,14 @@ impl Shell {
     }
 }
 
-/// The status line for a `Scene ▾` change: the preset wins, then the light, then the two
-/// diagnostic toggles.
+/// The status line for a `Scene ▾` change: the preset wins, then the finish, then the
+/// light, then the two diagnostic toggles.
 fn scene_status(previous: ferrocad_inventor::SceneStyle, style: ferrocad_inventor::SceneStyle) -> String {
     if previous.preset != style.preset {
         return style.preset_status();
+    }
+    if previous.finish != style.finish {
+        return format!("Finish: {}", style.finish.label());
     }
     if previous.light != style.light {
         return format!("Light: {}", style.light.label());
@@ -1969,7 +1972,7 @@ fn scene_status(previous: ferrocad_inventor::SceneStyle, style: ferrocad_invento
         );
     }
     format!(
-        "Occluded edges: {}",
+        "Hidden edges: {}",
         if style.ghost_edges { "on" } else { "off" }
     )
 }
@@ -1988,6 +1991,17 @@ impl Shell {
     ) {
         let mut style = self.scene_style();
         style.preset = preset;
+        self.set_scene_style(style, cx);
+    }
+
+    /// Pick the shaded-solid surface finish (`Matte` default, `Satin` review preset).
+    pub(crate) fn set_scene_finish(
+        &mut self,
+        finish: ferrocad_inventor::SurfaceFinish,
+        cx: &mut Context<Self>,
+    ) {
+        let mut style = self.scene_style();
+        style.finish = finish;
         self.set_scene_style(style, cx);
     }
 

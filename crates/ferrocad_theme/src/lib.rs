@@ -54,8 +54,8 @@ mod tests {
             (draw::CANVAS_FAR, 0x161b22),
             (draw::GLASS_SHADE, 0x151a24),
             (draw::GLASS_TOP, 0x555c67),
-            (draw::EDGE_FRONT, 0xd6e0f0),
-            (draw::EDGE_OCCLUDED, 0xd6e0f0),
+            (draw::EDGE_FRONT, 0x2b313a),
+            (draw::EDGE_OCCLUDED, 0x2b313a),
             (draw::GRID_INK, 0x94a3b8),
             (draw::AXIS_X, 0xf87171),
             (draw::AXIS_Y, 0x4ade80),
@@ -76,14 +76,14 @@ mod tests {
     /// The edge tokens share the front RGB and differ only in alpha.
     #[test]
     fn the_edge_tokens_share_the_front_rgb_and_differ_only_in_alpha() {
-        let linear = linear_from_srgb_hex(0xd6e0f0);
+        let linear = linear_from_srgb_hex(0x2b313a);
         close(
             draw::EDGE_FRONT,
-            [linear[0], linear[1], linear[2], 0.62],
+            [linear[0], linear[1], linear[2], 0.74],
         );
         close(
             draw::EDGE_OCCLUDED,
-            [linear[0], linear[1], linear[2], 0.10],
+            [linear[0], linear[1], linear[2], 0.13],
         );
         assert_eq!(draw::GHOST_ALPHA, draw::EDGE_OCCLUDED[3]);
     }
@@ -168,16 +168,16 @@ mod tests {
                     (tokens.canvas_far, 0x161b22),
                     (tokens.glass_top, 0x555c67),
                     (tokens.glass_shade, 0x151a24),
-                    (tokens.edge_front, 0xd6e0f0),
-                    (tokens.edge_occluded, 0xd6e0f0),
+                    (tokens.edge_front, 0x2b313a),
+                    (tokens.edge_occluded, 0x2b313a),
                 ],
                 draw::ScenePresetId::FlatVoid => [
                     (tokens.canvas_void, 0x0f1218),
                     (tokens.canvas_far, 0x0f1218),
                     (tokens.glass_top, 0x555c67),
                     (tokens.glass_shade, 0x151a24),
-                    (tokens.edge_front, 0xd6e0f0),
-                    (tokens.edge_occluded, 0xd6e0f0),
+                    (tokens.edge_front, 0x2b313a),
+                    (tokens.edge_occluded, 0x2b313a),
                 ],
                 draw::ScenePresetId::Inspection => [
                     (tokens.canvas_void, 0x1a202c),

@@ -63,7 +63,7 @@ pub const HIGHLIGHT_DEPTH_BIAS: f32 = 1e-5;
 /// at the same bias loses the `Less` test against it and paints nothing. One hair more
 /// puts the selected edge on top of the edge it marks (and of the tint, which keeps
 /// [`HIGHLIGHT_DEPTH_BIAS`]).
-pub const HIGHLIGHT_WIRE_DEPTH_BIAS: f32 = 2e-5;
+pub const HIGHLIGHT_WIRE_DEPTH_BIAS: f32 = 3e-5;
 
 /// The highlight surface's depth state: test against the scene, but write no depth.
 ///
@@ -115,7 +115,7 @@ pub const GHOST_DEPTH: DepthState = DepthState {
 /// A wireframe lies exactly on the surface it bounds, so without a bias it z-fights with
 /// it (and loses the picking depth test to it). A hair in front makes the drawn edge
 /// stable and lets an exact click on it select the edge rather than the face.
-pub const WIRE_DEPTH_BIAS: f32 = 1e-5;
+pub const WIRE_DEPTH_BIAS: f32 = 2e-5;
 
 /// How soft an item's ground shadow is, as a fraction of its larger half-extent.
 const SHADOW_BLUR_FRACTION: f32 = 0.25;
@@ -170,6 +170,10 @@ pub struct ShapeItem {
     selectable: bool,
     /// Whether the surface uses the unlit, anti-aliased ribbon fragment stage.
     ribbon_aa: bool,
+    /// Whether the surface takes the view-dependent material lighting (specular,
+    /// hemisphere ambient, highlight tone map). Off by default so overlay inks keep the
+    /// legacy diffuse path; document and preview solids opt in.
+    lit_surface: bool,
     /// The buffers, mesh ids and emitted passes this item draws. Shared, so two items can
     /// draw the same geometry without a copy (a document sync reuses the item itself for
     /// an unchanged object; see `DisplaySync`).
@@ -282,6 +286,7 @@ impl ShapeItem {
             edge_width: 1.0,
             selectable: true,
             ribbon_aa: false,
+            lit_surface: false,
             geometry: Arc::new(ShapeGeometry::new()),
             origin: None,
             show_vertices: false,
@@ -675,6 +680,23 @@ impl ShapeItem {
         self.ribbon_aa
     }
 
+    /// Opt the surface into the view-dependent material lighting (specular, hemisphere
+    /// ambient, highlight tone map). Wires, points and highlight passes stay legacy.
+    pub fn with_lit_surface(mut self) -> Self {
+        self.lit_surface = true;
+        self
+    }
+
+    /// Set whether the surface takes the view-dependent material lighting.
+    pub fn set_lit_surface(&mut self, lit_surface: bool) {
+        self.lit_surface = lit_surface;
+    }
+
+    /// Whether the surface takes the view-dependent material lighting.
+    pub fn lit_surface(&self) -> bool {
+        self.lit_surface
+    }
+
     /// Make the surface pass translucent (test on, write off, [`BLENDED_DEPTH`]).
     pub fn with_blended_surface(mut self) -> Self {
         self.surface_depth = BLENDED_DEPTH;
@@ -1002,6 +1024,7 @@ impl ShapeItem {
             edge_width,
             selectable,
             ribbon_aa,
+            lit_surface,
             geometry,
             origin: _,
             show_vertices,
@@ -1033,6 +1056,7 @@ impl ShapeItem {
             && *edge_width == other.edge_width
             && *selectable == other.selectable
             && *ribbon_aa == other.ribbon_aa
+            && *lit_surface == other.lit_surface
             && Arc::ptr_eq(geometry, &other.geometry)
             && *show_vertices == other.show_vertices
             && *highlight == other.highlight
@@ -1135,7 +1159,7 @@ impl ShapeItem {
         let world = self.world_matrix();
         if self.draw_mode.has_surface() {
             if let Some(geometry) = self.geometry.surface_pass() {
-                queue.packets.push(self.packet_with_depth(
+                let mut packet = self.packet_with_depth(
                     self.geometry.surface_mesh,
                     Topology::Triangles,
                     Arc::clone(geometry),
@@ -1145,11 +1169,13 @@ impl ShapeItem {
                     self.geometry.generation,
                     self.surface_depth,
                     true,
-                ));
+                );
+                packet.state.lit_surface = self.lit_surface;
+                queue.packets.push(packet);
                 if self.ghost_surface {
                     // Pass only where opaque geometry already wrote a nearer depth: the
                     // hidden portion of a handle shows at 35 % instead of vanishing.
-                    queue.packets.push(self.packet_with_depth(
+                    let mut packet = self.packet_with_depth(
                         self.geometry.surface_mesh,
                         Topology::Triangles,
                         Arc::clone(geometry),
@@ -1159,7 +1185,9 @@ impl ShapeItem {
                         self.geometry.generation,
                         GHOST_DEPTH,
                         false,
-                    ));
+                    );
+                    packet.state.lit_surface = self.lit_surface;
+                    queue.packets.push(packet);
                 }
             }
         }
@@ -1319,6 +1347,7 @@ impl ShapeItem {
                 pickable,
                 ribbon: self.ribbon_aa,
                 sprite: false,
+                lit_surface: false,
                 program: self.program.clone(),
             },
         }
@@ -1827,6 +1856,27 @@ mod tests {
         assert_eq!(queue.packets[0].state.shade, theme::GLASS_SHADE);
         let plain = emit(&triangle_item());
         assert_eq!(plain.packets[0].state.shade, [0.0; 4]);
+    }
+
+    #[test]
+    fn the_lit_surface_opt_in_marks_only_the_surface_packet() {
+        let item = triangle_item().with_lit_surface();
+        assert!(item.lit_surface());
+        let queue = emit(&item);
+        assert!(
+            queue.packets[0].state.lit_surface,
+            "the surface takes the material lighting"
+        );
+        assert!(
+            queue.packets[1..]
+                .iter()
+                .all(|packet| !packet.state.lit_surface),
+            "the wire and highlight passes stay inks"
+        );
+        assert!(
+            !emit(&triangle_item()).packets[0].state.lit_surface,
+            "overlays stay on the legacy path by default"
+        );
     }
 
     #[test]

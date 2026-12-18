@@ -626,6 +626,12 @@ pub struct StateSnapshot {
     /// the same mark at every depth, and the mesh stays valid across an orbit. Mutually
     /// exclusive with [`ribbon`](Self::ribbon).
     pub sprite: bool,
+    /// Whether this draw is a shaded solid surface rather than an ink overlay.
+    ///
+    /// Solid surfaces take the view-dependent specular highlight, hemisphere ambient and
+    /// highlight tone map. Wires, points, grids, gizmos and navigation overlays leave
+    /// this false and keep the legacy diffuse path, so their token colours do not move.
+    pub lit_surface: bool,
     /// The shader program that owns shading for this draw, if any.
     ///
     /// Scene-graph producers set this from an active `SoShaderProgram`; a renderer
@@ -647,6 +653,7 @@ impl Default for StateSnapshot {
             pickable: true,
             ribbon: false,
             sprite: false,
+            lit_surface: false,
             program: None,
         }
     }

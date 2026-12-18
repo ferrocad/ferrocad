@@ -53,6 +53,10 @@ pub struct GpuMesh {
     pub index_count: u32,
     /// The generation this upload satisfies. A packet must match it to be drawn.
     pub generation: Generation,
+    /// The model-space AABB of the uploaded positions, for shadow-map framing.
+    pub bounds_min: [f32; 3],
+    /// The upper model-space bound matching [`bounds_min`](Self::bounds_min).
+    pub bounds_max: [f32; 3],
 }
 
 impl GpuMesh {
@@ -61,6 +65,23 @@ impl GpuMesh {
         let vertices: Vec<GpuVertex> = geometry.vertices.iter().map(GpuVertex::from).collect();
         let vertex_bytes: &[u8] = bytemuck::cast_slice(&vertices);
         let index_bytes: &[u8] = bytemuck::cast_slice(&geometry.indices);
+        let mut bounds_min = [f32::INFINITY; 3];
+        let mut bounds_max = [f32::NEG_INFINITY; 3];
+        for vertex in &vertices {
+            for axis in 0..3 {
+                let value = vertex.position[axis];
+                if value.is_finite() {
+                    bounds_min[axis] = bounds_min[axis].min(value);
+                    bounds_max[axis] = bounds_max[axis].max(value);
+                }
+            }
+        }
+        if !bounds_min.iter().all(|value| value.is_finite())
+            || !bounds_max.iter().all(|value| value.is_finite())
+        {
+            bounds_min = [0.0; 3];
+            bounds_max = [0.0; 3];
+        }
 
         // `create_buffer_init` rejects empty contents, so fall back to a tiny dummy
         // buffer when there is nothing to upload.
@@ -82,6 +103,8 @@ impl GpuMesh {
             index_buffer,
             index_count: geometry.indices.len() as u32,
             generation,
+            bounds_min,
+            bounds_max,
         }
     }
 }

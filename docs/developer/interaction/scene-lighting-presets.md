@@ -7,8 +7,9 @@ share).
 
 This note specifies the compile-time **Scene & Lighting presets** and the `Scene ▾`
 viewport popover. It preserves the core constraints of `visual-language.md`: **no
-user-defined colour pickers, no second lighting path, no post-processing (SSAO/bloom),
-and no runtime transparency pass** (V2c remains deferred).
+user-defined colour pickers, no second lighting path, no bloom/outline post-processing,
+and no runtime transparency pass** (V2c remains deferred); the half-resolution ambient
+occlusion pass in `visual-language.md` §4 is the sole screen-space effect.
 
 ---
 
@@ -53,8 +54,8 @@ sample of the token in the popover.
 | `canvas_far` (bottom) | `#161B22` | `#0F1218` | `#2D3748` |
 | `glass_top` (opaque composite) | `#555C67` | `#555C67` | `#647082` |
 | `glass_shade` (opaque composite) | `#151A24` | `#151A24` | `#232B3A` |
-| `edge_front` | `#D6E0F0` @ 0.62 | `#D6E0F0` @ 0.62 | `#38BDF8` @ 0.90 |
-| `edge_occluded` | `#D6E0F0` @ 0.10 | `#D6E0F0` @ 0.10 | `#38BDF8` @ 0.22 |
+| `edge_front` | `#2B313A` @ 0.74 | `#2B313A` @ 0.74 | `#38BDF8` @ 0.90 |
+| `edge_occluded` | `#2B313A` @ 0.13 | `#2B313A` @ 0.13 | `#38BDF8` @ 0.22 |
 | `grid_major_alpha_scale` | `1.0` | `1.0` | `1.35` |
 
 The first two presets reproduce today's tokens verbatim, so `VoidGradient` is the
@@ -84,14 +85,16 @@ view, updated from the viewport's view state.
 
 ### 2.1 Light direction rig
 
-The base key vector in the Z-up frame is `normalize(vec3(0.4, 0.6, 0.8))`; the light is
-two-sided (`abs(dot(normal, light))`) and there is no back-face culling.
+The ink path keeps the world-fixed base key `normalize(vec3(0.4, 0.6, 0.8))` and is
+two-sided (`abs(dot(normal, light))`); there is no back-face culling. Lit solid surfaces
+use a lower-contrast wrapper (`max(dot + 0.05, 0)`) and the same rig rotated to the
+selected seat.
 
-| `LightRig` | Key vector (Z-up) | Readout |
+| `LightRig` | Key vector | Readout |
 | --- | --- | --- |
-| `TopLeft` (default) | `normalize(0.4, 0.6, 0.8)` | `AZI 056° ┆ ELV 48°` |
+| `Headlamp` (default) | view-space three-point offset (`key` upper-front-left) transformed by the inverse view rotation, so the key stays locked to the camera frustum while orbiting | the world azimuth/elevation of the view-space key |
+| `TopLeft` | world `normalize(0.4, 0.6, 0.8)` | `AZI 056° ┆ ELV 48°` |
 | `TopRight` | a quarter turn about Z: `normalize(0.6, -0.4, 0.8)` | `AZI 326° ┆ ELV 48°` |
-| `Headlamp` | the base offset transformed by the inverse view rotation, so the key stays locked to the camera frustum while orbiting | the view's own azimuth/elevation |
 | `Custom { azimuth_deg, elevation_deg }` | spherical → cartesian about Z-up, azimuth stepped in `15°` increments | `AZI {:03}° ┆ ELV {:02}°` |
 
 The readout is a fixed tabular monospace pill at `11 px` so the digits never jump
@@ -101,6 +104,30 @@ literal: `x = cos e · cos a`, `y = cos e · sin a`, `z = sin e` (azimuth from `
 that function says (§5.2).
 
 ### 2.2 Surface and occlusion toggles
+
+**Cast shadows (`cast_shadows: bool`).**
+
+- `false` — the default. The cached directional shadow map is skipped entirely (no depth
+  pass, no cache rebuild); half-resolution SSAO supplies the contact darkening.
+- `true` — the key light casts a cached `1024²` depth map (3×3 PCF) that attenuates the
+  key's diffuse and specular terms.
+
+**Surface finish (`finish: SurfaceFinish`).** Independent of the hidden-edges toggle.
+
+- `Matte` (default) — dielectric, low-glare modeling budget: `roughness 0.54`,
+  `metallic 0.08`, environment reflection scale `0.18`, hemisphere ambient sky/ground
+  `0.20`/`0.08`, SSAO radius `0.065 × R` and strength `1.9`.
+- `Satin` (review preset) — stronger satin sheen and deeper contact AO:
+  `roughness 0.40`, `metallic 0.20`, environment reflection scale `0.35`, hemisphere
+  ambient sky/ground `0.17`/`0.05`, SSAO radius `0.075 × R` and strength `2.5`.
+- `Steel` (hero/snapshot only, not a `Scene ▾` seat) — machined steel: `roughness 0.22`
+  (modulated `±0.035` by a subtle object-space brushed variation), `metallic 0.88`,
+  environment reflection scale `0.78`, Fresnel rim `0.22`, SSAO radius `0.075 × R` and
+  strength `2.4`, ACES fitted tone mapping, and `#ABB7C6` steel with `#1B212A @ 0.45`
+  visible edges. High-metallic surfaces swap the soft dome for a studio light-card
+  layout: deep charcoal base, suppressed horizon band, a broad key strip and an
+  opposing cool fill/rim strip with roughness-dependent falloff. Diffuse and hemisphere
+  ambient are scaled by `1 - metallic`.
 
 **Facet split (`bi_tone: bool`).**
 
@@ -114,14 +141,18 @@ that function says (§5.2).
 Passing a threshold rather than branching keeps one fragment stage and one pipeline
 for both modes.
 
-**Occluded edges (`ghost_edges: bool`).**
+**Hidden edges (`ghost_edges: bool`).**
 
-- `true` — the default. Emit the `GHOST_DEPTH` (`DepthCompare::Greater`, write-off)
-  wire packet for document `ShapeItem`s, inked with `edge_occluded` (`10 %` in the void
-  presets, `22 %` in `Inspection`).
-`false` — suppress the `Greater` wire pass on document shapes, leaving one clean
-  exterior silhouette. Overlay and gizmo packets are unaffected: they never opted into
-  the ghost pass in the first place.
+- `false` — the default. Suppress the `Greater` wire pass on document shapes, leaving
+  one clean exterior silhouette; hidden rear holes and back bore rings must not read as
+  translucency or double a front crease.
+- `true` — opt-in. Emit the `GHOST_DEPTH` (`DepthCompare::Greater`, write-off)
+  wire packet for document `ShapeItem`s, inked with `edge_occluded` (`13 %` in the void
+  presets, `22 %` in `Inspection`), for wall-thickness and alignment checks. Overlay and
+  gizmo packets are unaffected: they never opted into the ghost pass in the first place.
+
+  A contextual reveal (a live boolean, a through-all pocket, or a selected body in a
+  multi-body scene) can opt in without changing the default.
 
   **Whose ink is whose.** An object's own colour (`ShapeColor`) is its **surface fill**;
   the wire and the occluded wire are **scene ink**, taken from the preset's `edge_front`
@@ -149,14 +180,17 @@ for both modes.
 3. **Sections**, separated by 1 px `ui::CHROME_LINE`:
    - `THEME` (`text_xs` `ui::MUTED` header): a three-cell segmented bar
      `[ Void Gradient ┆ Flat Void ┆ Inspection ]`.
+   - `FINISH`: a two-cell segmented bar `[ Matte ┆ Satin ]`; `Matte` is the default and
+     `Satin` is the review/hero preset.
    - `LIGHT DIRECTION`: a four-cell segmented bar
      `[ Headlamp ┆ Top-Left ┆ Top-Right ┆ Custom ]`, with the 11 px tabular monospace
      readout `AZI 056° ┆ ELV 48°` beneath it and a `15°` stepper on each pair.
-   - `OCCLUSION / EDGES`: two `setting_row`s, `Ghost (10%)` and
+   - `OCCLUSION / EDGES`: two `setting_row`s, `Hidden Edges` and
      `Facet Split: Bi-Tone (V2b)`, using the cyan pill switch
-     (`ferrocad_widgets::toggle`, `ui::ACTIVE_ACCENT` when checked). The occluded-edge
-     label follows the active preset: `Ghost (10%)` under the void presets,
-     `High Contrast` under `Inspection`.
+     (`ferrocad_widgets::toggle`, `ui::ACTIVE_ACCENT` when checked). The hidden-edge
+     label follows the active preset: `Hidden Edges` under the void presets,
+     `High Contrast` under `Inspection`. Hidden edges are off by default and remain an
+     independent toggle, not a consequence of the finish.
 4. **Status bar feedback.** A preset change calls `Shell::set_status` with a one-line
    message, e.g. `"Inspection viewport applied"`, matching the existing
    command-status toast. The trigger's own label stays `Scene`; the state lives in the
@@ -196,16 +230,34 @@ The viewport already owns this kind of state: `InventorView::set_grid`,
 them as `set_scene_style` / `scene_style`, and the host pushes it to the renderer every
 frame (`InventorView::set_scene_style`, forwarded by a zero-copy presenter).
 
+**Surface lighting (phases 2–4).** Shaded solid surfaces (`StateSnapshot::lit_surface`,
+set by document display and transient previews) use the camera-locked three-point rig
+(key/fill/rim `0.65`/`0.25`/`0.20`, wrapped `max(dot, 0)` diffuse), a cool hemisphere
+ambient, a uniform PBR finish (`SurfaceFinish::Matte` default `0.54`/`0.08`,
+`SurfaceFinish::Satin` `0.40`/`0.20`) driving a GGX key/rim specular with `F0` blended
+from dielectric towards the base colour, a subtle analytical sky/ground + key softbox
+reflection, and a soft highlight shoulder above `0.8`. There is no procedural grain or
+bump noise. A cached directional shadow map is available but `cast_shadows` defaults
+off; a half-resolution SSAO map (radius `0.065·R` Matte / `0.075·R` Satin, contrast
+`pow(ao, 1.4)`) darkens contact creases. The per-view scene-style block carries the
+finish's roughness, metallic, environment scale, Fresnel rim and ambient ends, plus the
+camera eye, orthographic view direction, light-space shadow matrix and inverse
+view-projection for the AO pass. The canvas gradient carries a 1-LSB triangular IGN
+dither in encoded sRGB so it cannot band at 8 bits. Wires, points, grids, gizmos and
+navigation overlays leave `lit_surface` false and keep the legacy diffuse path, so
+their token inks are unchanged.
+
 ---
 
 ## 5. Decisions (settled by the implementation)
 
-1. **The whole three-point rig rotates.** `SceneStyle::rig()` takes the shipped key,
-   fill and rim and applies the **smallest rotation** that maps the shipped key to the
-   selected one, so `TopLeft` is exactly the old look, `TopRight` is exactly the
-   quarter turn, and a custom or headlamp key keeps the fill and rim at their angles to
-   the key. `AZI`/`ELV` describe the key only. §4 and `visual-language.md` §4 say the
-   same thing.
+1. **The whole three-point rig rotates.** `SceneStyle::rig()` takes the shipped world
+   key, fill and rim and applies the **smallest rotation** that maps the shipped key to
+   the selected one, so `TopLeft` is exactly the old look, `TopRight` is exactly the
+   quarter turn, and a custom key keeps the fill and rim at their angles to the key.
+   `Headlamp` (the default) instead transforms its view-space key/fill/rim offsets by
+   the inverse view rotation. `AZI`/`ELV` describe the key only. §4 and
+   `visual-language.md` §4 say the same thing.
 2. **The readout is derived, and the design's old samples were decorative.**
    `key_from_azimuth_elevation` / `azimuth_elevation_from_key` are the one convention
    (`x = cos e · cos a`, `y = cos e · sin a`, `z = sin e`; azimuth from `+X` toward
@@ -252,7 +304,7 @@ Implement the Viewport Scene & Lighting Presets slice across `ferrocad_theme`,
    `grid_major_alpha_scale`, plus `ScenePresetId::tokens()`.
 3. Populate the three tables:
    - `VoidGradient`: void `#0F1218`, far `#161B22`, top `#555C67`, shade `#151A24`,
-     front `#D6E0F0` @ 0.62, ghost `#D6E0F0` @ 0.10, grid 1.0.
+     front `#2B313A` @ 0.74, ghost `#2B313A` @ 0.13, grid 1.0.
    - `FlatVoid`: identical except `canvas_far = #0F1218`.
    - `Inspection`: void `#1A202C`, far `#2D3748`, top `#647082`, shade `#232B3A`,
      front `#38BDF8` @ 0.90, ghost `#38BDF8` @ 0.22, grid 1.35.
@@ -298,9 +350,9 @@ Implement the Viewport Scene & Lighting Presets slice across `ferrocad_theme`,
    - `LIGHT DIRECTION`: a four-segment strip (`Headlamp`, `Top-Left`, `Top-Right`,
      `Custom`) plus the right-aligned 11 px `"monospace"` pill
      `AZI {:03}° ┆ ELV {:02}°`, derived from the key vector.
-   - `OCCLUSION / EDGES`: `ferrocad_widgets::toggle` rows for `Occluded Edges`
-     (labelled `Ghost (10%)`, or `High Contrast` under `Inspection`) and
-     `Facet Split: Bi-Tone (V2b)`.
+   - `OCCLUSION / EDGES`: `ferrocad_widgets::toggle` rows for `Hidden Edges`
+     (off by default, labelled `Hidden Edges`, or `High Contrast` under `Inspection`)
+     and `Facet Split: Bi-Tone (V2b)`.
 3. Lift the segmented strip into `ferrocad_widgets` (or generalise
    `ferrocad_widgets::decision`) so the `PERSP ┆ ORTHO` bar and this popover share one
    implementation.
@@ -356,7 +408,8 @@ Implement the Viewport Scene & Lighting Presets slice across `ferrocad_theme`,
 ## 8. Non-goals
 
 - No user colour pickers, theme editor or per-object scene overrides.
-- No post-processing (SSAO, bloom, outlines) and no second shader or light rig.
+- No bloom/outline post-processing and no second shader or light rig; the half-res
+  ambient occlusion in `visual-language.md` §4 is the one screen-space effect.
 - No runtime transparency pass; V2c stays deferred (`visual-language.md` §1.3).
 - No time-of-day, animated or environment light.
 - No document persistence of a preset and no undo entry: it is view state, like the

@@ -83,6 +83,7 @@ impl State {
             pickable: self.pickable,
             ribbon: false,
             sprite: false,
+            lit_surface: false,
             program: self.program.clone(),
         }
     }

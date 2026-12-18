@@ -1974,7 +1974,7 @@ fn a_collapsed_dev_pane_is_zero_height_and_paints_no_body(cx: &mut TestAppContex
 /// the two diagnostic toggle rows; every change lands in the model and the status line.
 #[gpui::test]
 fn the_scene_selector_switches_the_look(cx: &mut TestAppContext) {
-    use ferrocad_inventor::LightRig;
+    use ferrocad_inventor::{LightRig, SurfaceFinish};
     use ferrocad_theme::ScenePresetId;
 
     let _guard = crate::PYTHON_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -2015,6 +2015,16 @@ fn the_scene_selector_switches_the_look(cx: &mut TestAppContext) {
             preset.label()
         );
     }
+    // FINISH: two segments, Matte shipped and Satin the review preset.
+    for finish in ["matte", "satin"] {
+        let id: &'static str = Box::leak(format!("scene-finish-{finish}").into_boxed_str());
+        assert!(cx.debug_bounds(id).is_some(), "the {finish} finish exists");
+    }
+    assert_eq!(
+        model.lock().unwrap().view.scene.finish,
+        SurfaceFinish::Matte,
+        "Matte is the shipped finish"
+    );
     // LIGHT DIRECTION: four seats and the stepper pair.
     for seat in ["headlamp", "top-left", "top-right", "custom"] {
         let id: &'static str = Box::leak(format!("scene-light-{seat}").into_boxed_str());
@@ -2041,17 +2051,31 @@ fn the_scene_selector_switches_the_look(cx: &mut TestAppContext) {
         "the status names the preset"
     );
 
+    // A finish switch: the surface budget follows, and the status names it.
+    click_at(&mut cx, "scene-finish-satin");
+    draw(&mut cx);
+    assert_eq!(
+        model.lock().unwrap().view.scene.finish,
+        SurfaceFinish::Satin
+    );
+    assert_eq!(model.lock().unwrap().status, "Finish: Satin");
+
     // A light seat: the whole rig turns, and the readout is derived, not literal.
     click_at(&mut cx, "scene-light-top-right");
     draw(&mut cx);
     assert_eq!(model.lock().unwrap().view.scene.light, LightRig::TopRight);
     assert_eq!(model.lock().unwrap().status, "Light: Top-Right");
 
-    // The toggles flip one field each.
+    // The toggles flip one field each. Hidden edges start off (clean solid by default).
+    assert!(!model.lock().unwrap().view.scene.ghost_edges);
+    click_at(&mut cx, "scene-ghost-toggle");
+    draw(&mut cx);
+    assert!(model.lock().unwrap().view.scene.ghost_edges);
+    assert_eq!(model.lock().unwrap().status, "Hidden edges: on");
     click_at(&mut cx, "scene-ghost-toggle");
     draw(&mut cx);
     assert!(!model.lock().unwrap().view.scene.ghost_edges);
-    assert_eq!(model.lock().unwrap().status, "Occluded edges: off");
+    assert_eq!(model.lock().unwrap().status, "Hidden edges: off");
     click_at(&mut cx, "scene-tone-toggle");
     draw(&mut cx);
     assert!(!model.lock().unwrap().view.scene.bi_tone);

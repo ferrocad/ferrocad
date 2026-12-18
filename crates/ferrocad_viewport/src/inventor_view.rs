@@ -1012,6 +1012,7 @@ impl MarkerLayer {
                 pickable: false,
                 ribbon: false,
                 sprite: false,
+                lit_surface: false,
                 program: None,
             },
         });
@@ -1283,6 +1284,7 @@ impl GridLayer {
                 // and the MSAA target antialiases their edges without a per-pixel feather.
                 ribbon: false,
                 sprite,
+                lit_surface: false,
                 program: None,
             },
         }
@@ -1772,6 +1774,7 @@ fn feedback_packet(
             pickable: false,
             ribbon: false,
             sprite: false,
+            lit_surface: false,
             program: None,
         },
     }
@@ -9241,31 +9244,32 @@ mod tests {
                 .filter(|packet| packet.state.depth.compare == DepthCompare::Greater)
                 .count()
         };
-        assert!(ghosts(&view) > 0, "the document opted into the ghost pass");
+        assert_eq!(ghosts(&view), 0, "hidden edges are off by default");
 
         assert!(
             view.set_scene_style(SceneStyle {
-                ghost_edges: false,
+                ghost_edges: true,
                 ..SceneStyle::default()
             }),
-            "turning occluded edges off is a change"
+            "turning hidden edges on is a change"
         );
-        assert_eq!(ghosts(&view), 0, "one clean exterior silhouette");
+        assert!(ghosts(&view) > 0, "the document opt-in is reachable");
 
         assert!(view.set_scene_style(SceneStyle::default()));
-        assert!(ghosts(&view) > 0, "back on: the document keeps its ghost pass");
+        assert_eq!(ghosts(&view), 0, "off again: one clean exterior silhouette");
         assert!(!view.set_scene_style(SceneStyle::default()), "no-op when equal");
     }
 
     /// The scene style is session state with a shipped default: the void gradient, the
-    /// top-left rig, bi-tone facets and ghost edges.
+    /// camera-locked rig, Matte finish and hidden edges off.
     #[test]
     fn the_scene_style_defaults_to_the_shipped_look() {
         let view = identity_viewport(Scene::default());
         let style = view.scene_style();
         assert_eq!(style, SceneStyle::default());
         assert_eq!(style.preset, ferrocad_theme::ScenePresetId::VoidGradient);
-        assert!(style.ghost_edges, "the ghost pass is the default");
+        assert!(!style.ghost_edges, "hidden edges are off by default");
+        assert_eq!(style.finish, ferrocad_inventor::SurfaceFinish::Matte);
     }
 
     /// Moving within one face keeps the raw pick, but the **edge** under the pointer can

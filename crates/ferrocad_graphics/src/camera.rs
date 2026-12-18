@@ -119,10 +119,41 @@ impl Camera {
     /// origin is the eye; its length is the orbit radius. A singular view (no inverse)
     /// reports zero.
     pub fn eye_distance(&self) -> f64 {
+        self.eye().length()
+    }
+
+    /// The camera eye in world space: the view-space origin mapped back through the view.
+    ///
+    /// Falls back to the world origin when the view is singular.
+    pub fn eye(&self) -> Vector3 {
         self.view
             .inverse()
-            .map(|inverse| inverse.transform(&Vector3::zero()).length())
-            .unwrap_or(0.0)
+            .map(|inverse| inverse.transform(&Vector3::zero()))
+            .unwrap_or_else(Vector3::zero)
+    }
+
+    /// The world-space direction from the scene toward the camera (unit length).
+    ///
+    /// In view space the camera looks down `-Z`, so the surface-to-eye direction is `+Z`;
+    /// mapping that direction back through the inverse view gives the parallel-projection
+    /// view vector (a perspective view derives it per fragment from [`eye`](Self::eye)).
+    pub fn to_viewer(&self) -> [f32; 3] {
+        let Some(inverse) = self.view.inverse() else {
+            return [0.0, 0.0, 1.0];
+        };
+        let x = inverse.m[2];
+        let y = inverse.m[6];
+        let z = inverse.m[10];
+        let length = (x * x + y * y + z * z).sqrt();
+        if length <= 1e-12 {
+            [0.0, 0.0, 1.0]
+        } else {
+            [
+                (x / length) as f32,
+                (y / length) as f32,
+                (z / length) as f32,
+            ]
+        }
     }
 
     /// Whether the camera is currently orthographic.
@@ -373,6 +404,31 @@ mod tests {
             panic!("orthographic")
         };
         assert!(near < 0.0 && near < 4.0 && far > 4.0, "{near}..{far}");
+    }
+
+    #[test]
+    fn the_eye_and_viewer_direction_follow_the_view() {
+        use ferrocad_types::{Placement, Rotation, Vector3};
+
+        let camera = Camera {
+            view: Placement::new(Vector3::new(0.0, 0.0, -4.0), Rotation::identity()).to_matrix(),
+            projection: Projection::Orthographic {
+                extent: 2.0,
+                near: 0.1,
+                far: 100.0,
+            },
+            viewport: Viewport::new([100, 100], 1.0),
+        };
+        let eye = camera.eye();
+        assert!(
+            (eye.x).abs() < 1e-9 && (eye.y).abs() < 1e-9 && (eye.z - 4.0).abs() < 1e-9,
+            "the eye sits along +Z: {eye:?}"
+        );
+        let view = camera.to_viewer();
+        assert!(
+            view[0].abs() < 1e-6 && view[1].abs() < 1e-6 && (view[2] - 1.0).abs() < 1e-6,
+            "the viewer direction points along +Z: {view:?}"
+        );
     }
 
     #[test]

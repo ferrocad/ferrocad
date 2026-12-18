@@ -132,7 +132,20 @@ mod tests {
         assert_eq!(mesh.part_name(0), Some("Face1"));
         assert_eq!(mesh.part_name(6), Some("Edge1"));
         assert_eq!(mesh.part_name(18), Some("Vertex1"));
-        assert!(mesh.normals.is_empty(), "the mesh is flat-shaded");
+        assert_eq!(
+            mesh.normals.len(),
+            mesh.positions.len(),
+            "one normal per position"
+        );
+        for normal in &mesh.normals {
+            assert!(normal.iter().all(|value| value.is_finite()), "{normal:?}");
+            let length =
+                (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+            assert!(
+                (length - 1.0).abs() < 1e-4,
+                "normal {normal:?} is unit length"
+            );
+        }
 
         let positions = mesh.positions.len();
         assert!(
@@ -152,6 +165,45 @@ mod tests {
                 .capabilities()
                 .contains(Capabilities::TESSELLATION | Capabilities::TOPOLOGY)
         );
+    }
+
+    #[test]
+    fn a_cylinder_tessellates_with_smooth_outward_normals() {
+        use ferrocad_curves::Vector3;
+
+        let backend = OcctBackend::new();
+        let cylinder = backend
+            .make_cylinder(5.0, 20.0, Vector3::zero(), Vector3::new(0.0, 0.0, 1.0))
+            .unwrap();
+        let mesh = backend
+            .tessellate(&cylinder, &TessellationOptions::absolute(0.2))
+            .unwrap();
+        assert_eq!(mesh.normals.len(), mesh.positions.len());
+        assert!(
+            mesh.normals.iter().any(|normal| *normal != mesh.normals[0]),
+            "a curved surface carries more than one normal direction"
+        );
+
+        for triangle in mesh.triangles.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|corner| triangle[corner] as usize);
+            let [pa, pb, pc] = [a, b, c].map(|index| mesh.positions[index]);
+            let edge =
+                |from: [f32; 3], to: [f32; 3]| [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+            let (ab, ac) = (edge(pa, pb), edge(pa, pc));
+            let geometric = [
+                ab[1] * ac[2] - ab[2] * ac[1],
+                ab[2] * ac[0] - ab[0] * ac[2],
+                ab[0] * ac[1] - ab[1] * ac[0],
+            ];
+            let average = [0, 1, 2]
+                .map(|axis| mesh.normals[a][axis] + mesh.normals[b][axis] + mesh.normals[c][axis]);
+            let dot =
+                geometric[0] * average[0] + geometric[1] * average[1] + geometric[2] * average[2];
+            assert!(
+                dot > 0.0,
+                "the winding and the interpolated normals point the same way"
+            );
+        }
     }
 
     #[test]

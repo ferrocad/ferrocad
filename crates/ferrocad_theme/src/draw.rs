@@ -53,14 +53,14 @@ pub const GLASS_SHADE: [f32; 4] = [0.007499, 0.010330, 0.017642, 1.0];
 /// Glass-top composite (`#555C67`): upward-facing entity facets (V2b threshold).
 pub const GLASS_TOP: [f32; 4] = [0.090842, 0.107023, 0.135633, 1.0];
 
-/// Front entity edge: `#D6E0F0` at `0.62`.
-pub const EDGE_FRONT: [f32; 4] = [0.672443, 0.745404, 0.871367, 0.62];
+/// Front entity edge: `#2B313A` at `0.74`.
+pub const EDGE_FRONT: [f32; 4] = [0.024158, 0.030713, 0.042311, 0.74];
 
-/// Occluded entity edge: `#D6E0F0` at `0.10`.
-pub const EDGE_OCCLUDED: [f32; 4] = [0.672443, 0.745404, 0.871367, 0.10];
+/// Occluded entity edge (ghost): `#2B313A` at `0.13`.
+pub const EDGE_OCCLUDED: [f32; 4] = [0.024158, 0.030713, 0.042311, 0.13];
 
 /// The alpha multiplier for a ghost pass (the occluded-edge token's alpha).
-pub const GHOST_ALPHA: f32 = 0.10;
+pub const GHOST_ALPHA: f32 = 0.13;
 
 // -- Operation and preview accents -----------------------------------------
 

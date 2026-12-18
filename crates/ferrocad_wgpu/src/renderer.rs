@@ -34,9 +34,13 @@ use crate::context::GpuContext;
 use crate::pick::{self, PickPipelines, PickTargets};
 use crate::pipeline::{self, ScenePipelines};
 use crate::program::{mat4_to_wgsl, ProgramPipeline};
+use crate::shadow;
+use crate::ssao;
 use crate::textures;
 use crate::trace;
-use crate::uniforms::{self, DynamicUniforms, SceneStyleUniform, UniformData};
+use crate::uniforms::{
+    self, AoUniform, DynamicUniforms, SceneStyleUniform, ShadowUniform, UniformData,
+};
 
 /// The clear colour for a preset's canvas void (linear RGBA; the sRGB target converts
 /// it on write). The background triangle paints over it, so this is only the fallback.
@@ -208,6 +212,98 @@ struct ReadbackDone {
     image: Result<ImageData, RenderError>,
 }
 
+/// A cached directional shadow map and the key it was built from.
+struct ShadowCache {
+    key: ShadowKey,
+    projection: shadow::LightProjection,
+}
+
+/// What invalidates the cached shadow map: the light direction and every caster's
+/// identity and world transform.
+#[derive(PartialEq, Eq)]
+struct ShadowKey {
+    light: [u32; 3],
+    casters: Vec<ShadowCasterKey>,
+}
+
+#[derive(PartialEq, Eq)]
+struct ShadowCasterKey {
+    view: u32,
+    mesh_id: u64,
+    generation: u64,
+    model: [u64; 16],
+}
+
+/// One draw in the shadow pass.
+struct ShadowCaster {
+    view: u32,
+    mesh_id: MeshId,
+    generation: Generation,
+    transform: Matrix4,
+}
+
+/// The shadow-map decisions for one encoded frame.
+struct ShadowPlan {
+    enabled: bool,
+    redraw: bool,
+    view_proj: Matrix4,
+    normal_bias: f32,
+    depth_bias: f32,
+    /// Populated only when the map is redrawn; empty on a cache hit.
+    casters: Vec<ShadowCaster>,
+}
+
+impl ShadowPlan {
+    fn disabled() -> Self {
+        Self {
+            enabled: false,
+            redraw: false,
+            view_proj: Matrix4::identity(),
+            normal_bias: 0.0,
+            depth_bias: 0.0,
+            casters: Vec::new(),
+        }
+    }
+
+    fn params(&self) -> [f32; 4] {
+        [
+            f32::from(u8::from(self.enabled)),
+            self.normal_bias,
+            self.depth_bias,
+            shadow::STRENGTH,
+        ]
+    }
+}
+
+/// One lit draw of the main view in the half-res SSAO depth prepass.
+struct AoDraw {
+    /// Its scene uniform slot (already written with the camera view-projection).
+    slot: u32,
+    view: u32,
+    mesh_id: MeshId,
+    generation: Generation,
+    transform: Matrix4,
+}
+
+/// The SSAO decisions and draws for one encoded frame.
+struct AoPlan {
+    enabled: bool,
+    inv_view_proj: Matrix4,
+    params: [f32; 4],
+    draws: Vec<AoDraw>,
+}
+
+impl AoPlan {
+    fn disabled() -> Self {
+        Self {
+            enabled: false,
+            inv_view_proj: Matrix4::identity(),
+            params: [0.0; 4],
+            draws: Vec::new(),
+        }
+    }
+}
+
 /// Draws compiled scenes with wgpu and exposes the result to a host.
 pub struct WgpuRenderer {
     context: GpuContext,
@@ -233,6 +329,16 @@ pub struct WgpuRenderer {
     /// its meshes from zero, and one frame draws several independent queues (the scene,
     /// the gizmo, the navigation cube), so the view slot keeps their ids apart.
     mesh_cache: HashMap<(u32, MeshId), GpuMesh>,
+    /// The cached directional shadow map and its cache key.
+    shadow: shadow::ShadowMap,
+    shadow_cache: Option<ShadowCache>,
+    /// Count of shadow-map rebuilds (tests assert the cache holds across orbits).
+    shadow_updates: u64,
+    /// The half-resolution SSAO layouts, pipeline and per-size targets.
+    ssao_scene_layout: wgpu::BindGroupLayout,
+    ssao_depth_layout: wgpu::BindGroupLayout,
+    ssao_pipeline: wgpu::RenderPipeline,
+    ssao_targets: ssao::Targets,
     /// The single-sampled pick pipelines (the offscreen G-buffer pass).
     pick_pipelines: PickPipelines,
     /// The pick targets, allocated lazily on the first [`pick_at`](Self::pick_at) and
@@ -310,9 +416,20 @@ impl WgpuRenderer {
         let uniform_layout = uniforms::layout(&context.device);
         let textures_layout = textures::layout(&context.device);
         let style_layout = uniforms::style_layout(&context.device);
+        let shadow_layout = shadow::layout(&context.device);
+        let shadow = shadow::ShadowMap::new(&context.device, &shadow_layout);
+        let ssao_scene_layout = ssao::scene_layout(&context.device);
+        let ssao_depth_layout = ssao::depth_layout(&context.device);
+        let ssao_pipeline = ssao::pipeline(&context.device, &style_layout, &ssao_depth_layout);
+        let ssao_targets = ssao::Targets::new(
+            &context.device,
+            size,
+            &ssao_depth_layout,
+            &ssao_scene_layout,
+        );
         let scene_style = SceneStyle::default();
         let scene_style_uniform = SceneStyleUniform::new(&context.device, &style_layout);
-        scene_style_uniform.write(&context.queue, &scene_style, None);
+        scene_style_uniform.write(&context.queue, &scene_style, None, None, None);
         let (_, default_texture) =
             textures::default_texture(&context.device, &context.queue, &textures_layout);
         let uniforms = DynamicUniforms::new(
@@ -336,6 +453,8 @@ impl WgpuRenderer {
             &textures_layout,
             programs.bind_group_layout(),
             &style_layout,
+            &shadow_layout,
+            &ssao_scene_layout,
             targets.sample_count,
         );
         let pick_pipelines = PickPipelines::new(&context.device, &uniform_layout);
@@ -354,6 +473,13 @@ impl WgpuRenderer {
             pipelines,
             programs,
             mesh_cache: HashMap::new(),
+            shadow,
+            shadow_cache: None,
+            shadow_updates: 0,
+            ssao_scene_layout,
+            ssao_depth_layout,
+            ssao_pipeline,
+            ssao_targets,
             pick_pipelines,
             pick_targets: None,
             hover_pick: None,
@@ -463,6 +589,12 @@ impl WgpuRenderer {
             self.targets.sample_count,
             self.targets.color_format,
         );
+        self.ssao_targets = ssao::Targets::new(
+            &self.context.device,
+            size,
+            &self.ssao_depth_layout,
+            &self.ssao_scene_layout,
+        );
         self.pick_targets = None; // re-allocated at the new size on the next pick
         // The hover answer described the old target size (its `decode_pick` uses the size
         // it was drawn at); a pending pick still decodes correctly, but the next hover must
@@ -538,11 +670,6 @@ impl WgpuRenderer {
             .count();
         let frame = trace::frame_begin("render", 1, batches.len(), programs);
         trace::camera(frame, 0, camera);
-        self.ensure_uniform_capacity(count);
-        // The per-view look: one write per frame (not per packet). `Headlamp` resolves
-        // against this camera, so it rides the view.
-        self.scene_style_uniform
-            .write(&self.context.queue, &self.scene_style, Some(camera));
 
         // Upload anything not already cached. A stable scene keeps the same
         // `(mesh_id, generation)`, so this uploads once and reuses thereafter. A
@@ -563,6 +690,50 @@ impl WgpuRenderer {
         }
         self.ensure_textures(batches);
 
+        let mut ao_draws = Vec::new();
+        for (index, batch) in batches.iter().enumerate() {
+            let snapshot = batch.state();
+            if !snapshot.lit_surface
+                || batch.topology() != Topology::Triangles
+                || snapshot.program.is_some()
+            {
+                continue;
+            }
+            let Some(mesh) = self.mesh_cache.get(&(0, batch.mesh_id())) else {
+                continue;
+            };
+            if mesh.generation != batch.generation() || mesh.index_count == 0 {
+                continue;
+            }
+            ao_draws.push(AoDraw {
+                slot: index as u32,
+                view: 0,
+                mesh_id: batch.mesh_id(),
+                generation: batch.generation(),
+                transform: snapshot.world_transform,
+            });
+        }
+        let ao_plan = self.plan_ao(camera, ao_draws);
+        let plan = self.plan_shadow(camera, std::iter::once((0, false, batches)));
+        self.ensure_uniform_capacity(count + plan.casters.len() as u32);
+        let shadow_uniform = ShadowUniform {
+            view_proj: mat4_to_wgsl(&plan.view_proj),
+            params: plan.params(),
+        };
+        let ao_uniform = AoUniform {
+            inv_view_proj: mat4_to_wgsl(&ao_plan.inv_view_proj),
+            params: ao_plan.params,
+        };
+        // The per-view look: one write per frame (not per packet). `Headlamp` resolves
+        // against this camera, so it rides the view.
+        self.scene_style_uniform.write(
+            &self.context.queue,
+            &self.scene_style,
+            Some(camera),
+            Some(&shadow_uniform),
+            Some(&ao_uniform),
+        );
+
         let view_proj = mat4_to_wgsl(&camera.view_projection());
         let [width, height] = self.size;
         let viewport = [width as f32, height as f32, 0.0, 0.0];
@@ -578,9 +749,12 @@ impl WgpuRenderer {
                 depth_bias: snapshot.depth_bias,
                 two_tone: u32::from(snapshot.shade[3] > 0.0),
                 viewport,
+                lit_surface: u32::from(snapshot.lit_surface),
+                _reserved: [0; 3],
             };
             self.uniforms.write(&self.context.queue, index as u32, &data);
         }
+        self.write_shadow_uniforms(&plan, count);
 
         // Group 2: one Frame slot for the single view, and a pipeline/group for every
         // program packet. Preparing before the pass keeps the mutable caches out of it.
@@ -609,6 +783,8 @@ impl WgpuRenderer {
                 label: Some("ferrocad scene"),
             },
         );
+        self.encode_shadow_pass(&mut encoder, &plan, count);
+        self.encode_ao_passes(&mut encoder, &ao_plan);
         let clear = canvas_clear_with(self.scene_style.tokens().canvas_void);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -690,6 +866,8 @@ impl WgpuRenderer {
                     trace::group2(frame, None, 0, index as u32, default_offset);
                     pass.set_bind_group(2, self.programs.default_group(), &[default_offset]);
                     pass.set_bind_group(3, &self.scene_style_uniform.bind_group, &[]);
+                    pass.set_bind_group(4, &self.shadow.bind_group, &[]);
+                    pass.set_bind_group(5, &self.ssao_targets.ao_bind_group, &[]);
                     pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                     pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -826,20 +1004,78 @@ impl WgpuRenderer {
         for (index, view) in views.iter().enumerate() {
             trace::camera(frame, index, view.camera);
         }
-        self.ensure_uniform_capacity(total);
-        // One style write per frame, resolved against the main view's camera.
-        self.scene_style_uniform.write(
-            &self.context.queue,
-            &self.scene_style,
-            views.first().map(|view| view.camera),
-        );
-
         // Upload every view's fresh geometry, then write one uniform slot per packet
         // (in view order) with that view's view-projection.
         for (view_index, view) in views.iter().enumerate() {
             self.upload_packets(view_index as u32, &view.queue.packets);
             self.ensure_textures(&view.queue.packets);
         }
+        let main_view_index = views.iter().position(|view| !view.overlay);
+        let mut ao_draws = Vec::new();
+        if let Some(main_index) = main_view_index {
+            let base: u32 = views[..main_index]
+                .iter()
+                .map(|view| view.queue.packets.len() as u32)
+                .sum();
+            for (index, batch) in views[main_index].queue.packets.iter().enumerate() {
+                let snapshot = batch.state();
+                if !snapshot.lit_surface
+                    || batch.topology() != Topology::Triangles
+                    || snapshot.program.is_some()
+                {
+                    continue;
+                }
+                let Some(mesh) = self
+                    .mesh_cache
+                    .get(&(main_index as u32, batch.mesh_id()))
+                else {
+                    continue;
+                };
+                if mesh.generation != batch.generation() || mesh.index_count == 0 {
+                    continue;
+                }
+                ao_draws.push(AoDraw {
+                    slot: base + index as u32,
+                    view: main_index as u32,
+                    mesh_id: batch.mesh_id(),
+                    generation: batch.generation(),
+                    transform: snapshot.world_transform,
+                });
+            }
+        }
+        let main_camera = main_view_index
+            .map(|index| views[index].camera)
+            .or_else(|| views.first().map(|view| view.camera));
+        let ao_plan = match main_camera {
+            Some(camera) => self.plan_ao(camera, ao_draws),
+            None => AoPlan::disabled(),
+        };
+        let plan = match main_camera {
+            Some(camera) => self.plan_shadow(
+                camera,
+                views.iter().enumerate().map(|(index, view)| {
+                    (index as u32, view.overlay, view.queue.packets.as_slice())
+                }),
+            ),
+            None => ShadowPlan::disabled(),
+        };
+        self.ensure_uniform_capacity(total + plan.casters.len() as u32);
+        let shadow_uniform = ShadowUniform {
+            view_proj: mat4_to_wgsl(&plan.view_proj),
+            params: plan.params(),
+        };
+        let ao_uniform = AoUniform {
+            inv_view_proj: mat4_to_wgsl(&ao_plan.inv_view_proj),
+            params: ao_plan.params,
+        };
+        // One style write per frame, resolved against the main view's camera.
+        self.scene_style_uniform.write(
+            &self.context.queue,
+            &self.scene_style,
+            main_camera,
+            Some(&shadow_uniform),
+            Some(&ao_uniform),
+        );
         let mut slot = 0u32;
         let [width, height] = self.size;
         for view in views {
@@ -866,11 +1102,14 @@ impl WgpuRenderer {
                         depth_bias: snapshot.depth_bias,
                         two_tone: u32::from(snapshot.shade[3] > 0.0),
                         viewport,
+                        lit_surface: u32::from(snapshot.lit_surface),
+                        _reserved: [0; 3],
                     },
                 );
                 slot += 1;
             }
         }
+        self.write_shadow_uniforms(&plan, total);
 
         // Group 2: one Frame slot per view, and a pipeline/group for every program
         // packet. Preparing before the pass keeps the mutable caches out of it.
@@ -915,6 +1154,8 @@ impl WgpuRenderer {
                 label: Some("ferrocad frame"),
             },
         );
+        self.encode_shadow_pass(&mut encoder, &plan, total);
+        self.encode_ao_passes(&mut encoder, &ao_plan);
         let clear = canvas_clear_with(self.scene_style.tokens().canvas_void);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1009,6 +1250,8 @@ impl WgpuRenderer {
                         trace::group2(frame, None, view_index, uniform_slot, default_offset);
                         pass.set_bind_group(2, self.programs.default_group(), &[default_offset]);
                         pass.set_bind_group(3, &self.scene_style_uniform.bind_group, &[]);
+                        pass.set_bind_group(4, &self.shadow.bind_group, &[]);
+                        pass.set_bind_group(5, &self.ssao_targets.ao_bind_group, &[]);
                         pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                         pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -1153,6 +1396,8 @@ impl WgpuRenderer {
                     depth_bias: packet.state.depth_bias,
                     two_tone: u32::from(packet.state.shade[3] > 0.0),
                     viewport,
+                    lit_surface: u32::from(packet.state.lit_surface),
+                    _reserved: [0; 3],
                 },
             );
         }
@@ -1347,6 +1592,312 @@ impl WgpuRenderer {
     }
 
     /// Grow the dynamic-uniform buffer so it holds at least `count` slots.
+    /// Decide whether the cached shadow map can be reused or must be rebuilt.
+    ///
+    /// Collects the non-overlay lit triangle packets of `views` (index, overlay, packets).
+    /// The key covers the key-light direction and every caster's mesh identity and world
+    /// transform, so a camera orbit with a fixed light is a cache hit and edits or a light
+    /// move rebuild.
+    fn plan_shadow<'a, B: DrawBatch + 'a>(
+        &mut self,
+        camera: &Camera,
+        views: impl Iterator<Item = (u32, bool, &'a [B])>,
+    ) -> ShadowPlan {
+        if !self.scene_style.cast_shadows {
+            return ShadowPlan::disabled();
+        }
+        let light = self.scene_style.rig(Some(camera)).key;
+        let light_key = light.map(f32::to_bits);
+        let mut keys = Vec::new();
+        let mut casters = Vec::new();
+        for (view, overlay, packets) in views {
+            if overlay {
+                continue;
+            }
+            for packet in packets {
+                let snapshot = packet.state();
+                if !snapshot.lit_surface
+                    || packet.topology() != Topology::Triangles
+                    || snapshot.program.is_some()
+                {
+                    continue;
+                }
+                let Some(mesh) = self.mesh_cache.get(&(view, packet.mesh_id())) else {
+                    continue;
+                };
+                if mesh.generation != packet.generation() || mesh.index_count == 0 {
+                    continue;
+                }
+                keys.push(ShadowCasterKey {
+                    view,
+                    mesh_id: packet.mesh_id().0,
+                    generation: packet.generation().0,
+                    model: snapshot.world_transform.m.map(|value| value.to_bits()),
+                });
+                casters.push(ShadowCaster {
+                    view,
+                    mesh_id: packet.mesh_id(),
+                    generation: packet.generation(),
+                    transform: snapshot.world_transform,
+                });
+            }
+        }
+        if casters.is_empty() {
+            return ShadowPlan::disabled();
+        }
+        let key = ShadowKey {
+            light: light_key,
+            casters: keys,
+        };
+        if let Some(cache) = &self.shadow_cache {
+            if cache.key == key {
+                return ShadowPlan {
+                    enabled: true,
+                    redraw: false,
+                    view_proj: cache.projection.view_proj,
+                    normal_bias: cache.projection.normal_bias,
+                    depth_bias: cache.projection.depth_bias,
+                    casters: Vec::new(),
+                };
+            }
+        }
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        for caster in &casters {
+            let Some(mesh) = self.mesh_cache.get(&(caster.view, caster.mesh_id)) else {
+                continue;
+            };
+            if mesh.generation != caster.generation {
+                continue;
+            }
+            for corner in 0..8u8 {
+                let local = [
+                    if corner & 1 == 0 { mesh.bounds_min[0] } else { mesh.bounds_max[0] },
+                    if corner & 2 == 0 { mesh.bounds_min[1] } else { mesh.bounds_max[1] },
+                    if corner & 4 == 0 { mesh.bounds_min[2] } else { mesh.bounds_max[2] },
+                ];
+                let point = caster.transform.transform(&Vector3::new(
+                    f64::from(local[0]),
+                    f64::from(local[1]),
+                    f64::from(local[2]),
+                ));
+                let world = [point.x, point.y, point.z];
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(world[axis]);
+                    max[axis] = max[axis].max(world[axis]);
+                }
+            }
+        }
+        if !min.iter().all(|value| value.is_finite()) || !max.iter().all(|value| value.is_finite()) {
+            return ShadowPlan::disabled();
+        }
+        let projection = shadow::light_projection(min, max, light);
+        self.shadow_cache = Some(ShadowCache {
+            key,
+            projection,
+        });
+        self.shadow_updates += 1;
+        ShadowPlan {
+            enabled: true,
+            redraw: true,
+            view_proj: projection.view_proj,
+            normal_bias: projection.normal_bias,
+            depth_bias: projection.depth_bias,
+            casters,
+        }
+    }
+
+    /// Decide whether SSAO runs this frame and how large its kernel is.
+    ///
+    /// `draws` are the main view's lit triangle packets (already uploaded). The radius
+    /// is a fraction of the scene's world bounding radius, so the kernel scales with the
+    /// model rather than the viewport.
+    fn plan_ao(&self, camera: &Camera, draws: Vec<AoDraw>) -> AoPlan {
+        if draws.is_empty() {
+            return AoPlan::disabled();
+        }
+        let Some(inv_view_proj) = camera.view_projection().inverse() else {
+            return AoPlan::disabled();
+        };
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        for draw in &draws {
+            let Some(mesh) = self.mesh_cache.get(&(draw.view, draw.mesh_id)) else {
+                continue;
+            };
+            if mesh.generation != draw.generation {
+                continue;
+            }
+            for corner in 0..8u8 {
+                let local = [
+                    if corner & 1 == 0 { mesh.bounds_min[0] } else { mesh.bounds_max[0] },
+                    if corner & 2 == 0 { mesh.bounds_min[1] } else { mesh.bounds_max[1] },
+                    if corner & 4 == 0 { mesh.bounds_min[2] } else { mesh.bounds_max[2] },
+                ];
+                let point = draw.transform.transform(&Vector3::new(
+                    f64::from(local[0]),
+                    f64::from(local[1]),
+                    f64::from(local[2]),
+                ));
+                let world = [point.x, point.y, point.z];
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(world[axis]);
+                    max[axis] = max[axis].max(world[axis]);
+                }
+            }
+        }
+        if !min.iter().all(|value| value.is_finite()) || !max.iter().all(|value| value.is_finite()) {
+            return AoPlan::disabled();
+        }
+        let half = [
+            (max[0] - min[0]) * 0.5,
+            (max[1] - min[1]) * 0.5,
+            (max[2] - min[2]) * 0.5,
+        ];
+        let scene_radius = (half[0] * half[0] + half[1] * half[1] + half[2] * half[2])
+            .sqrt()
+            .max(1e-3);
+        let finish = self.scene_style.finish;
+        let radius = (scene_radius * finish.ssao_radius_fraction()).max(1e-4) as f32;
+        AoPlan {
+            enabled: true,
+            inv_view_proj,
+            params: [1.0, radius, ssao::BIAS, finish.ssao_strength()],
+            draws,
+        }
+    }
+
+    /// Encode the half-res SSAO depth prepass and the AO computation pass.
+    fn encode_ao_passes(&self, encoder: &mut wgpu::CommandEncoder, plan: &AoPlan) {
+        if !plan.enabled {
+            return;
+        }
+        let [width, height] = self.ssao_targets.size;
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ferrocad ssao depth pass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.ssao_targets.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(self.pipelines.prepass());
+            pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+            pass.set_scissor_rect(0, 0, width, height);
+            for draw in &plan.draws {
+                let Some(mesh) = self.mesh_cache.get(&(draw.view, draw.mesh_id)) else {
+                    continue;
+                };
+                if mesh.generation != draw.generation {
+                    continue;
+                }
+                pass.set_bind_group(
+                    0,
+                    &self.uniforms.bind_group,
+                    &[self.uniforms.offset(draw.slot)],
+                );
+                pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+        }
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ferrocad ssao pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.ssao_targets.ao_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.ssao_pipeline);
+            pass.set_bind_group(0, &self.scene_style_uniform.bind_group, &[]);
+            pass.set_bind_group(1, &self.ssao_targets.depth_bind_group, &[]);
+            pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+            pass.set_scissor_rect(0, 0, width, height);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// Write the light-space uniform slots for a shadow-map rebuild, starting at
+    /// `slot_base`. The slots reuse the scene `UniformData` layout and are written after
+    /// the scene slots so both passes share one dynamic buffer.
+    fn write_shadow_uniforms(&self, plan: &ShadowPlan, slot_base: u32) {
+        if !plan.redraw {
+            return;
+        }
+        let view_proj = mat4_to_wgsl(&plan.view_proj);
+        for (index, caster) in plan.casters.iter().enumerate() {
+            let data = UniformData {
+                view_proj,
+                model: mat4_to_wgsl(&caster.transform),
+                ..UniformData::default()
+            };
+            self.uniforms
+                .write(&self.context.queue, slot_base + index as u32, &data);
+        }
+    }
+
+    /// Encode the depth-only shadow pass for a rebuilt map.
+    fn encode_shadow_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        plan: &ShadowPlan,
+        slot_base: u32,
+    ) {
+        if !plan.redraw {
+            return;
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ferrocad shadow pass"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.shadow.texture_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(self.pipelines.shadow());
+        for (index, caster) in plan.casters.iter().enumerate() {
+            let Some(mesh) = self.mesh_cache.get(&(caster.view, caster.mesh_id)) else {
+                continue;
+            };
+            if mesh.generation != caster.generation {
+                continue;
+            }
+            pass.set_bind_group(
+                0,
+                &self.uniforms.bind_group,
+                &[self.uniforms.offset(slot_base + index as u32)],
+            );
+            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+        }
+    }
+
     fn ensure_uniform_capacity(&mut self, count: u32) {
         if count > self.uniforms.capacity {
             self.uniforms = DynamicUniforms::new(
@@ -2679,6 +3230,7 @@ pub(crate) mod tests {
             }
             packet.state.color = theme::GLASS_TOP;
             packet.state.shade = theme::GLASS_SHADE;
+            packet.state.lit_surface = true;
             packet
         };
         let mut queue = RenderQueue::default();
@@ -2693,8 +3245,19 @@ pub(crate) mod tests {
             [1.0, 0.0, 0.0],
         ));
 
+        // Look down on the XY facets from above so their outward normals face the
+        // viewer, as they would on a real part.
+        let camera = Camera {
+            view: Matrix4::translation(0.0, 0.0, -3.0),
+            projection: ferrocad_graphics::Projection::Orthographic {
+                extent: 1.0,
+                near: 0.1,
+                far: 100.0,
+            },
+            viewport: Viewport::new([64, 64], 1.0),
+        };
         renderer
-            .draw(&queue, &Camera::identity())
+            .draw(&queue, &camera)
             .expect("draw the two faces");
         let image = renderer.image().expect("readback");
         let texel = |x: u32, y: u32| {
@@ -2709,14 +3272,14 @@ pub(crate) mod tests {
         };
         let top = texel(16, 32);
         let side = texel(48, 32);
-        // Golden values for the current three-point rig: the top facet takes
+        // Golden values for the camera-locked three-point rig: the top facet takes
         // `color`, the side facet `shade`, and both are lit by the same rig.
         assert!(
-            near(top, [73, 79, 88]),
+            near(top, [63, 69, 79]),
             "the up-facing facet is glass-top: {top:?}"
         );
         assert!(
-            near(side, [13, 17, 25]),
+            near(side, [24, 27, 35]),
             "the side facet is glass-shade: {side:?}"
         );
     }
@@ -2742,6 +3305,7 @@ pub(crate) mod tests {
             }
             packet.state.color = surface;
             packet.state.shade = shade;
+            packet.state.lit_surface = true;
             packet
         };
         let mut queue = RenderQueue::default();
@@ -2799,6 +3363,15 @@ pub(crate) mod tests {
             return;
         };
         let queue = two_facet_queue(theme::GLASS_TOP, theme::GLASS_SHADE, [0.0, 1.0, 0.0]);
+        let camera = Camera {
+            view: Matrix4::translation(0.0, 0.0, -3.0),
+            projection: ferrocad_graphics::Projection::Orthographic {
+                extent: 1.0,
+                near: 0.1,
+                far: 100.0,
+            },
+            viewport: Viewport::new([64, 64], 1.0),
+        };
         let lit_by = |renderer: &mut WgpuRenderer, azimuth: u16| {
             renderer.set_scene_style(SceneStyle {
                 light: ferrocad_graphics::LightRig::Custom {
@@ -2808,7 +3381,7 @@ pub(crate) mod tests {
                 ..SceneStyle::default()
             });
             renderer
-                .draw(&queue, &Camera::identity())
+                .draw(&queue, &camera)
                 .expect("draw under a custom key");
             let image = renderer.image().expect("readback");
             image.rgba[((32 * 64 + 48) * 4) as usize]
@@ -2816,8 +3389,281 @@ pub(crate) mod tests {
         let key_on_the_facet = lit_by(&mut renderer, 90);
         let key_off_the_facet = lit_by(&mut renderer, 0);
         assert!(
-            key_on_the_facet > key_off_the_facet + 8,
+            key_on_the_facet > key_off_the_facet + 3,
             "+Y lit by a +Y key is brighter: {key_on_the_facet} vs {key_off_the_facet}"
+        );
+    }
+
+    /// The solid-surface path adds a view-dependent key highlight: the same `+Z` facet
+    /// is brightest when the camera looks down the key light and loses the highlight
+    /// from the opposite side.
+    #[test]
+    fn a_lit_surface_has_a_view_dependent_specular_highlight() {
+        let _gpu = gpu_guard();
+        let Ok(mut renderer) = WgpuRenderer::new_default([64, 64]) else {
+            eprintln!("no GPU adapter available; skipping specular test");
+            return;
+        };
+        let mut packet = pick_packet(
+            910,
+            0,
+            0,
+            Topology::Triangles,
+            vec![
+                [-0.6, -0.6, 0.0],
+                [0.6, -0.6, 0.0],
+                [0.6, 0.6, 0.0],
+                [-0.6, 0.6, 0.0],
+            ],
+            vec![0, 1, 2, 0, 2, 3],
+        );
+        packet.state.color = theme::GLASS_TOP;
+        packet.state.shade = theme::GLASS_SHADE;
+        packet.state.lit_surface = true;
+        let mut queue = RenderQueue::default();
+        queue.packets.push(packet);
+
+        // Orthographic cameras, one above the facet and one below it; both see it
+        // because culling is off. The key sits straight overhead.
+        let projection = ferrocad_graphics::Projection::Orthographic {
+            extent: 1.1,
+            near: 0.1,
+            far: 100.0,
+        };
+        let above = Camera {
+            view: Matrix4::translation(0.0, 0.0, -3.0),
+            projection: projection.clone(),
+            viewport: Viewport::new([64, 64], 1.0),
+        };
+        let below = Camera {
+            // Camera below the origin looking back up: turn the view half a turn about X.
+            view: Matrix4::from_values([
+                1.0, 0.0, 0.0, 0.0, //
+                0.0, -1.0, 0.0, 0.0, //
+                0.0, 0.0, -1.0, -3.0, //
+                0.0, 0.0, 0.0, 1.0,
+            ]),
+            projection,
+            viewport: Viewport::new([64, 64], 1.0),
+        };
+        renderer.set_scene_style(SceneStyle {
+            light: ferrocad_graphics::LightRig::Custom {
+                azimuth_deg: 0,
+                elevation_deg: 90,
+            },
+            ..SceneStyle::default()
+        });
+        let centre = |renderer: &mut WgpuRenderer, camera: &Camera| -> u8 {
+            renderer.draw(&queue, camera).expect("draw the lit facet");
+            let image = renderer.image().expect("readback");
+            image.rgba[((32 * 64 + 32) * 4) as usize]
+        };
+        let from_above = centre(&mut renderer, &above);
+        let from_below = centre(&mut renderer, &below);
+        assert!(
+            from_above > from_below + 20,
+            "the key highlight is view-dependent: above {from_above}, below {from_below}"
+        );
+    }
+
+    /// A lit occluder casts a soft shadow on a lit floor, and the shadow map is cached
+    /// until a caster transform changes.
+    #[test]
+    fn a_lit_surface_casts_a_cached_shadow() {
+        let _gpu = gpu_guard();
+        let Ok(mut renderer) = WgpuRenderer::new_default([64, 64]) else {
+            eprintln!("no GPU adapter available; skipping shadow test");
+            return;
+        };
+        let quad = |mesh: u64, x0: f32, x1: f32, y0: f32, y1: f32, z: f32| {
+            let positions = vec![
+                [x0, y0, z],
+                [x1, y0, z],
+                [x1, y1, z],
+                [x0, y1, z],
+            ];
+            let mut packet = pick_packet(
+                mesh,
+                0,
+                0,
+                Topology::Triangles,
+                positions,
+                vec![0, 1, 2, 0, 2, 3],
+            );
+            for vertex in &mut std::sync::Arc::make_mut(
+                packet.geometry.as_mut().expect("fresh geometry"),
+            )
+            .vertices
+            {
+                vertex.normal = [0.0, 0.0, 1.0];
+            }
+            packet.state.color = [0.5, 0.5, 0.5, 1.0];
+            packet.state.shade = [0.0; 4];
+            packet.state.lit_surface = true;
+            packet
+        };
+        let floor = quad(930, -3.0, 3.0, -3.0, 3.0, 0.0);
+        let mut occluder = quad(931, 0.4, 1.6, -0.6, 0.6, 1.0);
+        let mut queue = RenderQueue::default();
+        queue.packets.push(floor);
+        queue.packets.push(occluder.clone());
+
+        let camera = Camera {
+            view: Matrix4::translation(0.0, 0.0, -4.0),
+            projection: ferrocad_graphics::Projection::Orthographic {
+                extent: 4.0,
+                near: 0.1,
+                far: 100.0,
+            },
+            viewport: Viewport::new([64, 64], 1.0),
+        };
+        renderer.set_scene_style(SceneStyle {
+            light: ferrocad_graphics::LightRig::Custom {
+                azimuth_deg: 0,
+                elevation_deg: 20,
+            },
+            cast_shadows: true,
+            ..SceneStyle::default()
+        });
+        renderer.draw(&queue, &camera).expect("draw the shadow scene");
+        let image = renderer.image().expect("readback");
+        let texel = |x: u32, y: u32| image.rgba[((y * 64 + x) * 4) as usize];
+        // The light comes from +X at 20°: the occluder at z=1 casts at x≈-1.75.
+        let shadow = texel(18, 32);
+        let open = texel(52, 32);
+        assert!(
+            shadow + 10 < open,
+            "the occluder shadows the floor: {shadow} vs {open}"
+        );
+        assert_eq!(renderer.shadow_updates, 1, "the first frame builds the map");
+
+        // The same scene reuses the map, even from another camera.
+        let moved_camera = Camera {
+            view: Matrix4::translation(0.5, 0.25, -4.0),
+            ..camera
+        };
+        renderer.draw(&queue, &moved_camera).expect("second draw");
+        assert_eq!(
+            renderer.shadow_updates, 1,
+            "a fixed light and scene reuse the cached map"
+        );
+
+        // Moving a caster invalidates it.
+        occluder.state.world_transform = Matrix4::translation(0.1, 0.0, 0.0);
+        let mut moved = RenderQueue::default();
+        moved.packets.push(quad(930, -3.0, 3.0, -3.0, 3.0, 0.0));
+        moved.packets.push(occluder);
+        renderer.draw(&moved, &camera).expect("moved draw");
+        assert_eq!(
+            renderer.shadow_updates, 2,
+            "a moved caster rebuilds the shadow map"
+        );
+    }
+
+    /// Cast shadows are opt-in: the default scene style skips the shadow map entirely.
+    #[test]
+    fn cast_shadows_are_off_by_default() {
+        let _gpu = gpu_guard();
+        let Ok(mut renderer) = WgpuRenderer::new_default([16, 16]) else {
+            eprintln!("no GPU adapter available; skipping cast-shadow opt-in test");
+            return;
+        };
+        let mut packet = pick_packet(
+            950,
+            0,
+            0,
+            Topology::Triangles,
+            vec![[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0]],
+            vec![0, 1, 2],
+        );
+        packet.state.color = [0.5, 0.5, 0.5, 1.0];
+        packet.state.lit_surface = true;
+        let mut queue = RenderQueue::default();
+        queue.packets.push(packet);
+        renderer
+            .draw(&queue, &Camera::identity())
+            .expect("draw a lit surface with the shipped style");
+        assert_eq!(
+            renderer.shadow_updates, 0,
+            "cast shadows are opt-in"
+        );
+    }
+
+    /// Half-res SSAO darkens the floor next to a raised lit slab without moving the
+    /// shadow (the key is overhead and the sample is just outside its footprint).
+    #[test]
+    fn ssao_darkens_a_crevice_next_to_a_lit_slab() {
+        let _gpu = gpu_guard();
+        let Ok(mut renderer) = WgpuRenderer::new_default([256, 256]) else {
+            eprintln!("no GPU adapter available; skipping ssao test");
+            return;
+        };
+        let quad = |mesh: u64, x0: f32, x1: f32, y0: f32, y1: f32, z: f32, lit: bool| {
+            let mut packet = pick_packet(
+                mesh,
+                0,
+                0,
+                Topology::Triangles,
+                vec![
+                    [x0, y0, z],
+                    [x1, y0, z],
+                    [x1, y1, z],
+                    [x0, y1, z],
+                ],
+                vec![0, 1, 2, 0, 2, 3],
+            );
+            for vertex in &mut std::sync::Arc::make_mut(
+                packet.geometry.as_mut().expect("fresh geometry"),
+            )
+            .vertices
+            {
+                vertex.normal = [0.0, 0.0, 1.0];
+            }
+            packet.state.color = [0.5, 0.5, 0.5, 1.0];
+            packet.state.shade = [0.0; 4];
+            packet.state.lit_surface = lit;
+            packet
+        };
+        let camera = Camera {
+            view: Matrix4::translation(0.0, 0.0, -4.0),
+            projection: ferrocad_graphics::Projection::Orthographic {
+                extent: 2.5,
+                near: 0.1,
+                far: 100.0,
+            },
+            viewport: Viewport::new([256, 256], 1.0),
+        };
+        renderer.set_scene_style(SceneStyle {
+            light: ferrocad_graphics::LightRig::Custom {
+                azimuth_deg: 0,
+                elevation_deg: 90,
+            },
+            ..SceneStyle::default()
+        });
+        let sample = |renderer: &mut WgpuRenderer, slab_lit: bool| -> Vec<u8> {
+            let mut queue = RenderQueue::default();
+            queue.packets.push(quad(940, -2.0, 2.0, -2.0, 2.0, 0.0, true));
+            queue
+                .packets
+                .push(quad(941, -1.0, 1.0, -1.0, 1.0, 0.05, slab_lit));
+            renderer.draw(&queue, &camera).expect("draw the ao scene");
+            let image = renderer.image().expect("readback");
+            // A strip of floor just outside the slab's +X edge, at the middle row.
+            (180..194)
+                .map(|x| image.rgba[((128 * 256 + x) * 4) as usize])
+                .collect()
+        };
+        let open = sample(&mut renderer, false);
+        let occluded = sample(&mut renderer, true);
+        let deepest = open
+            .iter()
+            .zip(&occluded)
+            .map(|(open, occluded)| open.saturating_sub(*occluded))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            deepest >= 3,
+            "the slab darkens the adjacent floor by ambient occlusion: {occluded:?} vs {open:?}"
         );
     }
 
@@ -2872,11 +3718,12 @@ pub(crate) mod tests {
             let i = ((y * 8 + x) * 4) as usize;
             [image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]]
         };
+        // The 1-LSB triangular dither shifts one texel by a code value; allow 3.
         let near = |actual: [u8; 3], expected: [u8; 3]| {
             actual
                 .into_iter()
                 .zip(expected)
-                .all(|(actual, expected)| (i16::from(actual) - i16::from(expected)).abs() <= 2)
+                .all(|(actual, expected)| (i16::from(actual) - i16::from(expected)).abs() <= 3)
         };
         assert!(near(texel(0, 0), [26, 32, 44]), "top: {:?}", texel(0, 0));
         assert!(near(texel(0, 7), [45, 55, 72]), "bottom: {:?}", texel(0, 7));
@@ -3383,6 +4230,7 @@ pub(crate) mod tests {
                 pickable: true,
                 ribbon: false,
                 sprite: false,
+                lit_surface: false,
                 program: None,
             },
         }

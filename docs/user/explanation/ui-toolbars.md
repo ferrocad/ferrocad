@@ -77,7 +77,7 @@ their menu.
 ## The scene look
 
 `Scene ▾` changes how the model is drawn, never what it contains — it is view state,
-like the grid switches. Its popover has three sections:
+like the grid switches. Its popover has four sections:
 
 - **Theme** — one of three locked bundles: *Void Gradient* (the default dark canvas),
   *Flat Void* (the same palette with a flat backdrop), and *Inspection* (a slate floor
@@ -86,19 +86,22 @@ like the grid switches. Its popover has three sections:
   out. An object's own colour is its **fill** — the scene owns the background, the
   wires and the hidden-edge ink — so *Inspection* re-draws the same solid in cyan without
   changing the document.
+- **Finish** — *Matte* (the default) is the calm, low-glare dielectric look; *Satin* is
+  the review/hero preset with a stronger anodized sheen and deeper contact occlusion.
+  The finish is independent of the ghost-edges toggle.
 - **Light direction** — *Headlamp* keeps the light in front of the camera as you orbit;
   *Top-Left* and *Top-Right* are fixed studio positions; *Custom* starts from the light
   you are looking at and steps by `15°`. The `AZI`/`ELV` numbers are read from the light
   direction, so they always agree with what you see.
-- **Occlusion / edges** — *Occluded edges* draws the hidden wire faintly (the label says
-  `Ghost (10%)`, or `High Contrast` under *Inspection*); turning it off leaves one clean
-  outline. *Facet split* switches between the two-tone glass look and a single surface
-  tone.
+- **Occlusion / edges** — *Hidden edges* is off by default, leaving one clean outline;
+  turn it on for a faint hidden wire (the label says `Hidden Edges`, or `High Contrast`
+  under *Inspection*) when checking wall thickness or alignment. *Facet split* switches
+  between the two-tone glass look and a single surface tone.
 
 <div class="fc-tabs">
 <figure class="fc-tabs__panel">
-<img src="../images/ui-scene-desktop.png" alt="The Scene popover open under the toolbar: THEME, LIGHT DIRECTION with the AZI/ELV readout, and the two occlusion toggles">
-<figcaption><strong>The Scene popover</strong> — the three themes, the four light seats with the derived <code>AZI</code>/<code>ELV</code> readout and its 15° steppers, and the two diagnostic toggles. Every control is a selector: the label stays <code>Scene</code>, the state lives here and on the status line.</figcaption>
+<img src="../images/ui-scene-desktop.png" alt="The Scene popover open under the toolbar: THEME, FINISH, LIGHT DIRECTION with the AZI/ELV readout, and the two occlusion toggles">
+<figcaption><strong>The Scene popover</strong> — the three themes, the Matte/Satin finish, the four light seats with the derived <code>AZI</code>/<code>ELV</code> readout and its 15° steppers, and the two diagnostic toggles. Every control is a selector: the label stays <code>Scene</code>, the state lives here and on the status line.</figcaption>
 </figure>
 </div>
 
@@ -107,11 +110,11 @@ document with the same camera and the same light; only the scene look changed.
 
 <div class="fc-tabs">
 <figure class="fc-tabs__panel">
-<img src="../images/ui-scene-void-gradient.png" alt="The default Void Gradient scene: a dark canvas with a subtle vertical falloff, pale wires and the Scene popover open">
-<figcaption><strong>Void Gradient</strong> (the default) — a dark canvas with a subtle vertical falloff, so the model reads as an object in a room. Pale wires and the <code>Ghost (10%)</code> hidden-edge pass.</figcaption>
+<img src="../images/ui-scene-void-gradient.png" alt="The default Void Gradient scene: a dark canvas with a subtle vertical falloff, dark graphite wires and the Scene popover open">
+<figcaption><strong>Void Gradient</strong> (the default) — a dark canvas with a subtle vertical falloff, so the model reads as an object in a room. Dark graphite visible wires; hidden edges are off by default.</figcaption>
 </figure>
 <figure class="fc-tabs__panel">
-<img src="../images/ui-scene-flat-void.png" alt="The Flat Void scene: the same palette with a single flat canvas and pale wires">
+<img src="../images/ui-scene-flat-void.png" alt="The Flat Void scene: the same palette with a single flat canvas and dark graphite wires">
 <figcaption><strong>Flat Void</strong> — the same palette with the falloff removed. One flat backdrop reads as paper: useful for a diagram, a screenshot or a print-like view.</figcaption>
 </figure>
 <figure class="fc-tabs__panel">

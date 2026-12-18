@@ -135,6 +135,25 @@ does not mean the consumer is behind. The release handshake is sound — `bite-g
 signals the release descriptor on `on_submitted_work_done`, and releases the frames it
 chooses not to present — so `N / 0.25 s` is a floor no healthy run approaches.
 
+### Bind groups and dma-buf fences
+
+`gpui_wgpu` creates the window device from `wgpu::Limits::downlevel_defaults()`
+(raising storage, uniform-size and inter-stage limits, but not `max_bind_groups`),
+so the window device's `max_bind_groups` is the WebGPU-guaranteed **4**. The scene
+shader therefore uses exactly four groups: 0 uniforms, 1 textures, 2 program ABI,
+3 style uniform + shadow map/sampler + SSAO map/sampler. `WgpuRenderer` asserts
+`device.limits().max_bind_groups >= SCENE_BIND_GROUP_COUNT`, and the presenter falls
+back to the image path with a note when the window device is short.
+
+If a future shader adds `@group(4)`, wgpu validation rejects the presenter's command
+buffer before `vkQueueSubmit`, so the acquire semaphore is never submitted. On NVIDIA,
+`vkGetSemaphoreFdKHR(SYNC_FD)` then returns `VK_SUCCESS` with `fd = -1` (not an errno
+failure: `errno` is stale unless cleared, and with it cleared is `0`). `gpui_interop`'s
+`OwnedFd::from_raw_fd(-1)` debug assert panics and unwinds through gpui. If that panic
+reappears, grep the trace for `exceeds the max_bind_groups limit` / `TooManyGroups`
+before debugging the fence; the `the_scene_pipelines_build_on_a_four_bind_group_device`
+test guards this limit.
+
 ### Telling the present apart from the compositor (`FERROCAD_PRESENTER=image`)
 
 `FERROCAD_PRESENTER=image` disables the dma-buf ring and falls back to the image path,

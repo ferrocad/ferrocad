@@ -54,6 +54,101 @@ fn canvas_clear_with([r, g, b, a]: [f32; 4]) -> wgpu::Color {
     }
 }
 
+/// The layout of scene group 3: the per-view style uniform, the cached shadow map and
+/// the half-resolution SSAO map.
+///
+/// Merging them into one group keeps the scene pipeline at four bind groups, which is
+/// the WebGPU-guaranteed `max_bind_groups` and the limit gpui's window device exposes.
+fn scene_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("ferrocad scene resources"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(uniforms::SCENE_STYLE_SIZE),
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    })
+}
+
+/// Build group 3 from the current style buffer, shadow map and SSAO target.
+fn scene_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    style_buffer: &wgpu::Buffer,
+    shadow: &shadow::ShadowMap,
+    ssao: &ssao::Targets,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("ferrocad scene resources"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: style_buffer,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(uniforms::SCENE_STYLE_SIZE),
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&shadow.texture_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(&shadow.sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(&ssao.ao_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(&ssao.sampler),
+            },
+        ],
+    })
+}
+
 /// What can go wrong while creating a device, encoding, or reading back a frame.
 #[derive(Debug)]
 pub enum RenderError {
@@ -112,6 +207,13 @@ pub fn is_bgra_format(format: wgpu::TextureFormat) -> bool {
         wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
     )
 }
+
+/// The number of bind groups the scene pipeline layout declares (groups 0–3).
+///
+/// Four is the WebGPU-guaranteed `max_bind_groups`; gpui's window device exposes exactly
+/// that limit, so a fifth group would make the zero-copy presenter's pipelines invalid.
+/// Keep this equal to the highest `@group(n)` in `scene.wgsl` plus one.
+pub const SCENE_BIND_GROUP_COUNT: u32 = 4;
 
 /// The default multisample count (4× anti-aliasing).
 const DEFAULT_SAMPLES: u32 = 4;
@@ -337,8 +439,11 @@ pub struct WgpuRenderer {
     shadow_updates: u64,
     /// Opt-in per-pass GPU timestamp instrumentation (`FERROCAD_GPU_TIMING=1`).
     gpu_timing: Option<gpu_timing::GpuTiming>,
+    /// Group 3: the style uniform, shadow map and SSAO map in one bind group, so the
+    /// scene shader fits the window device's four-group limit.
+    scene_bind_layout: wgpu::BindGroupLayout,
+    scene_bind_group: wgpu::BindGroup,
     /// The half-resolution SSAO layouts, pipeline and per-size targets.
-    ssao_scene_layout: wgpu::BindGroupLayout,
     ssao_depth_layout: wgpu::BindGroupLayout,
     ssao_pipeline: wgpu::RenderPipeline,
     ssao_targets: ssao::Targets,
@@ -411,6 +516,13 @@ impl WgpuRenderer {
         sample_count: u32,
         color_format: wgpu::TextureFormat,
     ) -> Self {
+        let max_bind_groups = context.device.limits().max_bind_groups;
+        assert!(
+            max_bind_groups >= SCENE_BIND_GROUP_COUNT,
+            "the FerroCAD scene needs {SCENE_BIND_GROUP_COUNT} bind groups, but this device \
+             allows only {max_bind_groups}; the window device must be created with at least \
+             the WebGPU-guaranteed max_bind_groups"
+        );
         let size = clamp_size(size);
         let targets = Targets::new(&context.device, size, sample_count, color_format);
         // Diagnostics first: the trace names the device every later line belongs to.
@@ -419,20 +531,21 @@ impl WgpuRenderer {
         let uniform_layout = uniforms::layout(&context.device);
         let textures_layout = textures::layout(&context.device);
         let style_layout = uniforms::style_layout(&context.device);
-        let shadow_layout = shadow::layout(&context.device);
-        let shadow = shadow::ShadowMap::new(&context.device, &shadow_layout);
-        let ssao_scene_layout = ssao::scene_layout(&context.device);
+        let scene_bind_layout = scene_bind_layout(&context.device);
+        let shadow = shadow::ShadowMap::new(&context.device);
         let ssao_depth_layout = ssao::depth_layout(&context.device);
         let ssao_pipeline = ssao::pipeline(&context.device, &style_layout, &ssao_depth_layout);
-        let ssao_targets = ssao::Targets::new(
-            &context.device,
-            size,
-            &ssao_depth_layout,
-            &ssao_scene_layout,
-        );
+        let ssao_targets = ssao::Targets::new(&context.device, size, &ssao_depth_layout);
         let scene_style = SceneStyle::default();
         let scene_style_uniform = SceneStyleUniform::new(&context.device, &style_layout);
         scene_style_uniform.write(&context.queue, &scene_style, None, None, None);
+        let scene_bind_group = scene_bind_group(
+            &context.device,
+            &scene_bind_layout,
+            &scene_style_uniform.buffer,
+            &shadow,
+            &ssao_targets,
+        );
         let (_, default_texture) =
             textures::default_texture(&context.device, &context.queue, &textures_layout);
         let uniforms = DynamicUniforms::new(
@@ -456,8 +569,7 @@ impl WgpuRenderer {
             &textures_layout,
             programs.bind_group_layout(),
             &style_layout,
-            &shadow_layout,
-            &ssao_scene_layout,
+            &scene_bind_layout,
             targets.sample_count,
         );
         let pick_pipelines = PickPipelines::new(&context.device, &uniform_layout);
@@ -481,7 +593,8 @@ impl WgpuRenderer {
             shadow_cache: None,
             shadow_updates: 0,
             gpu_timing,
-            ssao_scene_layout,
+            scene_bind_layout,
+            scene_bind_group,
             ssao_depth_layout,
             ssao_pipeline,
             ssao_targets,
@@ -604,12 +717,16 @@ impl WgpuRenderer {
             self.targets.sample_count,
             self.targets.color_format,
         );
-        self.ssao_targets = ssao::Targets::new(
+        let ssao_targets = ssao::Targets::new(&self.context.device, size, &self.ssao_depth_layout);
+        let scene_bind_group = scene_bind_group(
             &self.context.device,
-            size,
-            &self.ssao_depth_layout,
-            &self.ssao_scene_layout,
+            &self.scene_bind_layout,
+            &self.scene_style_uniform.buffer,
+            &self.shadow,
+            &ssao_targets,
         );
+        self.ssao_targets = ssao_targets;
+        self.scene_bind_group = scene_bind_group;
         self.pick_targets = None; // re-allocated at the new size on the next pick
         // The hover answer described the old target size (its `decode_pick` uses the size
         // it was drawn at); a pending pick still decodes correctly, but the next hover must
@@ -891,9 +1008,7 @@ impl WgpuRenderer {
                     let default_offset = self.programs.default_offset();
                     trace::group2(frame, None, 0, index as u32, default_offset);
                     pass.set_bind_group(2, self.programs.default_group(), &[default_offset]);
-                    pass.set_bind_group(3, &self.scene_style_uniform.bind_group, &[]);
-                    pass.set_bind_group(4, &self.shadow.bind_group, &[]);
-                    pass.set_bind_group(5, &self.ssao_targets.ao_bind_group, &[]);
+                    pass.set_bind_group(3, &self.scene_bind_group, &[]);
                     pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                     pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -1308,9 +1423,7 @@ impl WgpuRenderer {
                         let default_offset = self.programs.default_offset();
                         trace::group2(frame, None, view_index, uniform_slot, default_offset);
                         pass.set_bind_group(2, self.programs.default_group(), &[default_offset]);
-                        pass.set_bind_group(3, &self.scene_style_uniform.bind_group, &[]);
-                        pass.set_bind_group(4, &self.shadow.bind_group, &[]);
-                        pass.set_bind_group(5, &self.ssao_targets.ao_bind_group, &[]);
+                        pass.set_bind_group(3, &self.scene_bind_group, &[]);
                         pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                         pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -5311,5 +5424,69 @@ pub(crate) mod tests {
             Some(Tone::Lit),
             "a steady-state program frame is not black"
         );
+    }
+
+    /// The scene shader must fit the four-group WebGPU/window-device limit.
+    #[test]
+    fn the_scene_shader_uses_at_most_four_bind_groups() {
+        assert!(
+            SCENE_BIND_GROUP_COUNT <= 4,
+            "WebGPU guarantees only four bind groups"
+        );
+        let shader = include_str!("scene.wgsl");
+        let groups: Vec<u32> = shader
+            .match_indices("@group(")
+            .map(|(start, _)| {
+                let rest = &shader[start + "@group(".len()..];
+                let end = rest.find(')').expect("@group(...) is closed");
+                rest[..end].trim().parse().expect("numeric @group")
+            })
+            .collect();
+        assert!(!groups.is_empty(), "scene.wgsl declares bind groups");
+        let max = *groups.iter().max().expect("groups");
+        assert!(
+            max + 1 <= SCENE_BIND_GROUP_COUNT,
+            "scene.wgsl uses group {max}, but SCENE_BIND_GROUP_COUNT is {SCENE_BIND_GROUP_COUNT}"
+        );
+    }
+
+    /// The scene pipelines must build and draw on a device with the window's limits:
+    /// `downlevel_defaults` (max_bind_groups 4) with gpui's raised storage/uniform fields.
+    #[test]
+    fn the_scene_pipelines_build_on_a_four_bind_group_device() {
+        let _gpu = gpu_guard();
+        let Ok(adapter) = adapter::request(&AdapterChoice::Auto) else {
+            eprintln!("no GPU adapter available; skipping the four-group device test");
+            return;
+        };
+        let supported = adapter.limits();
+        let mut limits = wgpu::Limits::downlevel_defaults()
+            .using_resolution(supported.clone())
+            .using_alignment(supported.clone());
+        limits.max_storage_buffers_per_shader_stage = supported.max_storage_buffers_per_shader_stage;
+        limits.max_storage_textures_per_shader_stage =
+            supported.max_storage_textures_per_shader_stage;
+        limits.max_uniform_buffer_binding_size = supported.max_uniform_buffer_binding_size;
+        limits.max_inter_stage_shader_variables = supported.max_inter_stage_shader_variables;
+        limits.max_color_attachments = supported.max_color_attachments;
+        assert_eq!(
+            limits.max_bind_groups, SCENE_BIND_GROUP_COUNT,
+            "the window device's bind-group limit is the WebGPU guaranteed value"
+        );
+        let Ok((device, queue)) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("ferrocad four-group test"),
+            required_features: wgpu::Features::empty(),
+            required_limits: limits,
+            ..Default::default()
+        })) else {
+            eprintln!("could not create the downlevel device; skipping");
+            return;
+        };
+        let mut renderer =
+            WgpuRenderer::with_sample_count(GpuContext::new(device, queue), [64, 64], 1);
+        let (queue, _) = compile(&clip_space_triangle());
+        renderer.draw(&queue, &Camera::identity()).expect("draw");
+        let image = renderer.image().expect("readback");
+        assert_eq!([image.width, image.height], [64, 64]);
     }
 }

@@ -407,6 +407,19 @@ impl Presenter for GpuiInteropPresenter {
             return;
         };
 
+        let window_bind_groups = device.limits().max_bind_groups;
+        if window_bind_groups < ferrocad_wgpu::SCENE_BIND_GROUP_COUNT {
+            let reason = format!(
+                "the window device allows {window_bind_groups} bind groups, but the FerroCAD \
+                 scene needs {}",
+                ferrocad_wgpu::SCENE_BIND_GROUP_COUNT
+            );
+            self.note = Some(format!("{reason}; {FALLBACK}"));
+            self.status = PresenterStatus::Unsupported;
+            trace::presenter_disabled("window device bind-group limit");
+            return;
+        }
+
         let size = self.size;
 
         // The frame rate ceiling is the *window's* renderer: it composites the dma-buf, and

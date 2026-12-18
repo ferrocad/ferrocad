@@ -14,8 +14,10 @@
 //! pipeline variant built on demand and cached on [`PipelineKey`]; the six base
 //! pipelines above stay the fast path for the default state.
 //!
-//! The pipeline layout is **groups 0, 1 and 2**: the dynamic globals, the texture, and
-//! the shader-program ABI ([`crate::program`]). The scene shader declares no binding in
+//! The pipeline layout is **groups 0–3**: the dynamic globals, the texture, the
+//! shader-program ABI ([`crate::program`]) and the scene resources (style uniform,
+//! shadow map and SSAO map). Four is the WebGPU-guaranteed `max_bind_groups`, which is
+//! also what gpui's window device exposes; the scene shader declares no binding in
 //! group 2, but the render pass binds it for every draw so the index never shifts.
 
 use std::collections::HashMap;
@@ -148,15 +150,16 @@ fn compare_function(compare: DepthCompare) -> wgpu::CompareFunction {
 
 impl ScenePipelines {
     /// Build the pipelines for `color_format`, using `uniforms` (group 0), `textures`
-    /// (group 1), the program ABI's `program` (group 2) and the per-view scene look
+    /// (group 1), the program ABI's `program` (group 2) and the per-view scene resources
     /// (group 3) as bind groups. `sample_count` must match the render target's
     /// (multisampling for anti-aliasing).
     ///
     /// Group 2 is part of the shared layout even though the scene shader declares no
     /// binding there: a program pipeline built against the same layout can therefore
     /// replace these pipelines without the render pass rebinding groups 0/1 or shifting
-    /// the group indices. Group 3 is the scene-style block; the background pipeline binds
-    /// the same block as its group 0, so one write per frame feeds both.
+    /// the group indices. Group 3 carries the style uniform, shadow map and SSAO map; the
+    /// background pipeline binds the style block alone as its group 0, so one write per
+    /// frame feeds both.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
@@ -165,8 +168,7 @@ impl ScenePipelines {
         textures: &wgpu::BindGroupLayout,
         program: &wgpu::BindGroupLayout,
         style: &wgpu::BindGroupLayout,
-        shadow: &wgpu::BindGroupLayout,
-        ao: &wgpu::BindGroupLayout,
+        scene: &wgpu::BindGroupLayout,
         sample_count: u32,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -180,9 +182,7 @@ impl ScenePipelines {
                 Some(uniforms),
                 Some(textures),
                 Some(program),
-                Some(style),
-                Some(shadow),
-                Some(ao),
+                Some(scene),
             ],
             immediate_size: 0,
         });

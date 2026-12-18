@@ -29,7 +29,7 @@ struct Globals {
     pad2: u32,
 };
 
-// The per-view scene look (group 3): the preset's canvas ends and the rigid
+// The per-view scene look (group 3, binding 0): the preset's canvas ends and the rigid
 // three-point rig, plus the V2b threshold. One write per frame, not per packet.
 struct SceneStyle {
     canvas_void: vec4<f32>,
@@ -64,10 +64,10 @@ struct SceneStyle {
 @group(1) @binding(0) var shape_texture: texture_2d<f32>;
 @group(1) @binding(1) var shape_sampler: sampler;
 @group(3) @binding(0) var<uniform> style: SceneStyle;
-@group(4) @binding(0) var shadow_map: texture_depth_2d;
-@group(4) @binding(1) var shadow_sampler: sampler_comparison;
-@group(5) @binding(0) var ao_map: texture_2d<f32>;
-@group(5) @binding(1) var ao_sampler: sampler;
+@group(3) @binding(1) var shadow_map: texture_depth_2d;
+@group(3) @binding(2) var shadow_sampler: sampler_comparison;
+@group(3) @binding(3) var ao_map: texture_2d<f32>;
+@group(3) @binding(4) var ao_sampler: sampler;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,

@@ -28,30 +28,6 @@ pub fn depth_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// The scene shader's group 5 layout: the half-res AO map and its linear sampler.
-pub fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("ferrocad ssao"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-        ],
-    })
-}
 
 /// Build the full-screen AO pipeline (style uniform + half-res depth input).
 pub fn pipeline(
@@ -112,21 +88,16 @@ pub struct Targets {
     pub ao_view: wgpu::TextureView,
     /// Group 1 of the AO pass: the depth prepass view.
     pub depth_bind_group: wgpu::BindGroup,
-    /// Group 5 of the scene shader: the AO map and its linear sampler.
-    pub ao_bind_group: wgpu::BindGroup,
+    /// The linear sampler paired with [`ao_view`](Self::ao_view) in the scene shader's
+    /// shared group 3.
+    pub sampler: wgpu::Sampler,
     _depth: wgpu::Texture,
     _ao: wgpu::Texture,
-    _sampler: wgpu::Sampler,
 }
 
 impl Targets {
     /// Allocate both half-res targets for `size` (full device pixels).
-    pub fn new(
-        device: &wgpu::Device,
-        size: [u32; 2],
-        depth_layout: &wgpu::BindGroupLayout,
-        scene_layout: &wgpu::BindGroupLayout,
-    ) -> Self {
+    pub fn new(device: &wgpu::Device, size: [u32; 2], depth_layout: &wgpu::BindGroupLayout) -> Self {
         let half = [size[0].max(1).div_ceil(2), size[1].max(1).div_ceil(2)];
         let extent = wgpu::Extent3d {
             width: half[0],
@@ -172,29 +143,14 @@ impl Targets {
                 resource: wgpu::BindingResource::TextureView(&depth_view),
             }],
         });
-        let ao_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ferrocad ssao"),
-            layout: scene_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&ao_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
         Self {
             size: half,
             depth_view,
             ao_view,
             depth_bind_group,
-            ao_bind_group,
+            sampler,
             _depth: depth,
             _ao: ao,
-            _sampler: sampler,
         }
     }
 }

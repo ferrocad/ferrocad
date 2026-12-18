@@ -69,7 +69,9 @@ pub mod uniforms;
 
 pub use adapter::{AdapterChoice, AdapterSummary};
 pub use context::GpuContext;
-pub use renderer::{IMAGE_BGRA_FORMAT, RenderError, WgpuRenderer, is_bgra_format};
+pub use renderer::{
+    IMAGE_BGRA_FORMAT, RenderError, SCENE_BIND_GROUP_COUNT, WgpuRenderer, is_bgra_format,
+};
 pub use snapshot::{
     SnapshotBox, SnapshotCamera, SnapshotDrawMode, SnapshotError, SnapshotFinish, SnapshotGeometry,
     SnapshotMesh, SnapshotShape, SnapshotSpec,

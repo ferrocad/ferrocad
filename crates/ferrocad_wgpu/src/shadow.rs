@@ -23,44 +23,22 @@ pub const STRENGTH: f32 = 0.78;
 /// The depth comparison bias subtracted in light space before the PCF taps.
 pub const DEPTH_BIAS: f32 = 0.0015;
 
-/// The bind group layout of group 4: the shadow depth texture and its comparison sampler.
-pub fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("ferrocad shadow"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-                count: None,
-            },
-        ],
-    })
-}
-
-/// The render target and bind group of the cached shadow map.
+/// The render target of the cached shadow map.
+///
+/// The scene shader binds its view and sampler in the shared group 3
+/// ([`crate::renderer`]), not a separate group, so the pipeline fits the four-group
+/// window-device limit.
 pub struct ShadowMap {
     /// The depth view sampled by the scene shader.
     pub texture_view: wgpu::TextureView,
-    /// Group 4 bound to the scene shader.
-    pub bind_group: wgpu::BindGroup,
+    /// The comparison sampler paired with [`texture_view`](Self::texture_view).
+    pub sampler: wgpu::Sampler,
     _texture: wgpu::Texture,
-    _sampler: wgpu::Sampler,
 }
 
 impl ShadowMap {
-    /// Allocate the depth texture, comparison sampler and bind group.
-    pub fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+    /// Allocate the depth texture and comparison sampler.
+    pub fn new(device: &wgpu::Device) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ferrocad shadow map"),
             size: wgpu::Extent3d {
@@ -86,25 +64,10 @@ impl ShadowMap {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ferrocad shadow"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&texture_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
         Self {
             texture_view,
-            bind_group,
+            sampler,
             _texture: texture,
-            _sampler: sampler,
         }
     }
 }

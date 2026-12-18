@@ -33,10 +33,10 @@ WASI_SDK_DIR='target/wasi-sdk'
 # Pinned by tag rather than `latest`, so a newer OCCT release cannot quietly
 # change what this checkout links, and by the artifact hash the release
 # manifest records. Bump all three together with `occt-dist`'s `occt.lock`.
-OCCT_RELEASE='v8.0.2-r3'
+OCCT_RELEASE='v8.0.2-r4'
 export OCCT_RELEASE
 OCCT_ASSET='occt-8.0.2-wasm32-unknown-unknown-exnref-abi1.tar.gz'
-OCCT_SHA256='cf0e4047118428a5e4d4b00ecaaa09b04ed4854bb429e0bd5f37ceecdb53094f'
+OCCT_SHA256='f7153fd5365085881788dcaa64a9c0db2ba52303f7e9c992f30b40e569bf641e'
 OCCT_MANIFEST='manifest-wasm-wasm32-unknown-unknown.json'
 OCCT_NAME='occt-dist-8.0.2'
 OCCT_BASE_URL="https://github.com/ferrocad/occt-dist/releases/download/$OCCT_RELEASE"
@@ -137,7 +137,8 @@ prepare_wasm_kernel() {
     if [ -n "${GITHUB_ENV:-}" ]; then
         echo "OCCT_WASM_ROOT=$OCCT_WASM_ROOT" >> "$GITHUB_ENV"
     fi
-    if [ -f "$KERNEL/lib/libTKernel.a" ] && [ -f "$KERNEL/manifest.json" ]; then
+    if [ -f "$KERNEL/lib/libTKernel.a" ] && [ -f "$KERNEL/manifest.json" ] &&
+        [ "$(cat "$KERNEL/.occt-release" 2>/dev/null)" = "$OCCT_RELEASE" ]; then
         return 0
     fi
 
@@ -167,6 +168,7 @@ prepare_wasm_kernel() {
     # Keep the manifest next to the prefix: the runtime reports the kernel's
     # version/flags from it, so a swapped prefix cannot claim another build.
     mv .occt-wasm/manifest.json "$KERNEL/manifest.json"
+    printf '%s\n' "$OCCT_RELEASE" > "$KERNEL/.occt-release"
     rm -f ".occt-wasm/$OCCT_ASSET"
 
     [ -f "$KERNEL/lib/libTKFeat.a" ] || {

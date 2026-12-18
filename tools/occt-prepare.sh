@@ -20,7 +20,7 @@
 # `win64/vc14/{bin,lib}`); the CI workflows export it explicitly.
 set -eu
 
-OCCT_RELEASE='v8.0.2-r3'
+OCCT_RELEASE='v8.0.2-r4'
 OCCT_VERSION='8.0.2'
 OCCT_BASE_URL="https://github.com/ferrocad/occt-dist/releases/download/$OCCT_RELEASE"
 PREFIX="${1:-.occt/prefix}"
@@ -29,19 +29,19 @@ MARKER="$PREFIX/.occt-dist"
 case "$(uname -s)/$(uname -m)" in
   Linux/x86_64)
     TRIPLE='x86_64-unknown-linux-gnu'
-    HASH='14aace507ae1ef89ff0152ce4a0cbe08d162c81b4d77b1d04cb8efb2f74b9ed4'
+    HASH='c6e7dbf188d56124aeb7b46302c078ed1debcb8f71b853d6c7cd9e8fa98d94fa'
     ;;
   Darwin/arm64 | Darwin/aarch64)
     TRIPLE='aarch64-apple-darwin'
-    HASH='53a27cedfd15db7f2829752a893e9472f44d2aa57e79ccf4cd3da9117462c77e'
+    HASH='8390302033ac63822d3856c2346b50384bc4a96b7d7c8225dca2f4eb49c664b3'
     ;;
   Darwin/x86_64)
     TRIPLE='x86_64-apple-darwin'
-    HASH='308479b10949fa088522efa2efa0abc9929d8293d60823635f9076c1c030d9c3'
+    HASH='e5fab3d166293bcdb68714d85c5c4cd529c2156fd89ffc48f5b6bfb1fde43753'
     ;;
   MINGW*/x86_64 | MSYS*/x86_64 | CYGWIN*/x86_64)
     TRIPLE='x86_64-pc-windows-msvc'
-    HASH='0878f674a072697c441ab86b072c71da521cfb8226bc76eb86e5925364f43c2c'
+    HASH='14006f6e0c8c581eb15c61d9fb154e393bde31eb402f158ee2d7bb826c8d6449'
     ;;
   *)
     echo "occt-prepare: no occt-dist asset for $(uname -s)/$(uname -m)" >&2
@@ -52,8 +52,8 @@ esac
 ASSET="occt-$OCCT_VERSION-$TRIPLE-shared-abi1.tar.gz"
 MANIFEST="manifest-native-$TRIPLE.json"
 
-if [ -f "$MARKER" ] && [ "$(cat "$MARKER")" = "$OCCT_VERSION $TRIPLE" ]; then
-  echo "occt-prepare: $PREFIX already holds OCCT $OCCT_VERSION ($TRIPLE)"
+if [ -f "$MARKER" ] && [ "$(cat "$MARKER")" = "$OCCT_VERSION $TRIPLE $OCCT_RELEASE" ]; then
+  echo "occt-prepare: $PREFIX already holds OCCT $OCCT_VERSION ($TRIPLE, $OCCT_RELEASE)"
   exit 0
 fi
 
@@ -92,5 +92,5 @@ echo "$HASH  $tmp/$ASSET" | sha256_check >/dev/null || {
 
 mkdir -p "$PREFIX"
 tar -xzf "$tmp/$ASSET" -C "$PREFIX"
-printf '%s\n' "$OCCT_VERSION $TRIPLE" > "$MARKER"
+printf '%s\n' "$OCCT_VERSION $TRIPLE $OCCT_RELEASE" > "$MARKER"
 echo "occt-prepare: extracted OCCT $OCCT_VERSION into $PREFIX"

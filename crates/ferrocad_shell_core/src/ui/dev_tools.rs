@@ -45,6 +45,8 @@ pub fn window_options() -> WindowOptions {
         }),
         window_background: WindowBackgroundAppearance::Opaque,
         window_decorations: Some(WindowDecorations::Client),
+        app_id: Some("ferrocad".into()),
+        icon: ferrocad_widgets::brand::window_icon(),
         kind: WindowKind::Floating,
         is_movable: true,
         is_resizable: true,

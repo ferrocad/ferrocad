@@ -3212,6 +3212,7 @@ dependencies = [
  "ferrocad_types",
  "ferrocad_viewport",
  "ferrocad_wgpu",
+ "ferrocad_widgets",
  "image",
  "pyo3",
  "serde",
@@ -3468,6 +3469,7 @@ version = "0.1.7"
 dependencies = [
  "bite-gpui",
  "ferrocad_theme",
+ "image",
  "unicode-segmentation",
  "web-time",
 ]

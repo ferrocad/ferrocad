@@ -19,6 +19,9 @@ name = "ferrocad_widgets"
 # A wasm-safe clock: `std::time::Instant::now()` panics on `wasm32-unknown-unknown`.
 web-time = "1"
 bite-gpui = { version = "=1.25.203" }
+# Decodes the embedded brand PNG for the title-bar mark and the window icon.
+# gpui does not re-export the `image` crate; its `RenderImage` holds `image::Frame`s.
+image = "0.25"
 unicode-segmentation.workspace = true
 # The shared packed-sRGB tokens: widgets must not import the shell's copy.
 ferrocad_theme.workspace = true

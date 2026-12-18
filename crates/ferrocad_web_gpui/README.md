@@ -122,6 +122,8 @@ manual dispatch); it compiles nothing. The page uses relative URLs, so it works 
 its `/app/` sub-path. This is the application site; the Diátaxis book is deployed
 separately from the `ferrocad/docs` repository.
 
+The boot overlay and page icons in `www/index.html` use `www/branding/` (`ferrocad-wordmark-dark.svg`, `favicon.svg` and the PNG sizes), `www/favicon.ico`, `www/apple-touch-icon.png` and `www/site.webmanifest`, copied from the repository's `branding/` pack (`branding/generate.py`). Keep those copies in sync when the pack changes.
+
 `Ctrl+O` opens a `.FCStd` file from the browser's file picker, `Ctrl+S` downloads
 the active document, and dropping a `.FCStd` on the window opens it.
 

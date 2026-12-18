@@ -12,6 +12,7 @@
 //!   property editor's range overlay.
 //! * [`scrub`] is the unbounded numeric control: drag the handle in the row and a
 //!   linear/log scale appears with the current value.
+//! * [`brand`] holds the embedded FerroCAD app mark (title bar and window icon).
 //! * [`icon`] holds painted pictograms (the status bar's Dev Tools bug).
 //! * [`window_chrome::window_frame`] draws client-side decorations (title bar and
 //!   resize grips) where the compositor does not.
@@ -32,6 +33,7 @@
 //!   (armed/latched, tap-vs-flick, hover, overlay and dismissal).
 
 pub mod accordion;
+pub mod brand;
 pub mod color;
 pub mod decision;
 pub mod events;

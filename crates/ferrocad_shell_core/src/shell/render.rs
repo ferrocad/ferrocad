@@ -2495,6 +2495,17 @@ pub(super) fn settings_card_view(
         None => (point(px(220.), px(96.)), String::new(), Vec::new()),
     };
     let title = settings_title(&node);
+    let mut heading = div().flex().flex_row().items_center().gap_1();
+    if node == crate::shell::panels::about::ABOUT {
+        heading = heading.child(
+            div()
+                .debug_selector(|| "about-brand-icon".to_string())
+                .flex()
+                .items_center()
+                .child(ferrocad_widgets::brand::mark(16.0)),
+        );
+    }
+    let heading = heading.child(title);
 
     let header = div()
         .id("settings-card-header")
@@ -2512,7 +2523,7 @@ pub(super) fn settings_card_view(
         .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _window, cx| {
             this.begin_settings_drag(event.position, cx);
         }))
-        .child(title)
+        .child(heading)
         .child(
             div()
                 .id("settings-card-close")

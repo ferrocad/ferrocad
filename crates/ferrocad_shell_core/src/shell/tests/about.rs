@@ -80,6 +80,11 @@ fn the_app_menu_opens_the_about_card(cx: &mut TestAppContext) {
         !shell.read_with(&cx, |shell, _| shell.popover_open("app")),
         "choosing a row dismisses the menu"
     );
+    draw(&mut cx);
+    assert!(
+        cx.debug_bounds("about-brand-icon").is_some(),
+        "the About card carries the app mark"
+    );
 
     let (node, rows) = shell.read_with(&cx, |shell, _| {
         let card = shell

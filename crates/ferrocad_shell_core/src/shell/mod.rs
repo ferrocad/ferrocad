@@ -2973,6 +2973,13 @@ impl Render for Shell {
             .flex_row()
             .items_center()
             .gap_1()
+            .child(
+                div()
+                    .debug_selector(|| "app-brand-icon".to_string())
+                    .flex()
+                    .items_center()
+                    .child(ferrocad_widgets::brand::mark(18.0)),
+            )
             .child(crate::chrome::app_menu(
                 self.popover_open("app"),
                 &model,

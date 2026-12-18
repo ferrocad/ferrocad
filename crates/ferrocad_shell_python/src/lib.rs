@@ -558,6 +558,8 @@ fn window_options(config: &HostConfig) -> WindowOptions {
         }),
         window_background: WindowBackgroundAppearance::Opaque,
         window_decorations: Some(WindowDecorations::Client),
+        app_id: Some("ferrocad".into()),
+        icon: ferrocad_widgets::brand::window_icon(),
         is_movable: true,
         is_resizable: true,
         app_owns_titlebar_drag: true,

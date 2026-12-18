@@ -88,7 +88,8 @@ embedded interpreter finds `python/` and `mods/`. When an OCCT closure is staged
   then repoints the binary at the bundled `libpython` with `install_name_tool`.
 - **Icons are optional.** Each script uses one if you provide it
   (`linux/ferrocad.png`, `macos/FerroCAD.icns`, `windows/ferrocad.ico`) and warns
-  otherwise. The source is `icon/ferrocad.svg`; convert it with `rsvg-convert` or
+  otherwise. The source is `icon/ferrocad.svg` (the app-icon tile from
+  `branding/svg/ferrocad-app-icon.svg`); convert it with `rsvg-convert` or
   `magick` (png/ico) and `iconutil` (icns).
 - **Linux `appimagetool`** is found on `PATH`, via `APPIMAGETOOL`, or as
   `tools/appimagetool-<arch>.AppImage`. An `.AppImage` tool is run with

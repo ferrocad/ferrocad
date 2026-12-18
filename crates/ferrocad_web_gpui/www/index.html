@@ -3,7 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0F1218">
   <title>FerroCAD · browser shell</title>
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <link rel="icon" type="image/svg+xml" href="./branding/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="./branding/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="./branding/favicon-16x16.png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="manifest" href="./site.webmanifest">
+  <link rel="preload" href="./branding/ferrocad-wordmark-dark.svg" as="image" type="image/svg+xml">
   <style>
     /* The loader is a page surface, so it binds the same tokens the shell does
        (`ferrocad_theme::ui`): the canvas void, the 1 px hairline, the text and
@@ -39,17 +47,14 @@
       display: flex; flex-direction: column; align-items: center;
       width: min(100%, 520px); text-align: center;
     }
-    .boot-mark {
-      width: 64px; height: 64px; display: block; margin-bottom: 24px;
-      filter: drop-shadow(0 0 18px rgba(103, 215, 255, 0.25));
-    }
     .boot-wordmark {
-      margin: 0; font-size: 54px; line-height: 1; font-weight: 600;
-      letter-spacing: -0.035em;
+      margin: 0; width: min(100%, 480px);
     }
-    .boot-wordmark .accent { color: var(--fc-chrome); }
+    .boot-wordmark img {
+      display: block; width: 100%; height: auto;
+    }
     .boot-stage {
-      margin: 28px 0 0; font-size: 11px; font-weight: 600;
+      margin: 20px 0 0; font-size: 11px; font-weight: 600;
       letter-spacing: 0.28em; text-indent: 0.28em; text-transform: uppercase;
       color: var(--fc-muted);
     }
@@ -131,8 +136,6 @@
     #boot.failed .boot-readout, #boot.failed .boot-current { display: none; }
     @media (max-width: 520px) {
       #boot { padding: 24px; }
-      .boot-wordmark { font-size: 42px; }
-      .boot-mark { width: 54px; height: 54px; }
       .boot-blurb { font-size: 13px; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -144,19 +147,9 @@
 <body>
   <div id="boot" role="status" aria-live="polite">
     <div class="boot-inner">
-      <svg class="boot-mark" viewBox="0 0 64 64" aria-hidden="true">
-        <defs>
-          <linearGradient id="boot-mark-ink" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stop-color="#67d7ff"/>
-            <stop offset="1" stop-color="#38bdf8"/>
-          </linearGradient>
-        </defs>
-        <g fill="none" stroke="url(#boot-mark-ink)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M32 5 54.5 18v28L32 59 9.5 46V18Z"/>
-          <path d="M32 32 54.5 18M32 32 9.5 18M32 32v27"/>
-        </g>
-      </svg>
-      <h1 class="boot-wordmark">Ferro<span class="accent">CAD</span></h1>
+      <h1 class="boot-wordmark">
+        <img src="./branding/ferrocad-wordmark-dark.svg" width="1550" height="480" alt="FerroCAD">
+      </h1>
       <p class="boot-stage" id="boot-status">Loading the engine</p>
       <div class="boot-meter" id="boot-meter" role="progressbar" aria-label="Loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div id="boot-bar"></div>

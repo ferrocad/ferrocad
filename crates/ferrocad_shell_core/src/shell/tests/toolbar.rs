@@ -1805,7 +1805,18 @@ fn the_app_menu_opens_dev_tools(cx: &mut TestAppContext) {
     draw(&mut bar_cx);
 
     let title_bar = bar_cx.debug_bounds("titlebar").expect("the title bar");
+    let brand = bar_cx
+        .debug_bounds("app-brand-icon")
+        .expect("the brand mark in the title bar");
     let menu = bar_cx.debug_bounds("app-menu").expect("the app menu");
+    assert!(
+        title_bar.contains(&brand.center()),
+        "the brand mark is inside the title bar (mark {brand:?}, bar {title_bar:?})"
+    );
+    assert!(
+        brand.origin.x < menu.origin.x,
+        "the brand mark leads the app menu (mark {brand:?}, menu {menu:?})"
+    );
     assert!(
         title_bar.contains(&menu.center()),
         "the app menu is inside the title bar (menu {menu:?}, bar {title_bar:?})"

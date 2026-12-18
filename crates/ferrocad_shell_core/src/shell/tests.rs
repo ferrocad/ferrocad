@@ -428,13 +428,25 @@ impl Render for TitleBarHarness {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (leading, document, search) = self.shell.update(cx, |shell, cx| {
             let model = shell.snapshot();
-            let leading = crate::chrome::app_menu(
-                shell.popover_open("app"),
-                &model,
-                shell.dev_tools_open(cx),
-                cx,
-            )
-            .into_any_element();
+            let leading = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .debug_selector(|| "app-brand-icon".to_string())
+                        .flex()
+                        .items_center()
+                        .child(ferrocad_widgets::brand::mark(18.0)),
+                )
+                .child(crate::chrome::app_menu(
+                    shell.popover_open("app"),
+                    &model,
+                    shell.dev_tools_open(cx),
+                    cx,
+                ))
+                .into_any_element();
             let document = crate::chrome::document_controls(&model, false, cx).into_any_element();
             let search = crate::chrome::search_pill(cx).into_any_element();
             (leading, document, search)

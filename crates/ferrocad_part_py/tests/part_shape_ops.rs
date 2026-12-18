@@ -70,6 +70,38 @@ assert offset_wire.ShapeType in ("Wire", "Compound")
 }
 
 #[test]
+fn a_circular_wire_offsets_inward_without_crashing() {
+    boot();
+    Python::with_gil(|py| {
+        run(
+            py,
+            r#"
+import Part
+import ferrocad as App
+
+# OCCT 8.0.2 includes upstream fix #1453: an inward offset of a closed
+# circular wire used to fall through to the medial-axis bisector and crash.
+wire = Part.Wire([Part.Circle(App.Vector(0, 0, 0), App.Vector(0, 0, 1), 0.15).toShape()])
+shrunk = wire.makeOffset(-0.05)
+assert not shrunk.isNull()
+assert len(shrunk.Edges) == 1
+assert abs(shrunk.BoundBox.XMax - 0.10) < 1e-9, shrunk.BoundBox.XMax
+
+grown = wire.makeOffset(0.05)
+assert abs(grown.BoundBox.XMax - 0.20) < 1e-9, grown.BoundBox.XMax
+
+try:
+    wire.makeOffset(-0.20)
+except Exception:
+    pass
+else:
+    raise AssertionError("a circular offset past the radius must be refused")
+"#,
+        );
+    });
+}
+
+#[test]
 fn make_thickness_hollows_a_solid() {
     boot();
     Python::with_gil(|py| {

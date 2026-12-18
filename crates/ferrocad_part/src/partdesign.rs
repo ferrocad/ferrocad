@@ -409,18 +409,23 @@ fn rebuild(doc: &Document, id: ObjectId) -> Result<Shape, String> {
                 Ok(_) => "the general draft built an invalid body".to_string(),
                 Err(error) => format!("the general draft failed: {error}"),
             };
-            analyse(&source, &subs, &plane, angle, reversed)
-                .map_err(|prism_error| {
-                    format!("{occt_error}; the prism sweep also failed: {prism_error}")
-                })
-                .and_then(|request| {
-                    crate::extrusion::draft_section(
-                        &request.section,
-                        request.direction,
-                        request.length,
-                        request.taper,
-                    )
-                })
+            let prism = analyse(&source, &subs, &plane, angle, reversed).and_then(|request| {
+                crate::extrusion::draft_section(
+                    &request.section,
+                    request.direction,
+                    request.length,
+                    request.taper,
+                )
+            });
+            match prism {
+                Ok(shape) if crate::backend().is_valid(&shape) => Ok(shape),
+                Ok(_) => Err(format!(
+                    "{occt_error}; the prism sweep built an invalid body"
+                )),
+                Err(prism_error) => Err(format!(
+                    "{occt_error}; the prism sweep also failed: {prism_error}"
+                )),
+            }
         }
     }
 }

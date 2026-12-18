@@ -101,13 +101,14 @@ fn draft_box<'py>(
     doc: &Bound<'py, PyAny>,
     name: &str,
     faces: &Bound<'py, PyList>,
+    size: (f64, f64, f64),
     angle: f64,
     reversed: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let base = doc.call_method1("addObject", ("Part::Feature", format!("{name}Base")))?;
     base.setattr(
         "Shape",
-        PyModule::import(ferrocad.py(), "Part")?.call_method1("makeBox", (20.0, 20.0, 10.0))?,
+        PyModule::import(ferrocad.py(), "Part")?.call_method1("makeBox", size)?,
     )?;
     let body = doc.call_method1("addObject", ("PartDesign::Body", format!("{name}Body")))?;
     body.setattr("BaseFeature", &base)?;
@@ -141,7 +142,7 @@ fn a_draft_narrows_a_box_toward_the_far_cap() {
         let faces = side_faces(&box_shape).expect("the four side faces");
         assert_eq!(faces.len(), 4);
 
-        let feature = draft_box(&ferrocad, &doc, "Draft", &faces, 5.0, false)
+        let feature = draft_box(&ferrocad, &doc, "Draft", &faces, (20.0, 20.0, 10.0), 5.0, false)
             .expect("draft the box");
         let drafted = feature.getattr("Shape").expect("Draft.Shape");
         assert!(!drafted
@@ -185,7 +186,7 @@ fn a_reversed_draft_widens_the_far_cap() {
         let faces = side_faces(&box_shape).expect("the four side faces");
 
         // Reversed narrows toward the hinge's -Z, so the far (+Z) cap widens.
-        let feature = draft_box(&ferrocad, &doc, "Draft", &faces, 5.0, true)
+        let feature = draft_box(&ferrocad, &doc, "Draft", &faces, (20.0, 20.0, 10.0), 5.0, true)
             .expect("draft the box");
         let drafted = feature.getattr("Shape").expect("Draft.Shape");
         let bottom = face_at_z(&drafted, false).expect("the bottom face");
@@ -299,7 +300,7 @@ fn a_cap_selected_for_drafting_is_refused() {
         // `makeBox` numbers the top cap Face6: square to the pull, so it cannot be
         // drafted (the other tests pin the face order by picking the four walls).
         let faces = PyList::new(py, ["Face6"]).expect("the cap name");
-        let feature = draft_box(&ferrocad, &doc, "Draft", &faces, 5.0, false)
+        let feature = draft_box(&ferrocad, &doc, "Draft", &faces, (20.0, 20.0, 10.0), 5.0, false)
             .expect("create the feature");
         assert!(feature
             .getattr("Shape")
@@ -320,6 +321,39 @@ fn a_cap_selected_for_drafting_is_refused() {
         );
 
         close_document(&ferrocad, "RustDraftRefuse").expect("closeDocument");
+    });
+}
+
+#[test]
+fn a_degenerate_draft_is_refused_instead_of_building_an_invalid_body() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    boot();
+    Python::with_gil(|py| {
+        let part = PyModule::import(py, "Part").expect("import Part");
+        let ferrocad = PyModule::import(py, "ferrocad").expect("import ferrocad");
+        let doc = new_document(&ferrocad, "RustDraftDegenerate").expect("newDocument");
+        let size = (0.6, 0.4, 0.25);
+        let box_shape = part
+            .call_method1("makeBox", size)
+            .expect("a degenerate draft box");
+        let faces = side_faces(&box_shape).expect("the four side faces");
+        // slope 0.8 per unit of height: the far cap collapses below zero width.
+        let angle = 0.8_f64.atan().to_degrees();
+        let feature = draft_box(&ferrocad, &doc, "Draft", &faces, size, angle, false)
+            .expect("create the feature");
+        let shape = feature.getattr("Shape").expect("Draft.Shape");
+        assert!(shape
+            .call_method0("isNull")
+            .unwrap()
+            .extract::<bool>()
+            .unwrap());
+        let status = feature
+            .call_method0("getStatusString")
+            .unwrap()
+            .extract::<String>()
+            .unwrap();
+        assert!(status.contains("invalid body"), "unexpected status: {status:?}");
+        close_document(&ferrocad, "RustDraftDegenerate").expect("closeDocument");
     });
 }
 

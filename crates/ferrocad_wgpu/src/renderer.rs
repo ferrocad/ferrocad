@@ -31,6 +31,7 @@ use ferrocad_types::{Matrix4, Vector3};
 use crate::adapter::{self, AdapterChoice, AdapterSummary};
 use crate::batch::GpuMesh;
 use crate::context::GpuContext;
+use crate::gpu_timing;
 use crate::pick::{self, PickPipelines, PickTargets};
 use crate::pipeline::{self, ScenePipelines};
 use crate::program::{mat4_to_wgsl, ProgramPipeline};
@@ -334,6 +335,8 @@ pub struct WgpuRenderer {
     shadow_cache: Option<ShadowCache>,
     /// Count of shadow-map rebuilds (tests assert the cache holds across orbits).
     shadow_updates: u64,
+    /// Opt-in per-pass GPU timestamp instrumentation (`FERROCAD_GPU_TIMING=1`).
+    gpu_timing: Option<gpu_timing::GpuTiming>,
     /// The half-resolution SSAO layouts, pipeline and per-size targets.
     ssao_scene_layout: wgpu::BindGroupLayout,
     ssao_depth_layout: wgpu::BindGroupLayout,
@@ -458,6 +461,7 @@ impl WgpuRenderer {
             targets.sample_count,
         );
         let pick_pipelines = PickPipelines::new(&context.device, &uniform_layout);
+        let gpu_timing = gpu_timing::GpuTiming::new(&context.device, &context.queue);
         let (readback_tx, readback_rx) = spawn_readback_worker();
         Self {
             context,
@@ -476,6 +480,7 @@ impl WgpuRenderer {
             shadow,
             shadow_cache: None,
             shadow_updates: 0,
+            gpu_timing,
             ssao_scene_layout,
             ssao_depth_layout,
             ssao_pipeline,
@@ -536,9 +541,20 @@ impl WgpuRenderer {
             AdapterChoice::Auto => RenderError::Adapter,
             _ => RenderError::AdapterUnavailable(reason),
         })?;
+        let mut required_features = wgpu::Features::empty();
+        let adapter_features = adapter.features();
+        if adapter_features.contains(wgpu::Features::TIMESTAMP_QUERY) {
+            required_features |= wgpu::Features::TIMESTAMP_QUERY;
+        }
+        // Without this flag a device only guarantees 1× and 4× sample counts, even
+        // when the adapter advertises more (for example 2× on Mesa). Requesting it
+        // lets `FERROCAD_MSAA` select any count `supports_samples` accepts.
+        if adapter_features.contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES) {
+            required_features |= wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+        }
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("ferrocad"),
-            required_features: wgpu::Features::empty(),
+            required_features,
             required_limits: adapter.limits(),
             ..Default::default()
         }))
@@ -549,11 +565,10 @@ impl WgpuRenderer {
         } else {
             TARGET_FORMAT
         };
-        let samples = if supports_samples(&adapter, format, DEFAULT_SAMPLES) {
-            DEFAULT_SAMPLES
-        } else {
-            1
-        };
+        let samples = [default_samples(), DEFAULT_SAMPLES]
+            .into_iter()
+            .find(|&count| supports_samples(&adapter, format, count))
+            .unwrap_or(1);
         Ok(Self::with_sample_count_and_format(
             GpuContext::new(device, queue),
             size,
@@ -778,13 +793,21 @@ impl WgpuRenderer {
             None => (target.clone(), None),
         };
 
+        let timing_query = self.gpu_timing.as_mut().and_then(|timing| {
+            timing.begin_frame([
+                plan.redraw,
+                ao_plan.enabled,
+                ao_plan.enabled,
+                true,
+            ])
+        });
         let mut encoder = self.context.device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
                 label: Some("ferrocad scene"),
             },
         );
-        self.encode_shadow_pass(&mut encoder, &plan, count);
-        self.encode_ao_passes(&mut encoder, &ao_plan);
+        self.encode_shadow_pass(&mut encoder, &plan, count, timing_query.as_ref());
+        self.encode_ao_passes(&mut encoder, &ao_plan, timing_query.as_ref());
         let clear = canvas_clear_with(self.scene_style.tokens().canvas_void);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -806,7 +829,10 @@ impl WgpuRenderer {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: gpu_timing::timestamp_writes(
+                    timing_query.as_ref(),
+                    gpu_timing::SCENE_SLOT,
+                ),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -874,8 +900,14 @@ impl WgpuRenderer {
                 }
             }
         }
+        if let (Some(query_set), Some(timing)) =
+            (timing_query.as_ref(), self.gpu_timing.as_ref())
+        {
+            timing.encode_resolve(&mut encoder, query_set);
+        }
         let index = self.context.queue.submit(Some(encoder.finish()));
         trace::submitted(frame, "render", index);
+        self.collect_gpu_timing();
         Ok(())
     }
 
@@ -975,7 +1007,23 @@ impl WgpuRenderer {
         let commands = self.encode_views(target, views)?;
         let index = self.context.queue.submit(Some(commands));
         trace::submitted(trace::current_frame(), "views", index);
+        self.collect_gpu_timing();
         Ok(())
+    }
+
+    /// Collect and report per-pass GPU timings when `FERROCAD_GPU_TIMING` is on.
+    ///
+    /// A host that submits the buffer returned by [`encode_views`](Self::encode_views)
+    /// itself should call this after submitting, so the timestamp readback advances.
+    pub fn collect_gpu_timing(&mut self) {
+        let Self {
+            context,
+            gpu_timing,
+            ..
+        } = self;
+        if let Some(timing) = gpu_timing.as_mut() {
+            timing.collect(&context.device);
+        }
     }
 
     /// Encode the same multi-view pass as [`render_views`](Self::render_views) without
@@ -1149,13 +1197,21 @@ impl WgpuRenderer {
         };
         let [width, height] = self.size;
 
+        let timing_query = self.gpu_timing.as_mut().and_then(|timing| {
+            timing.begin_frame([
+                plan.redraw,
+                ao_plan.enabled,
+                ao_plan.enabled,
+                true,
+            ])
+        });
         let mut encoder = self.context.device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
                 label: Some("ferrocad frame"),
             },
         );
-        self.encode_shadow_pass(&mut encoder, &plan, total);
-        self.encode_ao_passes(&mut encoder, &ao_plan);
+        self.encode_shadow_pass(&mut encoder, &plan, total, timing_query.as_ref());
+        self.encode_ao_passes(&mut encoder, &ao_plan, timing_query.as_ref());
         let clear = canvas_clear_with(self.scene_style.tokens().canvas_void);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1177,7 +1233,10 @@ impl WgpuRenderer {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: gpu_timing::timestamp_writes(
+                    timing_query.as_ref(),
+                    gpu_timing::SCENE_SLOT,
+                ),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -1259,6 +1318,11 @@ impl WgpuRenderer {
                 }
                 slot += view.queue.packets.len() as u32;
             }
+        }
+        if let (Some(query_set), Some(timing)) =
+            (timing_query.as_ref(), self.gpu_timing.as_ref())
+        {
+            timing.encode_resolve(&mut encoder, query_set);
         }
         trace::encoded(frame, views.len());
         Ok(encoder.finish())
@@ -1768,7 +1832,12 @@ impl WgpuRenderer {
     }
 
     /// Encode the half-res SSAO depth prepass and the AO computation pass.
-    fn encode_ao_passes(&self, encoder: &mut wgpu::CommandEncoder, plan: &AoPlan) {
+    fn encode_ao_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        plan: &AoPlan,
+        timing: Option<&wgpu::QuerySet>,
+    ) {
         if !plan.enabled {
             return;
         }
@@ -1785,7 +1854,10 @@ impl WgpuRenderer {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: gpu_timing::timestamp_writes(
+                    timing,
+                    gpu_timing::SSAO_DEPTH_SLOT,
+                ),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -1822,7 +1894,10 @@ impl WgpuRenderer {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: gpu_timing::timestamp_writes(
+                    timing,
+                    gpu_timing::SSAO_AO_SLOT,
+                ),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -1860,6 +1935,7 @@ impl WgpuRenderer {
         encoder: &mut wgpu::CommandEncoder,
         plan: &ShadowPlan,
         slot_base: u32,
+        timing: Option<&wgpu::QuerySet>,
     ) {
         if !plan.redraw {
             return;
@@ -1875,7 +1951,7 @@ impl WgpuRenderer {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes: gpu_timing::timestamp_writes(timing, gpu_timing::SHADOW_SLOT),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -2764,6 +2840,49 @@ pub(crate) mod tests {
                 "the readback worker did not finish"
             );
             std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// Per-pass GPU timestamp measurement for a snapshot spec.
+    ///
+    /// Run explicitly:
+    /// `FERROCAD_GPU_TIMING=1 FERROCAD_GPU_TIMING_SPEC=/tmp/bracket.json \
+    ///  cargo test -p ferrocad_wgpu --lib measure_gpu_passes_from_spec -- --ignored --nocapture`
+    #[test]
+    #[ignore = "measurement: needs FERROCAD_GPU_TIMING_SPEC and a GPU adapter"]
+    fn measure_gpu_passes_from_spec() {
+        let _gpu = gpu_guard();
+        let path = std::env::var("FERROCAD_GPU_TIMING_SPEC")
+            .expect("set FERROCAD_GPU_TIMING_SPEC to a snapshot JSON path");
+        let text = std::fs::read_to_string(&path).expect("read snapshot spec");
+        let spec: crate::snapshot::SnapshotSpec =
+            serde_json::from_str(&text).expect("parse snapshot spec");
+        let stage = spec.to_stage();
+        let queue = stage.to_queue();
+        let camera = spec.camera();
+        let renderer = match std::env::var("FERROCAD_GPU_TIMING_ADAPTER") {
+            Ok(value) => {
+                let choice = AdapterChoice::parse(&value).expect("parse adapter choice");
+                WgpuRenderer::new_with_choice(spec.size, &choice)
+            }
+            Err(_) => WgpuRenderer::new_default(spec.size),
+        };
+        let mut renderer = renderer.expect("renderer");
+        if let Some(finish) = spec.finish {
+            renderer.set_scene_style(ferrocad_graphics::SceneStyle {
+                finish: finish.into(),
+                ..Default::default()
+            });
+        }
+        for _ in 0..120 {
+            let view = ViewSpec {
+                queue: &queue,
+                camera: &camera,
+                rect: None,
+                overlay: false,
+                workplane: None,
+            };
+            renderer.draw_frame(&[view]).expect("draw frame");
         }
     }
 

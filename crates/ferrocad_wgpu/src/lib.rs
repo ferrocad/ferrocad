@@ -55,6 +55,7 @@
 pub mod adapter;
 pub mod batch;
 pub mod context;
+pub mod gpu_timing;
 pub mod pick;
 pub mod pipeline;
 pub mod program;

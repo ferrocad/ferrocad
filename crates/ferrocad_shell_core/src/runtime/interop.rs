@@ -115,12 +115,25 @@ const SAMPLES: u32 = 1;
 /// does not pay (see [`SAMPLES`]): on a large document it multiplies the fill and the
 /// target's memory, and whether that is the frame cost is worth measuring rather than
 /// guessing. `1` is the browser's setting.
-fn samples() -> u32 {
+///
+/// WebGPU guarantees only 1× and 4× for render attachments; any other count needs
+/// the device's `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`, so an override that
+/// needs it is ignored when the window device does not have it.
+fn samples(device: &wgpu::Device) -> u32 {
     let requested = std::env::var("FERROCAD_MSAA")
         .ok()
         .and_then(|value| value.parse::<u32>().ok())
-        .unwrap_or(SAMPLES);
-    requested.max(1)
+        .unwrap_or(SAMPLES)
+        .max(1);
+    let guaranteed = requested == 1 || requested == 4;
+    let adapter_specific = device
+        .features()
+        .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    if guaranteed || adapter_specific {
+        requested
+    } else {
+        SAMPLES
+    }
 }
 
 /// What happens when the presenter cannot present, for the note and log.
@@ -467,7 +480,7 @@ impl Presenter for GpuiInteropPresenter {
         let renderer = FerrocadRenderer::with_sample_count_and_format(
             GpuContext::new(device.as_ref().clone(), queue.as_ref().clone()),
             size,
-            samples(),
+            samples(device.as_ref()),
             color_format,
         );
 
@@ -525,6 +538,7 @@ impl Presenter for GpuiInteropPresenter {
                 Ok(commands) => match frame.submit(queue.as_ref(), Some(commands)) {
                     Ok(()) => {
                         note_gpu_frame(queue.as_ref());
+                        renderer.collect_gpu_timing();
                         self.pending_reason = None;
                         self.disable_after_present = None;
                         true
@@ -622,6 +636,9 @@ impl Presenter for GpuiInteropPresenter {
                     return;
                 };
                 queue.submit(Some(commands));
+                if let Some(renderer) = self.renderer.as_mut() {
+                    renderer.collect_gpu_timing();
+                }
                 match surface.view().to_imported_handle() {
                     Ok(handle) => {
                         self.presented = Some(handle.clone());

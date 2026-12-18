@@ -57,6 +57,63 @@ The window line comes from
 every pass to `StandardImmediatePipeline`, so the frames it produces are the ones the
 application draws without it.
 
+### GPU pass timings (`FERROCAD_GPU_TIMING`)
+
+`FERROCAD_GPU_TIMING=1` turns on timestamp queries for the individual render
+passes. Every 30 collected frames it logs one line with the average and
+`[min..max]` per pass, in milliseconds:
+
+    ferrocad gpu timing (30 frames, ms): shadow=… ssao_depth=… ssao_ao=… scene=…
+
+`shadow` is blank unless `cast_shadows` is on. `ssao_depth` is the half-resolution
+depth prepass, `ssao_ao` the half-resolution ambient-occlusion pass, and `scene`
+the main colour pass (canvas gradient, geometry, MSAA resolve and overlays). The
+adapter must expose `TIMESTAMP_QUERY`; otherwise the timer prints one line and
+stays off.
+
+Collecting the timestamps waits for the frame to finish, so the instrumentation
+serializes CPU and GPU while enabled. The values are per-pass GPU durations, not
+achieved frame rate; disable it when profiling pacing or present gaps.
+
+`FERROCAD_MSAA=1|2|4` selects the sample count the renderer is built with, which
+is how the anti-aliasing share of the scene pass is compared (WebGPU guarantees
+only 1× and 4×; other counts need `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`,
+which the offscreen renderer requests when the adapter offers it). The ignored test
+`measure_gpu_passes_from_spec` drives a snapshot spec 120 times without any
+readback or window, and reads the spec dimensions and finish:
+
+```sh
+FERROCAD_GPU_TIMING=1 \
+FERROCAD_GPU_TIMING_SPEC=/tmp/bearing_bracket_hero.json \
+FERROCAD_GPU_TIMING_ADAPTER=adapter:NVIDIA \
+FERROCAD_MSAA=4 \
+cargo test -p ferrocad_wgpu --lib measure_gpu_passes_from_spec -- --ignored --nocapture
+```
+
+`FERROCAD_GPU_TIMING_ADAPTER` uses the persisted adapter grammar
+([`AdapterChoice`](../../../crates/ferrocad_wgpu/src/adapter.rs)); omit it to use
+the same default adapter as the renderer. Measured on the hero bracket (6,832
+triangles, `steel` finish) with the renderer's default target:
+
+| Adapter | Size | MSAA | `ssao_depth` | `ssao_ao` | `scene` | Total |
+| --- | --- | --- | --- | --- | --- | --- |
+| GTX 1050 Ti (discrete) | 1200×960 | 4× | 0.023 | 0.116 | 1.22 | 1.36 |
+| GTX 1050 Ti (discrete) | 1200×960 | 1× | 0.023 | 0.092 | 0.43 | 0.54 |
+| GTX 1050 Ti (discrete) | 2400×1920 | 2× | 0.076 | 0.370 | 2.65 | 3.10 |
+| GTX 1050 Ti (discrete) | 2400×1920 | 1× | 0.078 | 0.45 | 1.63–1.92 | 2.16–2.45 |
+| Intel UHD 630 (integrated) | 1200×960 | 4× | 0.07 | 0.43 | 5.4–6.4 | 5.9–6.9 |
+| Intel UHD 630 (integrated) | 1200×960 | 1× | 0.07 | 0.45 | 2.5–3.8 | 3.0–4.3 |
+| Intel UHD 630 (integrated) | 2400×1920 | 4× | 0.17 | 1.6 | 18–28 | 20–30 |
+
+The discrete measurements are steady. The integrated ones were taken while the
+shared desktop, browser and other processes were active (load average around 9),
+so their minimum values are the useful ones; sustained averages rose well above
+them with contention. At the viewport's usual size, even the integrated GPU keeps
+the full PBR + studio strip + half-resolution SSAO stack well inside a 60 fps
+frame budget, and dropping MSAA to 1× removes most of the remaining fill cost at
+large window sizes. The shadow map stays opt-in because it is the only pass whose
+cost scales with the scene rather than the viewport.
+
 ### Choosing the adapter (`FERROCAD_GPU`)
 
 `low`/`integrated`, `high`/`discrete` (**the default**), or `auto`. gpui's own default is

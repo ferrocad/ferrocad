@@ -1994,7 +1994,7 @@ impl Shell {
         self.set_scene_style(style, cx);
     }
 
-    /// Pick the shaded-solid surface finish (`Matte` default, `Satin` review preset).
+    /// Pick the shaded-solid surface finish (`Matte` default, `Satin` review, `Steel` machined).
     pub(crate) fn set_scene_finish(
         &mut self,
         finish: ferrocad_inventor::SurfaceFinish,

@@ -2015,8 +2015,8 @@ fn the_scene_selector_switches_the_look(cx: &mut TestAppContext) {
             preset.label()
         );
     }
-    // FINISH: two segments, Matte shipped and Satin the review preset.
-    for finish in ["matte", "satin"] {
+    // FINISH: three segments, Matte shipped, Satin the review preset, Machined Steel.
+    for finish in ["matte", "satin", "machined-steel"] {
         let id: &'static str = Box::leak(format!("scene-finish-{finish}").into_boxed_str());
         assert!(cx.debug_bounds(id).is_some(), "the {finish} finish exists");
     }
@@ -2059,6 +2059,14 @@ fn the_scene_selector_switches_the_look(cx: &mut TestAppContext) {
         SurfaceFinish::Satin
     );
     assert_eq!(model.lock().unwrap().status, "Finish: Satin");
+
+    click_at(&mut cx, "scene-finish-machined-steel");
+    draw(&mut cx);
+    assert_eq!(
+        model.lock().unwrap().view.scene.finish,
+        SurfaceFinish::Steel
+    );
+    assert_eq!(model.lock().unwrap().status, "Finish: Machined Steel");
 
     // A light seat: the whole rig turns, and the readout is derived, not literal.
     click_at(&mut cx, "scene-light-top-right");

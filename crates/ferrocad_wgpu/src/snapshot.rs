@@ -360,7 +360,7 @@ pub enum SnapshotFinish {
     Matte,
     /// The review/hero satin finish.
     Satin,
-    /// The hero-only machined-steel finish.
+    /// The machined-steel finish.
     Steel,
 }
 
@@ -383,7 +383,7 @@ pub struct SnapshotSpec {
     pub size: [u32; 2],
     /// The fixed camera.
     pub camera: SnapshotCamera,
-    /// The shaded-solid finish (`matte` or `satin`); the shipped Matte when absent.
+    /// The shaded-solid finish (`matte`, `satin` or `steel`); the shipped Matte when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish: Option<SnapshotFinish>,
     /// The shapes, drawn in order.

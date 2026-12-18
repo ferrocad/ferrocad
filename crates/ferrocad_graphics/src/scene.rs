@@ -123,26 +123,27 @@ pub struct Rig {
     pub rim: [f32; 3],
 }
 
-/// The shaded-solid surface finish: two locked lighting/occlusion budgets.
+/// The shaded-solid surface finish: three locked lighting/occlusion budgets.
 ///
 /// `Matte` is the calm default modeling look (dielectric, low-glare, soft AO); `Satin`
-/// is the review/hero preset with a stronger anodized sheen and deeper contact AO.
+/// is the review preset with a stronger anodized sheen and deeper contact AO; `Steel`
+/// is the machined-metal finish used by the hero snapshot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SurfaceFinish {
     /// Calm dielectric matte: moderate roughness, low metallic, mild sheen and AO.
     #[default]
     Matte,
-    /// Review/hero satin: broader specular, higher metallic, deeper AO.
+    /// Review satin: broader specular, higher metallic, deeper AO.
     Satin,
-    /// Hero-only machined steel: bright metallic `F0`, stronger studio reflections
-    /// and deeper contact AO. Not a `Scene ▾` seat; the snapshot/hero path selects it.
+    /// Machined steel: bright metallic `F0`, stronger studio reflections and deeper
+    /// contact AO. Available from `Scene ▾` and the snapshot/hero path.
     Steel,
 }
 
 impl SurfaceFinish {
-    /// The `Scene ▾` menu order (Matte and Satin only; `Steel` is hero-only).
-    pub fn seats() -> [SurfaceFinish; 2] {
-        [Self::Matte, Self::Satin]
+    /// The `Scene ▾` menu order.
+    pub fn seats() -> [SurfaceFinish; 3] {
+        [Self::Matte, Self::Satin, Self::Steel]
     }
 
     /// The chrome label for the segment.
@@ -244,7 +245,7 @@ pub struct SceneStyle {
     /// half-resolution SSAO already supplies contact darkening in the creases. A scene
     /// that wants the full shadow map opts in.
     pub cast_shadows: bool,
-    /// The shaded-solid surface finish (Matte default, Satin review preset).
+    /// The shaded-solid surface finish (Matte default, Satin review, Steel machined).
     pub finish: SurfaceFinish,
 }
 
@@ -577,12 +578,13 @@ mod tests {
         );
     }
 
-    /// The two finishes own the locked Matte/Satin budgets.
+    /// The finishes own the locked Matte/Satin/Steel budgets.
     #[test]
-    fn the_two_finishes_carry_their_budgets() {
+    fn the_finishes_carry_their_budgets() {
         let matte = SurfaceFinish::Matte;
         let satin = SurfaceFinish::Satin;
-        assert_eq!(SurfaceFinish::seats(), [matte, satin]);
+        let steel = SurfaceFinish::Steel;
+        assert_eq!(SurfaceFinish::seats(), [matte, satin, steel]);
         assert_eq!(matte.label(), "Matte");
         assert_eq!(satin.label(), "Satin");
         assert_eq!(
@@ -599,11 +601,11 @@ mod tests {
         assert_eq!(satin.ssao_strength(), 2.5);
     }
 
-    /// The hero-only Machined Steel finish is wired but not a `Scene ▾` seat.
+    /// Machined Steel is the third `Scene ▾` seat and keeps its hero budget.
     #[test]
-    fn the_hero_steel_finish_is_off_menu() {
+    fn the_steel_finish_is_on_menu() {
         let steel = SurfaceFinish::Steel;
-        assert!(!SurfaceFinish::seats().contains(&steel));
+        assert!(SurfaceFinish::seats().contains(&steel));
         assert_eq!(steel.label(), "Machined Steel");
         assert_eq!(
             (steel.roughness(), steel.metallic(), steel.env_scale()),

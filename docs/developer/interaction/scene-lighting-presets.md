@@ -120,7 +120,7 @@ that function says (§5.2).
 - `Satin` (review preset) — stronger satin sheen and deeper contact AO:
   `roughness 0.40`, `metallic 0.20`, environment reflection scale `0.35`, hemisphere
   ambient sky/ground `0.17`/`0.05`, SSAO radius `0.075 × R` and strength `2.5`.
-- `Steel` (hero/snapshot only, not a `Scene ▾` seat) — machined steel: `roughness 0.22`
+- `Steel` (machined preset, also the snapshot/hero finish) — machined steel: `roughness 0.22`
   (modulated `±0.035` by a subtle object-space brushed variation), `metallic 0.88`,
   environment reflection scale `0.78`, Fresnel rim `0.22`, SSAO radius `0.075 × R` and
   strength `2.4`, ACES fitted tone mapping, and `#ABB7C6` steel with `#1B212A @ 0.45`
@@ -180,8 +180,9 @@ for both modes.
 3. **Sections**, separated by 1 px `ui::CHROME_LINE`:
    - `THEME` (`text_xs` `ui::MUTED` header): a three-cell segmented bar
      `[ Void Gradient ┆ Flat Void ┆ Inspection ]`.
-   - `FINISH`: a two-cell segmented bar `[ Matte ┆ Satin ]`; `Matte` is the default and
-     `Satin` is the review/hero preset.
+   - `FINISH`: a three-cell segmented bar `[ Matte ┆ Satin ┆ Machined Steel ]`;
+     `Matte` is the default, `Satin` the review preset, and `Machined Steel` the
+     machined-metal finish.
    - `LIGHT DIRECTION`: a four-cell segmented bar
      `[ Headlamp ┆ Top-Left ┆ Top-Right ┆ Custom ]`, with the 11 px tabular monospace
      readout `AZI 056° ┆ ELV 48°` beneath it and a `15°` stepper on each pair.
@@ -234,8 +235,9 @@ frame (`InventorView::set_scene_style`, forwarded by a zero-copy presenter).
 set by document display and transient previews) use the camera-locked three-point rig
 (key/fill/rim `0.65`/`0.25`/`0.20`, wrapped `max(dot, 0)` diffuse), a cool hemisphere
 ambient, a uniform PBR finish (`SurfaceFinish::Matte` default `0.54`/`0.08`,
-`SurfaceFinish::Satin` `0.40`/`0.20`) driving a GGX key/rim specular with `F0` blended
-from dielectric towards the base colour, a subtle analytical sky/ground + key softbox
+`SurfaceFinish::Satin` `0.40`/`0.20`, `SurfaceFinish::Steel` `0.22`/`0.88`) driving
+a GGX key/rim specular with `F0` blended from dielectric towards the base colour, a
+subtle analytical sky/ground + key softbox
 reflection, and a soft highlight shoulder above `0.8`. There is no procedural grain or
 bump noise. A cached directional shadow map is available but `cast_shadows` defaults
 off; a half-resolution SSAO map (radius `0.065·R` Matte / `0.075·R` Satin, contrast

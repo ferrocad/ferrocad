@@ -346,19 +346,18 @@ clipping. A cheap analytical studio-dome reflection (cool sky, darker floor, a k
 softbox and an opposing cool fill card) adds the anodized sheen on curved surfaces
 without a cubemap; there is no procedural grain or bump noise in the default viewport.
 
-The finish is a two-seat budget (`SceneStyle::finish`, independent of the hidden-edges
+The finish is a three-seat budget (`SceneStyle::finish`, independent of the hidden-edges
 toggle):
 
-| Parameter | `Matte` (default) | `Satin` (review) |
-| --- | --- | --- |
-| `roughness` / `metallic` | `0.54` / `0.08` | `0.40` / `0.20` |
-| environment reflection scale | `0.18` | `0.35` |
-| hemisphere ambient sky / ground | `0.20` / `0.08` | `0.17` / `0.05` |
-| SSAO radius × R / strength | `0.065` / `1.9` | `0.075` / `2.5` |
+| Parameter | `Matte` (default) | `Satin` (review) | `Machined Steel` |
+| --- | --- | --- | --- |
+| `roughness` / `metallic` | `0.54` / `0.08` | `0.40` / `0.20` | `0.22` / `0.88` |
+| environment reflection scale | `0.18` | `0.35` | `0.78` |
+| hemisphere ambient sky / ground | `0.20` / `0.08` | `0.17` / `0.05` | `0.17` / `0.05` |
+| SSAO radius × R / strength | `0.065` / `1.9` | `0.075` / `2.5` | `0.075` / `2.4` |
 
-A third, **hero-only** `Steel` finish is off the `Scene ▾` menu and selected only by
-the snapshot/hero path: rough `0.22`, metallic `0.88`, environment scale `0.78`,
-Fresnel rim `0.22`, SSAO `0.075 × R` / `2.4`. Metallic shading scales the diffuse term
+The `Steel` finish is available from `Scene ▾` and the snapshot/hero path. It adds a
+Fresnel rim `0.22`. Metallic shading scales the diffuse term
 (and hemisphere ambient) by `1 - metallic`, so the bright steel `F0` reads as studio
 reflection instead of painted clay. High-metallic surfaces switch the analytical dome
 to a high-contrast studio layout — deep charcoal base, suppressed horizon band, a

@@ -525,6 +525,7 @@ packaging/                per-platform packagers wrapping the staged payload
     macos/app.sh           .app + .dmg
     windows/portable.ps1   portable folder + .zip
     icon/ferrocad.svg      icon source
+branding/                 logo pack (SVG sources, PNG exports, web icons, generator)
 python/ferrocad_shell/    Python side of the shell (sample document, console, model queries)
 tools/inventory.py        M3a: parse upstream .pyi stubs into an API model (Python ast)
 tools/test_inventory.py   M3a tests (hermetic fixtures + upstream integration guard)

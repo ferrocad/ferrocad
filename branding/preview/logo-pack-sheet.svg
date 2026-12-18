@@ -1,0 +1,521 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1920" width="1600" height="1920" role="img" aria-label="FerroCAD logo pack preview">
+  <defs>
+    <linearGradient id="canvasVoid" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F1218"/>
+      <stop offset="100%" stop-color="#161B22"/>
+    </linearGradient>
+    <!-- Forged copper bevel rim gradient -->
+    <linearGradient id="copperBevelRim" x1="15%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#EA9B6E"/>
+      <stop offset="48%" stop-color="#C8683A"/>
+      <stop offset="100%" stop-color="#7A3617"/>
+    </linearGradient>
+    <!-- Matte forged copper face (top-left key light) -->
+    <linearGradient id="copperFace" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#DA7C4D"/>
+      <stop offset="52%" stop-color="#C8683A"/>
+      <stop offset="100%" stop-color="#A64F27"/>
+    </linearGradient>
+    <!-- Gunmetal steel ring gradient -->
+    <linearGradient id="steelRing" x1="18%" y1="12%" x2="82%" y2="88%">
+      <stop offset="0%" stop-color="#8B96A4"/>
+      <stop offset="48%" stop-color="#5E6875"/>
+      <stop offset="100%" stop-color="#3C444F"/>
+    </linearGradient>
+    <!-- Recessed inner rim highlight -->
+    <linearGradient id="innerRim" x1="18%" y1="12%" x2="82%" y2="88%">
+      <stop offset="0%" stop-color="#272E38"/>
+      <stop offset="50%" stop-color="#4A5462"/>
+      <stop offset="100%" stop-color="#8E9AA8"/>
+    </linearGradient>
+    <!-- Matte dark slate disc -->
+    <radialGradient id="slateDisc" cx="36%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#2D3541"/>
+      <stop offset="55%" stop-color="#1F252F"/>
+      <stop offset="100%" stop-color="#151920"/>
+    </radialGradient>
+    <!-- Satin cool-grey Fe face -->
+    <linearGradient id="feFace" x1="20%" y1="10%" x2="80%" y2="90%">
+      <stop offset="0%" stop-color="#E6ECF3"/>
+      <stop offset="55%" stop-color="#D2DAE3"/>
+      <stop offset="100%" stop-color="#B7C2CF"/>
+    </linearGradient>
+    <!-- SVG 1.1 drop shadows (works in browsers and Inkscape) -->
+    <filter id="feShadow" x="-10%" y="-10%" width="125%" height="125%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="6" result="blur"/>
+      <feOffset in="blur" dx="4" dy="7" result="offsetBlur"/>
+      <feFlood flood-color="#090C10" flood-opacity="0.65" result="shadowColor"/>
+      <feComposite in="shadowColor" in2="offsetBlur" operator="in" result="shadow"/>
+      <feMerge>
+        <feMergeNode in="shadow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="gearShadow" x="-8%" y="-8%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="12" result="blur"/>
+      <feOffset in="blur" dx="0" dy="10" result="offsetBlur"/>
+      <feFlood flood-color="#05070A" flood-opacity="0.50" result="shadowColor"/>
+      <feComposite in="shadowColor" in2="offsetBlur" operator="in" result="shadow"/>
+      <feMerge>
+        <feMergeNode in="shadow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <linearGradient id="appTile" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#1F252F"/>
+      <stop offset="52%" stop-color="#161B22"/>
+      <stop offset="100%" stop-color="#0F1218"/>
+    </linearGradient>
+    <radialGradient id="appGlow" cx="34%" cy="24%" r="78%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.10"/>
+      <stop offset="60%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1160" fill="url(#canvasVoid)"/>
+  <g id="preview-grid">
+    <line x1="50" y1="0" x2="50" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="100" y1="0" x2="100" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="150" y1="0" x2="150" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="200" y1="0" x2="200" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="250" y1="0" x2="250" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="300" y1="0" x2="300" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="350" y1="0" x2="350" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="400" y1="0" x2="400" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="450" y1="0" x2="450" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="500" y1="0" x2="500" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="550" y1="0" x2="550" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="600" y1="0" x2="600" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="650" y1="0" x2="650" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="700" y1="0" x2="700" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="750" y1="0" x2="750" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="800" y1="0" x2="800" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="850" y1="0" x2="850" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="900" y1="0" x2="900" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="950" y1="0" x2="950" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="1000" y1="0" x2="1000" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="1050" y1="0" x2="1050" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="1100" y1="0" x2="1100" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="1150" y1="0" x2="1150" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="1200" y1="0" x2="1200" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="1250" y1="0" x2="1250" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="1300" y1="0" x2="1300" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="1350" y1="0" x2="1350" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="1400" y1="0" x2="1400" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="1450" y1="0" x2="1450" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="1500" y1="0" x2="1500" y2="1160" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="1550" y1="0" x2="1550" y2="1160" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="50" x2="1600" y2="50" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="100" x2="1600" y2="100" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="150" x2="1600" y2="150" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="200" x2="1600" y2="200" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="250" x2="1600" y2="250" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="300" x2="1600" y2="300" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="350" x2="1600" y2="350" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="400" x2="1600" y2="400" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="450" x2="1600" y2="450" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="500" x2="1600" y2="500" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="550" x2="1600" y2="550" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="600" x2="1600" y2="600" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="650" x2="1600" y2="650" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="700" x2="1600" y2="700" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="750" x2="1600" y2="750" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="800" x2="1600" y2="800" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="850" x2="1600" y2="850" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="900" x2="1600" y2="900" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="950" x2="1600" y2="950" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="1000" x2="1600" y2="1000" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="1050" x2="1600" y2="1050" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="1100" x2="1600" y2="1100" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="1150" x2="1600" y2="1150" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+  </g>
+  <!-- Primary logo, dark viewport logo, flat icon -->
+    <g transform="translate(80 80) scale(0.44)">
+  <!-- 12-tooth chamfered forged-copper gear -->
+  <g id="p-gear" filter="url(#gearShadow)">
+    <path d="M 443.70 136.33 L 458.03 55.98 L 541.97 55.98 L 556.30 136.33 A 368.00 368.00 0 0 1 633.08 156.90 L 685.66 94.48 L 758.36 136.45 L 730.59 213.20 A 368.00 368.00 0 0 1 786.80 269.41 L 863.55 241.64 L 905.52 314.34 L 843.10 366.92 A 368.00 368.00 0 0 1 863.67 443.70 L 944.02 458.03 L 944.02 541.97 L 863.67 556.30 A 368.00 368.00 0 0 1 843.10 633.08 L 905.52 685.66 L 863.55 758.36 L 786.80 730.59 A 368.00 368.00 0 0 1 730.59 786.80 L 758.36 863.55 L 685.66 905.52 L 633.08 843.10 A 368.00 368.00 0 0 1 556.30 863.67 L 541.97 944.02 L 458.03 944.02 L 443.70 863.67 A 368.00 368.00 0 0 1 366.92 843.10 L 314.34 905.52 L 241.64 863.55 L 269.41 786.80 A 368.00 368.00 0 0 1 213.20 730.59 L 136.45 758.36 L 94.48 685.66 L 156.90 633.08 A 368.00 368.00 0 0 1 136.33 556.30 L 55.98 541.97 L 55.98 458.03 L 136.33 443.70 A 368.00 368.00 0 0 1 156.90 366.92 L 94.48 314.34 L 136.45 241.64 L 213.20 269.41 A 368.00 368.00 0 0 1 269.41 213.20 L 241.64 136.45 L 314.34 94.48 L 366.92 156.90 A 368.00 368.00 0 0 1 443.70 136.33 Z" fill="url(#copperBevelRim)"/>
+    <path d="M 443.70 136.33 L 458.03 55.98 L 466.78 64.26 L 452.57 141.60 Z" fill="#EA9969"/>
+    <path d="M 458.03 55.98 L 541.97 55.98 L 533.22 64.26 L 466.78 64.26 Z" fill="#E69363"/>
+    <path d="M 541.97 55.98 L 556.30 136.33 L 547.43 141.60 L 533.22 64.26 Z" fill="#984925"/>
+    <path d="M 633.08 156.90 L 685.66 94.48 L 689.10 106.03 L 638.12 165.91 Z" fill="#F1A373"/>
+    <path d="M 685.66 94.48 L 758.36 136.45 L 746.64 139.25 L 689.10 106.03 Z" fill="#D47949"/>
+    <path d="M 758.36 136.45 L 730.59 213.20 L 720.27 213.34 L 746.64 139.25 Z" fill="#7C3719"/>
+    <path d="M 786.80 269.41 L 863.55 241.64 L 860.75 253.36 L 786.66 279.73 Z" fill="#EE9E6E"/>
+    <path d="M 863.55 241.64 L 905.52 314.34 L 893.97 310.90 L 860.75 253.36 Z" fill="#B35B30"/>
+    <path d="M 905.52 314.34 L 843.10 366.92 L 834.09 361.88 L 893.97 310.90 Z" fill="#743216"/>
+    <path d="M 863.67 443.70 L 944.02 458.03 L 935.74 466.78 L 858.40 452.57 Z" fill="#E08B5B"/>
+    <path d="M 944.02 458.03 L 944.02 541.97 L 935.74 533.22 L 935.74 466.78 Z" fill="#8D4220"/>
+    <path d="M 944.02 541.97 L 863.67 556.30 L 858.40 547.43 L 935.74 533.22 Z" fill="#833C1C"/>
+    <path d="M 843.10 633.08 L 905.52 685.66 L 893.97 689.10 L 834.09 638.12 Z" fill="#CD6E3E"/>
+    <path d="M 905.52 685.66 L 863.55 758.36 L 860.75 746.64 L 893.97 689.10 Z" fill="#763317"/>
+    <path d="M 863.55 758.36 L 786.80 730.59 L 786.66 720.27 L 860.75 746.64 Z" fill="#A5522A"/>
+    <path d="M 730.59 786.80 L 758.36 863.55 L 746.64 860.75 L 720.27 786.66 Z" fill="#A5522A"/>
+    <path d="M 758.36 863.55 L 685.66 905.52 L 689.10 893.97 L 746.64 860.75 Z" fill="#763317"/>
+    <path d="M 685.66 905.52 L 633.08 843.10 L 638.12 834.09 L 689.10 893.97 Z" fill="#CD6E3E"/>
+    <path d="M 556.30 863.67 L 541.97 944.02 L 533.22 935.74 L 547.43 858.40 Z" fill="#833C1C"/>
+    <path d="M 541.97 944.02 L 458.03 944.02 L 466.78 935.74 L 533.22 935.74 Z" fill="#8D4220"/>
+    <path d="M 458.03 944.02 L 443.70 863.67 L 452.57 858.40 L 466.78 935.74 Z" fill="#E08B5B"/>
+    <path d="M 366.92 843.10 L 314.34 905.52 L 310.90 893.97 L 361.88 834.09 Z" fill="#743216"/>
+    <path d="M 314.34 905.52 L 241.64 863.55 L 253.36 860.75 L 310.90 893.97 Z" fill="#B35B30"/>
+    <path d="M 241.64 863.55 L 269.41 786.80 L 279.73 786.66 L 253.36 860.75 Z" fill="#EE9E6E"/>
+    <path d="M 213.20 730.59 L 136.45 758.36 L 139.25 746.64 L 213.34 720.27 Z" fill="#7C3719"/>
+    <path d="M 136.45 758.36 L 94.48 685.66 L 106.03 689.10 L 139.25 746.64 Z" fill="#D47949"/>
+    <path d="M 94.48 685.66 L 156.90 633.08 L 165.91 638.12 L 106.03 689.10 Z" fill="#F1A373"/>
+    <path d="M 136.33 556.30 L 55.98 541.97 L 64.26 533.22 L 141.60 547.43 Z" fill="#984925"/>
+    <path d="M 55.98 541.97 L 55.98 458.03 L 64.26 466.78 L 64.26 533.22 Z" fill="#E69363"/>
+    <path d="M 55.98 458.03 L 136.33 443.70 L 141.60 452.57 L 64.26 466.78 Z" fill="#EA9969"/>
+    <path d="M 156.90 366.92 L 94.48 314.34 L 106.03 310.90 L 165.91 361.88 Z" fill="#C26536"/>
+    <path d="M 94.48 314.34 L 136.45 241.64 L 139.25 253.36 L 106.03 310.90 Z" fill="#F0A272"/>
+    <path d="M 136.45 241.64 L 213.20 269.41 L 213.34 279.73 L 139.25 253.36 Z" fill="#DA8252"/>
+    <path d="M 269.41 213.20 L 241.64 136.45 L 253.36 139.25 L 279.73 213.34 Z" fill="#DA8252"/>
+    <path d="M 241.64 136.45 L 314.34 94.48 L 310.90 106.03 L 253.36 139.25 Z" fill="#F0A272"/>
+    <path d="M 314.34 94.48 L 366.92 156.90 L 361.88 165.91 L 310.90 106.03 Z" fill="#C26536"/>
+    <path d="M 452.50 141.63 L 466.85 64.26 L 533.15 64.26 L 547.50 141.63 A 361.50 361.50 0 0 1 638.05 165.90 L 689.17 106.06 L 746.58 139.21 L 720.32 213.39 A 361.50 361.50 0 0 1 786.61 279.68 L 860.79 253.42 L 893.94 310.83 L 834.10 361.95 A 361.50 361.50 0 0 1 858.37 452.50 L 935.74 466.85 L 935.74 533.15 L 858.37 547.50 A 361.50 361.50 0 0 1 834.10 638.05 L 893.94 689.17 L 860.79 746.58 L 786.61 720.32 A 361.50 361.50 0 0 1 720.32 786.61 L 746.58 860.79 L 689.17 893.94 L 638.05 834.10 A 361.50 361.50 0 0 1 547.50 858.37 L 533.15 935.74 L 466.85 935.74 L 452.50 858.37 A 361.50 361.50 0 0 1 361.95 834.10 L 310.83 893.94 L 253.42 860.79 L 279.68 786.61 A 361.50 361.50 0 0 1 213.39 720.32 L 139.21 746.58 L 106.06 689.17 L 165.90 638.05 A 361.50 361.50 0 0 1 141.63 547.50 L 64.26 533.15 L 64.26 466.85 L 141.63 452.50 A 361.50 361.50 0 0 1 165.90 361.95 L 106.06 310.83 L 139.21 253.42 L 213.39 279.68 A 361.50 361.50 0 0 1 279.68 213.39 L 253.42 139.21 L 310.83 106.06 L 361.95 165.90 A 361.50 361.50 0 0 1 452.50 141.63 Z" fill="url(#copperFace)"/>
+    <circle cx="500" cy="500" r="344.0" fill="#14181F" fill-opacity="0.42"/>
+  </g>
+
+  <!-- Beveled gunmetal steel ring -->
+  <g id="p-steel-ring">
+    <circle cx="500" cy="500" r="334.0" fill="url(#steelRing)" stroke="#D6E0F0" stroke-opacity="0.28" stroke-width="2.5"/>
+    <circle cx="500" cy="500" r="314.0" fill="none" stroke="url(#innerRim)" stroke-width="7"/>
+    <circle cx="500" cy="500" r="302.0" fill="url(#slateDisc)" stroke="#0D1016" stroke-width="4"/>
+  </g>
+
+  <!-- Raised Fe ligature -->
+  <g id="p-fe-ligature" filter="url(#feShadow)">
+    <path d="M 318.00 294.00 L 682.00 294.00 L 682.00 352.00 L 378.00 352.00 L 378.00 486.00 L 424.63 486.00 A 130.00 130.00 0 0 1 552.00 382.00 A 130.00 130.00 0 0 1 682.00 512.00 L 682.00 540.00 L 485.67 540.00 A 72.00 72.00 0 0 0 611.69 552.26 L 659.77 584.70 A 130.00 130.00 0 0 1 425.05 540.00 L 378.00 540.00 L 378.00 642.00 L 318.00 642.00 Z M 619.14 486.00 A 72.00 72.00 0 0 0 484.86 486.00 L 619.14 486.00 Z" fill-rule="evenodd" fill="url(#feFace)" stroke="#F4F7FB" stroke-opacity="0.55" stroke-width="3" stroke-linejoin="miter"/>
+  </g>
+  <g id="dimension-2p-">
+    <line x1="318.00" y1="656.00" x2="318.00" y2="742.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="682.00" y1="554.00" x2="682.00" y2="742.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="342.00" y1="714.00" x2="458.00" y2="714.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="542.00" y1="714.00" x2="658.00" y2="714.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <polygon points="320.00,714.00 346.00,702.00 346.00,726.00" fill="#38BDF8"/>
+    <polygon points="680.00,714.00 654.00,702.00 654.00,726.00" fill="#38BDF8"/>
+    <path d="M 481.16 703.71 C 481.16 685.25, 519.84 685.25, 519.84 705.71 C 519.84 719.99, 490.08 726.11, 480.16 739.75 L 521.84 739.75" fill="none" stroke="#38BDF8" stroke-width="10.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+  </g>
+  <g id="dimension-phi3p-">
+    <polyline points="754.56,245.44 822.44,177.56 946.44,177.56" fill="none" stroke="#38BDF8" stroke-width="7.0" stroke-linejoin="miter"/>
+    <polygon points="737.59,262.41 766.58,251.81 748.19,233.42" fill="#38BDF8"/>
+    <circle cx="854.84" cy="131.56" r="22.40" fill="none" stroke="#38BDF8" stroke-width="10.0"/>
+    <line x1="837.74" y1="153.45" x2="871.94" y2="109.67" stroke="#38BDF8" stroke-width="8.6" stroke-linecap="butt"/>
+    <path d="M 897.24 116.08 C 899.24 102.56, 930.08 102.56, 930.08 118.00 C 930.08 129.56, 915.31 130.56, 908.14 130.56 L 911.73 130.56 C 932.08 130.56, 932.08 138.24, 932.08 144.48 C 932.08 160.56, 897.24 160.56, 895.24 147.04" fill="none" stroke="#38BDF8" stroke-width="10.0" stroke-linecap="butt" stroke-linejoin="miter"/>
+  </g>
+    </g>
+    <g transform="translate(560 80) scale(0.44)">
+      <rect width="1000" height="1000" fill="url(#canvasVoid)"/>
+      <g>
+        <line x1="50" y1="0" x2="50" y2="1000" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="100" y1="0" x2="100" y2="1000" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="150" y1="0" x2="150" y2="1000" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="200" y1="0" x2="200" y2="1000" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="250" y1="0" x2="250" y2="1000" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="300" y1="0" x2="300" y2="1000" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="350" y1="0" x2="350" y2="1000" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="400" y1="0" x2="400" y2="1000" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="450" y1="0" x2="450" y2="1000" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="500" y1="0" x2="500" y2="1000" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="550" y1="0" x2="550" y2="1000" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="600" y1="0" x2="600" y2="1000" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="650" y1="0" x2="650" y2="1000" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="700" y1="0" x2="700" y2="1000" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="750" y1="0" x2="750" y2="1000" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="800" y1="0" x2="800" y2="1000" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="850" y1="0" x2="850" y2="1000" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="900" y1="0" x2="900" y2="1000" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="950" y1="0" x2="950" y2="1000" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="50" x2="1000" y2="50" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="100" x2="1000" y2="100" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="150" x2="1000" y2="150" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="200" x2="1000" y2="200" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="250" x2="1000" y2="250" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="300" x2="1000" y2="300" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="350" x2="1000" y2="350" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="400" x2="1000" y2="400" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="450" x2="1000" y2="450" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="500" x2="1000" y2="500" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="550" x2="1000" y2="550" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="600" x2="1000" y2="600" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="650" x2="1000" y2="650" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="700" x2="1000" y2="700" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="750" x2="1000" y2="750" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="800" x2="1000" y2="800" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="850" x2="1000" y2="850" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+    <line x1="0" y1="900" x2="1000" y2="900" stroke="#94A3B8" stroke-opacity="0.14" stroke-width="1"/>
+    <line x1="0" y1="950" x2="1000" y2="950" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1"/>
+      </g>
+  <!-- 12-tooth chamfered forged-copper gear -->
+  <g id="d-gear" filter="url(#gearShadow)">
+    <path d="M 443.70 136.33 L 458.03 55.98 L 541.97 55.98 L 556.30 136.33 A 368.00 368.00 0 0 1 633.08 156.90 L 685.66 94.48 L 758.36 136.45 L 730.59 213.20 A 368.00 368.00 0 0 1 786.80 269.41 L 863.55 241.64 L 905.52 314.34 L 843.10 366.92 A 368.00 368.00 0 0 1 863.67 443.70 L 944.02 458.03 L 944.02 541.97 L 863.67 556.30 A 368.00 368.00 0 0 1 843.10 633.08 L 905.52 685.66 L 863.55 758.36 L 786.80 730.59 A 368.00 368.00 0 0 1 730.59 786.80 L 758.36 863.55 L 685.66 905.52 L 633.08 843.10 A 368.00 368.00 0 0 1 556.30 863.67 L 541.97 944.02 L 458.03 944.02 L 443.70 863.67 A 368.00 368.00 0 0 1 366.92 843.10 L 314.34 905.52 L 241.64 863.55 L 269.41 786.80 A 368.00 368.00 0 0 1 213.20 730.59 L 136.45 758.36 L 94.48 685.66 L 156.90 633.08 A 368.00 368.00 0 0 1 136.33 556.30 L 55.98 541.97 L 55.98 458.03 L 136.33 443.70 A 368.00 368.00 0 0 1 156.90 366.92 L 94.48 314.34 L 136.45 241.64 L 213.20 269.41 A 368.00 368.00 0 0 1 269.41 213.20 L 241.64 136.45 L 314.34 94.48 L 366.92 156.90 A 368.00 368.00 0 0 1 443.70 136.33 Z" fill="url(#copperBevelRim)"/>
+    <path d="M 443.70 136.33 L 458.03 55.98 L 466.78 64.26 L 452.57 141.60 Z" fill="#EA9969"/>
+    <path d="M 458.03 55.98 L 541.97 55.98 L 533.22 64.26 L 466.78 64.26 Z" fill="#E69363"/>
+    <path d="M 541.97 55.98 L 556.30 136.33 L 547.43 141.60 L 533.22 64.26 Z" fill="#984925"/>
+    <path d="M 633.08 156.90 L 685.66 94.48 L 689.10 106.03 L 638.12 165.91 Z" fill="#F1A373"/>
+    <path d="M 685.66 94.48 L 758.36 136.45 L 746.64 139.25 L 689.10 106.03 Z" fill="#D47949"/>
+    <path d="M 758.36 136.45 L 730.59 213.20 L 720.27 213.34 L 746.64 139.25 Z" fill="#7C3719"/>
+    <path d="M 786.80 269.41 L 863.55 241.64 L 860.75 253.36 L 786.66 279.73 Z" fill="#EE9E6E"/>
+    <path d="M 863.55 241.64 L 905.52 314.34 L 893.97 310.90 L 860.75 253.36 Z" fill="#B35B30"/>
+    <path d="M 905.52 314.34 L 843.10 366.92 L 834.09 361.88 L 893.97 310.90 Z" fill="#743216"/>
+    <path d="M 863.67 443.70 L 944.02 458.03 L 935.74 466.78 L 858.40 452.57 Z" fill="#E08B5B"/>
+    <path d="M 944.02 458.03 L 944.02 541.97 L 935.74 533.22 L 935.74 466.78 Z" fill="#8D4220"/>
+    <path d="M 944.02 541.97 L 863.67 556.30 L 858.40 547.43 L 935.74 533.22 Z" fill="#833C1C"/>
+    <path d="M 843.10 633.08 L 905.52 685.66 L 893.97 689.10 L 834.09 638.12 Z" fill="#CD6E3E"/>
+    <path d="M 905.52 685.66 L 863.55 758.36 L 860.75 746.64 L 893.97 689.10 Z" fill="#763317"/>
+    <path d="M 863.55 758.36 L 786.80 730.59 L 786.66 720.27 L 860.75 746.64 Z" fill="#A5522A"/>
+    <path d="M 730.59 786.80 L 758.36 863.55 L 746.64 860.75 L 720.27 786.66 Z" fill="#A5522A"/>
+    <path d="M 758.36 863.55 L 685.66 905.52 L 689.10 893.97 L 746.64 860.75 Z" fill="#763317"/>
+    <path d="M 685.66 905.52 L 633.08 843.10 L 638.12 834.09 L 689.10 893.97 Z" fill="#CD6E3E"/>
+    <path d="M 556.30 863.67 L 541.97 944.02 L 533.22 935.74 L 547.43 858.40 Z" fill="#833C1C"/>
+    <path d="M 541.97 944.02 L 458.03 944.02 L 466.78 935.74 L 533.22 935.74 Z" fill="#8D4220"/>
+    <path d="M 458.03 944.02 L 443.70 863.67 L 452.57 858.40 L 466.78 935.74 Z" fill="#E08B5B"/>
+    <path d="M 366.92 843.10 L 314.34 905.52 L 310.90 893.97 L 361.88 834.09 Z" fill="#743216"/>
+    <path d="M 314.34 905.52 L 241.64 863.55 L 253.36 860.75 L 310.90 893.97 Z" fill="#B35B30"/>
+    <path d="M 241.64 863.55 L 269.41 786.80 L 279.73 786.66 L 253.36 860.75 Z" fill="#EE9E6E"/>
+    <path d="M 213.20 730.59 L 136.45 758.36 L 139.25 746.64 L 213.34 720.27 Z" fill="#7C3719"/>
+    <path d="M 136.45 758.36 L 94.48 685.66 L 106.03 689.10 L 139.25 746.64 Z" fill="#D47949"/>
+    <path d="M 94.48 685.66 L 156.90 633.08 L 165.91 638.12 L 106.03 689.10 Z" fill="#F1A373"/>
+    <path d="M 136.33 556.30 L 55.98 541.97 L 64.26 533.22 L 141.60 547.43 Z" fill="#984925"/>
+    <path d="M 55.98 541.97 L 55.98 458.03 L 64.26 466.78 L 64.26 533.22 Z" fill="#E69363"/>
+    <path d="M 55.98 458.03 L 136.33 443.70 L 141.60 452.57 L 64.26 466.78 Z" fill="#EA9969"/>
+    <path d="M 156.90 366.92 L 94.48 314.34 L 106.03 310.90 L 165.91 361.88 Z" fill="#C26536"/>
+    <path d="M 94.48 314.34 L 136.45 241.64 L 139.25 253.36 L 106.03 310.90 Z" fill="#F0A272"/>
+    <path d="M 136.45 241.64 L 213.20 269.41 L 213.34 279.73 L 139.25 253.36 Z" fill="#DA8252"/>
+    <path d="M 269.41 213.20 L 241.64 136.45 L 253.36 139.25 L 279.73 213.34 Z" fill="#DA8252"/>
+    <path d="M 241.64 136.45 L 314.34 94.48 L 310.90 106.03 L 253.36 139.25 Z" fill="#F0A272"/>
+    <path d="M 314.34 94.48 L 366.92 156.90 L 361.88 165.91 L 310.90 106.03 Z" fill="#C26536"/>
+    <path d="M 452.50 141.63 L 466.85 64.26 L 533.15 64.26 L 547.50 141.63 A 361.50 361.50 0 0 1 638.05 165.90 L 689.17 106.06 L 746.58 139.21 L 720.32 213.39 A 361.50 361.50 0 0 1 786.61 279.68 L 860.79 253.42 L 893.94 310.83 L 834.10 361.95 A 361.50 361.50 0 0 1 858.37 452.50 L 935.74 466.85 L 935.74 533.15 L 858.37 547.50 A 361.50 361.50 0 0 1 834.10 638.05 L 893.94 689.17 L 860.79 746.58 L 786.61 720.32 A 361.50 361.50 0 0 1 720.32 786.61 L 746.58 860.79 L 689.17 893.94 L 638.05 834.10 A 361.50 361.50 0 0 1 547.50 858.37 L 533.15 935.74 L 466.85 935.74 L 452.50 858.37 A 361.50 361.50 0 0 1 361.95 834.10 L 310.83 893.94 L 253.42 860.79 L 279.68 786.61 A 361.50 361.50 0 0 1 213.39 720.32 L 139.21 746.58 L 106.06 689.17 L 165.90 638.05 A 361.50 361.50 0 0 1 141.63 547.50 L 64.26 533.15 L 64.26 466.85 L 141.63 452.50 A 361.50 361.50 0 0 1 165.90 361.95 L 106.06 310.83 L 139.21 253.42 L 213.39 279.68 A 361.50 361.50 0 0 1 279.68 213.39 L 253.42 139.21 L 310.83 106.06 L 361.95 165.90 A 361.50 361.50 0 0 1 452.50 141.63 Z" fill="url(#copperFace)"/>
+    <circle cx="500" cy="500" r="344.0" fill="#14181F" fill-opacity="0.42"/>
+  </g>
+
+  <!-- Beveled gunmetal steel ring -->
+  <g id="d-steel-ring">
+    <circle cx="500" cy="500" r="334.0" fill="url(#steelRing)" stroke="#D6E0F0" stroke-opacity="0.28" stroke-width="2.5"/>
+    <circle cx="500" cy="500" r="314.0" fill="none" stroke="url(#innerRim)" stroke-width="7"/>
+    <circle cx="500" cy="500" r="302.0" fill="url(#slateDisc)" stroke="#0D1016" stroke-width="4"/>
+  </g>
+
+  <!-- Raised Fe ligature -->
+  <g id="d-fe-ligature" filter="url(#feShadow)">
+    <path d="M 318.00 294.00 L 682.00 294.00 L 682.00 352.00 L 378.00 352.00 L 378.00 486.00 L 424.63 486.00 A 130.00 130.00 0 0 1 552.00 382.00 A 130.00 130.00 0 0 1 682.00 512.00 L 682.00 540.00 L 485.67 540.00 A 72.00 72.00 0 0 0 611.69 552.26 L 659.77 584.70 A 130.00 130.00 0 0 1 425.05 540.00 L 378.00 540.00 L 378.00 642.00 L 318.00 642.00 Z M 619.14 486.00 A 72.00 72.00 0 0 0 484.86 486.00 L 619.14 486.00 Z" fill-rule="evenodd" fill="url(#feFace)" stroke="#F4F7FB" stroke-opacity="0.55" stroke-width="3" stroke-linejoin="miter"/>
+  </g>
+  <g id="dimension-2d-">
+    <line x1="318.00" y1="656.00" x2="318.00" y2="742.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="682.00" y1="554.00" x2="682.00" y2="742.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="342.00" y1="714.00" x2="458.00" y2="714.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="542.00" y1="714.00" x2="658.00" y2="714.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <polygon points="320.00,714.00 346.00,702.00 346.00,726.00" fill="#38BDF8"/>
+    <polygon points="680.00,714.00 654.00,702.00 654.00,726.00" fill="#38BDF8"/>
+    <path d="M 481.16 703.71 C 481.16 685.25, 519.84 685.25, 519.84 705.71 C 519.84 719.99, 490.08 726.11, 480.16 739.75 L 521.84 739.75" fill="none" stroke="#38BDF8" stroke-width="10.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+  </g>
+  <g id="dimension-phi3d-">
+    <polyline points="754.56,245.44 822.44,177.56 946.44,177.56" fill="none" stroke="#38BDF8" stroke-width="7.0" stroke-linejoin="miter"/>
+    <polygon points="737.59,262.41 766.58,251.81 748.19,233.42" fill="#38BDF8"/>
+    <circle cx="854.84" cy="131.56" r="22.40" fill="none" stroke="#38BDF8" stroke-width="10.0"/>
+    <line x1="837.74" y1="153.45" x2="871.94" y2="109.67" stroke="#38BDF8" stroke-width="8.6" stroke-linecap="butt"/>
+    <path d="M 897.24 116.08 C 899.24 102.56, 930.08 102.56, 930.08 118.00 C 930.08 129.56, 915.31 130.56, 908.14 130.56 L 911.73 130.56 C 932.08 130.56, 932.08 138.24, 932.08 144.48 C 932.08 160.56, 897.24 160.56, 895.24 147.04" fill="none" stroke="#38BDF8" stroke-width="10.0" stroke-linecap="butt" stroke-linejoin="miter"/>
+  </g>
+    </g>
+    <g transform="translate(1040 80) scale(0.44)">
+  <!-- 12-tooth forged copper gear -->
+  <path d="M 443.70 136.33 L 458.03 55.98 L 541.97 55.98 L 556.30 136.33 A 368.00 368.00 0 0 1 633.08 156.90 L 685.66 94.48 L 758.36 136.45 L 730.59 213.20 A 368.00 368.00 0 0 1 786.80 269.41 L 863.55 241.64 L 905.52 314.34 L 843.10 366.92 A 368.00 368.00 0 0 1 863.67 443.70 L 944.02 458.03 L 944.02 541.97 L 863.67 556.30 A 368.00 368.00 0 0 1 843.10 633.08 L 905.52 685.66 L 863.55 758.36 L 786.80 730.59 A 368.00 368.00 0 0 1 730.59 786.80 L 758.36 863.55 L 685.66 905.52 L 633.08 843.10 A 368.00 368.00 0 0 1 556.30 863.67 L 541.97 944.02 L 458.03 944.02 L 443.70 863.67 A 368.00 368.00 0 0 1 366.92 843.10 L 314.34 905.52 L 241.64 863.55 L 269.41 786.80 A 368.00 368.00 0 0 1 213.20 730.59 L 136.45 758.36 L 94.48 685.66 L 156.90 633.08 A 368.00 368.00 0 0 1 136.33 556.30 L 55.98 541.97 L 55.98 458.03 L 136.33 443.70 A 368.00 368.00 0 0 1 156.90 366.92 L 94.48 314.34 L 136.45 241.64 L 213.20 269.41 A 368.00 368.00 0 0 1 269.41 213.20 L 241.64 136.45 L 314.34 94.48 L 366.92 156.90 A 368.00 368.00 0 0 1 443.70 136.33 Z" fill="#C8683A"/>
+  <!-- Structural steel ring -->
+  <circle cx="500" cy="500" r="334.0" fill="#94A3B8"/>
+  <!-- Dark slate canvas disc -->
+  <circle cx="500" cy="500" r="302.0" fill="#161B22"/>
+  <!-- Optically centered Fe ligature -->
+  <g transform="translate(0, 32)">
+    <path d="M 318.00 294.00 L 682.00 294.00 L 682.00 352.00 L 378.00 352.00 L 378.00 486.00 L 424.63 486.00 A 130.00 130.00 0 0 1 552.00 382.00 A 130.00 130.00 0 0 1 682.00 512.00 L 682.00 540.00 L 485.67 540.00 A 72.00 72.00 0 0 0 611.69 552.26 L 659.77 584.70 A 130.00 130.00 0 0 1 425.05 540.00 L 378.00 540.00 L 378.00 642.00 L 318.00 642.00 Z M 619.14 486.00 A 72.00 72.00 0 0 0 484.86 486.00 L 619.14 486.00 Z" fill-rule="evenodd" fill="#D8DBE0"/>
+  </g>
+    </g>
+  <!-- Dark-surface wordmark lockup -->
+    <g transform="translate(80 600) scale(0.929032)">
+    <g id="pv-dark-emblem" transform="translate(20.0, 20.0) scale(0.44)">
+  <!-- 12-tooth chamfered forged-copper gear -->
+  <g id="pv-dark-gear" filter="url(#gearShadow)">
+    <path d="M 443.70 136.33 L 458.03 55.98 L 541.97 55.98 L 556.30 136.33 A 368.00 368.00 0 0 1 633.08 156.90 L 685.66 94.48 L 758.36 136.45 L 730.59 213.20 A 368.00 368.00 0 0 1 786.80 269.41 L 863.55 241.64 L 905.52 314.34 L 843.10 366.92 A 368.00 368.00 0 0 1 863.67 443.70 L 944.02 458.03 L 944.02 541.97 L 863.67 556.30 A 368.00 368.00 0 0 1 843.10 633.08 L 905.52 685.66 L 863.55 758.36 L 786.80 730.59 A 368.00 368.00 0 0 1 730.59 786.80 L 758.36 863.55 L 685.66 905.52 L 633.08 843.10 A 368.00 368.00 0 0 1 556.30 863.67 L 541.97 944.02 L 458.03 944.02 L 443.70 863.67 A 368.00 368.00 0 0 1 366.92 843.10 L 314.34 905.52 L 241.64 863.55 L 269.41 786.80 A 368.00 368.00 0 0 1 213.20 730.59 L 136.45 758.36 L 94.48 685.66 L 156.90 633.08 A 368.00 368.00 0 0 1 136.33 556.30 L 55.98 541.97 L 55.98 458.03 L 136.33 443.70 A 368.00 368.00 0 0 1 156.90 366.92 L 94.48 314.34 L 136.45 241.64 L 213.20 269.41 A 368.00 368.00 0 0 1 269.41 213.20 L 241.64 136.45 L 314.34 94.48 L 366.92 156.90 A 368.00 368.00 0 0 1 443.70 136.33 Z" fill="url(#copperBevelRim)"/>
+    <path d="M 443.70 136.33 L 458.03 55.98 L 466.78 64.26 L 452.57 141.60 Z" fill="#EA9969"/>
+    <path d="M 458.03 55.98 L 541.97 55.98 L 533.22 64.26 L 466.78 64.26 Z" fill="#E69363"/>
+    <path d="M 541.97 55.98 L 556.30 136.33 L 547.43 141.60 L 533.22 64.26 Z" fill="#984925"/>
+    <path d="M 633.08 156.90 L 685.66 94.48 L 689.10 106.03 L 638.12 165.91 Z" fill="#F1A373"/>
+    <path d="M 685.66 94.48 L 758.36 136.45 L 746.64 139.25 L 689.10 106.03 Z" fill="#D47949"/>
+    <path d="M 758.36 136.45 L 730.59 213.20 L 720.27 213.34 L 746.64 139.25 Z" fill="#7C3719"/>
+    <path d="M 786.80 269.41 L 863.55 241.64 L 860.75 253.36 L 786.66 279.73 Z" fill="#EE9E6E"/>
+    <path d="M 863.55 241.64 L 905.52 314.34 L 893.97 310.90 L 860.75 253.36 Z" fill="#B35B30"/>
+    <path d="M 905.52 314.34 L 843.10 366.92 L 834.09 361.88 L 893.97 310.90 Z" fill="#743216"/>
+    <path d="M 863.67 443.70 L 944.02 458.03 L 935.74 466.78 L 858.40 452.57 Z" fill="#E08B5B"/>
+    <path d="M 944.02 458.03 L 944.02 541.97 L 935.74 533.22 L 935.74 466.78 Z" fill="#8D4220"/>
+    <path d="M 944.02 541.97 L 863.67 556.30 L 858.40 547.43 L 935.74 533.22 Z" fill="#833C1C"/>
+    <path d="M 843.10 633.08 L 905.52 685.66 L 893.97 689.10 L 834.09 638.12 Z" fill="#CD6E3E"/>
+    <path d="M 905.52 685.66 L 863.55 758.36 L 860.75 746.64 L 893.97 689.10 Z" fill="#763317"/>
+    <path d="M 863.55 758.36 L 786.80 730.59 L 786.66 720.27 L 860.75 746.64 Z" fill="#A5522A"/>
+    <path d="M 730.59 786.80 L 758.36 863.55 L 746.64 860.75 L 720.27 786.66 Z" fill="#A5522A"/>
+    <path d="M 758.36 863.55 L 685.66 905.52 L 689.10 893.97 L 746.64 860.75 Z" fill="#763317"/>
+    <path d="M 685.66 905.52 L 633.08 843.10 L 638.12 834.09 L 689.10 893.97 Z" fill="#CD6E3E"/>
+    <path d="M 556.30 863.67 L 541.97 944.02 L 533.22 935.74 L 547.43 858.40 Z" fill="#833C1C"/>
+    <path d="M 541.97 944.02 L 458.03 944.02 L 466.78 935.74 L 533.22 935.74 Z" fill="#8D4220"/>
+    <path d="M 458.03 944.02 L 443.70 863.67 L 452.57 858.40 L 466.78 935.74 Z" fill="#E08B5B"/>
+    <path d="M 366.92 843.10 L 314.34 905.52 L 310.90 893.97 L 361.88 834.09 Z" fill="#743216"/>
+    <path d="M 314.34 905.52 L 241.64 863.55 L 253.36 860.75 L 310.90 893.97 Z" fill="#B35B30"/>
+    <path d="M 241.64 863.55 L 269.41 786.80 L 279.73 786.66 L 253.36 860.75 Z" fill="#EE9E6E"/>
+    <path d="M 213.20 730.59 L 136.45 758.36 L 139.25 746.64 L 213.34 720.27 Z" fill="#7C3719"/>
+    <path d="M 136.45 758.36 L 94.48 685.66 L 106.03 689.10 L 139.25 746.64 Z" fill="#D47949"/>
+    <path d="M 94.48 685.66 L 156.90 633.08 L 165.91 638.12 L 106.03 689.10 Z" fill="#F1A373"/>
+    <path d="M 136.33 556.30 L 55.98 541.97 L 64.26 533.22 L 141.60 547.43 Z" fill="#984925"/>
+    <path d="M 55.98 541.97 L 55.98 458.03 L 64.26 466.78 L 64.26 533.22 Z" fill="#E69363"/>
+    <path d="M 55.98 458.03 L 136.33 443.70 L 141.60 452.57 L 64.26 466.78 Z" fill="#EA9969"/>
+    <path d="M 156.90 366.92 L 94.48 314.34 L 106.03 310.90 L 165.91 361.88 Z" fill="#C26536"/>
+    <path d="M 94.48 314.34 L 136.45 241.64 L 139.25 253.36 L 106.03 310.90 Z" fill="#F0A272"/>
+    <path d="M 136.45 241.64 L 213.20 269.41 L 213.34 279.73 L 139.25 253.36 Z" fill="#DA8252"/>
+    <path d="M 269.41 213.20 L 241.64 136.45 L 253.36 139.25 L 279.73 213.34 Z" fill="#DA8252"/>
+    <path d="M 241.64 136.45 L 314.34 94.48 L 310.90 106.03 L 253.36 139.25 Z" fill="#F0A272"/>
+    <path d="M 314.34 94.48 L 366.92 156.90 L 361.88 165.91 L 310.90 106.03 Z" fill="#C26536"/>
+    <path d="M 452.50 141.63 L 466.85 64.26 L 533.15 64.26 L 547.50 141.63 A 361.50 361.50 0 0 1 638.05 165.90 L 689.17 106.06 L 746.58 139.21 L 720.32 213.39 A 361.50 361.50 0 0 1 786.61 279.68 L 860.79 253.42 L 893.94 310.83 L 834.10 361.95 A 361.50 361.50 0 0 1 858.37 452.50 L 935.74 466.85 L 935.74 533.15 L 858.37 547.50 A 361.50 361.50 0 0 1 834.10 638.05 L 893.94 689.17 L 860.79 746.58 L 786.61 720.32 A 361.50 361.50 0 0 1 720.32 786.61 L 746.58 860.79 L 689.17 893.94 L 638.05 834.10 A 361.50 361.50 0 0 1 547.50 858.37 L 533.15 935.74 L 466.85 935.74 L 452.50 858.37 A 361.50 361.50 0 0 1 361.95 834.10 L 310.83 893.94 L 253.42 860.79 L 279.68 786.61 A 361.50 361.50 0 0 1 213.39 720.32 L 139.21 746.58 L 106.06 689.17 L 165.90 638.05 A 361.50 361.50 0 0 1 141.63 547.50 L 64.26 533.15 L 64.26 466.85 L 141.63 452.50 A 361.50 361.50 0 0 1 165.90 361.95 L 106.06 310.83 L 139.21 253.42 L 213.39 279.68 A 361.50 361.50 0 0 1 279.68 213.39 L 253.42 139.21 L 310.83 106.06 L 361.95 165.90 A 361.50 361.50 0 0 1 452.50 141.63 Z" fill="url(#copperFace)"/>
+    <circle cx="500" cy="500" r="344.0" fill="#14181F" fill-opacity="0.42"/>
+  </g>
+
+  <!-- Beveled gunmetal steel ring -->
+  <g id="pv-dark-steel-ring">
+    <circle cx="500" cy="500" r="334.0" fill="url(#steelRing)" stroke="#D6E0F0" stroke-opacity="0.28" stroke-width="2.5"/>
+    <circle cx="500" cy="500" r="314.0" fill="none" stroke="url(#innerRim)" stroke-width="7"/>
+    <circle cx="500" cy="500" r="302.0" fill="url(#slateDisc)" stroke="#0D1016" stroke-width="4"/>
+  </g>
+
+  <!-- Raised Fe ligature -->
+  <g id="pv-dark-fe-ligature" filter="url(#feShadow)">
+    <path d="M 318.00 294.00 L 682.00 294.00 L 682.00 352.00 L 378.00 352.00 L 378.00 486.00 L 424.63 486.00 A 130.00 130.00 0 0 1 552.00 382.00 A 130.00 130.00 0 0 1 682.00 512.00 L 682.00 540.00 L 485.67 540.00 A 72.00 72.00 0 0 0 611.69 552.26 L 659.77 584.70 A 130.00 130.00 0 0 1 425.05 540.00 L 378.00 540.00 L 378.00 642.00 L 318.00 642.00 Z M 619.14 486.00 A 72.00 72.00 0 0 0 484.86 486.00 L 619.14 486.00 Z" fill-rule="evenodd" fill="url(#feFace)" stroke="#F4F7FB" stroke-opacity="0.55" stroke-width="3" stroke-linejoin="miter"/>
+  </g>
+  <g id="dimension-2pv-dark-">
+    <line x1="318.00" y1="656.00" x2="318.00" y2="742.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="682.00" y1="554.00" x2="682.00" y2="742.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="342.00" y1="714.00" x2="458.00" y2="714.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="542.00" y1="714.00" x2="658.00" y2="714.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <polygon points="320.00,714.00 346.00,702.00 346.00,726.00" fill="#38BDF8"/>
+    <polygon points="680.00,714.00 654.00,702.00 654.00,726.00" fill="#38BDF8"/>
+    <path d="M 481.16 703.71 C 481.16 685.25, 519.84 685.25, 519.84 705.71 C 519.84 719.99, 490.08 726.11, 480.16 739.75 L 521.84 739.75" fill="none" stroke="#38BDF8" stroke-width="10.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+  </g>
+  <g id="dimension-phi3pv-dark-">
+    <polyline points="754.56,245.44 822.44,177.56 946.44,177.56" fill="none" stroke="#38BDF8" stroke-width="7.0" stroke-linejoin="miter"/>
+    <polygon points="737.59,262.41 766.58,251.81 748.19,233.42" fill="#38BDF8"/>
+    <circle cx="854.84" cy="131.56" r="22.40" fill="none" stroke="#38BDF8" stroke-width="10.0"/>
+    <line x1="837.74" y1="153.45" x2="871.94" y2="109.67" stroke="#38BDF8" stroke-width="8.6" stroke-linecap="butt"/>
+    <path d="M 897.24 116.08 C 899.24 102.56, 930.08 102.56, 930.08 118.00 C 930.08 129.56, 915.31 130.56, 908.14 130.56 L 911.73 130.56 C 932.08 130.56, 932.08 138.24, 932.08 144.48 C 932.08 160.56, 897.24 160.56, 895.24 147.04" fill="none" stroke="#38BDF8" stroke-width="10.0" stroke-linecap="butt" stroke-linejoin="miter"/>
+  </g>
+    </g>
+    <g id="pv-dark-wordmark">
+      <path id="pv-dark-wordmark-ferro" d="M552.36 316.0H517.38V158.92H603.4V186.2H552.36V226.68H599.66V253.96H552.36Z M673.66 193.68Q697.86 193.68 711.8299999999999 207.87Q725.8 222.06 725.8 248.24V264.08H654.3Q654.74 277.94 661.45 285.86Q668.16 293.78 680.7 293.78Q691.7 293.78 700.61 291.47Q709.52 289.16 718.98 284.32V309.62Q710.84 314.02 701.27 316.11Q691.7 318.2 677.62 318.2Q660.46 318.2 647.1500000000001 311.49Q633.84 304.78 626.25 291.14Q618.66 277.5 618.66 256.82Q618.66 225.36 633.8399999999999 209.52Q649.02 193.68 673.66 193.68ZM674.3199999999999 217.0Q666.4 217.0 661.12 223.16Q655.84 229.32 654.96 242.3H693.46Q693.24 231.3 688.62 224.15Q684.0 217.0 674.3199999999999 217.0Z M812.5600000000001 193.68Q815.4200000000001 193.68 818.72 193.9Q822.02 194.12 823.78 194.56L820.9200000000001 225.36Q816.96 224.26 809.7 224.26Q803.32 224.26 796.83 227.23Q790.34 230.2 786.05 236.8Q781.76 243.4 781.76 254.84V316.0H746.5600000000001V195.88H772.96L778.24 216.12H780.0Q784.84 206.88 793.4200000000001 200.28Q802.0 193.68 812.5600000000001 193.68Z M905.0400000000001 193.68Q907.9000000000001 193.68 911.2 193.9Q914.5 194.12 916.26 194.56L913.4000000000001 225.36Q909.44 224.26 902.1800000000001 224.26Q895.8000000000001 224.26 889.3100000000001 227.23Q882.82 230.2 878.53 236.8Q874.24 243.4 874.24 254.84V316.0H839.0400000000001V195.88H865.44L870.72 216.12H872.48Q877.32 206.88 885.9000000000001 200.28Q894.48 193.68 905.0400000000001 193.68Z M1037.3400000000001 255.72Q1037.3400000000001 285.64 1022.3800000000001 301.91999999999996Q1007.4200000000001 318.2 981.24 318.2Q965.1800000000001 318.2 952.5300000000001 310.94Q939.8800000000001 303.68 932.73 289.71000000000004Q925.58 275.74 925.58 255.72Q925.58 225.8 940.6500000000001 209.74Q955.72 193.68 981.9000000000001 193.68Q997.96 193.68 1010.5 200.94Q1023.0400000000001 208.2 1030.19 221.95Q1037.3400000000001 235.7 1037.3400000000001 255.72ZM961.44 255.72Q961.44 273.54 966.1700000000001 282.67Q970.9000000000001 291.8 981.6800000000001 291.8Q992.46 291.8 996.97 282.67Q1001.48 273.54 1001.48 255.72Q1001.48 237.9 996.97 228.99Q992.46 220.07999999999998 981.46 220.07999999999998Q970.6800000000001 220.07999999999998 966.0600000000001 228.99Q961.44 237.9 961.44 255.72Z" fill="#D8DBE0"/>
+      <path id="pv-dark-wordmark-cad" d="M1137.5200000000002 174.1Q1114.2 174.1 1100.89 191.04000000000002Q1087.5800000000002 207.98000000000002 1087.5800000000002 237.45999999999998Q1087.5800000000002 266.72 1100.0100000000002 283.77Q1112.44 300.82 1137.3000000000002 300.82Q1146.98 300.82 1155.67 299.06Q1164.3600000000001 297.3 1172.94 294.66V311.82Q1164.5800000000002 315.12 1155.7800000000002 316.65999999999997Q1146.98 318.2 1134.66 318.2Q1112.0000000000002 318.2 1096.9300000000003 308.29999999999995Q1081.8600000000001 298.4 1074.38 280.14Q1066.9 261.88 1066.9 237.24Q1066.9 213.48000000000002 1075.04 195.33Q1083.18 177.18 1099.02 166.95Q1114.8600000000001 156.72 1137.7400000000002 156.72Q1160.8400000000001 156.72 1178.66 165.96L1170.96 182.68Q1164.14 179.38 1155.67 176.74Q1147.2 174.1 1137.5200000000002 174.1Z M1301.4600000000003 316.0 1284.3000000000002 267.38H1226.0000000000002L1209.0600000000002 316.0H1189.0400000000002L1246.2400000000002 158.26H1264.7200000000003L1321.7000000000003 316.0ZM1262.3000000000002 202.26Q1261.8600000000001 200.5 1260.4300000000003 195.88Q1259.0000000000002 191.26 1257.5700000000002 186.31Q1256.14 181.35999999999999 1255.2600000000002 178.72Q1253.7200000000003 185.54 1251.8500000000004 192.02999999999997Q1249.9800000000002 198.51999999999998 1248.66 202.26L1232.38 249.78H1278.5800000000002Z M1464.52 235.92000000000002Q1464.52 275.74 1444.17 295.87Q1423.8200000000002 316.0 1387.0800000000002 316.0H1345.94V158.92H1391.48Q1413.92 158.92 1430.31 167.72Q1446.7 176.52 1455.6100000000001 193.57Q1464.52 210.62 1464.52 235.92000000000002ZM1443.8400000000001 236.57999999999998Q1443.8400000000001 205.12 1429.54 190.49Q1415.24 175.85999999999999 1389.0600000000002 175.85999999999999H1365.52V299.06H1385.1000000000001Q1443.8400000000001 299.06 1443.8400000000001 236.57999999999998Z" fill="#38BDF8"/>
+    </g>
+    </g>
+  <!-- Light panel: light lockup, mono lockup, mono mark, app icon -->
+  <rect y="1160" width="1600" height="760" fill="#F4F6F8"/>
+    <g transform="translate(80 1180) scale(0.85)">
+    <g id="pv-light-emblem" transform="translate(20.0, 20.0) scale(0.44)">
+  <!-- 12-tooth chamfered forged-copper gear -->
+  <g id="pv-light-gear" filter="url(#gearShadow)">
+    <path d="M 443.70 136.33 L 458.03 55.98 L 541.97 55.98 L 556.30 136.33 A 368.00 368.00 0 0 1 633.08 156.90 L 685.66 94.48 L 758.36 136.45 L 730.59 213.20 A 368.00 368.00 0 0 1 786.80 269.41 L 863.55 241.64 L 905.52 314.34 L 843.10 366.92 A 368.00 368.00 0 0 1 863.67 443.70 L 944.02 458.03 L 944.02 541.97 L 863.67 556.30 A 368.00 368.00 0 0 1 843.10 633.08 L 905.52 685.66 L 863.55 758.36 L 786.80 730.59 A 368.00 368.00 0 0 1 730.59 786.80 L 758.36 863.55 L 685.66 905.52 L 633.08 843.10 A 368.00 368.00 0 0 1 556.30 863.67 L 541.97 944.02 L 458.03 944.02 L 443.70 863.67 A 368.00 368.00 0 0 1 366.92 843.10 L 314.34 905.52 L 241.64 863.55 L 269.41 786.80 A 368.00 368.00 0 0 1 213.20 730.59 L 136.45 758.36 L 94.48 685.66 L 156.90 633.08 A 368.00 368.00 0 0 1 136.33 556.30 L 55.98 541.97 L 55.98 458.03 L 136.33 443.70 A 368.00 368.00 0 0 1 156.90 366.92 L 94.48 314.34 L 136.45 241.64 L 213.20 269.41 A 368.00 368.00 0 0 1 269.41 213.20 L 241.64 136.45 L 314.34 94.48 L 366.92 156.90 A 368.00 368.00 0 0 1 443.70 136.33 Z" fill="url(#copperBevelRim)"/>
+    <path d="M 443.70 136.33 L 458.03 55.98 L 466.78 64.26 L 452.57 141.60 Z" fill="#EA9969"/>
+    <path d="M 458.03 55.98 L 541.97 55.98 L 533.22 64.26 L 466.78 64.26 Z" fill="#E69363"/>
+    <path d="M 541.97 55.98 L 556.30 136.33 L 547.43 141.60 L 533.22 64.26 Z" fill="#984925"/>
+    <path d="M 633.08 156.90 L 685.66 94.48 L 689.10 106.03 L 638.12 165.91 Z" fill="#F1A373"/>
+    <path d="M 685.66 94.48 L 758.36 136.45 L 746.64 139.25 L 689.10 106.03 Z" fill="#D47949"/>
+    <path d="M 758.36 136.45 L 730.59 213.20 L 720.27 213.34 L 746.64 139.25 Z" fill="#7C3719"/>
+    <path d="M 786.80 269.41 L 863.55 241.64 L 860.75 253.36 L 786.66 279.73 Z" fill="#EE9E6E"/>
+    <path d="M 863.55 241.64 L 905.52 314.34 L 893.97 310.90 L 860.75 253.36 Z" fill="#B35B30"/>
+    <path d="M 905.52 314.34 L 843.10 366.92 L 834.09 361.88 L 893.97 310.90 Z" fill="#743216"/>
+    <path d="M 863.67 443.70 L 944.02 458.03 L 935.74 466.78 L 858.40 452.57 Z" fill="#E08B5B"/>
+    <path d="M 944.02 458.03 L 944.02 541.97 L 935.74 533.22 L 935.74 466.78 Z" fill="#8D4220"/>
+    <path d="M 944.02 541.97 L 863.67 556.30 L 858.40 547.43 L 935.74 533.22 Z" fill="#833C1C"/>
+    <path d="M 843.10 633.08 L 905.52 685.66 L 893.97 689.10 L 834.09 638.12 Z" fill="#CD6E3E"/>
+    <path d="M 905.52 685.66 L 863.55 758.36 L 860.75 746.64 L 893.97 689.10 Z" fill="#763317"/>
+    <path d="M 863.55 758.36 L 786.80 730.59 L 786.66 720.27 L 860.75 746.64 Z" fill="#A5522A"/>
+    <path d="M 730.59 786.80 L 758.36 863.55 L 746.64 860.75 L 720.27 786.66 Z" fill="#A5522A"/>
+    <path d="M 758.36 863.55 L 685.66 905.52 L 689.10 893.97 L 746.64 860.75 Z" fill="#763317"/>
+    <path d="M 685.66 905.52 L 633.08 843.10 L 638.12 834.09 L 689.10 893.97 Z" fill="#CD6E3E"/>
+    <path d="M 556.30 863.67 L 541.97 944.02 L 533.22 935.74 L 547.43 858.40 Z" fill="#833C1C"/>
+    <path d="M 541.97 944.02 L 458.03 944.02 L 466.78 935.74 L 533.22 935.74 Z" fill="#8D4220"/>
+    <path d="M 458.03 944.02 L 443.70 863.67 L 452.57 858.40 L 466.78 935.74 Z" fill="#E08B5B"/>
+    <path d="M 366.92 843.10 L 314.34 905.52 L 310.90 893.97 L 361.88 834.09 Z" fill="#743216"/>
+    <path d="M 314.34 905.52 L 241.64 863.55 L 253.36 860.75 L 310.90 893.97 Z" fill="#B35B30"/>
+    <path d="M 241.64 863.55 L 269.41 786.80 L 279.73 786.66 L 253.36 860.75 Z" fill="#EE9E6E"/>
+    <path d="M 213.20 730.59 L 136.45 758.36 L 139.25 746.64 L 213.34 720.27 Z" fill="#7C3719"/>
+    <path d="M 136.45 758.36 L 94.48 685.66 L 106.03 689.10 L 139.25 746.64 Z" fill="#D47949"/>
+    <path d="M 94.48 685.66 L 156.90 633.08 L 165.91 638.12 L 106.03 689.10 Z" fill="#F1A373"/>
+    <path d="M 136.33 556.30 L 55.98 541.97 L 64.26 533.22 L 141.60 547.43 Z" fill="#984925"/>
+    <path d="M 55.98 541.97 L 55.98 458.03 L 64.26 466.78 L 64.26 533.22 Z" fill="#E69363"/>
+    <path d="M 55.98 458.03 L 136.33 443.70 L 141.60 452.57 L 64.26 466.78 Z" fill="#EA9969"/>
+    <path d="M 156.90 366.92 L 94.48 314.34 L 106.03 310.90 L 165.91 361.88 Z" fill="#C26536"/>
+    <path d="M 94.48 314.34 L 136.45 241.64 L 139.25 253.36 L 106.03 310.90 Z" fill="#F0A272"/>
+    <path d="M 136.45 241.64 L 213.20 269.41 L 213.34 279.73 L 139.25 253.36 Z" fill="#DA8252"/>
+    <path d="M 269.41 213.20 L 241.64 136.45 L 253.36 139.25 L 279.73 213.34 Z" fill="#DA8252"/>
+    <path d="M 241.64 136.45 L 314.34 94.48 L 310.90 106.03 L 253.36 139.25 Z" fill="#F0A272"/>
+    <path d="M 314.34 94.48 L 366.92 156.90 L 361.88 165.91 L 310.90 106.03 Z" fill="#C26536"/>
+    <path d="M 452.50 141.63 L 466.85 64.26 L 533.15 64.26 L 547.50 141.63 A 361.50 361.50 0 0 1 638.05 165.90 L 689.17 106.06 L 746.58 139.21 L 720.32 213.39 A 361.50 361.50 0 0 1 786.61 279.68 L 860.79 253.42 L 893.94 310.83 L 834.10 361.95 A 361.50 361.50 0 0 1 858.37 452.50 L 935.74 466.85 L 935.74 533.15 L 858.37 547.50 A 361.50 361.50 0 0 1 834.10 638.05 L 893.94 689.17 L 860.79 746.58 L 786.61 720.32 A 361.50 361.50 0 0 1 720.32 786.61 L 746.58 860.79 L 689.17 893.94 L 638.05 834.10 A 361.50 361.50 0 0 1 547.50 858.37 L 533.15 935.74 L 466.85 935.74 L 452.50 858.37 A 361.50 361.50 0 0 1 361.95 834.10 L 310.83 893.94 L 253.42 860.79 L 279.68 786.61 A 361.50 361.50 0 0 1 213.39 720.32 L 139.21 746.58 L 106.06 689.17 L 165.90 638.05 A 361.50 361.50 0 0 1 141.63 547.50 L 64.26 533.15 L 64.26 466.85 L 141.63 452.50 A 361.50 361.50 0 0 1 165.90 361.95 L 106.06 310.83 L 139.21 253.42 L 213.39 279.68 A 361.50 361.50 0 0 1 279.68 213.39 L 253.42 139.21 L 310.83 106.06 L 361.95 165.90 A 361.50 361.50 0 0 1 452.50 141.63 Z" fill="url(#copperFace)"/>
+    <circle cx="500" cy="500" r="344.0" fill="#14181F" fill-opacity="0.42"/>
+  </g>
+
+  <!-- Beveled gunmetal steel ring -->
+  <g id="pv-light-steel-ring">
+    <circle cx="500" cy="500" r="334.0" fill="url(#steelRing)" stroke="#D6E0F0" stroke-opacity="0.28" stroke-width="2.5"/>
+    <circle cx="500" cy="500" r="314.0" fill="none" stroke="url(#innerRim)" stroke-width="7"/>
+    <circle cx="500" cy="500" r="302.0" fill="url(#slateDisc)" stroke="#0D1016" stroke-width="4"/>
+  </g>
+
+  <!-- Raised Fe ligature -->
+  <g id="pv-light-fe-ligature" filter="url(#feShadow)">
+    <path d="M 318.00 294.00 L 682.00 294.00 L 682.00 352.00 L 378.00 352.00 L 378.00 486.00 L 424.63 486.00 A 130.00 130.00 0 0 1 552.00 382.00 A 130.00 130.00 0 0 1 682.00 512.00 L 682.00 540.00 L 485.67 540.00 A 72.00 72.00 0 0 0 611.69 552.26 L 659.77 584.70 A 130.00 130.00 0 0 1 425.05 540.00 L 378.00 540.00 L 378.00 642.00 L 318.00 642.00 Z M 619.14 486.00 A 72.00 72.00 0 0 0 484.86 486.00 L 619.14 486.00 Z" fill-rule="evenodd" fill="url(#feFace)" stroke="#F4F7FB" stroke-opacity="0.55" stroke-width="3" stroke-linejoin="miter"/>
+  </g>
+  <g id="dimension-2pv-light-">
+    <line x1="318.00" y1="656.00" x2="318.00" y2="742.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="682.00" y1="554.00" x2="682.00" y2="742.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="342.00" y1="714.00" x2="458.00" y2="714.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <line x1="542.00" y1="714.00" x2="658.00" y2="714.00" stroke="#38BDF8" stroke-width="7.0"/>
+    <polygon points="320.00,714.00 346.00,702.00 346.00,726.00" fill="#38BDF8"/>
+    <polygon points="680.00,714.00 654.00,702.00 654.00,726.00" fill="#38BDF8"/>
+    <path d="M 481.16 703.71 C 481.16 685.25, 519.84 685.25, 519.84 705.71 C 519.84 719.99, 490.08 726.11, 480.16 739.75 L 521.84 739.75" fill="none" stroke="#38BDF8" stroke-width="10.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+  </g>
+  <g id="dimension-phi3pv-light-">
+    <polyline points="754.56,245.44 822.44,177.56 946.44,177.56" fill="none" stroke="#0284C7" stroke-width="7.0" stroke-linejoin="miter"/>
+    <polygon points="737.59,262.41 766.58,251.81 748.19,233.42" fill="#0284C7"/>
+    <circle cx="854.84" cy="131.56" r="22.40" fill="none" stroke="#0284C7" stroke-width="10.0"/>
+    <line x1="837.74" y1="153.45" x2="871.94" y2="109.67" stroke="#0284C7" stroke-width="8.6" stroke-linecap="butt"/>
+    <path d="M 897.24 116.08 C 899.24 102.56, 930.08 102.56, 930.08 118.00 C 930.08 129.56, 915.31 130.56, 908.14 130.56 L 911.73 130.56 C 932.08 130.56, 932.08 138.24, 932.08 144.48 C 932.08 160.56, 897.24 160.56, 895.24 147.04" fill="none" stroke="#0284C7" stroke-width="10.0" stroke-linecap="butt" stroke-linejoin="miter"/>
+  </g>
+    </g>
+    <g id="pv-light-wordmark">
+      <path id="pv-light-wordmark-ferro" d="M552.36 316.0H517.38V158.92H603.4V186.2H552.36V226.68H599.66V253.96H552.36Z M673.66 193.68Q697.86 193.68 711.8299999999999 207.87Q725.8 222.06 725.8 248.24V264.08H654.3Q654.74 277.94 661.45 285.86Q668.16 293.78 680.7 293.78Q691.7 293.78 700.61 291.47Q709.52 289.16 718.98 284.32V309.62Q710.84 314.02 701.27 316.11Q691.7 318.2 677.62 318.2Q660.46 318.2 647.1500000000001 311.49Q633.84 304.78 626.25 291.14Q618.66 277.5 618.66 256.82Q618.66 225.36 633.8399999999999 209.52Q649.02 193.68 673.66 193.68ZM674.3199999999999 217.0Q666.4 217.0 661.12 223.16Q655.84 229.32 654.96 242.3H693.46Q693.24 231.3 688.62 224.15Q684.0 217.0 674.3199999999999 217.0Z M812.5600000000001 193.68Q815.4200000000001 193.68 818.72 193.9Q822.02 194.12 823.78 194.56L820.9200000000001 225.36Q816.96 224.26 809.7 224.26Q803.32 224.26 796.83 227.23Q790.34 230.2 786.05 236.8Q781.76 243.4 781.76 254.84V316.0H746.5600000000001V195.88H772.96L778.24 216.12H780.0Q784.84 206.88 793.4200000000001 200.28Q802.0 193.68 812.5600000000001 193.68Z M905.0400000000001 193.68Q907.9000000000001 193.68 911.2 193.9Q914.5 194.12 916.26 194.56L913.4000000000001 225.36Q909.44 224.26 902.1800000000001 224.26Q895.8000000000001 224.26 889.3100000000001 227.23Q882.82 230.2 878.53 236.8Q874.24 243.4 874.24 254.84V316.0H839.0400000000001V195.88H865.44L870.72 216.12H872.48Q877.32 206.88 885.9000000000001 200.28Q894.48 193.68 905.0400000000001 193.68Z M1037.3400000000001 255.72Q1037.3400000000001 285.64 1022.3800000000001 301.91999999999996Q1007.4200000000001 318.2 981.24 318.2Q965.1800000000001 318.2 952.5300000000001 310.94Q939.8800000000001 303.68 932.73 289.71000000000004Q925.58 275.74 925.58 255.72Q925.58 225.8 940.6500000000001 209.74Q955.72 193.68 981.9000000000001 193.68Q997.96 193.68 1010.5 200.94Q1023.0400000000001 208.2 1030.19 221.95Q1037.3400000000001 235.7 1037.3400000000001 255.72ZM961.44 255.72Q961.44 273.54 966.1700000000001 282.67Q970.9000000000001 291.8 981.6800000000001 291.8Q992.46 291.8 996.97 282.67Q1001.48 273.54 1001.48 255.72Q1001.48 237.9 996.97 228.99Q992.46 220.07999999999998 981.46 220.07999999999998Q970.6800000000001 220.07999999999998 966.0600000000001 228.99Q961.44 237.9 961.44 255.72Z" fill="#0F1218"/>
+      <path id="pv-light-wordmark-cad" d="M1137.5200000000002 174.1Q1114.2 174.1 1100.89 191.04000000000002Q1087.5800000000002 207.98000000000002 1087.5800000000002 237.45999999999998Q1087.5800000000002 266.72 1100.0100000000002 283.77Q1112.44 300.82 1137.3000000000002 300.82Q1146.98 300.82 1155.67 299.06Q1164.3600000000001 297.3 1172.94 294.66V311.82Q1164.5800000000002 315.12 1155.7800000000002 316.65999999999997Q1146.98 318.2 1134.66 318.2Q1112.0000000000002 318.2 1096.9300000000003 308.29999999999995Q1081.8600000000001 298.4 1074.38 280.14Q1066.9 261.88 1066.9 237.24Q1066.9 213.48000000000002 1075.04 195.33Q1083.18 177.18 1099.02 166.95Q1114.8600000000001 156.72 1137.7400000000002 156.72Q1160.8400000000001 156.72 1178.66 165.96L1170.96 182.68Q1164.14 179.38 1155.67 176.74Q1147.2 174.1 1137.5200000000002 174.1Z M1301.4600000000003 316.0 1284.3000000000002 267.38H1226.0000000000002L1209.0600000000002 316.0H1189.0400000000002L1246.2400000000002 158.26H1264.7200000000003L1321.7000000000003 316.0ZM1262.3000000000002 202.26Q1261.8600000000001 200.5 1260.4300000000003 195.88Q1259.0000000000002 191.26 1257.5700000000002 186.31Q1256.14 181.35999999999999 1255.2600000000002 178.72Q1253.7200000000003 185.54 1251.8500000000004 192.02999999999997Q1249.9800000000002 198.51999999999998 1248.66 202.26L1232.38 249.78H1278.5800000000002Z M1464.52 235.92000000000002Q1464.52 275.74 1444.17 295.87Q1423.8200000000002 316.0 1387.0800000000002 316.0H1345.94V158.92H1391.48Q1413.92 158.92 1430.31 167.72Q1446.7 176.52 1455.6100000000001 193.57Q1464.52 210.62 1464.52 235.92000000000002ZM1443.8400000000001 236.57999999999998Q1443.8400000000001 205.12 1429.54 190.49Q1415.24 175.85999999999999 1389.0600000000002 175.85999999999999H1365.52V299.06H1385.1000000000001Q1443.8400000000001 299.06 1443.8400000000001 236.57999999999998Z" fill="#0284C7"/>
+    </g>
+    </g>
+    <g transform="translate(80 1600) scale(0.60)">
+    <g id="pv-mono-emblem" transform="translate(20.0, 20.0) scale(0.44)">
+  <!-- Single-ink mark: punched gear ring plus optically centered Fe ligature -->
+  <path d="M 443.70 136.33 L 458.03 55.98 L 541.97 55.98 L 556.30 136.33 A 368.00 368.00 0 0 1 633.08 156.90 L 685.66 94.48 L 758.36 136.45 L 730.59 213.20 A 368.00 368.00 0 0 1 786.80 269.41 L 863.55 241.64 L 905.52 314.34 L 843.10 366.92 A 368.00 368.00 0 0 1 863.67 443.70 L 944.02 458.03 L 944.02 541.97 L 863.67 556.30 A 368.00 368.00 0 0 1 843.10 633.08 L 905.52 685.66 L 863.55 758.36 L 786.80 730.59 A 368.00 368.00 0 0 1 730.59 786.80 L 758.36 863.55 L 685.66 905.52 L 633.08 843.10 A 368.00 368.00 0 0 1 556.30 863.67 L 541.97 944.02 L 458.03 944.02 L 443.70 863.67 A 368.00 368.00 0 0 1 366.92 843.10 L 314.34 905.52 L 241.64 863.55 L 269.41 786.80 A 368.00 368.00 0 0 1 213.20 730.59 L 136.45 758.36 L 94.48 685.66 L 156.90 633.08 A 368.00 368.00 0 0 1 136.33 556.30 L 55.98 541.97 L 55.98 458.03 L 136.33 443.70 A 368.00 368.00 0 0 1 156.90 366.92 L 94.48 314.34 L 136.45 241.64 L 213.20 269.41 A 368.00 368.00 0 0 1 269.41 213.20 L 241.64 136.45 L 314.34 94.48 L 366.92 156.90 A 368.00 368.00 0 0 1 443.70 136.33 Z M 822.00 500.00 A 322.00 322.00 0 1 0 178.00 500.00 A 322.00 322.00 0 1 0 822.00 500.00 Z" fill="currentColor" fill-rule="evenodd"/>
+  <path d="M 318.00 294.00 L 682.00 294.00 L 682.00 352.00 L 378.00 352.00 L 378.00 486.00 L 424.63 486.00 A 130.00 130.00 0 0 1 552.00 382.00 A 130.00 130.00 0 0 1 682.00 512.00 L 682.00 540.00 L 485.67 540.00 A 72.00 72.00 0 0 0 611.69 552.26 L 659.77 584.70 A 130.00 130.00 0 0 1 425.05 540.00 L 378.00 540.00 L 378.00 642.00 L 318.00 642.00 Z M 619.14 486.00 A 72.00 72.00 0 0 0 484.86 486.00 L 619.14 486.00 Z" fill="currentColor" fill-rule="evenodd" transform="translate(0, 32)"/>
+    </g>
+    <g id="pv-mono-wordmark">
+      <path id="pv-mono-wordmark-ferro" d="M552.36 316.0H517.38V158.92H603.4V186.2H552.36V226.68H599.66V253.96H552.36Z M673.66 193.68Q697.86 193.68 711.8299999999999 207.87Q725.8 222.06 725.8 248.24V264.08H654.3Q654.74 277.94 661.45 285.86Q668.16 293.78 680.7 293.78Q691.7 293.78 700.61 291.47Q709.52 289.16 718.98 284.32V309.62Q710.84 314.02 701.27 316.11Q691.7 318.2 677.62 318.2Q660.46 318.2 647.1500000000001 311.49Q633.84 304.78 626.25 291.14Q618.66 277.5 618.66 256.82Q618.66 225.36 633.8399999999999 209.52Q649.02 193.68 673.66 193.68ZM674.3199999999999 217.0Q666.4 217.0 661.12 223.16Q655.84 229.32 654.96 242.3H693.46Q693.24 231.3 688.62 224.15Q684.0 217.0 674.3199999999999 217.0Z M812.5600000000001 193.68Q815.4200000000001 193.68 818.72 193.9Q822.02 194.12 823.78 194.56L820.9200000000001 225.36Q816.96 224.26 809.7 224.26Q803.32 224.26 796.83 227.23Q790.34 230.2 786.05 236.8Q781.76 243.4 781.76 254.84V316.0H746.5600000000001V195.88H772.96L778.24 216.12H780.0Q784.84 206.88 793.4200000000001 200.28Q802.0 193.68 812.5600000000001 193.68Z M905.0400000000001 193.68Q907.9000000000001 193.68 911.2 193.9Q914.5 194.12 916.26 194.56L913.4000000000001 225.36Q909.44 224.26 902.1800000000001 224.26Q895.8000000000001 224.26 889.3100000000001 227.23Q882.82 230.2 878.53 236.8Q874.24 243.4 874.24 254.84V316.0H839.0400000000001V195.88H865.44L870.72 216.12H872.48Q877.32 206.88 885.9000000000001 200.28Q894.48 193.68 905.0400000000001 193.68Z M1037.3400000000001 255.72Q1037.3400000000001 285.64 1022.3800000000001 301.91999999999996Q1007.4200000000001 318.2 981.24 318.2Q965.1800000000001 318.2 952.5300000000001 310.94Q939.8800000000001 303.68 932.73 289.71000000000004Q925.58 275.74 925.58 255.72Q925.58 225.8 940.6500000000001 209.74Q955.72 193.68 981.9000000000001 193.68Q997.96 193.68 1010.5 200.94Q1023.0400000000001 208.2 1030.19 221.95Q1037.3400000000001 235.7 1037.3400000000001 255.72ZM961.44 255.72Q961.44 273.54 966.1700000000001 282.67Q970.9000000000001 291.8 981.6800000000001 291.8Q992.46 291.8 996.97 282.67Q1001.48 273.54 1001.48 255.72Q1001.48 237.9 996.97 228.99Q992.46 220.07999999999998 981.46 220.07999999999998Q970.6800000000001 220.07999999999998 966.0600000000001 228.99Q961.44 237.9 961.44 255.72Z" fill="currentColor"/>
+      <path id="pv-mono-wordmark-cad" d="M1137.5200000000002 174.1Q1114.2 174.1 1100.89 191.04000000000002Q1087.5800000000002 207.98000000000002 1087.5800000000002 237.45999999999998Q1087.5800000000002 266.72 1100.0100000000002 283.77Q1112.44 300.82 1137.3000000000002 300.82Q1146.98 300.82 1155.67 299.06Q1164.3600000000001 297.3 1172.94 294.66V311.82Q1164.5800000000002 315.12 1155.7800000000002 316.65999999999997Q1146.98 318.2 1134.66 318.2Q1112.0000000000002 318.2 1096.9300000000003 308.29999999999995Q1081.8600000000001 298.4 1074.38 280.14Q1066.9 261.88 1066.9 237.24Q1066.9 213.48000000000002 1075.04 195.33Q1083.18 177.18 1099.02 166.95Q1114.8600000000001 156.72 1137.7400000000002 156.72Q1160.8400000000001 156.72 1178.66 165.96L1170.96 182.68Q1164.14 179.38 1155.67 176.74Q1147.2 174.1 1137.5200000000002 174.1Z M1301.4600000000003 316.0 1284.3000000000002 267.38H1226.0000000000002L1209.0600000000002 316.0H1189.0400000000002L1246.2400000000002 158.26H1264.7200000000003L1321.7000000000003 316.0ZM1262.3000000000002 202.26Q1261.8600000000001 200.5 1260.4300000000003 195.88Q1259.0000000000002 191.26 1257.5700000000002 186.31Q1256.14 181.35999999999999 1255.2600000000002 178.72Q1253.7200000000003 185.54 1251.8500000000004 192.02999999999997Q1249.9800000000002 198.51999999999998 1248.66 202.26L1232.38 249.78H1278.5800000000002Z M1464.52 235.92000000000002Q1464.52 275.74 1444.17 295.87Q1423.8200000000002 316.0 1387.0800000000002 316.0H1345.94V158.92H1391.48Q1413.92 158.92 1430.31 167.72Q1446.7 176.52 1455.6100000000001 193.57Q1464.52 210.62 1464.52 235.92000000000002ZM1443.8400000000001 236.57999999999998Q1443.8400000000001 205.12 1429.54 190.49Q1415.24 175.85999999999999 1389.0600000000002 175.85999999999999H1365.52V299.06H1385.1000000000001Q1443.8400000000001 299.06 1443.8400000000001 236.57999999999998Z" fill="currentColor" opacity="0.72"/>
+    </g>
+    </g>
+    <g transform="translate(1070 1620) scale(0.24)" color="#161B22">
+  <!-- Single-ink mark: punched gear ring plus optically centered Fe ligature -->
+  <path d="M 443.70 136.33 L 458.03 55.98 L 541.97 55.98 L 556.30 136.33 A 368.00 368.00 0 0 1 633.08 156.90 L 685.66 94.48 L 758.36 136.45 L 730.59 213.20 A 368.00 368.00 0 0 1 786.80 269.41 L 863.55 241.64 L 905.52 314.34 L 843.10 366.92 A 368.00 368.00 0 0 1 863.67 443.70 L 944.02 458.03 L 944.02 541.97 L 863.67 556.30 A 368.00 368.00 0 0 1 843.10 633.08 L 905.52 685.66 L 863.55 758.36 L 786.80 730.59 A 368.00 368.00 0 0 1 730.59 786.80 L 758.36 863.55 L 685.66 905.52 L 633.08 843.10 A 368.00 368.00 0 0 1 556.30 863.67 L 541.97 944.02 L 458.03 944.02 L 443.70 863.67 A 368.00 368.00 0 0 1 366.92 843.10 L 314.34 905.52 L 241.64 863.55 L 269.41 786.80 A 368.00 368.00 0 0 1 213.20 730.59 L 136.45 758.36 L 94.48 685.66 L 156.90 633.08 A 368.00 368.00 0 0 1 136.33 556.30 L 55.98 541.97 L 55.98 458.03 L 136.33 443.70 A 368.00 368.00 0 0 1 156.90 366.92 L 94.48 314.34 L 136.45 241.64 L 213.20 269.41 A 368.00 368.00 0 0 1 269.41 213.20 L 241.64 136.45 L 314.34 94.48 L 366.92 156.90 A 368.00 368.00 0 0 1 443.70 136.33 Z M 822.00 500.00 A 322.00 322.00 0 1 0 178.00 500.00 A 322.00 322.00 0 1 0 822.00 500.00 Z" fill="currentColor" fill-rule="evenodd"/>
+  <path d="M 318.00 294.00 L 682.00 294.00 L 682.00 352.00 L 378.00 352.00 L 378.00 486.00 L 424.63 486.00 A 130.00 130.00 0 0 1 552.00 382.00 A 130.00 130.00 0 0 1 682.00 512.00 L 682.00 540.00 L 485.67 540.00 A 72.00 72.00 0 0 0 611.69 552.26 L 659.77 584.70 A 130.00 130.00 0 0 1 425.05 540.00 L 378.00 540.00 L 378.00 642.00 L 318.00 642.00 Z M 619.14 486.00 A 72.00 72.00 0 0 0 484.86 486.00 L 619.14 486.00 Z" fill="currentColor" fill-rule="evenodd" transform="translate(0, 32)"/>
+    </g>
+    <g transform="translate(1320 1600) scale(0.25)">
+      <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#appTile)"/>
+      <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#appGlow)" stroke="#D6E0F0" stroke-opacity="0.12" stroke-width="4"/>
+      <g transform="translate(102 102) scale(0.82)">
+  <!-- 12-tooth forged copper gear -->
+  <path d="M 443.70 136.33 L 458.03 55.98 L 541.97 55.98 L 556.30 136.33 A 368.00 368.00 0 0 1 633.08 156.90 L 685.66 94.48 L 758.36 136.45 L 730.59 213.20 A 368.00 368.00 0 0 1 786.80 269.41 L 863.55 241.64 L 905.52 314.34 L 843.10 366.92 A 368.00 368.00 0 0 1 863.67 443.70 L 944.02 458.03 L 944.02 541.97 L 863.67 556.30 A 368.00 368.00 0 0 1 843.10 633.08 L 905.52 685.66 L 863.55 758.36 L 786.80 730.59 A 368.00 368.00 0 0 1 730.59 786.80 L 758.36 863.55 L 685.66 905.52 L 633.08 843.10 A 368.00 368.00 0 0 1 556.30 863.67 L 541.97 944.02 L 458.03 944.02 L 443.70 863.67 A 368.00 368.00 0 0 1 366.92 843.10 L 314.34 905.52 L 241.64 863.55 L 269.41 786.80 A 368.00 368.00 0 0 1 213.20 730.59 L 136.45 758.36 L 94.48 685.66 L 156.90 633.08 A 368.00 368.00 0 0 1 136.33 556.30 L 55.98 541.97 L 55.98 458.03 L 136.33 443.70 A 368.00 368.00 0 0 1 156.90 366.92 L 94.48 314.34 L 136.45 241.64 L 213.20 269.41 A 368.00 368.00 0 0 1 269.41 213.20 L 241.64 136.45 L 314.34 94.48 L 366.92 156.90 A 368.00 368.00 0 0 1 443.70 136.33 Z" fill="#C8683A"/>
+  <!-- Structural steel ring -->
+  <circle cx="500" cy="500" r="334.0" fill="#94A3B8"/>
+  <!-- Dark slate canvas disc -->
+  <circle cx="500" cy="500" r="302.0" fill="#161B22"/>
+  <!-- Optically centered Fe ligature -->
+  <g transform="translate(0, 32)">
+    <path d="M 318.00 294.00 L 682.00 294.00 L 682.00 352.00 L 378.00 352.00 L 378.00 486.00 L 424.63 486.00 A 130.00 130.00 0 0 1 552.00 382.00 A 130.00 130.00 0 0 1 682.00 512.00 L 682.00 540.00 L 485.67 540.00 A 72.00 72.00 0 0 0 611.69 552.26 L 659.77 584.70 A 130.00 130.00 0 0 1 425.05 540.00 L 378.00 540.00 L 378.00 642.00 L 318.00 642.00 Z M 619.14 486.00 A 72.00 72.00 0 0 0 484.86 486.00 L 619.14 486.00 Z" fill-rule="evenodd" fill="#D8DBE0"/>
+  </g>
+      </g>
+    </g>
+</svg>
